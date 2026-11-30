@@ -1,5 +1,6 @@
 using System.Numerics;
 using Microsoft.UI.Composition;
+using Microsoft.UI.Input;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
@@ -46,7 +47,32 @@ internal sealed class TitleScreen : Grid
         return host;
     }
 
-    private static Button Card(string label, string image, Action action)
+    private sealed class CardButton : Button
+    {
+        public CardButton() => ProtectedCursor = InputSystemCursor.Create(InputSystemCursorShape.Hand);
+    }
+
+    private static Grid WithCardShadow(Button button)
+    {
+        var layer = new Grid { IsHitTestVisible = false };
+        var compositor = ElementCompositionPreview.GetElementVisual(layer).Compositor;
+        var shadow = compositor.CreateDropShadow();
+        shadow.Color = Color.FromArgb(255, 28, 23, 18);
+        shadow.Opacity = 0.44f;
+        shadow.BlurRadius = 8;
+        shadow.Offset = new Vector3(0, 3, 0);
+        var caster = compositor.CreateSpriteVisual();
+        caster.RelativeSizeAdjustment = Vector2.One;
+        caster.Brush = compositor.CreateColorBrush(shadow.Color);
+        caster.Shadow = shadow;
+        ElementCompositionPreview.SetElementChildVisual(layer, caster);
+        var stack = new Grid();
+        stack.Children.Add(layer);
+        stack.Children.Add(button);
+        return stack;
+    }
+
+    private static Grid Card(string label, string image, Action action)
     {
         const double scale = 1.25;
         var face = new Grid { Width = 80 * scale, Height = 110 * scale, Background = Brush(215, 211, 201) };
@@ -60,13 +86,13 @@ internal sealed class TitleScreen : Grid
         face.Children.Add(new TextBlock { Text = label, FontFamily = new FontFamily("Yu Gothic UI"),
             FontSize = 16, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, Foreground = Brush(27, 26, 24),
             Margin = new Thickness(6, 1, 0, 0), VerticalAlignment = VerticalAlignment.Top });
-        var button = new Button { Content = face, Padding = new Thickness(0), BorderThickness = new Thickness(0),
-            UseSystemFocusVisuals = true, Shadow = new ThemeShadow(), Translation = new Vector3(0, 0, 12),
+        var button = new CardButton { Content = face, Padding = new Thickness(0), BorderThickness = new Thickness(0),
+            UseSystemFocusVisuals = true, Translation = new Vector3(0, 0, 12),
             TranslationTransition = new Vector3Transition { Duration = TimeSpan.FromMilliseconds(100) } };
         AutomationProperties.SetName(button, label);
         button.PointerEntered += (_, _) => button.Translation = new Vector3(0, -2, 20);
         button.PointerExited += (_, _) => button.Translation = new Vector3(0, 0, 12);
         button.Click += (_, _) => action();
-        return button;
+        return WithCardShadow(button);
     }
 }
