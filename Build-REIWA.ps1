@@ -1,5 +1,6 @@
 param(
-    [Parameter(Mandatory)][string]$EngineRoot
+    [Parameter(Mandatory)][string]$EngineRoot,
+    [string]$ClassicSkinRoot
 )
 $ErrorActionPreference = 'Stop'
 $engine = (Resolve-Path -LiteralPath $EngineRoot).Path
@@ -10,6 +11,7 @@ if ($LASTEXITCODE) { throw 'CardWirthRE のビルドに失敗しました。' }
 dotnet publish (Join-Path $PSScriptRoot 'IWA.csproj') -c Release -r win-x64 --self-contained true -p:WindowsAppSDKSelfContained=true -o $output
 if ($LASTEXITCODE) { throw 'IWA のビルドに失敗しました。' }
 Copy-Item -LiteralPath (Join-Path $target 'release/cardwirth-engine.exe') -Destination $output
+if ($ClassicSkinRoot) { & (Join-Path $PSScriptRoot 'Import-ClassicTitle.ps1') -SkinRoot $ClassicSkinRoot -AppDirectory $output }
 $iwaRevision = git -C $PSScriptRoot rev-parse HEAD
 if ($LASTEXITCODE) { throw 'IWA のリビジョンを取得できませんでした。' }
 $reRevision = git -C $engine rev-parse HEAD

@@ -90,7 +90,8 @@ internal sealed class MainWindow : Window
         root.Children.Add(scroll);
         root.Children.Add(status);
         Grid.SetRow(status, 1);
-        Content = root;
+        Title = "CardWirth REIWA";
+        Content = new TitleScreen(() => { Title = "IWA · 冒険者の宿"; Content = root; }, Close);
 
         SetLayout(0);
         ShowParty();

@@ -20,3 +20,5 @@ CardWirth REIWA の Windows クライアントです。プレイヤーは IWA �
 開発時は `CARDWIRTHRE_ENGINE` 環境変数にビルド済みの `cardwirth-engine.exe` の絶対パスを指定して接続先を切り替えられます。通信には UTF-8 の JSON Lines を使用します。
 
 [CardWirthRE](https://github.com/kintsuba/CardWirthRE) · [宿と編成の完了条件](https://github.com/kintsuba/CardWirthRE/issues/2)
+
+タイトル画面に手元のCardWirthPy Classic素材を使う場合は、Build-REIWA.ps1 の -ClassicSkinRoot に Data/Skin/Classic のパスを渡してください。画像はビルド出力の ClassicTitle に取り込みます。素材の指定を省いた新規ビルドでも、文字付きカードで宿への移動と終了を操作できます。
