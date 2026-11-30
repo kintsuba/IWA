@@ -1,0 +1,330 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Threading.Tasks;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Text;
+
+namespace IWA;
+
+internal sealed class MainWindow : Window
+{
+    private const int MaxPartySize = 6;
+
+    private readonly Grid _workspace = new() { RowSpacing = 16, ColumnSpacing = 20 };
+    private readonly ColumnDefinition _innColumn = new();
+    private readonly ColumnDefinition _partyColumn = new();
+    private readonly ListView _innList = new() { MaxHeight = 240 };
+    private readonly ListView _partyList = new();
+    private readonly TextBox _innName = new() { Header = "宿の名前" };
+    private readonly TextBox _memberName = new() { Header = "冒険者の名前" };
+    private readonly Button _create = new() { Content = "宿を作成" };
+    private readonly Button _refresh = new() { Content = "再読み込み" };
+    private readonly Button _register = new() { Content = "隊列に登録" };
+    private readonly Button _up = new() { Content = "上に移動" };
+    private readonly Button _down = new() { Content = "下に移動" };
+    private readonly StackPanel _moveControls;
+    private readonly ProgressBar _progress = new() { Height = 3, IsIndeterminate = true };
+    private readonly InfoBar _notice = new() { IsClosable = true };
+    private readonly TextBlock _innEmpty = new() { Text = "宿の名前を入力して作成できます。", TextWrapping = TextWrapping.Wrap };
+    private readonly TextBlock _partyHint = new() { TextWrapping = TextWrapping.Wrap };
+    private readonly TextBlock _partyHeading = Heading("隊列", 24);
+    private readonly Border _partyPanel;
+    private List<InnEntry> _inns = [];
+    private bool _busy;
+
+    public MainWindow()
+    {
+        Title = "IWA · 冒険者の宿";
+        SystemBackdrop = new MicaBackdrop();
+
+        AutomationProperties.SetName(_innList, "宿を選択");
+        AutomationProperties.SetName(_partyList, "隊列の順番");
+        AutomationProperties.SetName(_progress, "宿を読み書きしています");
+        _innList.SelectionChanged += (_, _) => ShowParty();
+        _partyList.SelectionChanged += (_, _) => UpdateControls();
+        _innName.TextChanged += (_, _) => UpdateControls();
+        _memberName.TextChanged += (_, _) => UpdateControls();
+
+        _refresh.Click += async (_, _) => await RunAsync(LoadInnsAsync);
+        _create.Click += async (_, _) => await RunAsync(CreateInnAsync);
+        _register.Click += async (_, _) => await RunAsync(RegisterMemberAsync);
+        _up.Click += async (_, _) => await RunAsync(() => MoveMemberAsync(-1));
+        _down.Click += async (_, _) => await RunAsync(() => MoveMemberAsync(1));
+
+        var innPanel = Panel(Stack(Heading("宿帳", 24), _innEmpty, _innList, _innName, _create, _refresh));
+        _moveControls = Stack(_up, _down);
+        _partyPanel = Panel(Stack(_partyHeading, _partyHint, _partyList, _moveControls, _memberName, _register));
+        _workspace.ColumnDefinitions.Add(_innColumn);
+        _workspace.ColumnDefinitions.Add(_partyColumn);
+        _workspace.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        _workspace.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        _workspace.Children.Add(innPanel);
+        _workspace.Children.Add(_partyPanel);
+
+        var title = Heading("冒険者の宿", 36);
+        title.FontFamily = new FontFamily("Yu Mincho");
+        var page = Stack(title, _workspace);
+        page.Margin = new Thickness(24);
+        page.MaxWidth = 1120;
+
+        var scroll = new ScrollViewer
+        {
+            Content = page,
+            HorizontalScrollMode = ScrollMode.Disabled,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+        };
+        scroll.SizeChanged += (_, args) => SetLayout(args.NewSize.Width);
+        scroll.Loaded += LoadOnStartup;
+        var status = Stack(_progress, _notice);
+        status.Margin = new Thickness(24, 0, 24, 12);
+        status.MaxWidth = 1120;
+        var root = new Grid();
+        root.RowDefinitions.Add(new RowDefinition());
+        root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        root.Children.Add(scroll);
+        root.Children.Add(status);
+        Grid.SetRow(status, 1);
+        Content = root;
+
+        SetLayout(0);
+        ShowParty();
+    }
+
+    private InnEntry? SelectedInn => _innList.SelectedItem as InnEntry;
+
+    private async void LoadOnStartup(object sender, RoutedEventArgs args)
+    {
+        ((ScrollViewer)sender).Loaded -= LoadOnStartup;
+        await RunAsync(LoadInnsAsync);
+    }
+
+    private void SetLayout(double width)
+    {
+        bool wide = width >= 760;
+        _innColumn.Width = wide ? new GridLength(2, GridUnitType.Star) : new GridLength(1, GridUnitType.Star);
+        _partyColumn.Width = wide ? new GridLength(3, GridUnitType.Star) : new GridLength(0);
+        _workspace.ColumnSpacing = wide ? 20 : 0;
+        _moveControls.Orientation = width >= 420 ? Orientation.Horizontal : Orientation.Vertical;
+        Grid.SetColumn(_partyPanel, wide ? 1 : 0);
+        Grid.SetRow(_partyPanel, wide ? 0 : 1);
+    }
+
+    private async Task LoadInnsAsync()
+    {
+        string? previousPath = SelectedInn?.Path;
+        int previousSlot = _partyList.SelectedIndex;
+        string directory = EngineClient.InnDirectory;
+        Directory.CreateDirectory(directory);
+        var entries = new List<InnEntry>();
+        var failed = new List<string>();
+        foreach (string path in Directory.EnumerateFiles(directory, "*.json"))
+        {
+            try
+            {
+                entries.Add(new InnEntry(path, await EngineClient.GetAsync(path)));
+            }
+            catch (Exception error)
+            {
+                failed.Add($"{Path.GetFileName(path)} · {error.Message}");
+            }
+        }
+
+        if (entries.Count > 0 || failed.Count == 0)
+        {
+            SetInns(entries, previousPath);
+            if (SelectedInn?.Path == previousPath && previousPath is not null)
+            {
+                _partyList.SelectedIndex = Math.Min(previousSlot, _partyList.Items.Count - 1);
+            }
+        }
+
+        if (failed.Count > 0)
+        {
+            ShowNotice("宿を読み込めませんでした", failed[0], InfoBarSeverity.Warning);
+        }
+    }
+
+    private async Task CreateInnAsync()
+    {
+        string directory = EngineClient.InnDirectory;
+        Directory.CreateDirectory(directory);
+        string path = Path.Combine(directory, $"{Guid.NewGuid():N}.json");
+        InnView view = await EngineClient.CreateAsync(path, _innName.Text.Trim());
+        SetInns(_inns.Append(new InnEntry(path, view)), path);
+        _innName.Text = string.Empty;
+        _memberName.Text = string.Empty;
+        ShowNotice("宿を作成しました", view.Name, InfoBarSeverity.Success);
+    }
+
+    private async Task RegisterMemberAsync()
+    {
+        if (SelectedInn is not { } inn)
+        {
+            return;
+        }
+
+        string name = _memberName.Text.Trim();
+        InnView view = await EngineClient.AddMemberAsync(inn.Path, name, inn.View.Revision);
+        ReplaceInn(inn, view, view.Members.Length - 1);
+        _memberName.Text = string.Empty;
+        ShowNotice("冒険者を登録しました", name, InfoBarSeverity.Success);
+    }
+
+    private async Task MoveMemberAsync(int offset)
+    {
+        if (SelectedInn is not { } inn)
+        {
+            return;
+        }
+
+        int current = _partyList.SelectedIndex;
+        int target = current + offset;
+        if (current < 0 || target < 0 || target >= inn.View.Members.Length)
+        {
+            return;
+        }
+
+        int[] order = Enumerable.Range(0, inn.View.Members.Length).ToArray();
+        (order[current], order[target]) = (order[target], order[current]);
+        InnView view = await EngineClient.ReorderAsync(inn.Path, order, inn.View.Revision);
+        ReplaceInn(inn, view, target);
+        ShowNotice("隊列を保存しました", string.Empty, InfoBarSeverity.Success);
+    }
+
+    private void ReplaceInn(InnEntry inn, InnView view, int selectedSlot)
+    {
+        SetInns(_inns.Select(entry => entry.Path == inn.Path ? new InnEntry(inn.Path, view) : entry), inn.Path);
+        _partyList.SelectedIndex = selectedSlot;
+    }
+
+    private void SetInns(IEnumerable<InnEntry> entries, string? selectedPath)
+    {
+        _inns = entries.OrderBy(entry => entry.View.Name, StringComparer.CurrentCulture)
+            .ThenBy(entry => entry.Path, StringComparer.Ordinal)
+            .ToList();
+
+        _innList.ItemsSource = _inns;
+        _innList.SelectedItem = _inns.Find(entry => entry.Path == selectedPath) ?? _inns.FirstOrDefault();
+        _innEmpty.Visibility = _inns.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        _innList.Visibility = _inns.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
+        ShowParty();
+    }
+
+    private void ShowParty()
+    {
+        InnView? view = SelectedInn?.View;
+        _partyHeading.Text = view?.Name ?? "隊列";
+        if (view is null)
+        {
+            _partyHint.Text = "宿を選択すると隊列を表示します。";
+        }
+        else if (view.HasCheckpoint)
+        {
+            _partyHint.Text = "中断中の冒険があります。冒険の再開または終了後に隊列を変更できます。";
+        }
+        else
+        {
+            _partyHint.Text = $"隊列 · {view.Members.Length} / {MaxPartySize}人";
+        }
+
+        _partyList.ItemsSource = view?.Members.Select((name, index) => $"{index + 1}  {name}").ToArray();
+        UpdateControls();
+    }
+
+    private void UpdateControls()
+    {
+        InnView? view = SelectedInn?.View;
+        int count = view?.Members.Length ?? 0;
+        int slot = _partyList.SelectedIndex;
+        bool canEdit = !_busy && view is { HasCheckpoint: false };
+        _progress.Opacity = _busy ? 1 : 0;
+        _progress.IsIndeterminate = _busy;
+        _innList.IsEnabled = !_busy;
+        _partyList.IsEnabled = !_busy;
+        _refresh.IsEnabled = !_busy;
+        _innName.IsEnabled = !_busy;
+        _create.IsEnabled = !_busy && !string.IsNullOrWhiteSpace(_innName.Text);
+        _memberName.IsEnabled = canEdit && count < MaxPartySize;
+        _register.IsEnabled = _memberName.IsEnabled && !string.IsNullOrWhiteSpace(_memberName.Text);
+        _up.IsEnabled = canEdit && slot > 0;
+        _down.IsEnabled = canEdit && slot >= 0 && slot < count - 1;
+    }
+
+    private async Task RunAsync(Func<Task> action)
+    {
+        if (_busy)
+        {
+            return;
+        }
+
+        _busy = true;
+        _notice.IsOpen = false;
+        UpdateControls();
+        try
+        {
+            await action();
+        }
+        catch (Exception error)
+        {
+            ShowNotice("操作を完了できませんでした", error.Message, InfoBarSeverity.Error);
+        }
+        finally
+        {
+            _busy = false;
+            UpdateControls();
+        }
+    }
+
+    private void ShowNotice(string title, string message, InfoBarSeverity severity)
+    {
+        _notice.Title = title;
+        _notice.Message = message;
+        _notice.Severity = severity;
+        _notice.IsOpen = true;
+    }
+
+    private static TextBlock Heading(string text, double size) => new()
+    {
+        Text = text,
+        FontSize = size,
+        FontWeight = FontWeights.SemiBold,
+        TextWrapping = TextWrapping.Wrap,
+    };
+
+    private static StackPanel Stack(params UIElement[] children)
+    {
+        var stack = new StackPanel { Spacing = 10 };
+        foreach (UIElement child in children)
+        {
+            stack.Children.Add(child);
+        }
+        return stack;
+    }
+
+    private static Border Panel(UIElement child)
+    {
+        var panel = new Border
+        {
+            CornerRadius = new CornerRadius(12),
+            Padding = new Thickness(20),
+            VerticalAlignment = VerticalAlignment.Top,
+            Child = child,
+        };
+        if (Application.Current.Resources.TryGetValue("CardBackgroundFillColorDefaultBrush", out object value) && value is Brush brush)
+        {
+            panel.Background = brush;
+        }
+        return panel;
+    }
+
+    private sealed record InnEntry(string Path, InnView View)
+    {
+        public override string ToString() => View.Name;
+    }
+}

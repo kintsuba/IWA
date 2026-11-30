@@ -1,17 +1,22 @@
 # IWA
 
-IWAはCardWirth REIWAのWindowsクライアントです。C#、WinUI 3、Win2Dを使用する予定です。現在は設計段階です。
+CardWirth REIWA の Windows クライアントです。プレイヤーは IWA と CardWirthRE が入った REIWA セット版のフォルダーから `IWA.exe` を起動します。現在は開発中です。
 
-## 遊びたい方へ
+## 宿でできること
 
-Windows向けにはIWAと互換エンジンCardWirthREを同梱したREIWAセット版を配布する予定です。IWAを起動すると、組み合わせを確認した同梱エンジンが起動します。
+宿を作成して開き、冒険者の名前を登録して、最大6人の隊列を並べ替えられます。変更は操作ごとに CardWirthRE が保存します。次に起動したときは一覧から同じ宿を開けます。宿の保存先は `%LOCALAPPDATA%\CardWirth REIWA\Inns` です。
 
-## 開発する方へ
+宿の画面には WinUI 3 を使用します。シナリオ画面では Win2D で作品の論理座標とカードの重なりを再現する予定です。
 
-IWAは表示・再生・入力を担当します。宿や冒険者の登録、隊列の確定、保存はエンジンとの通信を通じて行います。接続先のエンジンは設定で変更できる設計とします。
+## Windows x64 でビルドする
 
-宿や編成はWinUI 3の部品を使い、画面幅に合わせて一覧と詳細を配置します。選択と入力内容はリサイズ後も維持します。シナリオの背景やカードはWin2Dで描き、作品の論理座標、重なり順、当たり判定を保ちます。UIの演出は次の操作を待たせず、Windowsのアニメーション設定に従います。
+.NET 9 SDK、Windows SDK、Rust 1.89 以降の MSVC ツールチェーンと C++ ビルドツールを用意し、IWA リポジトリで実行します。`-EngineRoot` には CardWirthRE のチェックアウト先を指定してください。
 
-最初の対象は宿の作成・選択、冒険者登録、1〜6人の編成、再起動後の復元です。
+```powershell
+.\Build-REIWA.ps1 -EngineRoot ..\CardWirthRE
+.\out\REIWA\IWA.exe
+```
 
-[CardWirthREの開発リポジトリ](https://github.com/kintsuba/cardwirth-reiwa) · [宿と編成の完了条件](https://github.com/kintsuba/cardwirth-reiwa/issues/2)
+開発時は `CARDWIRTHRE_ENGINE` 環境変数にビルド済みの `cardwirth-engine.exe` の絶対パスを指定して接続先を切り替えられます。通信には UTF-8 の JSON Lines を使用します。
+
+[CardWirthRE](https://github.com/kintsuba/CardWirthRE) · [宿と編成の完了条件](https://github.com/kintsuba/CardWirthRE/issues/2)
