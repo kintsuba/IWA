@@ -23,7 +23,7 @@ internal sealed class MainWindow : Window
     private readonly TextBox _innName = new() { Header = "宿の名前" };
     private readonly TextBox _memberName = new() { Header = "冒険者の名前" };
     private readonly Button _create = new() { Content = "宿を作成" };
-    private readonly Button _refresh = new() { Content = "再読み込み" };
+    private readonly Button _refresh = IconButton(Symbol.Refresh, "再読み込み");
     private readonly Button _register = new() { Content = "隊列に登録" };
     private readonly Button _up = new() { Content = "上に移動" };
     private readonly Button _down = new() { Content = "下に移動" };
@@ -95,7 +95,7 @@ internal sealed class MainWindow : Window
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         var picker = new Grid();
         picker.Children.Add(TitleScreen.Picture("MapOfWirth", Microsoft.UI.Composition.CompositionStretch.UniformToFill));
-        var pickBack = new Button { Content = "戻る" };
+        var pickBack = IconButton(Symbol.Back, "戻る");
         var enter = new Button { Content = "この宿に入る" };
         var sign = TitleScreen.Picture("COMMAND0", Microsoft.UI.Composition.CompositionStretch.Uniform);
         sign.Width = 86;
@@ -104,10 +104,31 @@ internal sealed class MainWindow : Window
         previewName.FontFamily = new FontFamily("Yu Mincho");
         var members = new TextBlock { TextWrapping = TextWrapping.Wrap };
         var details = Stack(sign, previewName, members, enter);
-        var createRow = Stack(_create, _creationResult);
-        createRow.Orientation = Orientation.Horizontal;
+        var header = new Grid { ColumnSpacing = 10 };
+        header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        header.ColumnDefinitions.Add(new ColumnDefinition());
+        header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        var pickerHeading = Heading("宿の選択", 30);
+        header.Children.Add(pickBack);
+        header.Children.Add(pickerHeading);
+        header.Children.Add(_refresh);
+        Grid.SetColumn(pickerHeading, 1);
+        Grid.SetColumn(_refresh, 2);
+
+        var createRow = new Grid { ColumnSpacing = 8 };
+        createRow.ColumnDefinitions.Add(new ColumnDefinition());
+        createRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        createRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        createRow.Children.Add(_innName);
+        createRow.Children.Add(_create);
+        createRow.Children.Add(_creationResult);
+        Grid.SetColumn(_create, 1);
+        Grid.SetColumn(_creationResult, 2);
+        _create.VerticalAlignment = VerticalAlignment.Bottom;
+        _creationResult.VerticalAlignment = VerticalAlignment.Bottom;
+        _creationResult.Margin = new Thickness(0, 0, 0, 7);
         AutomationProperties.SetLiveSetting(_creationResult, Microsoft.UI.Xaml.Automation.Peers.AutomationLiveSetting.Polite);
-        var choices = Stack(Heading("宿の選択", 30), _innEmpty, _innList, _innName, createRow, _refresh);
+        var choices = Stack(_innEmpty, _innList, createRow);
         var spread = new Grid { RowSpacing = 16, ColumnSpacing = 24 };
         spread.ColumnDefinitions.Add(new ColumnDefinition());
         spread.ColumnDefinitions.Add(new ColumnDefinition());
@@ -117,7 +138,7 @@ internal sealed class MainWindow : Window
         spread.Children.Add(details);
         var paper = new Border { Background = new SolidColorBrush(Windows.UI.Color.FromArgb(248, 247, 237, 211)),
             RequestedTheme = ElementTheme.Light, CornerRadius = new CornerRadius(6), Padding = new Thickness(24),
-            Child = Stack(pickBack, spread), MaxWidth = 750, Margin = new Thickness(16),
+            Child = Stack(header, spread), MaxWidth = 750, Margin = new Thickness(16),
             VerticalAlignment = VerticalAlignment.Center };
         var pickerScroll = new ScrollViewer { Content = paper, HorizontalScrollMode = ScrollMode.Disabled,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
@@ -127,7 +148,7 @@ internal sealed class MainWindow : Window
         pickerScroll.SizeChanged += (_, args) =>
         {
             paper.Width = Math.Clamp(args.NewSize.Width - 48, 0, 750);
-            bool wide = args.NewSize.Width >= 580;
+            bool wide = args.NewSize.Width >= 690;
             spread.ColumnDefinitions[1].Width = wide ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
             Grid.SetColumn(details, wide ? 1 : 0);
             Grid.SetRow(details, wide ? 0 : 1);
@@ -389,6 +410,15 @@ internal sealed class MainWindow : Window
         FontWeight = FontWeights.SemiBold,
         TextWrapping = TextWrapping.Wrap,
     };
+
+    private static Button IconButton(Symbol symbol, string label)
+    {
+        var button = new Button { Content = new SymbolIcon(symbol), Width = 36, Height = 36,
+            Padding = new Thickness(0), VerticalAlignment = VerticalAlignment.Center };
+        AutomationProperties.SetName(button, label);
+        ToolTipService.SetToolTip(button, label);
+        return button;
+    }
 
     private static StackPanel Stack(params UIElement[] children)
     {
