@@ -94,14 +94,59 @@ internal sealed class MainWindow : Window
         var picker = new Grid();
         picker.Children.Add(TitleScreen.Picture("MapOfWirth", Microsoft.UI.Composition.CompositionStretch.UniformToFill));
         var pickBack = IconButton(Symbol.Back, "戻る");
-        var enter = new Button { Content = "この宿に入る" };
+        var enter = new Button { Content = "この宿に入る", HorizontalAlignment = HorizontalAlignment.Stretch,
+            Style = (Style)Application.Current.Resources["AccentButtonStyle"], MinHeight = 40 };
         var sign = TitleScreen.Picture("COMMAND0", Microsoft.UI.Composition.CompositionStretch.Uniform);
         sign.Width = 86;
         sign.Height = 104;
         var previewName = Heading("", 26);
         previewName.FontFamily = new FontFamily("Yu Mincho");
         var members = new TextBlock { TextWrapping = TextWrapping.Wrap };
-        var details = Stack(sign, previewName, members, enter);
+        var manage = IconButton(Symbol.More, "選択した宿の管理");
+        var duplicate = new MenuFlyoutItem { Text = "宿を複製" };
+        var delete = new MenuFlyoutItem { Text = "宿を削除…" };
+        var menu = new MenuFlyout();
+        menu.Items.Add(duplicate);
+        menu.Items.Add(new MenuFlyoutSeparator());
+        menu.Items.Add(delete);
+        manage.Flyout = menu;
+        var nameRow = new Grid { ColumnSpacing = 8 };
+        nameRow.ColumnDefinitions.Add(new ColumnDefinition());
+        nameRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        nameRow.Children.Add(previewName);
+        nameRow.Children.Add(manage);
+        Grid.SetColumn(manage, 1);
+        var details = Stack(nameRow, sign, members, enter);
+        duplicate.Click += async (_, _) =>
+        {
+            if (SelectedInn is not { } source) return;
+            await RunAsync(async () =>
+            {
+                string name = source.View.Name + " のコピー";
+                for (int i = 2; _inns.Any(entry => entry.View.Name == name); i++)
+                    name = $"{source.View.Name} のコピー ({i})";
+                string path = Path.Combine(EngineClient.InnDirectory, $"{Guid.NewGuid():N}.json");
+                var copy = await EngineClient.DuplicateAsync(source.Path, path, name, source.View.Revision);
+                SetInns(_inns.Append(new InnEntry(path, copy)), path);
+            });
+        };
+        delete.Click += async (_, _) =>
+        {
+            if (_busy || SelectedInn is not { } target) return;
+            var dialog = new ContentDialog
+            {
+                XamlRoot = picker.XamlRoot, Title = $"「{target.View.Name}」を削除しますか？",
+                Content = "隊列と冒険の記録も削除されます。この操作は取り消せません。",
+                PrimaryButtonText = "削除する", CloseButtonText = "キャンセル",
+                DefaultButton = ContentDialogButton.Close
+            };
+            if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
+            await RunAsync(async () =>
+            {
+                await EngineClient.DeleteAsync(target.Path, target.View.Revision);
+                SetInns(_inns.Where(entry => entry.Path != target.Path), null);
+            });
+        };
         var header = new Grid { ColumnSpacing = 10 };
         header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         header.ColumnDefinitions.Add(new ColumnDefinition());
@@ -188,6 +233,8 @@ internal sealed class MainWindow : Window
             await RunAsync(LoadInnsAsync);
             Preview();
             pickerScroll.IsEnabled = true;
+            if (SelectedInn is not null) enter.Focus(FocusState.Programmatic);
+            else _innName.Focus(FocusState.Programmatic);
         }
         pickBack.Click += (_, _) => { if (!_busy) OpenTitle(); };
         var escape = new Microsoft.UI.Xaml.Input.KeyboardAccelerator { Key = Windows.System.VirtualKey.Escape };

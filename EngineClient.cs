@@ -18,6 +18,12 @@ internal static class EngineClient
     public static Task<InnView> GetAsync(string path) =>
         SendAsync(path, new() { ["command"] = "inn_get" });
 
+    public static Task<InnView> DuplicateAsync(string source, string destination, string name, string revision) =>
+        SendAsync(source, new() { ["command"] = "inn_duplicate", ["destination"] = destination, ["name"] = name, ["revision"] = revision });
+
+    public static Task<InnView> DeleteAsync(string path, string revision) =>
+        SendAsync(path, new() { ["command"] = "inn_delete", ["revision"] = revision });
+
     public static Task<InnView> AddMemberAsync(string path, string name, string revision) =>
         SendAsync(path, new() { ["command"] = "inn_add_member", ["name"] = name, ["revision"] = revision });
 
