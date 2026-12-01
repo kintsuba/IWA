@@ -68,7 +68,8 @@ internal sealed class MainWindow : Window
 
         var title = Heading("冒険者の宿", 36);
         title.FontFamily = new FontFamily("Yu Mincho");
-        var page = Stack(title, _workspace);
+        var returnToInn = new Button { Content = "宿画面へ" };
+        var page = Stack(returnToInn, title, _workspace);
         page.Margin = new Thickness(24);
         page.MaxWidth = 1120;
 
@@ -80,7 +81,7 @@ internal sealed class MainWindow : Window
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
         };
         scroll.SizeChanged += (_, args) => SetLayout(args.NewSize.Width);
-        scroll.Loaded += LoadOnStartup;
+        
         var status = Stack(_progress, _notice);
         status.Margin = new Thickness(24, 0, 24, 12);
         status.MaxWidth = 1120;
@@ -91,19 +92,34 @@ internal sealed class MainWindow : Window
         root.Children.Add(status);
         Grid.SetRow(status, 1);
         Title = "CardWirth REIWA";
-        Content = new TitleScreen(() => { Title = "IWA · 冒険者の宿"; Content = root; }, Close);
+        void OpenBook(int slot)
+        {
+            Content = root;
+            if (slot >= 0) _partyList.SelectedIndex = slot;
+        }
+        void OpenInn()
+        {
+            Title = "CardWirth REIWA · " + (SelectedInn?.View.Name ?? "冒険者の宿");
+            Content = new InnScreen(SelectedInn?.View, OpenBook, OpenTitle);
+        }
+        void OpenTitle()
+        {
+            Title = "CardWirth REIWA";
+            Content = new TitleScreen(async () =>
+            {
+                Content = root;
+                await RunAsync(LoadInnsAsync);
+                if (!_notice.IsOpen) OpenInn();
+            }, Close);
+        }
+        returnToInn.Click += (_, _) => { if (!_busy) OpenInn(); };
 
+        OpenTitle();
         SetLayout(0);
         ShowParty();
     }
 
     private InnEntry? SelectedInn => _innList.SelectedItem as InnEntry;
-
-    private async void LoadOnStartup(object sender, RoutedEventArgs args)
-    {
-        ((ScrollViewer)sender).Loaded -= LoadOnStartup;
-        await RunAsync(LoadInnsAsync);
-    }
 
     private void SetLayout(double width)
     {

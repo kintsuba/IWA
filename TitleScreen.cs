@@ -30,7 +30,7 @@ internal sealed class TitleScreen : Grid
 
     private static SolidColorBrush Brush(byte r, byte g, byte b) => new(Color.FromArgb(255, r, g, b));
 
-    private static FrameworkElement Picture(string name, CompositionStretch stretch)
+    internal static FrameworkElement Picture(string name, CompositionStretch stretch)
     {
         var host = new Grid { IsHitTestVisible = false };
         string file = System.IO.Path.Combine(AppContext.BaseDirectory, "ClassicTitle", name + ".png");
@@ -72,9 +72,9 @@ internal sealed class TitleScreen : Grid
         return stack;
     }
 
-    private static Grid Card(string label, string image, Action action)
+    internal static Grid Card(string label, string image, Action? action, double scale = 1.25)
     {
-        const double scale = 1.25;
+
         var face = new Grid { Width = 80 * scale, Height = 110 * scale, Background = Brush(215, 211, 201) };
         face.Children.Add(Picture("NORMAL", CompositionStretch.Fill));
         var art = Picture(image, CompositionStretch.Fill);
@@ -84,7 +84,7 @@ internal sealed class TitleScreen : Grid
         art.VerticalAlignment = VerticalAlignment.Top;
         face.Children.Add(art);
         face.Children.Add(new TextBlock { Text = label, FontFamily = new FontFamily("Yu Gothic UI"),
-            FontSize = 16, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, Foreground = Brush(27, 26, 24),
+            FontSize = 12 * scale, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, Foreground = Brush(27, 26, 24),
             Margin = new Thickness(6, 1, 0, 0), VerticalAlignment = VerticalAlignment.Top });
         var button = new CardButton { Content = face, Padding = new Thickness(0), BorderThickness = new Thickness(0),
             UseSystemFocusVisuals = true, Translation = new Vector3(0, 0, 12),
@@ -92,7 +92,8 @@ internal sealed class TitleScreen : Grid
         AutomationProperties.SetName(button, label);
         button.PointerEntered += (_, _) => button.Translation = new Vector3(0, -2, 20);
         button.PointerExited += (_, _) => button.Translation = new Vector3(0, 0, 12);
-        button.Click += (_, _) => action();
+        button.IsEnabled = action is not null;
+        if (action is not null) button.Click += (_, _) => action();
         return WithCardShadow(button);
     }
 }

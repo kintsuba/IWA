@@ -3,11 +3,11 @@ $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing
 $target = Join-Path $AppDirectory 'ClassicTitle'
 New-Item -ItemType Directory -Force -Path $target | Out-Null
-foreach ($relative in 'Table/MapOfWirth.png','Resource/Image/CardBg/NORMAL.png','Resource/Image/Card/COMMAND0.png','Resource/Image/Card/COMMAND1.png','Resource/Image/Other/TITLE.png') {
+foreach ($relative in 'Table/MapOfWirth.png','Resource/Image/CardBg/NORMAL.png','Resource/Image/Card/COMMAND0.png','Resource/Image/Card/COMMAND1.png','Resource/Image/Other/TITLE.png','Table/AdventurersInn.png','Resource/Image/Card/FATHER.png','Resource/Image/Card/COMMAND2.png','Resource/Image/Card/COMMAND3.png','Resource/Image/Card/COMMAND4.png','Resource/Image/Card/COMMAND5.png','Resource/Image/Card/COMMAND6.png','Resource/Image/Card/COMMAND7.png','Resource/Image/Card/COMMAND9.png','Resource/Image/Card/COMMAND10.png','Resource/Image/Card/COMMAND11.png') {
     $file = (Resolve-Path (Join-Path $SkinRoot $relative)).Path
     $name = Split-Path $file -Leaf
     $output = Join-Path (Resolve-Path $target).Path $name
-    if ($name -in 'COMMAND0.png','COMMAND1.png','TITLE.png') {
+    if ($relative.StartsWith('Resource/Image/Card/') -or $name -eq 'TITLE.png') {
         $source = [Drawing.Bitmap]::new($file)
         try {
             $bitmap = [Drawing.Bitmap]::new($source)
