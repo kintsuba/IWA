@@ -30,7 +30,7 @@ internal sealed class MainWindow : Window
     private readonly ProgressBar _progress = new() { Height = 3, IsIndeterminate = true };
     private readonly TextBlock _creationResult = new() { VerticalAlignment = VerticalAlignment.Center };
     private readonly InfoBar _notice = new() { IsClosable = true };
-    private readonly TextBlock _innEmpty = new() { Text = "宿の名前を入力して作成できます。", TextWrapping = TextWrapping.Wrap };
+    private readonly TextBlock _innEmpty = new() { Text = "宿はまだありません。", TextWrapping = TextWrapping.Wrap };
     private readonly TextBlock _partyHint = new() { TextWrapping = TextWrapping.Wrap };
     private readonly TextBlock _partyHeading = Heading("隊列", 24);
     private readonly Border _partyPanel;
@@ -50,7 +50,6 @@ internal sealed class MainWindow : Window
         _innName.TextChanged += (_, _) => { _creationResult.Text = ""; UpdateControls(); };
         _memberName.TextChanged += (_, _) => UpdateControls();
 
-        _create.Click += async (_, _) => await RunAsync(CreateInnAsync);
         _register.Click += async (_, _) => await RunAsync(RegisterMemberAsync);
         _up.Click += async (_, _) => await RunAsync(() => MoveMemberAsync(-1));
         _down.Click += async (_, _) => await RunAsync(() => MoveMemberAsync(1));
@@ -158,17 +157,19 @@ internal sealed class MainWindow : Window
         var createRow = new Grid { ColumnSpacing = 8 };
         createRow.ColumnDefinitions.Add(new ColumnDefinition());
         createRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        createRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         createRow.Children.Add(_innName);
         createRow.Children.Add(_create);
-        createRow.Children.Add(_creationResult);
+
         Grid.SetColumn(_create, 1);
-        Grid.SetColumn(_creationResult, 2);
+
         _create.VerticalAlignment = VerticalAlignment.Bottom;
-        _creationResult.VerticalAlignment = VerticalAlignment.Bottom;
-        _creationResult.Margin = new Thickness(0, 0, 0, 7);
+        _creationResult.VerticalAlignment = VerticalAlignment.Center;
+
         AutomationProperties.SetLiveSetting(_creationResult, Microsoft.UI.Xaml.Automation.Peers.AutomationLiveSetting.Polite);
-        var choices = Stack(_innEmpty, _innList, createRow);
+        var newInn = new Button { Content = "新規作成" };
+        var newActions = Stack(newInn, _creationResult);
+        newActions.Orientation = Orientation.Horizontal;
+        var choices = Stack(_innEmpty, _innList, newActions);
         var spread = new Grid { RowSpacing = 16, ColumnSpacing = 24 };
         spread.ColumnDefinitions.Add(new ColumnDefinition());
         spread.ColumnDefinitions.Add(new ColumnDefinition());
@@ -176,9 +177,14 @@ internal sealed class MainWindow : Window
         spread.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         spread.Children.Add(choices);
         spread.Children.Add(details);
+        var selection = Stack(header, spread);
+        var createBack = IconButton(Symbol.Back, "宿の選択に戻る");
+        var createHeading = Stack(createBack, Heading("宿の作成", 30));
+        createHeading.Orientation = Orientation.Horizontal;
+        var creation = Stack(createHeading, createRow);
         var paper = new Border { Background = new SolidColorBrush(Windows.UI.Color.FromArgb(248, 247, 237, 211)),
             RequestedTheme = ElementTheme.Light, CornerRadius = new CornerRadius(6), Padding = new Thickness(24),
-            Child = Stack(header, spread), MaxWidth = 750, Margin = new Thickness(16),
+            Child = selection, MaxWidth = 750, Margin = new Thickness(16),
             VerticalAlignment = VerticalAlignment.Center };
         var pickerScroll = new ScrollViewer { Content = paper, HorizontalScrollMode = ScrollMode.Disabled,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
@@ -234,11 +240,36 @@ internal sealed class MainWindow : Window
             Preview();
             pickerScroll.IsEnabled = true;
             if (SelectedInn is not null) enter.Focus(FocusState.Programmatic);
-            else _innName.Focus(FocusState.Programmatic);
+            else newInn.Focus(FocusState.Programmatic);
         }
+        void ShowSelection()
+        {
+            Title = "CardWirth REIWA · 宿の選択";
+            paper.Child = selection;
+            if (SelectedInn is null) newInn.Focus(FocusState.Programmatic);
+            else enter.Focus(FocusState.Programmatic);
+        }
+        newInn.Click += (_, _) =>
+        {
+            if (_busy) return;
+            _innName.Text = "";
+            _creationResult.Text = "";
+            Title = "CardWirth REIWA · 宿の作成";
+            paper.Child = creation;
+            _innName.Focus(FocusState.Programmatic);
+        };
+        createBack.Click += (_, _) => { if (!_busy) ShowSelection(); };
+        _create.Click += async (_, _) =>
+        {
+            await RunAsync(async () =>
+            {
+                await CreateInnAsync();
+                ShowSelection();
+            });
+        };
         pickBack.Click += (_, _) => { if (!_busy) OpenTitle(); };
         var escape = new Microsoft.UI.Xaml.Input.KeyboardAccelerator { Key = Windows.System.VirtualKey.Escape };
-        escape.Invoked += (_, args) => { args.Handled = true; if (!_busy) OpenTitle(); };
+        escape.Invoked += (_, args) => { args.Handled = true; if (_busy) return; if (paper.Child == creation) ShowSelection(); else OpenTitle(); };
         picker.KeyboardAccelerators.Add(escape);
         enter.Click += (_, _) =>
         {
