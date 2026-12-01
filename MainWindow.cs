@@ -29,6 +29,7 @@ internal sealed class MainWindow : Window
     private readonly Button _down = new() { Content = "下に移動" };
     private readonly StackPanel _moveControls;
     private readonly ProgressBar _progress = new() { Height = 3, IsIndeterminate = true };
+    private readonly TextBlock _creationResult = new() { VerticalAlignment = VerticalAlignment.Center };
     private readonly InfoBar _notice = new() { IsClosable = true };
     private readonly TextBlock _innEmpty = new() { Text = "宿の名前を入力して作成できます。", TextWrapping = TextWrapping.Wrap };
     private readonly TextBlock _partyHint = new() { TextWrapping = TextWrapping.Wrap };
@@ -47,7 +48,7 @@ internal sealed class MainWindow : Window
         AutomationProperties.SetName(_progress, "宿を読み書きしています");
         _innList.SelectionChanged += (_, _) => ShowParty();
         _partyList.SelectionChanged += (_, _) => UpdateControls();
-        _innName.TextChanged += (_, _) => UpdateControls();
+        _innName.TextChanged += (_, _) => { _creationResult.Text = ""; UpdateControls(); };
         _memberName.TextChanged += (_, _) => UpdateControls();
 
         _refresh.Click += async (_, _) => await RunAsync(LoadInnsAsync);
@@ -85,6 +86,10 @@ internal sealed class MainWindow : Window
         var status = Stack(_progress, _notice);
         status.Margin = new Thickness(24, 0, 24, 12);
         status.MaxWidth = 1120;
+        void UpdateStatusVisibility() => status.Visibility = _busy || _notice.IsOpen ? Visibility.Visible : Visibility.Collapsed;
+        _notice.RegisterPropertyChangedCallback(InfoBar.IsOpenProperty, (_, _) => UpdateStatusVisibility());
+        _progress.RegisterPropertyChangedCallback(UIElement.OpacityProperty, (_, _) => UpdateStatusVisibility());
+        UpdateStatusVisibility();
         var root = new Grid();
         root.RowDefinitions.Add(new RowDefinition());
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
@@ -99,7 +104,10 @@ internal sealed class MainWindow : Window
         previewName.FontFamily = new FontFamily("Yu Mincho");
         var members = new TextBlock { TextWrapping = TextWrapping.Wrap };
         var details = Stack(sign, previewName, members, enter);
-        var choices = Stack(Heading("宿の選択", 30), _innEmpty, _innList, _innName, _create, _refresh);
+        var createRow = Stack(_create, _creationResult);
+        createRow.Orientation = Orientation.Horizontal;
+        AutomationProperties.SetLiveSetting(_creationResult, Microsoft.UI.Xaml.Automation.Peers.AutomationLiveSetting.Polite);
+        var choices = Stack(Heading("宿の選択", 30), _innEmpty, _innList, _innName, createRow, _refresh);
         var spread = new Grid { RowSpacing = 16, ColumnSpacing = 24 };
         spread.ColumnDefinitions.Add(new ColumnDefinition());
         spread.ColumnDefinitions.Add(new ColumnDefinition());
@@ -111,10 +119,14 @@ internal sealed class MainWindow : Window
             RequestedTheme = ElementTheme.Light, CornerRadius = new CornerRadius(6), Padding = new Thickness(24),
             Child = Stack(pickBack, spread), MaxWidth = 750, Margin = new Thickness(16),
             VerticalAlignment = VerticalAlignment.Center };
-        var pickerScroll = new ScrollViewer { Content = paper, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+        var pickerScroll = new ScrollViewer { Content = paper, HorizontalScrollMode = ScrollMode.Disabled,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
         picker.Children.Add(pickerScroll);
         pickerScroll.SizeChanged += (_, args) =>
         {
+            paper.Width = Math.Clamp(args.NewSize.Width - 48, 0, 750);
             bool wide = args.NewSize.Width >= 580;
             spread.ColumnDefinitions[1].Width = wide ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
             Grid.SetColumn(details, wide ? 1 : 0);
@@ -239,7 +251,7 @@ internal sealed class MainWindow : Window
         SetInns(_inns.Append(new InnEntry(path, view)), path);
         _innName.Text = string.Empty;
         _memberName.Text = string.Empty;
-        ShowNotice("宿を作成しました", view.Name, InfoBarSeverity.Success);
+        _creationResult.Text = "作成完了";
     }
 
     private async Task RegisterMemberAsync()
@@ -343,6 +355,7 @@ internal sealed class MainWindow : Window
             return;
         }
 
+        _creationResult.Text = "";
         _busy = true;
         _notice.IsOpen = false;
         UpdateControls();
