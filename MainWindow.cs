@@ -23,7 +23,6 @@ internal sealed class MainWindow : Window
     private readonly TextBox _innName = new() { Header = "宿の名前" };
     private readonly TextBox _memberName = new() { Header = "冒険者の名前" };
     private readonly Button _create = new() { Content = "宿を作成" };
-    private readonly Button _refresh = IconButton(Symbol.Refresh, "再読み込み");
     private readonly Button _register = new() { Content = "隊列に登録" };
     private readonly Button _up = new() { Content = "上に移動" };
     private readonly Button _down = new() { Content = "下に移動" };
@@ -51,7 +50,6 @@ internal sealed class MainWindow : Window
         _innName.TextChanged += (_, _) => { _creationResult.Text = ""; UpdateControls(); };
         _memberName.TextChanged += (_, _) => UpdateControls();
 
-        _refresh.Click += async (_, _) => await RunAsync(LoadInnsAsync);
         _create.Click += async (_, _) => await RunAsync(CreateInnAsync);
         _register.Click += async (_, _) => await RunAsync(RegisterMemberAsync);
         _up.Click += async (_, _) => await RunAsync(() => MoveMemberAsync(-1));
@@ -107,13 +105,10 @@ internal sealed class MainWindow : Window
         var header = new Grid { ColumnSpacing = 10 };
         header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         header.ColumnDefinitions.Add(new ColumnDefinition());
-        header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         var pickerHeading = Heading("宿の選択", 30);
         header.Children.Add(pickBack);
         header.Children.Add(pickerHeading);
-        header.Children.Add(_refresh);
         Grid.SetColumn(pickerHeading, 1);
-        Grid.SetColumn(_refresh, 2);
 
         var createRow = new Grid { ColumnSpacing = 8 };
         createRow.ColumnDefinitions.Add(new ColumnDefinition());
@@ -360,7 +355,6 @@ internal sealed class MainWindow : Window
         _progress.IsIndeterminate = _busy;
         _innList.IsEnabled = !_busy;
         _partyList.IsEnabled = !_busy;
-        _refresh.IsEnabled = !_busy;
         _innName.IsEnabled = !_busy;
         _create.IsEnabled = !_busy && !string.IsNullOrWhiteSpace(_innName.Text);
         _memberName.IsEnabled = canEdit && count < MaxPartySize;
