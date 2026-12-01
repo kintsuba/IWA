@@ -12,11 +12,11 @@ namespace IWA;
 
 internal sealed class BookScreen : Grid
 {
-    private readonly ListView _roster = new() { MaxHeight = 390 };
+    private readonly ListView _roster = new();
     private readonly StackPanel _detail = new() { Spacing = 12 };
     private readonly TextBlock _message = Note("");
-    private readonly Button _back = LedgerButton("宿に戻る");
-    private readonly Button _new = LedgerButton("新規", primary: true);
+    private readonly Button _back = LedgerButton("戻る");
+    private readonly Button _new = LedgerButton("新規登録");
     private bool _busy;
 
     public BookScreen(InnView inn, long? selectedId, Action back, Action<long?> create, Func<AdventurerView, Task> enlist, string? confirmation)
@@ -26,71 +26,82 @@ internal sealed class BookScreen : Grid
         Children.Add(new Grid { Background = new SolidColorBrush(Color.FromArgb(138, 36, 27, 19)) });
         RequestedTheme = ElementTheme.Light;
 
-        var title = Heading("宿帳", 34);
-        var heading = Columns(_back, title, _new);
+        var cover = new Grid
+        {
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+            Background = Ink(234, 221, 183)
+        };
+        AutomationProperties.SetAutomationId(cover, "LedgerCover");
+        cover.Children.Add(TitleScreen.Picture("Book", CompositionStretch.Uniform));
+        Children.Add(cover);
+
+        var paper = new Grid { RowSpacing = 8 };
+        paper.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        paper.RowDefinitions.Add(new RowDefinition());
+        paper.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        paper.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        cover.Children.Add(paper);
+        paper.Children.Add(Heading("宿帳", 23));
+
+        var spread = new Grid { ColumnSpacing = 12 };
+        spread.ColumnDefinitions.Add(new ColumnDefinition());
+        spread.ColumnDefinitions.Add(new ColumnDefinition());
+        spread.RowDefinitions.Add(new RowDefinition());
+        spread.RowDefinitions.Add(new RowDefinition { Height = new GridLength(0) });
+        Grid.SetRow(spread, 1);
+        paper.Children.Add(spread);
+
+        var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+        Grid.SetRow(actions, 3);
+        paper.Children.Add(actions);
         _back.Click += (_, _) => back();
         _new.Click += (_, _) => create(Selected?.Id);
         _new.IsEnabled = inn.SupportsRoster && !inn.HasCheckpoint;
 
-        var paper = new StackPanel { Spacing = 14 };
-        paper.Children.Add(heading);
-        paper.Children.Add(Rule());
-        if (confirmation is not null)
-        {
-            var status = Note(confirmation);
-            AutomationProperties.SetLiveSetting(status, AutomationLiveSetting.Polite);
-            paper.Children.Add(status);
-        }
+        string? status = !inn.SupportsRoster ? "宿帳を使うには、CardWirthRE を冒険者登録に対応した版に更新してください。" :
+            inn.HasCheckpoint ? "中断中の冒険があります。帰宿後に登録や編入ができます。" :
+            inn.Adventurers.Length > 0 && inn.Members.Length >= 6 ? "隊列は6人でいっぱいです。" : null;
+        _message.Text = string.Join("　", new[] { confirmation, status }.Where(x => !string.IsNullOrEmpty(x)));
+        AutomationProperties.SetLiveSetting(_message, AutomationLiveSetting.Polite);
+        _message.Visibility = _message.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+        Grid.SetRow(_message, 2);
+        paper.Children.Add(_message);
 
-        if (inn.SupportsRoster && inn.HasCheckpoint)
-            paper.Children.Add(Note("中断中の冒険があります。冒険の再開または終了後に登録や編入ができます。"));
-
-        if (!inn.SupportsRoster)
+        bool hasEntries = inn.SupportsRoster && inn.Adventurers.Length > 0;
+        if (!hasEntries)
         {
-            paper.Children.Add(Note("宿帳を使うには、CardWirthRE を冒険者登録に対応した版に更新してください。"));
-        }
-        else if (inn.Adventurers.Length == 0)
-        {
-            _new.Visibility = Visibility.Collapsed;
-            var empty = new StackPanel
-            {
-                Spacing = 14,
-                Margin = new Thickness(0, 46, 0, 46),
-                HorizontalAlignment = HorizontalAlignment.Center,
-            };
-            var text = Heading("まだ待機中の冒険者がいません", 20);
-            text.TextAlignment = TextAlignment.Center;
-            empty.Children.Add(text);
-            var start = LedgerButton("冒険者を登録", primary: true);
-            start.IsEnabled = !inn.HasCheckpoint;
-            start.HorizontalAlignment = HorizontalAlignment.Center;
-            start.Click += (_, _) => create(null);
-            empty.Children.Add(start);
-            paper.Children.Add(empty);
-            start.Loaded += (_, _) => start.Focus(FocusState.Programmatic);
+            _new.VerticalAlignment = VerticalAlignment.Top;
+            _new.HorizontalAlignment = HorizontalAlignment.Left;
+            Grid.SetColumnSpan(_new, 2);
+            if (inn.SupportsRoster) spread.Children.Add(_new);
+            var firstAction = _new.IsEnabled ? _new : _back;
+            Loaded += (_, _) => firstAction.Focus(FocusState.Programmatic);
         }
         else
         {
             AutomationProperties.SetName(_roster, "待機中の冒険者");
-            var rosterPanel = new StackPanel { Spacing = 8 };
-            rosterPanel.Children.Add(Heading("待機中の冒険者", 19));
-            rosterPanel.Children.Add(_roster);
-            var spread = new Grid { RowSpacing = 18, ColumnSpacing = 24 };
-            spread.ColumnDefinitions.Add(new ColumnDefinition());
-            spread.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(0) });
-            spread.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            spread.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            spread.Children.Add(rosterPanel);
-            Grid.SetRow(_detail, 1);
-            spread.Children.Add(_detail);
-            spread.SizeChanged += (_, args) =>
+            spread.Children.Add(_roster);
+            var details = new ScrollViewer { Content = _detail, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                HorizontalScrollMode = ScrollMode.Disabled, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
+            spread.Children.Add(details);
+            void ArrangeDetails(double width)
             {
-                bool wide = args.NewSize.Width >= 550;
-                spread.ColumnDefinitions[1].Width = wide ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
-                Grid.SetColumn(_detail, wide ? 1 : 0);
-                Grid.SetRow(_detail, wide ? 0 : 1);
+                bool stacked = width < 420;
+                spread.ColumnDefinitions[1].Width = stacked ? new GridLength(0) : new GridLength(1.3, GridUnitType.Star);
+                spread.RowDefinitions[1].Height = stacked ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
+                Grid.SetColumn(details, stacked ? 0 : 1);
+                Grid.SetRow(details, stacked ? 1 : 0);
+            }
+            spread.SizeChanged += (_, e) => ArrangeDetails(e.NewSize.Width);
+            var join = LedgerButton("編入");
+            join.IsEnabled = !inn.HasCheckpoint && inn.Members.Length < 6;
+            join.Click += async (_, _) =>
+            {
+                if (Selected is { } adventurer) await EnlistAsync(join, adventurer, enlist);
             };
-            paper.Children.Add(spread);
+            actions.Children.Add(join);
+            actions.Children.Add(_new);
 
             ListViewItem? selected = null;
             foreach (AdventurerView adventurer in inn.Adventurers)
@@ -109,55 +120,21 @@ internal sealed class BookScreen : Grid
                 if (adventurer.Id == selectedId) selected = item;
             }
 
-            _roster.SelectionChanged += (_, _) => ShowDetail(inn, enlist);
+            _roster.SelectionChanged += (_, _) => ShowDetail();
             _roster.SelectedItem = selected ?? _roster.Items[0];
             _roster.Loaded += (_, _) => _roster.Focus(FocusState.Programmatic);
         }
 
-        AutomationProperties.SetLiveSetting(_message, AutomationLiveSetting.Polite);
-        _message.Foreground = Ink(130, 44, 29);
-        _message.Visibility = Visibility.Collapsed;
-        var leaf = new Border
+        actions.Children.Add(_back);
+        void SizeBook(double width, double height)
         {
-            Background = Ink(245, 235, 207),
-            BorderBrush = Ink(169, 135, 83),
-            BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(3),
-            Padding = new Thickness(20),
-            Child = paper,
-        };
-        UIElement pages = leaf;
-        if (File.Exists(Path.Combine(AppContext.BaseDirectory, "ClassicTitle", "Book.png")))
-        {
-            var boundPages = new Grid();
-            boundPages.Children.Add(TitleScreen.Picture("Book", CompositionStretch.Fill));
-            leaf.Background = new SolidColorBrush(Color.FromArgb(218, 245, 235, 207));
-            leaf.BorderThickness = new Thickness(0);
-            leaf.Margin = new Thickness(24, 12, 12, 12);
-            boundPages.Children.Add(leaf);
-            boundPages.SizeChanged += (_, args) =>
-                leaf.Margin = new Thickness(Math.Clamp(args.NewSize.Width * 0.08, 16, 60), 12, 12, 12);
-            pages = boundPages;
+            const double aspect = 460.0 / 280.0;
+            double w = Math.Max(0, Math.Min(820, Math.Min(width - 16, (height - 16) * aspect)));
+            cover.Width = w;
+            cover.Height = w / aspect;
+            paper.Margin = new Thickness(w * 0.115, w * 0.047, w * 0.065, w * 0.045);
         }
-        var cover = new Border
-        {
-            Background = Ink(84, 57, 37),
-            BorderBrush = Ink(58, 40, 28),
-            BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(7),
-            Padding = new Thickness(14, 8, 8, 8),
-            Margin = new Thickness(14),
-            MaxWidth = 820,
-            Child = pages,
-        };
-        Children.Add(new ScrollViewer
-        {
-            Content = cover,
-            HorizontalScrollMode = ScrollMode.Disabled,
-            HorizontalContentAlignment = HorizontalAlignment.Stretch,
-            VerticalContentAlignment = VerticalAlignment.Center,
-            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-        });
+        SizeChanged += (_, e) => SizeBook(e.NewSize.Width, e.NewSize.Height);
         var escape = new Microsoft.UI.Xaml.Input.KeyboardAccelerator { Key = Windows.System.VirtualKey.Escape };
         escape.Invoked += (_, args) =>
         {
@@ -169,7 +146,7 @@ internal sealed class BookScreen : Grid
 
     private AdventurerView? Selected => (_roster.SelectedItem as ListViewItem)?.Tag as AdventurerView;
 
-    private void ShowDetail(InnView inn, Func<AdventurerView, Task> enlist)
+    private void ShowDetail()
     {
         _detail.Children.Clear();
         if (Selected is not { } adventurer) return;
@@ -182,18 +159,9 @@ internal sealed class BookScreen : Grid
         identity.Children.Add(Heading(adventurer.Name, 27));
         identity.Children.Add(Note($"レベル {adventurer.Level}　{profile.Sex}　{profile.Age}"));
         _detail.Children.Add(Columns(portrait, identity));
-        _detail.Children.Add(Rule());
+
         _detail.Children.Add(Note(profile.Aptitude));
         if (profile.Traits.Length > 0) _detail.Children.Add(Note(string.Join("、", profile.Traits)));
-
-        bool full = inn.Members.Length >= 6;
-        var button = LedgerButton("編入", primary: true);
-        button.IsEnabled = !_busy && !inn.HasCheckpoint && !full;
-        button.Click += async (_, _) => await EnlistAsync(button, adventurer, enlist);
-        _detail.Children.Add(button);
-        if (full && !inn.HasCheckpoint) _detail.Children.Add(Note("隊列は6人でいっぱいです。"));
-        _message.Visibility = Visibility.Collapsed;
-        _detail.Children.Add(_message);
     }
 
     private async Task EnlistAsync(Button button, AdventurerView adventurer, Func<AdventurerView, Task> enlist)
@@ -219,7 +187,7 @@ internal sealed class BookScreen : Grid
         }
     }
 
-    private static Grid Columns(FrameworkElement first, FrameworkElement body, FrameworkElement? last = null)
+    private static Grid Columns(FrameworkElement first, FrameworkElement body)
     {
         var grid = new Grid { ColumnSpacing = 10 };
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -227,12 +195,6 @@ internal sealed class BookScreen : Grid
         grid.Children.Add(first);
         grid.Children.Add(body);
         Grid.SetColumn(body, 1);
-        if (last is not null)
-        {
-            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            Grid.SetColumn(last, 2);
-            grid.Children.Add(last);
-        }
         return grid;
     }
 
@@ -241,21 +203,19 @@ internal sealed class BookScreen : Grid
         public HandButton() => ProtectedCursor = InputSystemCursor.Create(InputSystemCursorShape.Hand);
     }
 
-    private static Button LedgerButton(string label, bool primary = false) => new HandButton
+    private static Button LedgerButton(string label) => new HandButton
     {
         Content = label,
         MinHeight = 36,
         VerticalAlignment = VerticalAlignment.Center,
-        Background = primary ? Ink(75, 83, 53) : Ink(238, 224, 191),
-        Foreground = primary ? Ink(255, 249, 232) : Ink(52, 40, 28),
-        BorderBrush = primary ? Ink(63, 71, 43) : Ink(172, 148, 106),
-        BorderThickness = new Thickness(1),
+        Background = Ink(238, 224, 191),
+        Foreground = Ink(52, 40, 28),
+        BorderBrush = Ink(151, 128, 91),
+        BorderThickness = new Thickness(1, 1, 1, 2),
         CornerRadius = new CornerRadius(3),
         Padding = new Thickness(12, 5, 12, 5),
         UseSystemFocusVisuals = true,
     };
-
-    private static Border Rule() => new() { Height = 1, Background = Ink(206, 184, 137) };
 
     private static TextBlock Heading(string text, double size)
     {
