@@ -17,7 +17,7 @@ internal sealed class MainWindow : Window
 
     private readonly Grid _workspace = new() { RowSpacing = 16, ColumnSpacing = 20 };
     private readonly ColumnDefinition _innColumn = new();
-    private readonly ColumnDefinition _partyColumn = new();
+
     private readonly ListView _innList = new() { MaxHeight = 240 };
     private readonly ListView _partyList = new();
     private readonly TextBox _innName = new() { Header = "宿の名前" };
@@ -56,14 +56,14 @@ internal sealed class MainWindow : Window
         _up.Click += async (_, _) => await RunAsync(() => MoveMemberAsync(-1));
         _down.Click += async (_, _) => await RunAsync(() => MoveMemberAsync(1));
 
-        var innPanel = Panel(Stack(Heading("宿帳", 24), _innEmpty, _innList, _innName, _create, _refresh));
+
         _moveControls = Stack(_up, _down);
         _partyPanel = Panel(Stack(_partyHeading, _partyHint, _partyList, _moveControls, _memberName, _register));
         _workspace.ColumnDefinitions.Add(_innColumn);
-        _workspace.ColumnDefinitions.Add(_partyColumn);
+
         _workspace.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         _workspace.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        _workspace.Children.Add(innPanel);
+
         _workspace.Children.Add(_partyPanel);
 
         var title = Heading("冒険者の宿", 36);
@@ -88,30 +88,91 @@ internal sealed class MainWindow : Window
         var root = new Grid();
         root.RowDefinitions.Add(new RowDefinition());
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        var picker = new Grid();
+        picker.Children.Add(TitleScreen.Picture("MapOfWirth", Microsoft.UI.Composition.CompositionStretch.UniformToFill));
+        var pickBack = new Button { Content = "戻る" };
+        var enter = new Button { Content = "この宿に入る" };
+        var sign = TitleScreen.Picture("COMMAND0", Microsoft.UI.Composition.CompositionStretch.Uniform);
+        sign.Width = 86;
+        sign.Height = 104;
+        var previewName = Heading("", 26);
+        previewName.FontFamily = new FontFamily("Yu Mincho");
+        var members = new TextBlock { TextWrapping = TextWrapping.Wrap };
+        var details = Stack(sign, previewName, members, enter);
+        var choices = Stack(Heading("宿の選択", 30), _innEmpty, _innList, _innName, _create, _refresh);
+        var spread = new Grid { RowSpacing = 16, ColumnSpacing = 24 };
+        spread.ColumnDefinitions.Add(new ColumnDefinition());
+        spread.ColumnDefinitions.Add(new ColumnDefinition());
+        spread.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        spread.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        spread.Children.Add(choices);
+        spread.Children.Add(details);
+        var paper = new Border { Background = new SolidColorBrush(Windows.UI.Color.FromArgb(248, 247, 237, 211)),
+            RequestedTheme = ElementTheme.Light, CornerRadius = new CornerRadius(6), Padding = new Thickness(24),
+            Child = Stack(pickBack, spread), MaxWidth = 750, Margin = new Thickness(16),
+            VerticalAlignment = VerticalAlignment.Center };
+        var pickerScroll = new ScrollViewer { Content = paper, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+        picker.Children.Add(pickerScroll);
+        pickerScroll.SizeChanged += (_, args) =>
+        {
+            bool wide = args.NewSize.Width >= 580;
+            spread.ColumnDefinitions[1].Width = wide ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
+            Grid.SetColumn(details, wide ? 1 : 0);
+            Grid.SetRow(details, wide ? 0 : 1);
+        };
+        void Preview()
+        {
+            var inn = SelectedInn?.View;
+            details.Visibility = inn is null ? Visibility.Collapsed : Visibility.Visible;
+            previewName.Text = inn?.Name ?? "";
+            members.Text = inn is null ? "" : inn.Members.Length == 0 ? "隊列は空です" : "隊列　" + string.Join("、", inn.Members);
+        }
+        _innList.SelectionChanged += (_, _) => Preview();
         root.Children.Add(scroll);
+        root.Children.Add(picker);
         root.Children.Add(status);
         Grid.SetRow(status, 1);
         Title = "CardWirth REIWA";
         void OpenBook(int slot)
         {
+            picker.Visibility = Visibility.Collapsed;
+            scroll.Visibility = Visibility.Visible;
             Content = root;
             if (slot >= 0) _partyList.SelectedIndex = slot;
         }
         void OpenInn()
         {
             Title = "CardWirth REIWA · " + (SelectedInn?.View.Name ?? "冒険者の宿");
-            Content = new InnScreen(SelectedInn?.View, OpenBook, OpenTitle);
+            Content = new InnScreen(SelectedInn?.View, OpenBook, OpenPicker);
         }
         void OpenTitle()
         {
             Title = "CardWirth REIWA";
-            Content = new TitleScreen(async () =>
-            {
-                Content = root;
-                await RunAsync(LoadInnsAsync);
-                if (!_notice.IsOpen) OpenInn();
-            }, Close);
+            Content = new TitleScreen(OpenPicker, Close);
         }
+        async void OpenPicker()
+        {
+            Title = "CardWirth REIWA · 宿の選択";
+            scroll.Visibility = Visibility.Collapsed;
+            picker.Visibility = Visibility.Visible;
+            pickerScroll.IsEnabled = false;
+            Content = root;
+            await RunAsync(LoadInnsAsync);
+            Preview();
+            pickerScroll.IsEnabled = true;
+        }
+        pickBack.Click += (_, _) => { if (!_busy) OpenTitle(); };
+        var escape = new Microsoft.UI.Xaml.Input.KeyboardAccelerator { Key = Windows.System.VirtualKey.Escape };
+        escape.Invoked += (_, args) => { args.Handled = true; if (!_busy) OpenTitle(); };
+        picker.KeyboardAccelerators.Add(escape);
+        enter.Click += (_, _) =>
+        {
+            if (_busy || SelectedInn is not { } inn) return;
+            try { File.WriteAllText(LastInnFile, Path.GetFileName(inn.Path)); }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+            OpenInn();
+        };
         returnToInn.Click += (_, _) => { if (!_busy) OpenInn(); };
 
         OpenTitle();
@@ -119,22 +180,24 @@ internal sealed class MainWindow : Window
         ShowParty();
     }
 
+    private static string LastInnFile => Path.Combine(EngineClient.InnDirectory, "last-inn.txt");
+
     private InnEntry? SelectedInn => _innList.SelectedItem as InnEntry;
 
     private void SetLayout(double width)
     {
-        bool wide = width >= 760;
-        _innColumn.Width = wide ? new GridLength(2, GridUnitType.Star) : new GridLength(1, GridUnitType.Star);
-        _partyColumn.Width = wide ? new GridLength(3, GridUnitType.Star) : new GridLength(0);
-        _workspace.ColumnSpacing = wide ? 20 : 0;
         _moveControls.Orientation = width >= 420 ? Orientation.Horizontal : Orientation.Vertical;
-        Grid.SetColumn(_partyPanel, wide ? 1 : 0);
-        Grid.SetRow(_partyPanel, wide ? 0 : 1);
     }
 
     private async Task LoadInnsAsync()
     {
         string? previousPath = SelectedInn?.Path;
+        if (previousPath is null && File.Exists(LastInnFile))
+        {
+            try { previousPath = Path.Combine(EngineClient.InnDirectory, Path.GetFileName(File.ReadAllText(LastInnFile))); }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
         int previousSlot = _partyList.SelectedIndex;
         string directory = EngineClient.InnDirectory;
         Directory.CreateDirectory(directory);
