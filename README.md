@@ -19,6 +19,36 @@ CardWirth REIWA の Windows クライアントです。プレイヤーは IWA �
 
 開発時は `CARDWIRTHRE_ENGINE` 環境変数にビルド済みの `cardwirth-engine.exe` の絶対パスを指定して接続先を切り替えられます。通信には UTF-8 の JSON Lines を使用します。
 
+## コマンドから画面を確認する
+
+`Inspect-IWA.ps1` はビルド済みの IWA を起動し、標準入力で UTF-8 の JSON Lines を受け取り、標準出力に JSON で返します。起動時に `ready` とプロセス ID が返り、各コマンドには `ok` と結果またはエラーが返ります。PNG は `screenshot` を送ったときだけ保存します。
+
+```powershell
+$OutputEncoding = [System.Text.UTF8Encoding]::new($false)
+@'
+{"command":"activate","name":"スタート","type":"Button"}
+{"command":"wait","name":"新規作成","type":"Button"}
+{"command":"state"}
+{"command":"screenshot","path":"out/inn-picker.png"}
+{"command":"quit"}
+'@ | powershell.exe -NoProfile -File .\Inspect-IWA.ps1 -InnDirectory out/inspect-inns
+```
+
+| コマンド | 操作 |
+| --- | --- |
+| `state` | ウィンドウのタイトルと、画面上の操作要素の `name`、`id`、`type`、`enabled` を取得する |
+| `activate` | ボタンを押す、一覧項目を選ぶ、チェックを切り替える |
+| `set` | 入力欄に文字列の `value` を設定する |
+| `wait` | 指定した操作要素が見えて有効になるまで最大15秒待つ |
+| `screenshot` | IWAのウィンドウを `path` にPNGで保存し、絶対パスとピクセル寸法を返す |
+| `quit` | セッションを終了する。標準入力を閉じても終了する |
+
+`activate`、`set`、`wait` では `name` または `id` を完全一致で指定します。同じ名前の要素がある場合は、`type` に `Button`、`Edit`、`ListItem` などを指定して絞り込めます。画面を移動した後は、移動先のボタンなどを `wait` で確認してから撮影します。
+
+Windowsのデスクトップセッションで実行し、撮影時は IWA を表示した状態にしてください。PNGの出力先フォルダーは先に作成してください。既定では `out/REIWA/IWA.exe` を起動します。`-Executable` で別のビルドを指定できます。宿を作成・変更する検証には `-InnDirectory` でテスト用の保存先を指定してください。省略時は通常の保存先を使用します。
+
+起動済みの IWA を撮影する場合は、`-ProcessId` に `Get-Process IWA` で確認した ID を指定します。セッション終了時は、スクリプトから起動した IWA だけを閉じます。
+
 [CardWirthRE](https://github.com/kintsuba/CardWirthRE) · [宿と編成の完了条件](https://github.com/kintsuba/CardWirthRE/issues/2)
 
 タイトル画面に手元のCardWirthPy Classic素材を使う場合は、Build-REIWA.ps1 の -ClassicSkinRoot に Data/Skin/Classic のパスを渡してください。画像はビルド出力の ClassicTitle に取り込みます。素材の指定を省いた新規ビルドでも、文字付きカードで宿への移動と終了を操作できます。

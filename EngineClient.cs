@@ -10,8 +10,9 @@ internal sealed record AdventurerView(long Id, string Name, int Level, Adventure
 
 internal static class EngineClient
 {
-    public static string InnDirectory => Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CardWirth REIWA", "Inns");
+    public static string InnDirectory => Environment.GetEnvironmentVariable("IWA_INN_DIRECTORY") is { Length: > 0 } directory
+        ? directory
+        : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CardWirth REIWA", "Inns");
 
     public static Task<InnView> CreateAsync(string path, string name) =>
         SendAsync(path, new() { ["command"] = "inn_create", ["name"] = name });
