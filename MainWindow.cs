@@ -22,7 +22,7 @@ internal sealed class MainWindow : Window
     private readonly ListView _partyList = new();
     private readonly TextBox _innName = new() { Header = "宿の名前" };
     private readonly TextBox _memberName = new() { Header = "冒険者の名前" };
-    private readonly Button _create = new() { Content = "宿を作成" };
+    private readonly Button _create = new() { Content = "作成" };
     private readonly Button _register = new() { Content = "隊列に登録" };
     private readonly Button _up = new() { Content = "上に移動" };
     private readonly Button _down = new() { Content = "下に移動" };
@@ -94,7 +94,7 @@ internal sealed class MainWindow : Window
         var picker = new Grid();
         picker.Children.Add(TitleScreen.Picture("MapOfWirth", Microsoft.UI.Composition.CompositionStretch.UniformToFill));
         var pickBack = IconButton(Symbol.Back, "戻る");
-        var enter = new Button { Content = "この宿に入る", HorizontalAlignment = HorizontalAlignment.Stretch,
+        var enter = new Button { Content = "入る", HorizontalAlignment = HorizontalAlignment.Stretch,
             Style = (Style)Application.Current.Resources["AccentButtonStyle"], MinHeight = 40 };
         var sign = TitleScreen.Picture("COMMAND0", Microsoft.UI.Composition.CompositionStretch.Uniform);
         sign.Width = 86;
@@ -102,9 +102,9 @@ internal sealed class MainWindow : Window
         var previewName = Heading("", 26);
         previewName.FontFamily = new FontFamily("Yu Mincho");
         var members = new TextBlock { TextWrapping = TextWrapping.Wrap };
-        var manage = IconButton(Symbol.More, "選択した宿の管理");
-        var duplicate = new MenuFlyoutItem { Text = "宿を複製" };
-        var delete = new MenuFlyoutItem { Text = "宿を削除…" };
+        var manage = IconButton(Symbol.More, "管理");
+        var duplicate = new MenuFlyoutItem { Text = "複製" };
+        var delete = new MenuFlyoutItem { Text = "削除…" };
         var menu = new MenuFlyout();
         menu.Items.Add(duplicate);
         menu.Items.Add(new MenuFlyoutSeparator());
