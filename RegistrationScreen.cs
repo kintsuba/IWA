@@ -1,0 +1,576 @@
+using System.Security.Cryptography;
+using Microsoft.UI.Composition;
+using Microsoft.UI.Input;
+using Microsoft.UI.Text;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Automation.Peers;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
+using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Media.Imaging;
+using Windows.Storage;
+using Windows.Storage.Pickers;
+using Windows.UI;
+
+namespace IWA;
+
+internal sealed record AdventurerDraft(string Name, string Sex, string Age, string Aptitude,
+    string[] Traits, string? Portrait);
+
+internal sealed class RegistrationScreen : Grid
+{
+    private static readonly string[] Steps = ["基本情報", "素質", "特性"];
+    private static readonly string[] Sexes = ["男性", "女性"];
+    private static readonly string[] Ages = ["子供", "若者", "大人", "老人"];
+    private static readonly string[] AgeFolders = ["CHD", "YNG", "ADT", "OLD"];
+    private static readonly string[][] Names =
+    [
+        ["アルノ", "エルン", "カイ", "セオ", "ベルン", "リュカ", "レオン", "ロアン"],
+        ["アニカ", "エルナ", "コレット", "セリア", "ノア", "フィーア", "ミラ", "ローネ"]
+    ];
+    private static readonly (string Name, string Description)[] Aptitudes =
+    [
+        ("標準型", "能力に大きな偏りがなく、意志が強い。"),
+        ("万能型", "さまざまな場面に柔軟に対応できる。"),
+        ("勇将型", "攻めにも守りにも強く、前線を支えられる。"),
+        ("豪傑型", "腕力と頑丈さを生かし、力押しを得意とする。"),
+        ("知将型", "知識と冷静な判断で仲間を支える。"),
+        ("策士型", "鋭い知性を頼りに、策を練って切り抜ける。")
+    ];
+    private static readonly (string Left, string Right)[] Traits =
+    [
+        ("秀麗", "醜悪"), ("高貴の出", "下賎の出"), ("都会育ち", "田舎育ち"), ("裕福", "貧乏"),
+        ("厚き信仰", "不心得者"), ("誠実", "不実"), ("冷静沈着", "猪突猛進"), ("貪欲", "無欲"),
+        ("献身的", "利己的"), ("秩序派", "混沌派"), ("進取派", "保守派"), ("神経質", "鈍感"),
+        ("好奇心旺盛", "無頓着"), ("過激", "穏健"), ("楽観的", "悲観的"), ("勤勉", "遊び人"),
+        ("陽気", "内気"), ("派手", "地味"), ("高慢", "謙虚"), ("上品", "粗野"),
+        ("武骨", "繊細"), ("硬派", "軟派"), ("お人好し", "ひねくれ者"), ("名誉こそ命", "愛に生きる")
+    ];
+
+    private static readonly SolidColorBrush Ink = Brush(0x332819);
+    private static readonly SolidColorBrush Muted = Brush(0x67563C);
+    private static readonly SolidColorBrush Paper = new(Color.FromArgb(222, 245, 235, 211));
+    private static readonly SolidColorBrush Ivory = Brush(0xFCF5E4);
+    private static readonly SolidColorBrush Edge = Brush(0xA8936B);
+    private static readonly SolidColorBrush Olive = Brush(0x45502E);
+    private static readonly SolidColorBrush SelectedPaper = Brush(0xE2E3C4);
+    private static string PortraitDirectory => Path.GetFullPath(Path.Combine(EngineClient.InnDirectory, "..", "Portraits"));
+    private static string ClassicPortraitDirectory => Path.Combine(AppContext.BaseDirectory, "ClassicTitle", "Face");
+
+    private readonly Func<AdventurerDraft, Task> _register;
+    private readonly TextBox _nameBox = new() { MaxLength = 80, MinHeight = 38, Foreground = Ink, Background = Ivory, BorderBrush = Edge };
+    private readonly TextBlock _stepHeading = Text("", 24, display: true);
+    private readonly TextBlock _error = Text("", 13, Brush(0x852E26));
+    private readonly StackPanel _steps = new() { Orientation = Orientation.Horizontal, Spacing = 8 };
+    private readonly ScrollViewer _scroll = new() { HorizontalScrollMode = ScrollMode.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+    private readonly ContentControl _summary = new() { HorizontalContentAlignment = HorizontalAlignment.Stretch };
+    private readonly Grid _portraitHost = new() { Width = 100, Height = 118 };
+    private readonly Button _previousPortrait;
+    private readonly Button _nextPortrait;
+    private readonly Button _clearPortrait;
+    private readonly Button _back;
+    private readonly Button _next;
+    private readonly Button _cancel;
+    private readonly string?[] _traits = new string?[Traits.Length];
+    private readonly FrameworkElement?[] _pages = new FrameworkElement?[Steps.Length];
+    private List<string> _portraits = [];
+    private int _step;
+    private int _sex;
+    private int _age = 1;
+    private int _aptitude;
+    private string? _portrait;
+    private bool _saving;
+
+    internal RegistrationScreen(Action cancel, Func<AdventurerDraft, Task> register)
+    {
+        _register = register;
+        RequestedTheme = ElementTheme.Light;
+        Background = Brush(0x372C21);
+
+        _previousPortrait = Button("‹", () => ChangePortrait(-1), accessibleName: "前の顔画像");
+        _nextPortrait = Button("›", () => ChangePortrait(1), accessibleName: "次の顔画像");
+        _clearPortrait = Button("解除", () => SetPortrait(null), accessibleName: "顔画像を解除");
+        _cancel = Button("中止", cancel);
+        _back = Button("戻る", () => ShowStep(_step - 1));
+        _next = Button("次へ", null, primary: true);
+        _next.MinWidth = 88;
+        _next.Click += async (_, _) =>
+        {
+            if (_step < Steps.Length - 1) ShowStep(_step + 1);
+            else await RegisterAsync();
+        };
+        AutomationProperties.SetName(_nameBox, "名前");
+        _nameBox.TextChanged += (_, _) => UpdateActions();
+        AutomationProperties.SetLiveSetting(_error, AutomationLiveSetting.Polite);
+
+        var header = Stack(10, Text("冒険者の登録", 33, display: true), _steps, _stepHeading);
+        header.Margin = new Thickness(24, 20, 24, 0);
+        var actions = new Grid { ColumnSpacing = 8 };
+        actions.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        actions.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        actions.ColumnDefinitions.Add(new ColumnDefinition());
+        actions.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        Add(actions, _back, 0, 0);
+        Add(actions, _cancel, 0, 1);
+        Add(actions, _next, 0, 3);
+        var footer = Stack(8, _summary, _error, actions);
+        footer.Margin = new Thickness(24, 0, 24, 15);
+        var page = new Grid { RowSpacing = 14 };
+        page.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        page.RowDefinitions.Add(new RowDefinition());
+        page.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        Add(page, header, 0, 0);
+        Add(page, _scroll, 1, 0);
+        Add(page, new Border { Child = footer, BorderThickness = new Thickness(0, 1, 0, 0),
+            BorderBrush = Edge, Padding = new Thickness(0, 10, 0, 0) }, 2, 0);
+        var sheet = new Grid { Background = Brush(0xF5EBD3), CornerRadius = new CornerRadius(4) };
+        sheet.Children.Add(TitleScreen.Picture("Book", CompositionStretch.UniformToFill));
+        sheet.Children.Add(new Border { Child = page, Background = Paper, BorderBrush = Edge,
+            BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(4) });
+        Children.Add(new Border
+        {
+            Child = sheet, Background = Brush(0x533F2A), BorderBrush = Brush(0x82684A),
+            BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(8), Padding = new Thickness(8),
+            Margin = new Thickness(16), MaxWidth = 820, MaxHeight = 820
+        });
+        ReloadPortraits();
+        SetPortrait(_portraits.FirstOrDefault());
+        ShowStep(0);
+    }
+
+    private void ShowStep(int step)
+    {
+        _step = step;
+        _stepHeading.Text = Steps[step];
+        _steps.Children.Clear();
+        for (int i = 0; i < Steps.Length; i++)
+        {
+            if (i > 0) _steps.Children.Add(Text("›", 13, Muted));
+            var label = Text(Steps[i], 13, i == step ? Olive : Muted);
+            if (i == step) label.FontWeight = FontWeights.Bold;
+            _steps.Children.Add(label);
+        }
+        var content = _pages[step] ??= step switch { 0 => BasicInformation(), 1 => AptitudePage(), _ => TraitPage() };
+        content.Margin = new Thickness(24, 0, 24, 4);
+        _scroll.Content = content;
+        _scroll.ChangeView(null, 0, null, true);
+        _summary.Content = step == Steps.Length - 1 ? Preview() : null;
+        _summary.Visibility = _summary.Content is null ? Visibility.Collapsed : Visibility.Visible;
+        _error.Text = "";
+        UpdateActions();
+    }
+
+    private FrameworkElement BasicInformation()
+    {
+        var nameRow = Columns(GridLength.Auto, 8);
+        Add(nameRow, _nameBox, 0, 0);
+        Add(nameRow, Button("自動", () =>
+        {
+            var alternatives = Names[_sex].Where(name => name != _nameBox.Text).ToArray();
+            _nameBox.Text = alternatives[Random.Shared.Next(alternatives.Length)];
+        }, accessibleName: "名前を自動で選ぶ"), 0, 1);
+        var age = Options(Ages, _age, index => { _age = index; RefreshPortraitForProfile(); });
+        var sex = Options(Sexes, _sex, index => { _sex = index; RefreshPortraitForProfile(); });
+        var fields = Stack(9, Text("名前", 15), nameRow, Text("性別", 15), sex, Text("年代", 15), age);
+
+        var portraitRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Center };
+        portraitRow.Children.Add(_previousPortrait);
+        portraitRow.Children.Add(_portraitHost);
+        portraitRow.Children.Add(_nextPortrait);
+        var pick = Button("画像を選ぶ…", null);
+        pick.Click += async (_, _) => await PickPortraitAsync();
+        var controls = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, HorizontalAlignment = HorizontalAlignment.Center };
+        controls.Children.Add(pick);
+        controls.Children.Add(_clearPortrait);
+        var title = Text("顔画像", 15);
+        title.HorizontalAlignment = HorizontalAlignment.Center;
+        var portrait = new Border { Child = Stack(9, title, portraitRow, controls), Background = Ivory, BorderBrush = Edge,
+            BorderThickness = new Thickness(1), Padding = new Thickness(12), CornerRadius = new CornerRadius(3),
+            VerticalAlignment = VerticalAlignment.Top };
+
+        var layout = Columns(GridLength.Auto, 14);
+        layout.RowSpacing = 14;
+        layout.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        layout.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        Add(layout, fields, 0, 0);
+        Add(layout, portrait, 1, 0);
+        layout.ColumnDefinitions[1].Width = new GridLength(0);
+        layout.SizeChanged += (_, args) =>
+        {
+            bool wide = args.NewSize.Width >= 530;
+            layout.ColumnDefinitions[1].Width = wide ? GridLength.Auto : new GridLength(0);
+            Grid.SetColumn(portrait, wide ? 1 : 0);
+            Grid.SetRow(portrait, wide ? 0 : 1);
+        };
+        return layout;
+    }
+
+    private FrameworkElement AptitudePage()
+    {
+        var choices = new List<ChoiceButton>();
+        for (int index = 0; index < Aptitudes.Length; index++)
+        {
+            int value = index;
+            var aptitude = Aptitudes[index];
+            var choice = new ChoiceButton(aptitude.Name, aptitude.Description);
+            choice.SetSelected(index == _aptitude);
+            choice.Click += (_, _) =>
+            {
+                _aptitude = value;
+                SelectOnly(choices, value);
+            };
+            choices.Add(choice);
+        }
+        return Stack(10, Text("冒険者の得意分野を1つ選びます。", 14, Muted), ResponsiveGrid(choices, 470));
+    }
+
+    private FrameworkElement TraitPage()
+    {
+        var pairs = new List<FrameworkElement>();
+        for (int index = 0; index < Traits.Length; index++)
+        {
+            int group = index;
+            var pair = Traits[index];
+            var left = new ChoiceButton(pair.Left);
+            var right = new ChoiceButton(pair.Right);
+            left.SetSelected(_traits[index] == pair.Left);
+            right.SetSelected(_traits[index] == pair.Right);
+            void Choose(string name)
+            {
+                _traits[group] = _traits[group] == name ? null : name;
+                left.SetSelected(_traits[group] == pair.Left);
+                right.SetSelected(_traits[group] == pair.Right);
+            }
+            left.Click += (_, _) => Choose(pair.Left);
+            right.Click += (_, _) => Choose(pair.Right);
+            var buttons = Columns(new GridLength(1, GridUnitType.Star), 3);
+            Add(buttons, left, 0, 0);
+            Add(buttons, right, 0, 1);
+            var frame = new Border { Child = buttons, BorderBrush = Edge, BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(4), Padding = new Thickness(3) };
+            AutomationProperties.SetName(frame, $"{pair.Left}・{pair.Right}");
+            pairs.Add(frame);
+        }
+        return Stack(10, Text("各組から1つまで選べます。選んだ項目をもう一度押すと解除します。", 14, Muted),
+            ResponsiveGrid(pairs, 570));
+    }
+
+    private FrameworkElement Preview()
+    {
+        var portrait = PortraitPicture(_portrait);
+        portrait.Width = 34;
+        portrait.Height = 40;
+        var summary = Text(_nameBox.Text.Trim(), 17, display: true);
+        summary.TextTrimming = TextTrimming.CharacterEllipsis;
+        summary.TextWrapping = TextWrapping.NoWrap;
+        var row = new Grid { ColumnSpacing = 9 };
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        row.ColumnDefinitions.Add(new ColumnDefinition());
+        Add(row, portrait, 0, 0);
+        Add(row, summary, 0, 1);
+        return row;
+    }
+
+    private void UpdateActions()
+    {
+        _back.Visibility = _step == 0 ? Visibility.Collapsed : Visibility.Visible;
+        _next.Content = _step < Steps.Length - 1 ? "次へ" : "登録";
+        _next.IsEnabled = !_saving && !string.IsNullOrWhiteSpace(_nameBox.Text);
+        _back.IsEnabled = !_saving;
+        _cancel.IsEnabled = !_saving;
+        _error.Visibility = _error.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    private async Task RegisterAsync()
+    {
+        _saving = true;
+        _scroll.IsEnabled = false;
+        _error.Text = "";
+        UpdateActions();
+        try
+        {
+            string? portrait = _portrait is null ? null : await SavePortraitAsync(_portrait);
+            await _register(new AdventurerDraft(_nameBox.Text.Trim(), Sexes[_sex], Ages[_age],
+                Aptitudes[_aptitude].Name, _traits.OfType<string>().ToArray(), portrait));
+        }
+        catch (Exception exception)
+        {
+            _error.Text = $"登録できませんでした。{exception.Message}";
+        }
+        finally
+        {
+            _saving = false;
+            _scroll.IsEnabled = true;
+            UpdateActions();
+        }
+    }
+
+    private static async Task<string> SavePortraitAsync(string path)
+    {
+        string relative = Path.GetRelativePath(ClassicPortraitDirectory, path);
+        string[] parts = relative.Split(Path.DirectorySeparatorChar);
+        if (parts.Length == 2 && parts[0] != ".." && !Path.IsPathRooted(relative))
+            return $"classic/{parts[0]}/{parts[1]}";
+        var bytes = await File.ReadAllBytesAsync(path);
+        string name = Convert.ToHexString(SHA256.HashData(bytes)) + Path.GetExtension(path).ToLowerInvariant();
+        string destination = Path.Combine(PortraitDirectory, name);
+        Directory.CreateDirectory(PortraitDirectory);
+        if (!File.Exists(destination))
+        {
+            string temporary = Path.Combine(PortraitDirectory, $"{Guid.NewGuid():N}.tmp");
+            try
+            {
+                await File.WriteAllBytesAsync(temporary, bytes);
+                File.Move(temporary, destination, overwrite: true);
+            }
+            finally { File.Delete(temporary); }
+        }
+        return name;
+    }
+
+    private void ReloadPortraits()
+    {
+        var sex = _sex == 0 ? "Male" : "Female";
+        var folders = new[] { $"{sex}-{AgeFolders[_age]}", "Common" };
+        var roots = new[] { PortraitDirectory, ClassicPortraitDirectory };
+        _portraits = roots.SelectMany(root => folders.Select(folder => Path.Combine(root, folder)))
+            .Where(Directory.Exists)
+            .SelectMany(Directory.EnumerateFiles)
+            .Where(path => IsPortraitExtension(Path.GetExtension(path)))
+            .OrderBy(Path.GetFileName, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+    }
+
+    private static bool IsPortraitExtension(string extension) =>
+        extension.ToLowerInvariant() is ".png" or ".bmp" or ".jpg" or ".jpeg";
+
+    private void RefreshPortraitForProfile()
+    {
+        bool selectedFromCatalog = _portrait is null || _portraits.Contains(_portrait);
+        ReloadPortraits();
+        SetPortrait(selectedFromCatalog ? _portraits.FirstOrDefault() : _portrait);
+    }
+
+    private void ChangePortrait(int direction)
+    {
+        int index = _portrait is null ? -1 : _portraits.IndexOf(_portrait);
+        int next = index < 0 ? (direction < 0 ? _portraits.Count - 1 : 0)
+            : (index + direction + _portraits.Count) % _portraits.Count;
+        SetPortrait(_portraits[next]);
+    }
+
+    private void SetPortrait(string? path)
+    {
+        _portrait = path;
+        _portraitHost.Children.Clear();
+        _portraitHost.Children.Add(PortraitPicture(path));
+        bool canChange = _portraits.Count > 1 || (_portraits.Count == 1 && !_portraits.Contains(path ?? ""));
+        _previousPortrait.IsEnabled = canChange;
+        _nextPortrait.IsEnabled = canChange;
+        _clearPortrait.IsEnabled = path is not null;
+    }
+
+    private async Task PickPortraitAsync()
+    {
+        try
+        {
+            var picker = new FileOpenPicker { SuggestedStartLocation = PickerLocationId.PicturesLibrary };
+            WinRT.Interop.InitializeWithWindow.Initialize(picker,
+                Microsoft.UI.Win32Interop.GetWindowFromWindowId(XamlRoot.ContentIslandEnvironment.AppWindowId));
+            foreach (string extension in new[] { ".png", ".bmp", ".jpg", ".jpeg" }) picker.FileTypeFilter.Add(extension);
+            var file = await picker.PickSingleFileAsync();
+            if (file is null) return;
+            _ = await LoadPortraitAsync(file.Path);
+            SetPortrait(file.Path);
+            _error.Text = "";
+        }
+        catch (Exception)
+        {
+            _error.Text = "顔画像を読み込めませんでした。PNG、BMP、JPEGの画像を選んでください。";
+        }
+        UpdateActions();
+    }
+
+    internal static FrameworkElement PortraitPicture(string? portrait)
+    {
+        var placeholder = new SymbolIcon(Symbol.Contact) { Foreground = Muted };
+        var picture = new Grid { Background = Brush(0xE9DBB9) };
+        picture.Children.Add(placeholder);
+        if (string.IsNullOrEmpty(portrait)) return picture;
+        picture.Loaded += async (_, _) =>
+        {
+            try
+            {
+                string[] parts = portrait.Split('/');
+                string path = parts is ["classic", var folder, var file] && Path.GetFileName(folder) == folder && folder != ".."
+                    ? Path.Combine(ClassicPortraitDirectory, folder, Path.GetFileName(file))
+                    : Path.IsPathFullyQualified(portrait) ? portrait : Path.Combine(PortraitDirectory, Path.GetFileName(portrait));
+                var source = await LoadPortraitAsync(path);
+                picture.Children.Clear();
+                picture.Children.Add(new Image { Source = source, Stretch = Stretch.Uniform });
+            }
+            catch (Exception)
+            {
+                // A missing or unreadable portrait leaves the generic image visible.
+            }
+        };
+        return picture;
+    }
+
+    private static async Task<BitmapImage> LoadPortraitAsync(string path)
+    {
+        var file = await StorageFile.GetFileFromPathAsync(path);
+        using var stream = await file.OpenAsync(FileAccessMode.Read);
+        var bitmap = new BitmapImage();
+        await bitmap.SetSourceAsync(stream);
+        return bitmap;
+    }
+
+    private static FrameworkElement Options(string[] names, int selected, Action<int> changed)
+    {
+        var buttons = new List<ChoiceButton>();
+        for (int index = 0; index < names.Length; index++)
+        {
+            int value = index;
+            var button = new ChoiceButton(names[index]);
+            button.SetSelected(index == selected);
+            button.Click += (_, _) => { SelectOnly(buttons, value); changed(value); };
+            buttons.Add(button);
+        }
+        return ResponsiveGrid(buttons, 0);
+    }
+
+    private static void SelectOnly(List<ChoiceButton> choices, int selected)
+    {
+        for (int i = 0; i < choices.Count; i++) choices[i].SetSelected(i == selected);
+    }
+
+    private static Grid ResponsiveGrid(IReadOnlyList<FrameworkElement> elements, double twoColumnWidth)
+    {
+        var grid = Columns(new GridLength(0), 8);
+        grid.RowSpacing = 7;
+        void Layout(int columns)
+        {
+            int rows = (elements.Count + columns - 1) / columns;
+            grid.ColumnDefinitions[1].Width = columns == 2 ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
+            grid.RowDefinitions.Clear();
+            for (int row = 0; row < rows; row++) grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            for (int i = 0; i < elements.Count; i++)
+            {
+                Grid.SetRow(elements[i], i / columns);
+                Grid.SetColumn(elements[i], i % columns);
+            }
+        }
+        foreach (var element in elements) grid.Children.Add(element);
+        int currentColumns = twoColumnWidth == 0 ? 2 : 1;
+        Layout(currentColumns);
+        grid.SizeChanged += (_, args) =>
+        {
+            int columns = args.NewSize.Width >= twoColumnWidth ? 2 : 1;
+            if (columns == currentColumns) return;
+            currentColumns = columns;
+            Layout(columns);
+        };
+        return grid;
+    }
+
+    private static Grid Columns(GridLength second, double spacing)
+    {
+        var grid = new Grid { ColumnSpacing = spacing };
+        grid.ColumnDefinitions.Add(new ColumnDefinition());
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = second });
+        return grid;
+    }
+
+    private static void Add(Grid parent, FrameworkElement child, int row, int column)
+    {
+        Grid.SetRow(child, row);
+        Grid.SetColumn(child, column);
+        parent.Children.Add(child);
+    }
+
+    private static StackPanel Stack(double spacing, params UIElement[] elements)
+    {
+        var stack = new StackPanel { Spacing = spacing };
+        foreach (var element in elements) stack.Children.Add(element);
+        return stack;
+    }
+
+    private static TextBlock Text(string value, double size, SolidColorBrush? foreground = null, bool display = false) => new()
+    {
+        Text = value, FontSize = size, Foreground = foreground ?? Ink, TextWrapping = TextWrapping.Wrap,
+        FontFamily = new FontFamily(display ? "Yu Mincho" : "Yu Gothic UI"),
+        FontWeight = display ? FontWeights.SemiBold : FontWeights.Normal,
+        VerticalAlignment = VerticalAlignment.Center
+    };
+
+    private static SolidColorBrush Brush(uint rgb) => new(Color.FromArgb(255, (byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb));
+
+    private static Button Button(string label, Action? action, bool primary = false, string? accessibleName = null)
+    {
+        var button = new BookButton
+        {
+            Content = label, Background = primary ? Olive : Ivory, Foreground = primary ? Ivory : Ink,
+            BorderBrush = primary ? Olive : Edge, BorderThickness = new Thickness(1),
+            Padding = new Thickness(12, 5, 12, 6), MinHeight = 36, CornerRadius = new CornerRadius(3),
+            FontFamily = new FontFamily("Yu Gothic UI"), UseSystemFocusVisuals = true,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        button.Resources["ButtonBackgroundPointerOver"] = primary ? Brush(0x56623B) : Brush(0xEFE4C8);
+        button.Resources["ButtonBackgroundPressed"] = primary ? Brush(0x3A4527) : Brush(0xDFD0AD);
+        button.Resources["ButtonForegroundPointerOver"] = button.Foreground;
+        button.Resources["ButtonForegroundPressed"] = button.Foreground;
+        if (accessibleName is not null) AutomationProperties.SetName(button, accessibleName);
+        if (action is not null) button.Click += (_, _) => action();
+        return button;
+    }
+
+    private sealed class BookButton : Button
+    {
+        public BookButton() => ProtectedCursor = InputSystemCursor.Create(InputSystemCursorShape.Hand);
+    }
+
+    private sealed class ChoiceButton : ToggleButton
+    {
+        private readonly TextBlock _mark = Text("◆", 12, Olive);
+
+        public ChoiceButton(string label, string? description = null)
+        {
+            ProtectedCursor = InputSystemCursor.Create(InputSystemCursorShape.Hand);
+            HorizontalAlignment = HorizontalAlignment.Stretch;
+            HorizontalContentAlignment = HorizontalAlignment.Stretch;
+            VerticalAlignment = VerticalAlignment.Stretch;
+            MinHeight = 35;
+            Padding = new Thickness(8, 4, 8, 4);
+            CornerRadius = new CornerRadius(3);
+            BorderThickness = new Thickness(1);
+            Background = Ivory;
+            BorderBrush = Edge;
+            UseSystemFocusVisuals = true;
+            IsThreeState = false;
+            var content = Columns(GridLength.Auto, 6);
+            _mark.Width = 13;
+            var title = Text(label, 14, display: description is not null);
+            Add(content, description is null ? title : Stack(3, title, Text(description, 13, Muted)), 0, 0);
+            Add(content, _mark, 0, 1);
+            Content = content;
+            AutomationProperties.SetName(this, label);
+            if (description is not null) AutomationProperties.SetHelpText(this, description);
+            Resources["ToggleButtonBackgroundPointerOver"] = Brush(0xEFE4C8);
+            Resources["ToggleButtonBackgroundPressed"] = Brush(0xDFD0AD);
+            Resources["ToggleButtonBackgroundChecked"] = SelectedPaper;
+            Resources["ToggleButtonBackgroundCheckedPointerOver"] = Brush(0xD7DAB1);
+            Resources["ToggleButtonBackgroundCheckedPressed"] = Brush(0xCDD0A7);
+            Resources["ToggleButtonBorderBrushChecked"] = Olive;
+            Resources["ToggleButtonBorderBrushCheckedPointerOver"] = Olive;
+            Resources["ToggleButtonBorderBrushCheckedPressed"] = Olive;
+        }
+
+        public void SetSelected(bool isSelected)
+        {
+            IsChecked = isSelected;
+            _mark.Opacity = isSelected ? 1 : 0;
+        }
+    }
+}

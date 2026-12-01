@@ -72,12 +72,13 @@ internal sealed class TitleScreen : Grid
         return stack;
     }
 
-    internal static Grid Card(string label, string image, Action? action, double scale = 1.25)
+    internal static Grid Card(string label, string image, Action? action, double scale = 1.25, FrameworkElement? customArt = null)
     {
 
         var face = new Grid { Width = 80 * scale, Height = 110 * scale, Background = Brush(215, 211, 201) };
         face.Children.Add(Picture("NORMAL", CompositionStretch.Fill));
-        var art = Picture(image, CompositionStretch.Fill);
+        var art = customArt ?? Picture(image, CompositionStretch.Fill);
+        art.IsHitTestVisible = false;
         art.Width = 74 * scale;
         art.Height = 94 * scale;
         art.Margin = new Thickness(0, 13 * scale, 0, 0);

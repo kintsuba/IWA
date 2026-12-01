@@ -5,7 +5,8 @@ using System.Text.Json.Nodes;
 
 namespace IWA;
 
-internal sealed record InnView(string Name, string[] Members, bool HasCheckpoint, string Revision);
+internal sealed record InnView(string Name, string[] Members, bool HasCheckpoint, string Revision, AdventurerView[] Adventurers, bool SupportsRoster, string?[] MemberPortraits);
+internal sealed record AdventurerView(long Id, string Name, int Level, AdventurerDraft Profile);
 
 internal static class EngineClient
 {
@@ -26,6 +27,28 @@ internal static class EngineClient
 
     public static Task<InnView> AddMemberAsync(string path, string name, string revision) =>
         SendAsync(path, new() { ["command"] = "inn_add_member", ["name"] = name, ["revision"] = revision });
+
+    public static Task<InnView> RegisterAsync(string path, AdventurerDraft draft, string revision) =>
+        SendAsync(path, new() {
+            ["command"] = "inn_register_adventurer", ["revision"] = revision, ["name"] = draft.Name,
+            ["profile"] = new JsonObject {
+                ["sex"] = draft.Sex, ["age"] = draft.Age, ["aptitude"] = draft.Aptitude,
+                ["traits"] = JsonSerializer.SerializeToNode(draft.Traits), ["portrait"] = draft.Portrait
+            }
+        });
+
+    public static Task<InnView> EnlistAsync(string path, long id, string revision) =>
+        SendAsync(path, new() { ["command"] = "inn_enlist_adventurer", ["revision"] = revision, ["adventurer_id"] = id });
+
+    private static AdventurerView ReadAdventurer(JsonNode? item)
+    {
+        var profile = item!["profile"]!;
+        string name = item["name"]!.GetValue<string>();
+        return new(item["id"]!.GetValue<long>(), name, item["level"]!.GetValue<int>(),
+            new(name, profile["sex"]!.GetValue<string>(), profile["age"]!.GetValue<string>(),
+                profile["aptitude"]!.GetValue<string>(), profile["traits"]!.Deserialize<string[]>()!,
+                profile["portrait"]?.GetValue<string>()));
+    }
 
     public static Task<InnView> ReorderAsync(string path, int[] order, string revision) =>
         SendAsync(path, new() { ["command"] = "inn_reorder", ["order"] = JsonSerializer.SerializeToNode(order), ["revision"] = revision });
@@ -59,7 +82,9 @@ internal static class EngineClient
             return new(result["name"]?.GetValue<string>() ?? Path.GetFileNameWithoutExtension(path),
                 result["members"]!.AsArray().Select((member, i) =>
                     member?["name"]?.GetValue<string>() ?? $"冒険者 {i + 1}").ToArray(),
-                result["has_checkpoint"]!.GetValue<bool>(), result["revision"]!.GetValue<string>());
+                result["has_checkpoint"]!.GetValue<bool>(), result["revision"]!.GetValue<string>(),
+                result["adventurers"]?.AsArray().Select(ReadAdventurer).ToArray() ?? [], result["adventurers"] is JsonArray,
+                result["members"]!.AsArray().Select(member => member?["profile"]?["portrait"]?.GetValue<string>()).ToArray());
         }
         catch (OperationCanceledException)
         {

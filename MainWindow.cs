@@ -21,9 +21,7 @@ internal sealed class MainWindow : Window
     private readonly ListView _innList = new() { MaxHeight = 240 };
     private readonly ListView _partyList = new();
     private readonly TextBox _innName = new() { Header = "宿の名前" };
-    private readonly TextBox _memberName = new() { Header = "冒険者の名前" };
     private readonly Button _create = new() { Content = "作成" };
-    private readonly Button _register = new() { Content = "隊列に登録" };
     private readonly Button _up = new() { Content = "上に移動" };
     private readonly Button _down = new() { Content = "下に移動" };
     private readonly StackPanel _moveControls;
@@ -36,6 +34,7 @@ internal sealed class MainWindow : Window
     private readonly Border _partyPanel;
     private List<InnEntry> _inns = [];
     private bool _busy;
+    private bool _openingBook;
 
     public MainWindow()
     {
@@ -48,15 +47,12 @@ internal sealed class MainWindow : Window
         _innList.SelectionChanged += (_, _) => ShowParty();
         _partyList.SelectionChanged += (_, _) => UpdateControls();
         _innName.TextChanged += (_, _) => { _creationResult.Text = ""; UpdateControls(); };
-        _memberName.TextChanged += (_, _) => UpdateControls();
-
-        _register.Click += async (_, _) => await RunAsync(RegisterMemberAsync);
         _up.Click += async (_, _) => await RunAsync(() => MoveMemberAsync(-1));
         _down.Click += async (_, _) => await RunAsync(() => MoveMemberAsync(1));
 
 
         _moveControls = Stack(_up, _down);
-        _partyPanel = Panel(Stack(_partyHeading, _partyHint, _partyList, _moveControls, _memberName, _register));
+        _partyPanel = Panel(Stack(_partyHeading, _partyHint, _partyList, _moveControls));
         _workspace.ColumnDefinitions.Add(_innColumn);
 
         _workspace.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
@@ -64,7 +60,7 @@ internal sealed class MainWindow : Window
 
         _workspace.Children.Add(_partyPanel);
 
-        var title = Heading("冒険者の宿", 36);
+        var title = Heading("隊列", 36);
         title.FontFamily = new FontFamily("Yu Mincho");
         var returnToInn = new Button { Content = "宿画面へ" };
         var page = Stack(returnToInn, title, _workspace);
@@ -212,17 +208,63 @@ internal sealed class MainWindow : Window
         root.Children.Add(status);
         Grid.SetRow(status, 1);
         Title = "CardWirth REIWA";
-        void OpenBook(int slot)
+        void OpenParty(int slot)
         {
+            Title = "CardWirth REIWA · 隊列";
             picker.Visibility = Visibility.Collapsed;
             scroll.Visibility = Visibility.Visible;
             Content = root;
             if (slot >= 0) _partyList.SelectedIndex = slot;
         }
+        void OpenBook(long? selectedId = null, string? confirmation = null)
+        {
+            if (SelectedInn is not { } inn) return;
+            Title = "CardWirth REIWA · 宿帳";
+            Content = new BookScreen(inn.View, selectedId, OpenInn, OpenRegistration, async adventurer =>
+            {
+                InnView view = await UpdateRosterAsync(inn.Path,
+                    current => EngineClient.EnlistAsync(current.Path, adventurer.Id, current.View.Revision));
+                ReplaceInn(inn, view, view.Members.Length - 1);
+                OpenBook(confirmation: $"「{adventurer.Name}」を隊列に編入しました。");
+            }, confirmation);
+        }
+        void OpenRegistration(long? selectedId)
+        {
+            if (SelectedInn is not { } inn) return;
+            Title = "CardWirth REIWA · 冒険者の登録";
+            Content = new RegistrationScreen(() => OpenBook(selectedId), async draft =>
+            {
+                InnView view = await UpdateRosterAsync(inn.Path,
+                    current => EngineClient.RegisterAsync(current.Path, draft, current.View.Revision));
+                ReplaceInn(inn, view, -1);
+                OpenBook(view.Adventurers.LastOrDefault()?.Id);
+            });
+        }
+        async void OpenBookFromInn()
+        {
+            if (_openingBook || SelectedInn is not { } inn) return;
+            var previousScreen = Content;
+            _openingBook = true;
+            string? errorMessage = null;
+            try
+            {
+                InnView view = await EngineClient.GetAsync(inn.Path);
+                if (Content == previousScreen) ReplaceInn(inn, view, -1);
+            }
+            catch (Exception error)
+            {
+                errorMessage = $"宿帳を読み直せませんでした。{error.Message}";
+            }
+            finally
+            {
+                _openingBook = false;
+            }
+            if (Content == previousScreen) OpenBook(confirmation: errorMessage);
+        }
         void OpenInn()
         {
             Title = "CardWirth REIWA · " + (SelectedInn?.View.Name ?? "冒険者の宿");
-            Content = new InnScreen(SelectedInn?.View, OpenBook, OpenPicker);
+            Content = new InnScreen(SelectedInn?.View, OpenBookFromInn, OpenParty, OpenPicker);
         }
         void OpenTitle()
         {
@@ -344,22 +386,32 @@ internal sealed class MainWindow : Window
         InnView view = await EngineClient.CreateAsync(path, _innName.Text.Trim());
         SetInns(_inns.Append(new InnEntry(path, view)), path);
         _innName.Text = string.Empty;
-        _memberName.Text = string.Empty;
         _creationResult.Text = "作成完了";
     }
 
-    private async Task RegisterMemberAsync()
+    private async Task<InnView> UpdateRosterAsync(string path, Func<InnEntry, Task<InnView>> update)
     {
-        if (SelectedInn is not { } inn)
+        if (SelectedInn is not { } current || current.Path != path)
+            throw new InvalidOperationException("宿を開き直してください。");
+        try
         {
-            return;
+            return await update(current);
         }
-
-        string name = _memberName.Text.Trim();
-        InnView view = await EngineClient.AddMemberAsync(inn.Path, name, inn.View.Revision);
-        ReplaceInn(inn, view, view.Members.Length - 1);
-        _memberName.Text = string.Empty;
-        ShowNotice("冒険者を登録しました", name, InfoBarSeverity.Success);
+        catch (InvalidOperationException error) when (error.Message.EndsWith(
+            "inn was changed by another session", StringComparison.Ordinal))
+        {
+            InnView refreshed;
+            try
+            {
+                refreshed = await EngineClient.GetAsync(path);
+            }
+            catch (Exception readError)
+            {
+                throw new InvalidOperationException($"宿を読み直せませんでした。{readError.Message}", readError);
+            }
+            ReplaceInn(current, refreshed, -1);
+            throw new InvalidOperationException("他の操作で宿が更新されたため、最新の記録を読み直しました。", error);
+        }
     }
 
     private async Task MoveMemberAsync(int offset)
@@ -435,8 +487,6 @@ internal sealed class MainWindow : Window
         _partyList.IsEnabled = !_busy;
         _innName.IsEnabled = !_busy;
         _create.IsEnabled = !_busy && !string.IsNullOrWhiteSpace(_innName.Text);
-        _memberName.IsEnabled = canEdit && count < MaxPartySize;
-        _register.IsEnabled = _memberName.IsEnabled && !string.IsNullOrWhiteSpace(_memberName.Text);
         _up.IsEnabled = canEdit && slot > 0;
         _down.IsEnabled = canEdit && slot >= 0 && slot < count - 1;
     }

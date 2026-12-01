@@ -8,7 +8,7 @@ namespace IWA;
 
 internal sealed class InnScreen : Grid
 {
-    public InnScreen(InnView? inn, Action<int> openBook, Action leave)
+    public InnScreen(InnView? inn, Action openBook, Action<int> openParty, Action leave)
     {
         Background = new SolidColorBrush(Color.FromArgb(255, 60, 50, 43));
         Children.Add(TitleScreen.Picture("MapOfWirth", CompositionStretch.UniformToFill));
@@ -23,7 +23,7 @@ internal sealed class InnScreen : Grid
         }
         Place(TitleScreen.Picture("AdventurersInn", CompositionStretch.Fill), 116, 15, 400, 260);
         var commands = new List<(string Label, string Image, Action? Run)>();
-        commands.Add(("宿帳を開く", "COMMAND2", () => openBook(-1)));
+        commands.Add(("宿帳を開く", "COMMAND2", openBook));
         bool party = inn?.Members.Length > 0;
         if (inn is not null)
         {
@@ -38,7 +38,7 @@ internal sealed class InnScreen : Grid
             if (party)
             {
                 commands.Add(("荷物袋", "COMMAND7", null));
-                commands.Add(("パーティ情報", "FATHER", () => openBook(-1)));
+                commands.Add(("パーティ情報", "FATHER", () => openParty(-1)));
             }
             commands.Add(("セーブ", "COMMAND11", null));
         }
@@ -59,7 +59,9 @@ internal sealed class InnScreen : Grid
             for (int i = 0; i < inn.Members.Length; i++)
             {
                 int slot = i;
-                var card = TitleScreen.Card(inn.Members[i], "FATHER", () => openBook(slot), 1.16);
+                string? portrait = i < inn.MemberPortraits.Length ? inn.MemberPortraits[i] : null;
+                var art = portrait is null ? null : RegistrationScreen.PortraitPicture(portrait);
+                var card = TitleScreen.Card(inn.Members[i], "FATHER", () => openParty(slot), 1.16, art);
                 Place(card, 10 + i * 104, 286, 93, 128);
             }
         }
