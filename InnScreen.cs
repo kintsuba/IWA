@@ -35,7 +35,8 @@ internal sealed class InnScreen : Grid
             if (party)
             {
                 commands.Children.Add(TitleScreen.Card("荷物袋", "COMMAND7", null));
-                commands.Children.Add(TitleScreen.Card("パーティ情報", "FATHER", () => openParty(-1), Icon(Symbol.People)));
+                commands.Children.Add(TitleScreen.Card("パーティ情報", "FATHER", () => openParty(-1),
+                    TitleScreen.HasPicture("FATHER") ? null : Icon(Symbol.People)));
             }
             commands.Children.Add(TitleScreen.Card("セーブ", "COMMAND11", null));
         }
