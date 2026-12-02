@@ -4,6 +4,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
 using Windows.Graphics.Imaging;
@@ -16,7 +17,7 @@ internal sealed class ScenarioBoard : Grid
 {
     private readonly TextBox _search = new() { PlaceholderText = "作品名・作者で検索" };
     private readonly ComboBox _sort = Menu("並び順");
-    private readonly ListView _entries = new() { IsItemClickEnabled = true };
+    private readonly ListView _entries = new();
     private readonly TextBlock _location = Line("", 17, FontRole.ListDetail);
     private readonly TextBlock _status = Text("", 17, Muted, role: FontRole.Status);
     private readonly Button _up;
@@ -42,6 +43,15 @@ internal sealed class ScenarioBoard : Grid
         AutomationProperties.SetLiveSetting(_status, AutomationLiveSetting.Polite);
         _sort.Items.Add("作品名順");
         _sort.Items.Add("対象レベル順");
+        _sort.ItemContainerStyle = new Style(typeof(ComboBoxItem))
+        {
+            Setters =
+            {
+                new Setter(FrameworkElement.MinHeightProperty, 44d),
+                new Setter(Control.PaddingProperty, new Thickness(18, 0, 18, 0)),
+                new Setter(Control.VerticalContentAlignmentProperty, VerticalAlignment.Center)
+            }
+        };
         _sort.SelectedIndex = 0;
         _up = IconButton(Symbol.Back, "上のフォルダーへ", () =>
         {
@@ -89,7 +99,12 @@ internal sealed class ScenarioBoard : Grid
         }
         void OpenEntry(object? entry)
         {
-            if (entry is ScenarioFolder folder) OpenFolder(folder);
+            if (entry is ScenarioFolder folder)
+            {
+                OpenFolder(folder);
+                if (_entries.SelectedItem is ListViewItem first) first.Focus(FocusState.Programmatic);
+                else _search.Focus(FocusState.Programmatic);
+            }
             else if (entry is ScenarioView && _compact)
             {
                 _readingCompact = true;
@@ -97,12 +112,24 @@ internal sealed class ScenarioBoard : Grid
                 backToList.Focus(FocusState.Programmatic);
             }
         }
-        _entries.ItemClick += (_, args) =>
+        _entries.AddHandler(DoubleTappedEvent, new DoubleTappedEventHandler((_, args) =>
         {
-            if (args.ClickedItem is not ListViewItem item) return;
-            if (item.Tag is ScenarioView) _entries.SelectedItem = item;
+            for (var element = args.OriginalSource as DependencyObject;
+                element is not null && element != _entries; element = VisualTreeHelper.GetParent(element))
+            {
+                if (element is not ListViewItem item) continue;
+                args.Handled = true;
+                _entries.SelectedItem = item;
+                OpenEntry(item.Tag);
+                break;
+            }
+        }), handledEventsToo: true);
+        _entries.AddHandler(KeyDownEvent, new KeyEventHandler((_, args) =>
+        {
+            if (args.Key != Windows.System.VirtualKey.Enter || _entries.SelectedItem is not ListViewItem item) return;
+            args.Handled = true;
             OpenEntry(item.Tag);
-        };
+        }), handledEventsToo: true);
         _compactAction.Click += (_, _) => OpenEntry(_shownEntry);
         void ReturnToList()
         {
@@ -248,7 +275,10 @@ internal sealed class ScenarioBoard : Grid
         var icon = Icon(symbol);
         icon.Foreground = Seal;
         var title = Line(name, 19, FontRole.ListItem, Ink);
-        var row = Row(icon, title, Text(metadata ?? "", 15, Muted, role: FontRole.ListDetail));
+        var detail = Line(metadata ?? "", 15, FontRole.ListDetail);
+        // The visible Mincho glyphs sit above the middle of the line box.
+        title.Margin = detail.Margin = new Thickness(0, 4, 0, 0);
+        var row = Row(icon, title, detail);
         var entry = new ListViewItem { Content = row, Tag = item, HorizontalContentAlignment = HorizontalAlignment.Stretch };
         AutomationProperties.SetName(entry, name);
         _entries.Items.Add(entry);
