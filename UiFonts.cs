@@ -27,11 +27,11 @@ internal enum FontRole
 
 internal static class UiFonts
 {
-    private static readonly Lazy<Dictionary<FontRole, FontFamily>> Overrides = new(Load);
+    private static readonly Lazy<Dictionary<FontRole, FontSetting>> Overrides = new(Load);
     private static readonly FontFamily Mincho = new("Yu Mincho");
     private static readonly FontFamily Gothic = new("Yu Gothic UI");
 
-    internal static FontFamily For(FontRole role) => OverrideFor(role) ?? role switch
+    internal static FontFamily For(FontRole role) => Overrides.Value.GetValueOrDefault(role).Family ?? role switch
     {
         FontRole.Heading or FontRole.Input or FontRole.RosterName or FontRole.ProfileName or
             FontRole.ProfileAptitude => Mincho,
@@ -39,32 +39,42 @@ internal static class UiFonts
         _ => Gothic,
     };
 
-    internal static FontFamily? OverrideFor(FontRole role) => Overrides.Value.GetValueOrDefault(role);
+    internal static bool IsCustomized(FontRole role) => Overrides.Value.ContainsKey(role);
 
-    private static Dictionary<FontRole, FontFamily> Load()
+    internal static double Size(FontRole role, double defaultSize) =>
+        defaultSize * (Overrides.Value.TryGetValue(role, out var setting) ? setting.Scale : 1);
+
+    private static Dictionary<FontRole, FontSetting> Load()
     {
-        var families = new Dictionary<FontRole, FontFamily>();
+        var settings = new Dictionary<FontRole, FontSetting>();
         string? path = Environment.GetEnvironmentVariable("IWA_FONT_SETTINGS_PATH");
         if (string.IsNullOrWhiteSpace(path))
             path = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                 "CardWirth REIWA", "fonts.json");
 
-        if (!File.Exists(path)) return families;
+        if (!File.Exists(path)) return settings;
 
         try
         {
             using var reader = File.OpenText(path);
             using var document = JsonDocument.Parse(reader.ReadToEnd());
-            if (document.RootElement.ValueKind != JsonValueKind.Object) return families;
+            if (document.RootElement.ValueKind != JsonValueKind.Object) return settings;
             foreach (var role in Enum.GetValues<FontRole>())
             {
                 string key = JsonNamingPolicy.CamelCase.ConvertName(role.ToString());
-                if (document.RootElement.TryGetProperty(key, out var value) &&
-                    value.ValueKind == JsonValueKind.String && value.GetString() is { } name &&
-                    !string.IsNullOrWhiteSpace(name))
+                if (!document.RootElement.TryGetProperty(key, out var value)) continue;
+                FontFamily? family = ReadFamily(value);
+                double scale = 1;
+                if (value.ValueKind == JsonValueKind.Object)
                 {
-                    families[role] = new FontFamily(name.Trim());
+                    if (value.TryGetProperty("family", out var familyValue)) family = ReadFamily(familyValue);
+                    if (value.TryGetProperty("scale", out var scaleValue) && scaleValue.ValueKind == JsonValueKind.Number &&
+                        scaleValue.TryGetDouble(out double candidate) && candidate is >= 0.5 and <= 2)
+                    {
+                        scale = candidate;
+                    }
                 }
+                if (family is not null || scale != 1) settings[role] = new(family, scale);
             }
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException)
@@ -72,6 +82,13 @@ internal static class UiFonts
             Trace.TraceWarning("Could not read IWA font settings: {0}", error.Message);
         }
 
-        return families;
+        return settings;
     }
+
+    private static FontFamily? ReadFamily(JsonElement value) =>
+        value.ValueKind == JsonValueKind.String && value.GetString() is { } name && !string.IsNullOrWhiteSpace(name)
+            ? new FontFamily(name.Trim())
+            : null;
+
+    private readonly record struct FontSetting(FontFamily? Family, double Scale);
 }

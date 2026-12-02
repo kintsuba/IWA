@@ -85,13 +85,14 @@ internal static class LedgerTheme
         list.Resources["ListViewItemSelectionIndicatorBrush"] = Seal;
         list.Foreground = Ink;
         list.FontFamily = UiFonts.For(FontRole.ListItem);
-        list.FontSize = 17;
+        list.FontSize = UiFonts.Size(FontRole.ListItem, 17);
         list.ItemContainerStyle = new Style(typeof(ListViewItem))
         {
             Setters =
             {
                 new Setter(FrameworkElement.MinHeightProperty, 48d),
                 new Setter(Control.FontFamilyProperty, list.FontFamily),
+                new Setter(Control.FontSizeProperty, list.FontSize),
                 new Setter(Control.PaddingProperty, new Thickness(12, 6, 12, 6)),
                 new Setter(Control.BorderBrushProperty, Edge),
                 new Setter(Control.BorderThicknessProperty, new Thickness(0, 0, 0, 1))
@@ -108,7 +109,7 @@ internal static class LedgerTheme
         entry.BorderThickness = new Thickness(0, 0, 0, 1);
         entry.CornerRadius = new CornerRadius(0);
         entry.FontFamily = UiFonts.For(FontRole.Input);
-        entry.FontSize = size;
+        entry.FontSize = UiFonts.Size(FontRole.Input, size);
         entry.Padding = new Thickness(4, 4, 4, 3);
         entry.Resources["TextControlBackgroundPointerOver"] = entry.Background;
         entry.Resources["TextControlBackgroundFocused"] = entry.Background;
@@ -292,7 +293,7 @@ internal static class LedgerTheme
     internal static TextBlock Text(string value, double size, SolidColorBrush? foreground = null, bool display = false,
         FontRole role = FontRole.Body) => new()
     {
-        Text = value, FontSize = size, Foreground = foreground ?? Ink, TextWrapping = TextWrapping.Wrap,
+        Text = value, FontSize = UiFonts.Size(role, size), Foreground = foreground ?? Ink, TextWrapping = TextWrapping.Wrap,
         FontFamily = UiFonts.For(role),
         FontWeight = display ? FontWeights.Bold : FontWeights.Normal,
         CharacterSpacing = display ? 45 : 0,
@@ -326,7 +327,7 @@ internal static class LedgerTheme
             Foreground = primary ? Ivory : Ink,
             BorderBrush = primary ? Brush(0x45202A) : Brass, BorderThickness = new Thickness(1),
             Padding = new Thickness(13, 6, 13, 7), MinHeight = 42, CornerRadius = new CornerRadius(2),
-            FontSize = label == "⚄" ? 22 : 16,
+            FontSize = UiFonts.Size(FontRole.Button, label == "⚄" ? 22 : 16),
             FontFamily = UiFonts.For(FontRole.Button), FontWeight = FontWeights.SemiBold, CharacterSpacing = 30,
             UseSystemFocusVisuals = true,
             VerticalAlignment = VerticalAlignment.Center

@@ -55,13 +55,15 @@ internal sealed class BookScreen : Grid
         Grid.SetRow(bookFooter, 1);
         Children.Add(Cover(book));
 
+        double indexWeight = Math.Max(1, Math.Max(UiFonts.Size(FontRole.Heading, 1),
+            Math.Max(UiFonts.Size(FontRole.RosterName, 1), UiFonts.Size(FontRole.ListDetail, 1))));
         void ArrangeDetails(double width)
         {
             bool stacked = width < 570;
             detailPage.SetGutter(stacked);
             spread.ColumnDefinitions[0].Width = new GridLength(stacked ? 1 : 1.24, GridUnitType.Star);
             spread.ColumnDefinitions[1].Width = stacked ? new GridLength(0) : new GridLength(1, GridUnitType.Star);
-            spread.RowDefinitions[0].Height = new GridLength(stacked ? 1 : 2, GridUnitType.Star);
+            spread.RowDefinitions[0].Height = new GridLength(stacked ? indexWeight : 2, GridUnitType.Star);
             spread.RowDefinitions[1].Height = stacked ? new GridLength(2, GridUnitType.Star) : new GridLength(0);
             Grid.SetColumn(detailPage, stacked ? 0 : 1);
             Grid.SetRow(detailPage, stacked ? 1 : 0);

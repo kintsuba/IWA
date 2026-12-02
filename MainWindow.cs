@@ -19,7 +19,8 @@ internal sealed class MainWindow : Window
     private readonly ListView _partyList = new() { MaxHeight = 296 };
     private readonly TextBox _innName = new()
     {
-        Header = new TextBlock { Text = "宿の名前", FontFamily = UiFonts.For(FontRole.FieldLabel) }
+        Header = new TextBlock { Text = "宿の名前", FontFamily = UiFonts.For(FontRole.FieldLabel),
+            FontSize = UiFonts.Size(FontRole.FieldLabel, 14) }
     };
     private readonly Button _create = Button("作成", primary: true);
     private readonly Button _up = Button("上に移動");
@@ -27,7 +28,8 @@ internal sealed class MainWindow : Window
     private readonly StackPanel _moveControls;
     private readonly ProgressBar _progress = new() { Height = 3, IsIndeterminate = true };
     private readonly TextBlock _creationResult = Text("", 14, Muted, role: FontRole.Status);
-    private readonly InfoBar _notice = new() { IsClosable = true, FontFamily = UiFonts.For(FontRole.Status) };
+    private readonly InfoBar _notice = new() { IsClosable = true, FontFamily = UiFonts.For(FontRole.Status),
+        FontSize = UiFonts.Size(FontRole.Status, 14) };
     private readonly TextBlock _innEmpty = Text("宿はまだありません。", 16, Muted, role: FontRole.Status);
     private readonly TextBlock _partyHint = Text("", 16, Muted, role: FontRole.Status);
     private readonly TextBlock _partyInn = Heading("", 22);
@@ -107,8 +109,10 @@ internal sealed class MainWindow : Window
         var previewName = Heading("", 26);
         var members = Text("", 16, Muted);
         var manage = IconButton(Symbol.More, "管理");
-        var duplicate = new MenuFlyoutItem { Text = "複製", FontFamily = UiFonts.For(FontRole.MenuItem) };
-        var delete = new MenuFlyoutItem { Text = "削除…", FontFamily = UiFonts.For(FontRole.MenuItem) };
+        var duplicate = new MenuFlyoutItem { Text = "複製", FontFamily = UiFonts.For(FontRole.MenuItem),
+            FontSize = UiFonts.Size(FontRole.MenuItem, 14) };
+        var delete = new MenuFlyoutItem { Text = "削除…", FontFamily = UiFonts.For(FontRole.MenuItem),
+            FontSize = UiFonts.Size(FontRole.MenuItem, 14) };
         var menu = new MenuFlyout();
         menu.Items.Add(duplicate);
         menu.Items.Add(new MenuFlyoutSeparator());
@@ -145,12 +149,13 @@ internal sealed class MainWindow : Window
                 PrimaryButtonText = "削除する", CloseButtonText = "キャンセル",
                 DefaultButton = ContentDialogButton.Close
             };
-            if (UiFonts.OverrideFor(FontRole.Dialog) is { } family)
+            if (UiFonts.IsCustomized(FontRole.Dialog))
             {
-                // WinUI's default dialog template sets its own fonts for string title and content.
-                dialog.Title = new TextBlock { Text = title, FontFamily = family, FontSize = 20,
+                // WinUI's default dialog template sets its own typography for string title and content.
+                var family = UiFonts.For(FontRole.Dialog);
+                dialog.Title = new TextBlock { Text = title, FontFamily = family, FontSize = UiFonts.Size(FontRole.Dialog, 20),
                     FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap };
-                dialog.Content = new TextBlock { Text = warning, FontFamily = family, FontSize = 14,
+                dialog.Content = new TextBlock { Text = warning, FontFamily = family, FontSize = UiFonts.Size(FontRole.Dialog, 14),
                     TextWrapping = TextWrapping.Wrap };
                 AutomationProperties.SetName(dialog, title);
             }

@@ -53,7 +53,8 @@ internal sealed class RegistrationScreen : Grid
     private readonly Func<AdventurerDraft, Task> _register;
     private readonly TextBox _nameBox = new() { MaxLength = 80 };
     private readonly TextBlock _error = Text("", 13, Brush(0x852E26), role: FontRole.Status);
-    private readonly StackPanel _steps = new() { Orientation = Orientation.Horizontal, Spacing = 4 };
+    private readonly Grid _steps = new() { ColumnSpacing = 4, HorizontalAlignment = HorizontalAlignment.Left,
+        MaxWidth = 90 + UiFonts.Size(FontRole.Tab, 152) };
     private readonly ScrollViewer _scroll = new() { HorizontalScrollMode = ScrollMode.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
     private readonly ScrollViewer _compactScroll = new() { HorizontalScrollMode = ScrollMode.Disabled,
         HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
@@ -101,7 +102,11 @@ internal sealed class RegistrationScreen : Grid
         StyleEntry(_nameBox, 20);
         AutomationProperties.SetLiveSetting(_error, AutomationLiveSetting.Polite);
 
-        var header = Stack(13, Heading("冒険者の登録"), _steps);
+        for (int i = 0; i < Steps.Length; i++)
+            _steps.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(i == 0 ? 1.75 : 1, GridUnitType.Star) });
+        var heading = Heading("冒険者の登\u2060録");
+        AutomationProperties.SetName(heading, "冒険者の登録");
+        var header = Stack(13, heading, _steps);
         header.Margin = new Thickness(0, 0, 0, 18);
         var actions = new Grid { ColumnSpacing = 8 };
         actions.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -124,8 +129,13 @@ internal sealed class RegistrationScreen : Grid
         panes.ColumnDefinitions.Add(new ColumnDefinition());
         var writingPage = Page(page);
         var reader = new ScrollViewer { Content = BuildPreview(), HorizontalScrollMode = ScrollMode.Disabled,
-            VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
-        var cardPage = Page(reader, right: true);
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Margin = new Thickness(0, 5, 0, 0) };
+        var preview = new Grid { RowSpacing = 3 };
+        preview.RowDefinitions.Add(new RowDefinition());
+        preview.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        Add(preview, reader, 0, 0);
+        Add(preview, _portraitControls, 1, 0);
+        var cardPage = Page(preview, right: true);
         var footer = Footer(Stack(6, _error, actions));
         Add(panes, writingPage, 0, 0);
         Add(panes, cardPage, 0, 1);
@@ -136,15 +146,17 @@ internal sealed class RegistrationScreen : Grid
         Add(spread, _compactScroll, 0, 0);
         Add(spread, footer, 1, 0);
         bool? wide = null;
+        double splitWidth = 570 + Math.Max(0, UiFonts.Size(FontRole.Button, 170) - 170);
         spread.SizeChanged += (_, args) =>
         {
-            bool showSpread = args.NewSize.Width >= 570;
+            bool showSpread = args.NewSize.Width >= splitWidth;
             if (showSpread == wide) return;
             wide = showSpread;
             cardPage.SetGutter(stacked: !showSpread);
             panes.ColumnDefinitions[0].Width = new GridLength(showSpread ? 1.24 : 1, GridUnitType.Star);
             panes.ColumnDefinitions[1].Width = showSpread ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
             panes.RowDefinitions[0].Height = showSpread ? new GridLength(1, GridUnitType.Star) : GridLength.Auto;
+            preview.RowDefinitions[0].Height = showSpread ? new GridLength(1, GridUnitType.Star) : GridLength.Auto;
             _compactScroll.VerticalScrollMode = showSpread ? ScrollMode.Disabled : ScrollMode.Enabled;
             _compactScroll.VerticalScrollBarVisibility = showSpread ? ScrollBarVisibility.Disabled : ScrollBarVisibility.Auto;
             _scroll.VerticalScrollMode = reader.VerticalScrollMode = showSpread ? ScrollMode.Enabled : ScrollMode.Disabled;
@@ -168,9 +180,9 @@ internal sealed class RegistrationScreen : Grid
             var label = Text(Steps[i], 16, i == step ? Ivory : Ink, role: FontRole.Tab);
             label.CharacterSpacing = 30;
             label.FontWeight = FontWeights.SemiBold;
-            _steps.Children.Add(new Border { Child = label, BorderBrush = i == step ? Seal : Edge,
+            Add(_steps, new Border { Child = label, BorderBrush = i == step ? Seal : Edge,
                 Background = i == step ? Seal : null, BorderThickness = new Thickness(0, 0, 0, 1),
-                Padding = new Thickness(11, 7, 11, 6) });
+                Padding = new Thickness(11, 7, 11, 6) }, 0, i);
         }
         var content = _pages[step] ??= step switch { 0 => BasicInformation(), 1 => AptitudePage(), _ => TraitPage() };
         content.Margin = new Thickness(0, 0, 10, 4);
@@ -199,7 +211,7 @@ internal sealed class RegistrationScreen : Grid
     private static Border IdentityRow(string label, FrameworkElement entry)
     {
         var row = new Grid { ColumnSpacing = 10 };
-        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(58) });
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(Math.Max(58, UiFonts.Size(FontRole.FieldLabel, 34))) });
         row.ColumnDefinitions.Add(new ColumnDefinition());
         var caption = Text(label, 16, role: FontRole.FieldLabel);
         caption.FontWeight = FontWeights.SemiBold;
@@ -283,10 +295,7 @@ internal sealed class RegistrationScreen : Grid
         _clearPortrait.HorizontalAlignment = HorizontalAlignment.Center;
         _portraitControls.Children.Add(arrows);
         _portraitControls.Children.Add(_clearPortrait);
-        var slip = ProfileCard(_previewName, _portraitHost, _previewProfile, _previewAptitude, _previewTraits);
-        var preview = Stack(3, slip, _portraitControls);
-        preview.Margin = new Thickness(0, 5, 0, 3);
-        return preview;
+        return ProfileCard(_previewName, _portraitHost, _previewProfile, _previewAptitude, _previewTraits);
     }
 
     private void UpdatePreview()
@@ -527,7 +536,7 @@ internal sealed class RegistrationScreen : Grid
 
     private sealed class ChoiceButton : ToggleButton
     {
-        private readonly TextBlock _mark = Text("✓", 17, Seal);
+        private readonly TextBlock _mark = Text("✓", 17, Seal, role: FontRole.Choice);
 
         public ChoiceButton(string label, string? description = null)
         {
@@ -544,7 +553,7 @@ internal sealed class RegistrationScreen : Grid
             IsThreeState = false;
             var content = Columns(new GridLength(1, GridUnitType.Star), 6);
             content.ColumnDefinitions[0].Width = GridLength.Auto;
-            _mark.Width = 17;
+            _mark.Width = _mark.FontSize;
             var title = Text(label, 16, role: FontRole.Choice);
             title.FontWeight = FontWeights.SemiBold;
             Add(content, _mark, 0, 0);

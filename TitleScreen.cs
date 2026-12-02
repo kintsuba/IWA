@@ -60,9 +60,16 @@ internal sealed class TitleScreen : Grid
         public CardButton() => ProtectedCursor = InputSystemCursor.Create(InputSystemCursorShape.Hand);
     }
 
+    private static double CaptionHeight => UiFonts.Size(FontRole.CardCaption, 1) > 1
+        ? Math.Ceiling(UiFonts.Size(FontRole.CardCaption, 13) * 2.7)
+        : 20;
+
+    internal static double CardHeight(double scale) => (90 + CaptionHeight) * scale;
+
     internal static Grid Card(string label, string image, Action? action, double scale = 1.25, FrameworkElement? customArt = null)
     {
-        var face = new Grid { Width = 84 * scale, Height = 110 * scale, Background = Brush(0xE8D7BB),
+        double captionHeight = CaptionHeight;
+        var face = new Grid { Width = 84 * scale, Height = CardHeight(scale), Background = Brush(0xE8D7BB),
             BorderBrush = Brush(0x5C4136), BorderThickness = new Thickness(1, 1, 1, 2) };
         var texture = Picture("NORMAL", CompositionStretch.Fill);
         texture.Opacity = 0.37;
@@ -71,16 +78,17 @@ internal sealed class TitleScreen : Grid
         art.IsHitTestVisible = false;
         art.Width = 74 * scale;
         art.Height = 84 * scale;
-        art.Margin = new Thickness(0, 22 * scale, 0, 0);
+        art.Margin = new Thickness(0, (captionHeight + 2) * scale, 0, 0);
         art.VerticalAlignment = VerticalAlignment.Top;
         face.Children.Add(art);
         var caption = Text(label, 13 * scale, action is null ? Muted : Ink, role: FontRole.CardCaption);
         caption.FontWeight = Microsoft.UI.Text.FontWeights.SemiBold;
         caption.TextAlignment = TextAlignment.Center;
-        caption.TextWrapping = TextWrapping.NoWrap;
+        caption.TextWrapping = captionHeight > 20 ? TextWrapping.Wrap : TextWrapping.NoWrap;
+        caption.MaxLines = captionHeight > 20 ? 2 : 1;
         caption.TextTrimming = TextTrimming.CharacterEllipsis;
         face.Children.Add(new Border { Child = caption, Background = Brush(0xF2E7D1), BorderBrush = Edge,
-            BorderThickness = new Thickness(0, 0, 0, 1), Height = 20 * scale,
+            BorderThickness = new Thickness(0, 0, 0, 1), Height = captionHeight * scale,
             VerticalAlignment = VerticalAlignment.Top });
         var button = new CardButton { Content = face, Padding = new Thickness(0), BorderThickness = new Thickness(0),
             UseSystemFocusVisuals = true, Translation = new Vector3(0, 0, 12),
