@@ -155,8 +155,10 @@ try {
     $next = $portraitButtons['次の顔画像']
     $clear = $portraitButtons['顔画像を解除']
     $pick = $portraitButtons['画像を選ぶ…']
-    if ($previous.x -ge $clear.x -or $clear.x -ge $next.x -or $clear.y -ge $next.y -or $pick.y -le $next.y) {
-        throw 'Expected portrait arrows on either side, clear above the arrows, and image picker below.'
+    $clearOffset = ($clear.x + $clear.width / 2) - ($next.x + $next.width / 2)
+    if ($previous.x -ge $next.x -or [Math]::Abs($clearOffset) -gt 2 -or
+        ($clear.y + $clear.height) -gt $next.y -or $pick.y -le $next.y) {
+        throw 'Expected portrait arrows on either side, clear above the right arrow, and image picker below.'
     }
     if (Test-Path (Join-Path (Split-Path $app) 'ClassicTitle/Face')) {
         Click '前の顔画像'
@@ -168,7 +170,16 @@ try {
     Assert-Centered 'registration-aptitude'
     Click '次へ'
     Wait-Control '登録'
+    Click '誠実'
+    Click '無欲'
     Assert-Centered 'registration-traits'
+    $traitState = Send-Request @{ command = 'state'; bounds = $true }
+    $firstTrait = Get-CardBounds $traitState '秀麗'
+    $secondRowTrait = Get-CardBounds $traitState '都会育ち'
+    if (!$firstTrait.height -or !$secondRowTrait.height -or
+        [Math]::Abs($secondRowTrait.y - ($firstTrait.y + $firstTrait.height)) -gt 2) {
+        throw 'Expected adjacent trait rows separated only by the rule line.'
+    }
     Click '登録'
     Wait-Control '編入'
     Assert-Centered 'book-populated'

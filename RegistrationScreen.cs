@@ -88,12 +88,11 @@ internal sealed class RegistrationScreen : Grid
 
         _previousPortrait = IconButton(Symbol.Back, "前の顔画像", () => ChangePortrait(-1));
         _nextPortrait = IconButton(Symbol.Forward, "次の顔画像", () => ChangePortrait(1));
-        _clearPortrait = IconButton(new Viewbox { Child = Icon(Symbol.Cancel), Width = 12, Height = 12 },
+        _clearPortrait = IconButton(new Viewbox { Child = Icon(Symbol.Cancel), Width = 10, Height = 10 },
             "顔画像を解除", () => SetPortrait(null));
-        _clearPortrait.MinWidth = _clearPortrait.MinHeight = 26;
+        _clearPortrait.MinWidth = _clearPortrait.MinHeight = 24;
         _clearPortrait.Padding = new Thickness(2);
-        _clearPortrait.Margin = new Thickness(2);
-        _clearPortrait.HorizontalAlignment = HorizontalAlignment.Right;
+        _clearPortrait.HorizontalAlignment = HorizontalAlignment.Center;
         _clearPortrait.VerticalAlignment = VerticalAlignment.Top;
         _pickPortrait = Button("画像を選ぶ…");
         _pickPortrait.HorizontalAlignment = HorizontalAlignment.Center;
@@ -251,7 +250,7 @@ internal sealed class RegistrationScreen : Grid
             };
             choices.Add(choice);
         }
-        return Stack(10, Text("冒険者の得意分野を1つ選びます。", 18, Muted), ResponsiveGrid(choices, 470));
+        return ResponsiveGrid(choices, 470);
     }
 
     private FrameworkElement TraitPage()
@@ -280,8 +279,7 @@ internal sealed class RegistrationScreen : Grid
             var frame = new Border { Child = buttons, BorderBrush = Edge, BorderThickness = new Thickness(0, 0, 0, 1) };
             pairs.Add(frame);
         }
-        return Stack(10, Text("各組から1つまで選べます。選んだ項目をもう一度押すと解除します。", 18, Muted),
-            ResponsiveGrid(pairs, 460));
+        return ResponsiveGrid(pairs, 460, rowSpacing: 0);
     }
 
     private FrameworkElement BuildPreview()
@@ -294,13 +292,13 @@ internal sealed class RegistrationScreen : Grid
         AutomationProperties.SetAutomationId(_previewAptitude, "PreviewAptitude");
         AutomationProperties.SetAutomationId(_previewTraits, "PreviewTraits");
 
-        var image = new Grid { Children = { _portraitHost, _clearPortrait } };
         var controls = new Grid { ColumnSpacing = 6, HorizontalAlignment = HorizontalAlignment.Center };
         for (int i = 0; i < 3; i++)
             controls.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         Add(controls, _previousPortrait, 0, 0);
-        Add(controls, PortraitFrame(image), 0, 1);
+        Add(controls, PortraitFrame(_portraitHost), 0, 1);
         Add(controls, _nextPortrait, 0, 2);
+        Add(controls, _clearPortrait, 0, 2);
         return ProfileCard(_previewName, Stack(8, controls, _pickPortrait), _previewDetails);
     }
 
@@ -504,10 +502,10 @@ internal sealed class RegistrationScreen : Grid
         for (int i = 0; i < choices.Count; i++) choices[i].SetSelected(i == selected);
     }
 
-    private static Grid ResponsiveGrid(IReadOnlyList<FrameworkElement> elements, double twoColumnWidth)
+    private static Grid ResponsiveGrid(IReadOnlyList<FrameworkElement> elements, double twoColumnWidth, double rowSpacing = 7)
     {
         var grid = Columns(new GridLength(0), 8);
-        grid.RowSpacing = 7;
+        grid.RowSpacing = rowSpacing;
         void Layout(int columns)
         {
             int rows = (elements.Count + columns - 1) / columns;
