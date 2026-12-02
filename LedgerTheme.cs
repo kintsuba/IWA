@@ -26,6 +26,10 @@ internal static class LedgerTheme
 
     private static readonly SolidColorBrush Brass = Brush(0x9D764B);
     private static readonly SolidColorBrush BrassLight = Brush(0xE6C48E);
+    private static readonly LinearGradientBrush PaperButton = Bevel(0xE8D7BB, 0xFFF5DC, 0xB49976);
+    private static readonly LinearGradientBrush PaperButtonHover = Bevel(0xF3E4CB, 0xFFF9E9, 0xBA9B75);
+    private static readonly LinearGradientBrush PaperButtonPressed = Bevel(0xDFC7A8, 0xAE916D, 0xFAEAD2);
+    private static readonly SolidColorBrush ButtonDisabled = Brush(0xD8CBB6);
 
     private static readonly Lazy<WriteableBitmap> Paper = new(CreatePaper);
 
@@ -147,6 +151,32 @@ internal static class LedgerTheme
         entry.Resources["TextControlBackgroundPointerOver"] = entry.Background;
         entry.Resources["TextControlBackgroundFocused"] = entry.Background;
         entry.Resources["TextControlBorderBrushFocused"] = Seal;
+    }
+
+    internal static void StylePaperComboBox(ComboBox combo)
+    {
+        combo.Background = PaperButton;
+        combo.Foreground = Ink;
+        combo.BorderBrush = Brass;
+        combo.BorderThickness = new Thickness(1);
+        combo.CornerRadius = new CornerRadius(2);
+        var resources = combo.Resources;
+        resources["ComboBoxBackgroundPointerOver"] = PaperButtonHover;
+        resources["ComboBoxBackgroundPressed"] = PaperButtonPressed;
+        resources["ComboBoxBackgroundDisabled"] = ButtonDisabled;
+        resources["ComboBoxBorderBrushPointerOver"] = Brass;
+        resources["ComboBoxBorderBrushPressed"] = Brass;
+        resources["ComboBoxBorderBrushDisabled"] = Edge;
+        resources["ComboBoxDropDownBackground"] = Brush(0xF2E6D1);
+        resources["ComboBoxDropDownBorderBrush"] = Brass;
+        resources["ComboBoxDropDownForeground"] = Ink;
+        resources["ComboBoxDropDownGlyphForeground"] = Muted;
+        resources["ComboBoxItemBackgroundPointerOver"] = Brush(0xE8D7BB);
+        resources["ComboBoxItemBackgroundSelected"] = Selection;
+        resources["ComboBoxItemBackgroundSelectedUnfocused"] = Selection;
+        resources["ComboBoxItemBackgroundSelectedPointerOver"] = SelectionHover;
+        resources["ComboBoxItemBackgroundSelectedPressed"] = SelectionPressed;
+        resources["OverlayCornerRadius"] = new CornerRadius(2);
     }
 
     internal static LedgerPage Page(UIElement child, bool right = false) => new(child, right);
@@ -367,7 +397,7 @@ internal static class LedgerTheme
         var button = new BookButton
         {
             Content = label,
-            Background = primary ? Bevel(0x65323E, 0xC69283, 0x3A1823) : Bevel(0xE8D7BB, 0xFFF5DC, 0xB49976),
+            Background = primary ? Bevel(0x65323E, 0xC69283, 0x3A1823) : PaperButton,
             Foreground = primary ? Ivory : Ink,
             BorderBrush = primary ? Brush(0x45202A) : Brass, BorderThickness = new Thickness(1),
             Padding = new Thickness(14, 9, 14, 5), MinHeight = 44, CornerRadius = new CornerRadius(2),
@@ -378,13 +408,13 @@ internal static class LedgerTheme
             HorizontalContentAlignment = HorizontalAlignment.Center,
             VerticalContentAlignment = VerticalAlignment.Center
         };
-        button.Resources["ButtonBackgroundPointerOver"] = primary ? Bevel(0x7C3C4D, 0xD4A095, 0x4C2330) : Bevel(0xF3E4CB, 0xFFF9E9, 0xBA9B75);
-        button.Resources["ButtonBackgroundPressed"] = primary ? Bevel(0x542936, 0x391A24, 0xA56964) : Bevel(0xDFC7A8, 0xAE916D, 0xFAEAD2);
+        button.Resources["ButtonBackgroundPointerOver"] = primary ? Bevel(0x7C3C4D, 0xD4A095, 0x4C2330) : PaperButtonHover;
+        button.Resources["ButtonBackgroundPressed"] = primary ? Bevel(0x542936, 0x391A24, 0xA56964) : PaperButtonPressed;
         button.Resources["ButtonBorderBrushPointerOver"] = primary ? BrassLight : Brass;
         button.Resources["ButtonBorderBrushPressed"] = button.BorderBrush;
         button.Resources["ButtonForegroundPointerOver"] = button.Foreground;
         button.Resources["ButtonForegroundPressed"] = button.Foreground;
-        button.Resources["ButtonBackgroundDisabled"] = Brush(0xD8CBB6);
+        button.Resources["ButtonBackgroundDisabled"] = ButtonDisabled;
         button.Resources["ButtonForegroundDisabled"] = Muted;
         button.Resources["ButtonBorderBrushDisabled"] = Edge;
         if (accessibleName is not null) AutomationProperties.SetName(button, accessibleName);

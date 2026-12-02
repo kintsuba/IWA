@@ -21,8 +21,8 @@ internal sealed class ScenarioBoard : Grid
     private readonly TextBlock _location = Line("", 17, FontRole.ListDetail);
     private readonly TextBlock _status = Text("", 17, Muted, role: FontRole.Status);
     private readonly Button _up;
-    private readonly Button _chooseDirectory = Button("シナリオフォルダー…");
-    private readonly Button _compactAction = Button("依頼を見る", primary: true);
+    private readonly Button _chooseDirectory = IconButton(Symbol.Folder, "シナリオフォルダー…");
+    private readonly Button _entryAction = Button("依頼を見る", primary: true);
     private readonly Border _detail = new();
     private readonly CancellationTokenSource _lifetime = new();
     private ScenarioFolder? _folder;
@@ -37,21 +37,13 @@ internal sealed class ScenarioBoard : Grid
     {
         SetBackdrop(this);
         StyleEntry(_search, 19);
+        _search.Padding = new Thickness(36, 4, 4, 3);
         StyleList(_entries);
         AutomationProperties.SetName(_search, "シナリオを検索");
         AutomationProperties.SetName(_entries, "フォルダーとシナリオ");
         AutomationProperties.SetLiveSetting(_status, AutomationLiveSetting.Polite);
         _sort.Items.Add("作品名順");
         _sort.Items.Add("対象レベル順");
-        _sort.ItemContainerStyle = new Style(typeof(ComboBoxItem))
-        {
-            Setters =
-            {
-                new Setter(FrameworkElement.MinHeightProperty, 44d),
-                new Setter(Control.PaddingProperty, new Thickness(18, 0, 18, 0)),
-                new Setter(Control.VerticalContentAlignmentProperty, VerticalAlignment.Center)
-            }
-        };
         _sort.SelectedIndex = 0;
         _up = IconButton(Symbol.Back, "上のフォルダーへ", () =>
         {
@@ -61,16 +53,22 @@ internal sealed class ScenarioBoard : Grid
         _sort.SelectionChanged += (_, _) => RefreshRows();
         _entries.SelectionChanged += (_, _) => { if (!_updatingList) ShowSelectedEntry(); };
 
+        var searchIcon = Icon(Symbol.Find);
+        searchIcon.Foreground = Muted;
+        searchIcon.HorizontalAlignment = HorizontalAlignment.Left;
+        searchIcon.Margin = new Thickness(8, 0, 0, 10);
+        var searchField = new Grid();
+        searchField.Children.Add(_search);
+        searchField.Children.Add(searchIcon);
+        var heading = Row(Heading("貼り紙"), new Grid(), _chooseDirectory);
         var location = Row(_up, _location, _sort);
         var index = new Grid { RowSpacing = 10 };
         index.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         index.RowDefinitions.Add(new RowDefinition());
         index.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        index.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        Put(index, Stack(8, Heading("貼り紙"), _search, location), 0);
+        Put(index, Stack(8, heading, searchField, location), 0);
         Put(index, _entries, 1);
         Put(index, _status, 2);
-        Put(index, _compactAction, 3);
 
         var spread = new Grid();
         spread.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(0.9, GridUnitType.Star) });
@@ -95,7 +93,7 @@ internal sealed class ScenarioBoard : Grid
             detailPage.Visibility = !_compact || _readingCompact ? Visibility.Visible : Visibility.Collapsed;
             backToList.Visibility = _compact ? Visibility.Visible : Visibility.Collapsed;
             compactDetail.RowSpacing = _compact ? 8 : 0;
-            UpdateCompactAction();
+            UpdateEntryAction();
         }
         void OpenEntry(object? entry)
         {
@@ -130,7 +128,7 @@ internal sealed class ScenarioBoard : Grid
             args.Handled = true;
             OpenEntry(item.Tag);
         }), handledEventsToo: true);
-        _compactAction.Click += (_, _) => OpenEntry(_shownEntry);
+        _entryAction.Click += (_, _) => OpenEntry(_shownEntry);
         void ReturnToList()
         {
             _readingCompact = false;
@@ -146,12 +144,14 @@ internal sealed class ScenarioBoard : Grid
             await ChooseDirectoryAsync();
         };
 
-        var actions = Row(Button("宿へ戻る", back), new Grid(), _chooseDirectory);
+        var actions = Row(Button("宿へ戻る", back), new Grid(), _entryAction);
+        var footer = Footer(actions);
+        footer.Background = Brush(0xD9C6AA);
         var board = new Grid();
         board.RowDefinitions.Add(new RowDefinition());
         board.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         Put(board, spread, 0);
-        Put(board, Footer(actions), 1);
+        Put(board, footer, 1);
         Children.Add(Cover(board, height: 760));
 
         var escape = new Microsoft.UI.Xaml.Input.KeyboardAccelerator { Key = Windows.System.VirtualKey.Escape };
@@ -257,7 +257,7 @@ internal sealed class ScenarioBoard : Grid
                     .ThenBy(work => work.Name, StringComparer.CurrentCultureIgnoreCase)
                 : works.OrderBy(work => work.Name, StringComparer.CurrentCultureIgnoreCase);
             foreach (var work in order)
-                AddEntry(work, Symbol.Document, work.Name, work.Unreadable ? "読み込み不可" : work.Level);
+                AddEntry(work, Symbol.Mail, work.Name, work.Unreadable ? "読み込み不可" : work.Level);
 
             _status.Text = _entries.Items.Count == 0
                 ? query.Length == 0 ? "展開済みのシナリオがありません。" : "検索に一致するシナリオがありません。"
@@ -295,23 +295,32 @@ internal sealed class ScenarioBoard : Grid
     {
         object? selected = (_entries.SelectedItem as ListViewItem)?.Tag;
         if (ReferenceEquals(_shownEntry, selected)) return;
+        if (!_compact) _readingCompact = false;
         _shownEntry = selected;
         CancelDetail();
         _detail.Child = selected switch
         {
-            ScenarioFolder folder => Stack(12, Heading(folder.Name, 28),
-                Text($"シナリオ {folder.Count}件", 17, Muted, role: FontRole.ListDetail),
-                Button("フォルダーを開く", () => OpenFolder(folder), primary: true)),
+            ScenarioFolder folder => BuildFolder(folder),
             ScenarioView work => BuildQuest(work),
             _ => null
         };
-        UpdateCompactAction();
+        UpdateEntryAction();
     }
 
-    private void UpdateCompactAction()
+    private void UpdateEntryAction()
     {
-        _compactAction.Content = _shownEntry is ScenarioFolder ? "フォルダーを開く" : "依頼を見る";
-        _compactAction.Visibility = _compact && _shownEntry is not null ? Visibility.Visible : Visibility.Collapsed;
+        bool isFolder = _shownEntry is ScenarioFolder;
+        _entryAction.Content = isFolder ? "フォルダーを開く" : "依頼を見る";
+        _entryAction.Visibility = isFolder || (_compact && !_readingCompact && _shownEntry is ScenarioView)
+            ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private static StackPanel BuildFolder(ScenarioFolder folder)
+    {
+        var title = Heading(folder.Name, 28);
+        var count = Text($"シナリオ {folder.Count}件", 17, Muted, role: FontRole.ListDetail);
+        title.TextAlignment = count.TextAlignment = TextAlignment.Center;
+        return Stack(5, title, count);
     }
 
     private Grid BuildQuest(ScenarioView work)
@@ -331,15 +340,22 @@ internal sealed class ScenarioBoard : Grid
         details.RowDefinitions.Add(new RowDefinition());
         Put(details, Stack(5, title, byline), 0);
 
-        var image = new Image { MaxHeight = 116, MaxWidth = 164, Stretch = Stretch.Uniform, Visibility = Visibility.Collapsed };
-        if (work.HasImage) _ = LoadImageAsync(work, image, cancellation);
+        var illustration = new Border
+        {
+            HorizontalAlignment = HorizontalAlignment.Center,
+            BorderBrush = Brush(0xC4AC89),
+            BorderThickness = new Thickness(1),
+            Padding = new Thickness(6),
+            Visibility = Visibility.Collapsed
+        };
+        if (work.HasImage) _ = LoadImageAsync(work, illustration, cancellation);
         var description = Text(work.Unreadable ? "このシナリオの貼り紙を読み込めませんでした。" :
             string.IsNullOrWhiteSpace(work.Description) ? "概要はありません。" : work.Description, 19);
         description.HorizontalAlignment = HorizontalAlignment.Center;
         description.MaxWidth = 460;
         description.IsTextSelectionEnabled = true;
         AutomationProperties.SetAutomationId(description, "ScenarioOverview");
-        var overview = Stack(12, image, description);
+        var overview = Stack(12, illustration, description);
         string[] files;
         try { files = ScenarioFiles.Attachments(work); }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException) { files = []; }
@@ -400,7 +416,7 @@ internal sealed class ScenarioBoard : Grid
         return details;
     }
 
-    private static async Task LoadImageAsync(ScenarioView work, Image image, CancellationToken cancellation)
+    private static async Task LoadImageAsync(ScenarioView work, Border illustration, CancellationToken cancellation)
     {
         try
         {
@@ -416,8 +432,8 @@ internal sealed class ScenarioBoard : Grid
                 bitmap = decoded;
             }
             if (cancellation.IsCancellationRequested) return;
-            image.Source = bitmap;
-            image.Visibility = Visibility.Visible;
+            illustration.Child = new Image { Source = bitmap, MaxHeight = 116, MaxWidth = 164, Stretch = Stretch.Uniform };
+            illustration.Visibility = Visibility.Visible;
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
         catch (Exception error) { System.Diagnostics.Trace.TraceWarning("Could not show scenario image: {0}", error.Message); }
@@ -445,8 +461,24 @@ internal sealed class ScenarioBoard : Grid
 
     private static ComboBox Menu(string accessibleName)
     {
-        var combo = new ComboBox { MinHeight = 44, FontFamily = UiFonts.For(FontRole.Button),
-            FontSize = UiFonts.Size(FontRole.Button, 16), VerticalAlignment = VerticalAlignment.Center };
+        var combo = new ComboBox
+        {
+            MinHeight = 44,
+            FontFamily = UiFonts.For(FontRole.Button),
+            FontSize = UiFonts.Size(FontRole.Button, 16),
+            VerticalAlignment = VerticalAlignment.Center,
+            ItemContainerStyle = new Style(typeof(ComboBoxItem))
+            {
+                Setters =
+                {
+                    new Setter(FrameworkElement.MinHeightProperty, 44d),
+                    new Setter(Control.PaddingProperty, new Thickness(18, 0, 18, 0)),
+                    new Setter(Control.VerticalContentAlignmentProperty, VerticalAlignment.Center),
+                    new Setter(Control.CornerRadiusProperty, new CornerRadius(2))
+                }
+            }
+        };
+        StylePaperComboBox(combo);
         AutomationProperties.SetName(combo, accessibleName);
         return combo;
     }
