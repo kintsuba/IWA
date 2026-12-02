@@ -21,7 +21,7 @@ internal sealed class AdventureScreen : Grid
     private readonly AdventureMusic _music;
     private readonly Canvas _background = new() { Width = SceneWidth, Height = SceneHeight };
     private readonly Canvas _foreground = new() { Width = SceneWidth, Height = SceneHeight, IsHitTestVisible = false };
-    private readonly Grid _party = new() { ColumnSpacing = 7, HorizontalAlignment = HorizontalAlignment.Left };
+    private readonly Grid _party = new() { ColumnSpacing = 7 };
     private readonly StackPanel _dialog = new() { Spacing = 8, MaxWidth = 560, VerticalAlignment = VerticalAlignment.Center,
         Margin = new Thickness(16, 10, 16, 6) };
     private readonly TextBlock _message = Text("", 24, Ivory, role: FontRole.Dialog);
@@ -111,7 +111,6 @@ internal sealed class AdventureScreen : Grid
             scene.Height = scale * SceneHeight;
             _background.RenderTransform = new ScaleTransform { ScaleX = scale, ScaleY = scale };
             _foreground.RenderTransform = new ScaleTransform { ScaleX = scale, ScaleY = scale };
-            _party.Width = Math.Min(6 * 102 + 5 * _party.ColumnSpacing, Math.Max(0, scene.Width - 24));
             _messageScroll.MaxHeight = Math.Max(32, scene.Height * 2 / 3 - _choices.ActualHeight - 52);
             scene.Clip = new RectangleGeometry { Rect = new Windows.Foundation.Rect(0, 0, scene.Width, scene.Height) };
         }
