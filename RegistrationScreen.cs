@@ -10,7 +10,7 @@ using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
 using Windows.Storage.Pickers;
-using Windows.UI;
+using static IWA.LedgerTheme;
 
 namespace IWA;
 
@@ -47,20 +47,11 @@ internal sealed class RegistrationScreen : Grid
         ("武骨", "繊細"), ("硬派", "軟派"), ("お人好し", "ひねくれ者"), ("名誉こそ命", "愛に生きる")
     ];
 
-    private static readonly SolidColorBrush Ink = Brush(0x3F2C21);
-    private static readonly SolidColorBrush Muted = Brush(0x6F543B);
-    private static readonly SolidColorBrush Ivory = Brush(0xF7E7C6);
-    private static readonly SolidColorBrush Edge = Brush(0x9D784F);
-    private static readonly SolidColorBrush Olive = Brush(0x38472E);
-    private static readonly SolidColorBrush Seal = Brush(0x873D32);
     private static string PortraitDirectory => Path.GetFullPath(Path.Combine(EngineClient.InnDirectory, "..", "Portraits"));
     private static string ClassicPortraitDirectory => Path.Combine(AppContext.BaseDirectory, "ClassicTitle", "Face");
 
     private readonly Func<AdventurerDraft, Task> _register;
-    private readonly TextBox _nameBox = new() { MaxLength = 80, MinHeight = 38, Foreground = Ink,
-        Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent), BorderBrush = Edge,
-        BorderThickness = new Thickness(0, 0, 0, 1), CornerRadius = new CornerRadius(0),
-        FontFamily = new FontFamily("Yu Mincho"), FontSize = 20, Padding = new Thickness(4, 4, 4, 3) };
+    private readonly TextBox _nameBox = new() { MaxLength = 80 };
     private readonly TextBlock _error = Text("", 13, Brush(0x852E26));
     private readonly StackPanel _steps = new() { Orientation = Orientation.Horizontal, Spacing = 4 };
     private readonly ScrollViewer _scroll = new() { HorizontalScrollMode = ScrollMode.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
@@ -91,8 +82,7 @@ internal sealed class RegistrationScreen : Grid
     internal RegistrationScreen(Action cancel, Func<AdventurerDraft, Task> register)
     {
         _register = register;
-        RequestedTheme = ElementTheme.Light;
-        Background = Gradient(0x492D21, 0x201510, new Windows.Foundation.Point(0.8, 1));
+        SetBackdrop(this);
 
         _previousPortrait = Button("‹", () => ChangePortrait(-1), accessibleName: "前の顔画像");
         _nextPortrait = Button("›", () => ChangePortrait(1), accessibleName: "次の顔画像");
@@ -108,9 +98,7 @@ internal sealed class RegistrationScreen : Grid
         };
         AutomationProperties.SetName(_nameBox, "名前");
         _nameBox.TextChanged += (_, _) => { UpdatePreview(); UpdateActions(); };
-        _nameBox.Resources["TextControlBackgroundPointerOver"] = _nameBox.Background;
-        _nameBox.Resources["TextControlBackgroundFocused"] = _nameBox.Background;
-        _nameBox.Resources["TextControlBorderBrushFocused"] = Seal;
+        StyleEntry(_nameBox, 20);
         AutomationProperties.SetLiveSetting(_error, AutomationLiveSetting.Polite);
 
         var header = Stack(12, Text("冒険者の登録", 32, display: true), _steps);
@@ -134,13 +122,11 @@ internal sealed class RegistrationScreen : Grid
         panes.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         panes.ColumnDefinitions.Add(new ColumnDefinition());
         panes.ColumnDefinitions.Add(new ColumnDefinition());
-        var grain = PaperGrain();
-        var writingPage = PagePaper(page, 0xF4E4C0, 0xDDC095, grain);
+        var writingPage = Page(page);
         var reader = new ScrollViewer { Content = BuildPreview(), HorizontalScrollMode = ScrollMode.Disabled,
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
-        var cardPage = PagePaper(reader, 0xD3AE7E, 0xF1DFB9, grain);
-        var footer = new Border { Child = Stack(6, _error, actions), Background = Brush(0xDDC299),
-            BorderBrush = Edge, BorderThickness = new Thickness(0, 1, 0, 0), Padding = new Thickness(16, 8, 16, 8) };
+        var cardPage = Page(reader, right: true);
+        var footer = Footer(Stack(6, _error, actions));
         Add(panes, writingPage, 0, 0);
         Add(panes, cardPage, 0, 1);
         _compactScroll.Content = panes;
@@ -166,45 +152,10 @@ internal sealed class RegistrationScreen : Grid
             Grid.SetColumn(cardPage, showSpread ? 1 : 0);
             Grid.SetRow(cardPage, showSpread ? 0 : 1);
         };
-        Children.Add(new Border
-        {
-            Child = spread, Background = Brush(0x583623), BorderBrush = Brush(0x9A7051),
-            BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(4), Padding = new Thickness(6),
-            Margin = new Thickness(14), MaxWidth = 1140, MaxHeight = 650
-        });
+        Children.Add(Cover(spread));
         ReloadPortraits();
         SetPortrait(_portraits.FirstOrDefault());
         ShowStep(0);
-    }
-
-    private static Grid PagePaper(UIElement child, uint start, uint end, ImageSource grain)
-    {
-        var page = new Grid { Background = Gradient(start, end, new Windows.Foundation.Point(1, 0)),
-            BorderBrush = Edge, BorderThickness = new Thickness(1) };
-        page.Children.Add(new Image { Source = grain, Stretch = Stretch.Fill, IsHitTestVisible = false });
-        page.Children.Add(new Border { Child = child, BorderBrush = Edge, BorderThickness = new Thickness(1),
-            Padding = new Thickness(16, 14, 16, 12), Margin = new Thickness(5) });
-        return page;
-    }
-
-    private static WriteableBitmap PaperGrain()
-    {
-        const int size = 384;
-        var grain = new WriteableBitmap(size, size);
-        var random = new Random(2619);
-        byte[] pixels = new byte[size * size * 4];
-        for (int offset = 0; offset < pixels.Length; offset += 4)
-        {
-            byte alpha = (byte)random.Next(12);
-            // WinUI uses premultiplied BGRA. Alternate light and dark flecks.
-            byte tone = random.Next(2) == 0 ? alpha : (byte)0;
-            pixels[offset] = pixels[offset + 1] = pixels[offset + 2] = tone;
-            pixels[offset + 3] = alpha;
-        }
-        using var buffer = grain.PixelBuffer.AsStream();
-        buffer.Write(pixels);
-        grain.Invalidate();
-        return grain;
     }
 
     private void ShowStep(int step)
@@ -305,9 +256,6 @@ internal sealed class RegistrationScreen : Grid
         AutomationProperties.SetAutomationId(_previewAptitude, "PreviewAptitude");
         AutomationProperties.SetAutomationId(_previewTraits, "PreviewTraits");
 
-        var frame = new Border { Child = _portraitHost, Background = Brush(0x66472F), BorderBrush = Edge,
-            BorderThickness = new Thickness(2), Padding = new Thickness(5),
-            HorizontalAlignment = HorizontalAlignment.Center };
         var pick = Button("画像を選ぶ…", null);
         pick.Click += async (_, _) => await PickPortraitAsync();
         var arrows = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8,
@@ -318,17 +266,7 @@ internal sealed class RegistrationScreen : Grid
         _clearPortrait.HorizontalAlignment = HorizontalAlignment.Center;
         _portraitControls.Children.Add(arrows);
         _portraitControls.Children.Add(_clearPortrait);
-        var details = Stack(10, Stack(3, FieldLabel("素質"), _previewAptitude),
-            Stack(3, FieldLabel("特性"), _previewTraits));
-        var card = Stack(10, _previewName, frame, _previewProfile, details);
-        var slip = new Border
-        {
-            Child = new Border { Child = card, BorderBrush = Edge, BorderThickness = new Thickness(1),
-                Padding = new Thickness(12, 10, 12, 12), Margin = new Thickness(4) },
-            Background = Gradient(0xF9EDD3, 0xE0BF88, new Windows.Foundation.Point(1, 1)),
-            BorderBrush = Brush(0x6B4932), BorderThickness = new Thickness(2),
-            MaxWidth = 264, HorizontalAlignment = HorizontalAlignment.Stretch
-        };
+        var slip = ProfileCard(_previewName, _portraitHost, _previewProfile, _previewAptitude, _previewTraits);
         var preview = Stack(12, slip, _portraitControls);
         preview.Margin = new Thickness(0, 6, 0, 8);
         return preview;
@@ -343,13 +281,6 @@ internal sealed class RegistrationScreen : Grid
         _previewTraits.Text = string.Join("、", _traits.OfType<string>());
         if (_previewTraits.Text.Length == 0) _previewTraits.Text = "なし";
     }
-
-    private static Border FieldLabel(string label) => new()
-    {
-        Child = Text(label, 15, Muted, display: true),
-        BorderBrush = Edge, BorderThickness = new Thickness(0, 0, 0, 1),
-        Padding = new Thickness(0, 0, 0, 4)
-    };
 
     private void UpdateActions()
     {
@@ -575,59 +506,6 @@ internal sealed class RegistrationScreen : Grid
         var stack = new StackPanel { Spacing = spacing };
         foreach (var element in elements) stack.Children.Add(element);
         return stack;
-    }
-
-    private static TextBlock Text(string value, double size, SolidColorBrush? foreground = null, bool display = false) => new()
-    {
-        Text = value, FontSize = size, Foreground = foreground ?? Ink, TextWrapping = TextWrapping.Wrap,
-        FontFamily = new FontFamily(display ? "Yu Mincho" : "Yu Gothic UI"),
-        FontWeight = display ? FontWeights.SemiBold : FontWeights.Normal,
-        VerticalAlignment = VerticalAlignment.Center
-    };
-
-    private static Color ColorFromRgb(uint rgb) => Color.FromArgb(255, (byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb);
-
-    private static SolidColorBrush Brush(uint rgb) => new(ColorFromRgb(rgb));
-
-    private static LinearGradientBrush Gradient(uint start, uint end, Windows.Foundation.Point direction) => new()
-    {
-        StartPoint = new Windows.Foundation.Point(0, 0),
-        EndPoint = direction,
-        GradientStops =
-        [
-            new GradientStop { Color = ColorFromRgb(start), Offset = 0 },
-            new GradientStop { Color = ColorFromRgb(end), Offset = 1 }
-        ]
-    };
-
-    private static Button Button(string label, Action? action, bool primary = false, string? accessibleName = null,
-        string? toolTip = null)
-    {
-        var button = new BookButton
-        {
-            Content = label, Background = primary ? Olive : Brush(0xEBD1A5), Foreground = primary ? Ivory : Ink,
-            BorderBrush = primary ? Olive : Edge, BorderThickness = new Thickness(1),
-            Padding = new Thickness(11, 5, 11, 6), MinHeight = 36, CornerRadius = new CornerRadius(2),
-            FontSize = label == "⚄" ? 20 : 14,
-            FontFamily = new FontFamily("Yu Gothic UI"), UseSystemFocusVisuals = true,
-            VerticalAlignment = VerticalAlignment.Center
-        };
-        button.Resources["ButtonBackgroundPointerOver"] = primary ? Brush(0x56623B) : Brush(0xEFE4C8);
-        button.Resources["ButtonBackgroundPressed"] = primary ? Brush(0x3A4527) : Brush(0xDFD0AD);
-        button.Resources["ButtonForegroundPointerOver"] = button.Foreground;
-        button.Resources["ButtonForegroundPressed"] = button.Foreground;
-        button.Resources["ButtonBackgroundDisabled"] = Brush(0xD5C3A0);
-        button.Resources["ButtonForegroundDisabled"] = Brush(0x564233);
-        button.Resources["ButtonBorderBrushDisabled"] = Edge;
-        if (accessibleName is not null) AutomationProperties.SetName(button, accessibleName);
-        if (toolTip is not null) ToolTipService.SetToolTip(button, toolTip);
-        if (action is not null) button.Click += (_, _) => action();
-        return button;
-    }
-
-    private sealed class BookButton : Button
-    {
-        public BookButton() => ProtectedCursor = InputSystemCursor.Create(InputSystemCursorShape.Hand);
     }
 
     private sealed class ChoiceButton : ToggleButton

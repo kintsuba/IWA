@@ -8,33 +8,42 @@ using Microsoft.UI.Xaml.Hosting;
 using Microsoft.UI.Xaml.Media;
 using Windows.UI;
 
+using static IWA.LedgerTheme;
+
 namespace IWA;
 
 internal sealed class TitleScreen : Grid
 {
     public TitleScreen(Action start, Action exit)
     {
-        Background = Brush(50, 46, 42);
-        Children.Add(Picture("MapOfWirth", CompositionStretch.UniformToFill));
+        SetBackdrop(this);
+        var title = new StackPanel { Spacing = 18, Width = 430 };
         var logo = Picture("TITLE", CompositionStretch.Uniform);
-        logo.MaxWidth = 480;
-        logo.Height = 118;
-        logo.VerticalAlignment = VerticalAlignment.Center;
-        Children.Add(logo);
+        logo.Height = 104;
+        if (HasPicture("TITLE"))
+            title.Children.Add(logo);
+        else
+        {
+            var heading = Text("CardWirth REIWA", 42, display: true);
+            heading.TextAlignment = TextAlignment.Center;
+            title.Children.Add(heading);
+        }
+
         var cards = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12,
-            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+            HorizontalAlignment = HorizontalAlignment.Center };
         cards.Children.Add(Card("スタート", "COMMAND0", start));
         cards.Children.Add(Card("終了", "COMMAND1", exit));
-        Children.Add(cards);
+        title.Children.Add(cards);
+        Children.Add(new Viewbox { Child = Cover(Page(title)), StretchDirection = StretchDirection.DownOnly });
     }
 
-    private static SolidColorBrush Brush(byte r, byte g, byte b) => new(Color.FromArgb(255, r, g, b));
+    internal static bool HasPicture(string name) =>
+        System.IO.File.Exists(System.IO.Path.Combine(AppContext.BaseDirectory, "ClassicTitle", name + ".png"));
 
     internal static FrameworkElement Picture(string name, CompositionStretch stretch)
     {
         var host = new Grid { IsHitTestVisible = false };
-        string file = System.IO.Path.Combine(AppContext.BaseDirectory, "ClassicTitle", name + ".png");
-        if (!System.IO.File.Exists(file)) return host;
+        if (!HasPicture(name)) return host;
         var compositor = ElementCompositionPreview.GetElementVisual(host).Compositor;
         var surface = LoadedImageSurface.StartLoadFromUri(new Uri($"ms-appx:///ClassicTitle/{name}.png"));
         var brush = compositor.CreateSurfaceBrush(surface);
@@ -75,8 +84,10 @@ internal sealed class TitleScreen : Grid
     internal static Grid Card(string label, string image, Action? action, double scale = 1.25, FrameworkElement? customArt = null)
     {
 
-        var face = new Grid { Width = 80 * scale, Height = 110 * scale, Background = Brush(215, 211, 201) };
-        face.Children.Add(Picture("NORMAL", CompositionStretch.Fill));
+        var face = new Grid { Width = 80 * scale, Height = 110 * scale, Background = Brush(0xEBD1A5), BorderBrush = Edge, BorderThickness = new Thickness(1) };
+        var texture = Picture("NORMAL", CompositionStretch.Fill);
+        texture.Opacity = 0.37;
+        face.Children.Add(texture);
         var art = customArt ?? Picture(image, CompositionStretch.Fill);
         art.IsHitTestVisible = false;
         art.Width = 74 * scale;
@@ -84,9 +95,12 @@ internal sealed class TitleScreen : Grid
         art.Margin = new Thickness(0, 13 * scale, 0, 0);
         art.VerticalAlignment = VerticalAlignment.Top;
         face.Children.Add(art);
-        face.Children.Add(new TextBlock { Text = label, FontFamily = new FontFamily("Yu Gothic UI"),
-            FontSize = 12 * scale, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, Foreground = Brush(27, 26, 24),
-            Margin = new Thickness(6, 1, 0, 0), VerticalAlignment = VerticalAlignment.Top });
+        var caption = Text(label, 12 * scale, display: true);
+        caption.Margin = new Thickness(5, 1, 4, 0);
+        caption.VerticalAlignment = VerticalAlignment.Top;
+        caption.TextWrapping = TextWrapping.NoWrap;
+        caption.TextTrimming = TextTrimming.CharacterEllipsis;
+        face.Children.Add(caption);
         var button = new CardButton { Content = face, Padding = new Thickness(0), BorderThickness = new Thickness(0),
             UseSystemFocusVisuals = true, Translation = new Vector3(0, 0, 12),
             TranslationTransition = new Vector3Transition { Duration = TimeSpan.FromMilliseconds(100) } };
@@ -94,6 +108,7 @@ internal sealed class TitleScreen : Grid
         button.PointerEntered += (_, _) => button.Translation = new Vector3(0, -2, 20);
         button.PointerExited += (_, _) => button.Translation = new Vector3(0, 0, 12);
         button.IsEnabled = action is not null;
+        if (!button.IsEnabled) face.Opacity = 0.63;
         if (action is not null) button.Click += (_, _) => action();
         return WithCardShadow(button);
     }

@@ -6,8 +6,7 @@ using System.Threading.Tasks;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Media;
-using Microsoft.UI.Text;
+using static IWA.LedgerTheme;
 
 namespace IWA;
 
@@ -15,23 +14,19 @@ internal sealed class MainWindow : Window
 {
     private const int MaxPartySize = 6;
 
-    private readonly Grid _workspace = new() { RowSpacing = 16, ColumnSpacing = 20 };
-    private readonly ColumnDefinition _innColumn = new();
-
     private readonly ListView _innList = new() { MaxHeight = 240 };
-    private readonly ListView _partyList = new();
+    private readonly ListView _partyList = new() { MaxHeight = 280 };
     private readonly TextBox _innName = new() { Header = "宿の名前" };
-    private readonly Button _create = new() { Content = "作成" };
-    private readonly Button _up = new() { Content = "上に移動" };
-    private readonly Button _down = new() { Content = "下に移動" };
+    private readonly Button _create = Button("作成", primary: true);
+    private readonly Button _up = Button("上に移動");
+    private readonly Button _down = Button("下に移動");
     private readonly StackPanel _moveControls;
     private readonly ProgressBar _progress = new() { Height = 3, IsIndeterminate = true };
-    private readonly TextBlock _creationResult = new() { VerticalAlignment = VerticalAlignment.Center };
+    private readonly TextBlock _creationResult = Text("", 14, Muted);
     private readonly InfoBar _notice = new() { IsClosable = true };
-    private readonly TextBlock _innEmpty = new() { Text = "宿はまだありません。", TextWrapping = TextWrapping.Wrap };
-    private readonly TextBlock _partyHint = new() { TextWrapping = TextWrapping.Wrap };
-    private readonly TextBlock _partyHeading = Heading("隊列", 24);
-    private readonly Border _partyPanel;
+    private readonly TextBlock _innEmpty = Text("宿はまだありません。", 14, Muted);
+    private readonly TextBlock _partyHint = Text("", 14, Muted);
+    private readonly TextBlock _partyInn = Text("", 18, display: true);
     private List<InnEntry> _inns = [];
     private bool _busy;
     private bool _openingBook;
@@ -39,7 +34,6 @@ internal sealed class MainWindow : Window
     public MainWindow()
     {
         Title = "IWA · 冒険者の宿";
-        SystemBackdrop = new MicaBackdrop();
 
         AutomationProperties.SetName(_innList, "宿を選択");
         AutomationProperties.SetName(_partyList, "隊列の順番");
@@ -50,32 +44,39 @@ internal sealed class MainWindow : Window
         _up.Click += async (_, _) => await RunAsync(() => MoveMemberAsync(-1));
         _down.Click += async (_, _) => await RunAsync(() => MoveMemberAsync(1));
 
-
+        StyleList(_innList);
+        StyleList(_partyList);
+        StyleEntry(_innName, 20);
         _moveControls = Stack(_up, _down);
-        _partyPanel = Panel(Stack(_partyHeading, _partyHint, _partyList, _moveControls));
-        _workspace.ColumnDefinitions.Add(_innColumn);
-
-        _workspace.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        _workspace.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-
-        _workspace.Children.Add(_partyPanel);
-
-        var title = Heading("隊列", 36);
-        title.FontFamily = new FontFamily("Yu Mincho");
-        var returnToInn = new Button { Content = "宿画面へ" };
-        var page = Stack(returnToInn, title, _workspace);
-        page.Margin = new Thickness(24);
-        page.MaxWidth = 1120;
+        var returnToInn = Button("宿画面へ");
+        var partyBody = Stack(Text("隊列", 32, display: true), _partyInn, _partyHint, _partyList);
+        var partyActions = new Grid { ColumnSpacing = 8 };
+        partyActions.ColumnDefinitions.Add(new ColumnDefinition());
+        partyActions.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        partyActions.Children.Add(returnToInn);
+        partyActions.Children.Add(_moveControls);
+        Grid.SetColumn(_moveControls, 1);
+        var partyPage = new StackPanel();
+        partyPage.Children.Add(Page(partyBody));
+        partyPage.Children.Add(Footer(partyActions));
+        var partyCover = Cover(partyPage, width: 750);
+        partyCover.VerticalAlignment = VerticalAlignment.Center;
 
         var scroll = new ScrollViewer
         {
-            Content = page,
+            Content = partyCover,
+            HorizontalContentAlignment = HorizontalAlignment.Center,
+            VerticalContentAlignment = VerticalAlignment.Center,
             HorizontalScrollMode = ScrollMode.Disabled,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
         };
-        scroll.SizeChanged += (_, args) => SetLayout(args.NewSize.Width);
-        
+        scroll.SizeChanged += (_, args) =>
+        {
+            partyCover.Width = Math.Clamp(args.NewSize.Width - 48, 0, 750);
+            SetLayout(args.NewSize.Width);
+        };
+
         var status = Stack(_progress, _notice);
         status.Margin = new Thickness(24, 0, 24, 12);
         status.MaxWidth = 1120;
@@ -84,19 +85,22 @@ internal sealed class MainWindow : Window
         _progress.RegisterPropertyChangedCallback(UIElement.OpacityProperty, (_, _) => UpdateStatusVisibility());
         UpdateStatusVisibility();
         var root = new Grid();
+        var backdrop = new Grid();
+        SetBackdrop(backdrop);
+        root.RequestedTheme = ElementTheme.Light;
+        root.Children.Add(backdrop);
+        Grid.SetRowSpan(backdrop, 2);
         root.RowDefinitions.Add(new RowDefinition());
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         var picker = new Grid();
-        picker.Children.Add(TitleScreen.Picture("MapOfWirth", Microsoft.UI.Composition.CompositionStretch.UniformToFill));
         var pickBack = IconButton(Symbol.Back, "戻る");
-        var enter = new Button { Content = "入る", HorizontalAlignment = HorizontalAlignment.Stretch,
-            Style = (Style)Application.Current.Resources["AccentButtonStyle"], MinHeight = 40 };
+        var enter = Button("入る", primary: true);
+        enter.HorizontalAlignment = HorizontalAlignment.Stretch;
         var sign = TitleScreen.Picture("COMMAND0", Microsoft.UI.Composition.CompositionStretch.Uniform);
         sign.Width = 86;
         sign.Height = 104;
-        var previewName = Heading("", 26);
-        previewName.FontFamily = new FontFamily("Yu Mincho");
-        var members = new TextBlock { TextWrapping = TextWrapping.Wrap };
+        var previewName = Text("", 26, display: true);
+        var members = Text("", 14, Muted);
         var manage = IconButton(Symbol.More, "管理");
         var duplicate = new MenuFlyoutItem { Text = "複製" };
         var delete = new MenuFlyoutItem { Text = "削除…" };
@@ -145,7 +149,7 @@ internal sealed class MainWindow : Window
         var header = new Grid { ColumnSpacing = 10 };
         header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         header.ColumnDefinitions.Add(new ColumnDefinition());
-        var pickerHeading = Heading("宿の選択", 30);
+        var pickerHeading = Text("宿の選択", 32, display: true);
         header.Children.Add(pickBack);
         header.Children.Add(pickerHeading);
         Grid.SetColumn(pickerHeading, 1);
@@ -162,7 +166,7 @@ internal sealed class MainWindow : Window
         _creationResult.VerticalAlignment = VerticalAlignment.Center;
 
         AutomationProperties.SetLiveSetting(_creationResult, Microsoft.UI.Xaml.Automation.Peers.AutomationLiveSetting.Polite);
-        var newInn = new Button { Content = "新規作成" };
+        var newInn = Button("新規作成");
         var newActions = Stack(newInn, _creationResult);
         newActions.Orientation = Orientation.Horizontal;
         var choices = Stack(_innEmpty, _innList, newActions);
@@ -175,13 +179,12 @@ internal sealed class MainWindow : Window
         spread.Children.Add(details);
         var selection = Stack(header, spread);
         var createBack = IconButton(Symbol.Back, "宿の選択に戻る");
-        var createHeading = Stack(createBack, Heading("宿の作成", 30));
+        var createHeading = Stack(createBack, Text("宿の作成", 32, display: true));
         createHeading.Orientation = Orientation.Horizontal;
         var creation = Stack(createHeading, createRow);
-        var paper = new Border { Background = new SolidColorBrush(Windows.UI.Color.FromArgb(248, 247, 237, 211)),
-            RequestedTheme = ElementTheme.Light, CornerRadius = new CornerRadius(6), Padding = new Thickness(24),
-            Child = selection, MaxWidth = 750, Margin = new Thickness(16),
-            VerticalAlignment = VerticalAlignment.Center };
+        var pageContent = new Border { Child = selection };
+        var paper = Cover(Page(pageContent), width: 750);
+        paper.VerticalAlignment = VerticalAlignment.Center;
         var pickerScroll = new ScrollViewer { Content = paper, HorizontalScrollMode = ScrollMode.Disabled,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
             HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center,
@@ -287,7 +290,7 @@ internal sealed class MainWindow : Window
         void ShowSelection()
         {
             Title = "CardWirth REIWA · 宿の選択";
-            paper.Child = selection;
+            pageContent.Child = selection;
             if (SelectedInn is null) newInn.Focus(FocusState.Programmatic);
             else enter.Focus(FocusState.Programmatic);
         }
@@ -297,7 +300,7 @@ internal sealed class MainWindow : Window
             _innName.Text = "";
             _creationResult.Text = "";
             Title = "CardWirth REIWA · 宿の作成";
-            paper.Child = creation;
+            pageContent.Child = creation;
             _innName.Focus(FocusState.Programmatic);
         };
         createBack.Click += (_, _) => { if (!_busy) ShowSelection(); };
@@ -311,7 +314,7 @@ internal sealed class MainWindow : Window
         };
         pickBack.Click += (_, _) => { if (!_busy) OpenTitle(); };
         var escape = new Microsoft.UI.Xaml.Input.KeyboardAccelerator { Key = Windows.System.VirtualKey.Escape };
-        escape.Invoked += (_, args) => { args.Handled = true; if (_busy) return; if (paper.Child == creation) ShowSelection(); else OpenTitle(); };
+        escape.Invoked += (_, args) => { args.Handled = true; if (_busy) return; if (pageContent.Child == creation) ShowSelection(); else OpenTitle(); };
         picker.KeyboardAccelerators.Add(escape);
         enter.Click += (_, _) =>
         {
@@ -457,7 +460,7 @@ internal sealed class MainWindow : Window
     private void ShowParty()
     {
         InnView? view = SelectedInn?.View;
-        _partyHeading.Text = view?.Name ?? "隊列";
+        _partyInn.Text = view?.Name ?? "";
         if (view is null)
         {
             _partyHint.Text = "宿を選択すると隊列を表示します。";
@@ -525,18 +528,12 @@ internal sealed class MainWindow : Window
         _notice.IsOpen = true;
     }
 
-    private static TextBlock Heading(string text, double size) => new()
-    {
-        Text = text,
-        FontSize = size,
-        FontWeight = FontWeights.SemiBold,
-        TextWrapping = TextWrapping.Wrap,
-    };
-
     private static Button IconButton(Symbol symbol, string label)
     {
-        var button = new Button { Content = new SymbolIcon(symbol), Width = 36, Height = 36,
-            Padding = new Thickness(0), VerticalAlignment = VerticalAlignment.Center };
+        var button = Button(label);
+        button.Content = new SymbolIcon(symbol);
+        button.Width = 36;
+        button.Padding = new Thickness(0);
         AutomationProperties.SetName(button, label);
         ToolTipService.SetToolTip(button, label);
         return button;
@@ -550,22 +547,6 @@ internal sealed class MainWindow : Window
             stack.Children.Add(child);
         }
         return stack;
-    }
-
-    private static Border Panel(UIElement child)
-    {
-        var panel = new Border
-        {
-            CornerRadius = new CornerRadius(12),
-            Padding = new Thickness(20),
-            VerticalAlignment = VerticalAlignment.Top,
-            Child = child,
-        };
-        if (Application.Current.Resources.TryGetValue("CardBackgroundFillColorDefaultBrush", out object value) && value is Brush brush)
-        {
-            panel.Background = brush;
-        }
-        return panel;
     }
 
     private sealed record InnEntry(string Path, InnView View)

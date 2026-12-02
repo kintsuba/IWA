@@ -2,7 +2,7 @@ using Microsoft.UI.Composition;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
-using Windows.UI;
+using static IWA.LedgerTheme;
 
 namespace IWA;
 
@@ -10,9 +10,10 @@ internal sealed class InnScreen : Grid
 {
     public InnScreen(InnView? inn, Action openBook, Action<int> openParty, Action leave)
     {
-        Background = new SolidColorBrush(Color.FromArgb(255, 60, 50, 43));
-        Children.Add(TitleScreen.Picture("MapOfWirth", CompositionStretch.UniformToFill));
-        var scene = new Canvas { Width = 632, Height = 420 };
+        SetBackdrop(this);
+        bool party = inn?.Members.Length > 0;
+        const double width = 702;
+        var scene = new Canvas { Width = width, Height = party ? 426 : 282 };
         void Place(FrameworkElement element, double x, double y, double width, double height)
         {
             element.Width = width;
@@ -21,10 +22,23 @@ internal sealed class InnScreen : Grid
             Canvas.SetTop(element, y);
             scene.Children.Add(element);
         }
-        Place(TitleScreen.Picture("AdventurersInn", CompositionStretch.Fill), 116, 15, 400, 260);
+        bool hasIllustration = TitleScreen.HasPicture("AdventurersInn");
+        if (hasIllustration)
+        {
+            var art = new Border
+            {
+                Child = TitleScreen.Picture("AdventurersInn", CompositionStretch.Uniform),
+                Background = Brush(0x66472F), BorderBrush = Edge, BorderThickness = new Thickness(1),
+                Padding = new Thickness(4)
+            };
+            Place(art, 0, 76, 248, 164);
+        }
+        var heading = Text(inn?.Name ?? "冒険者の宿", 32, display: true);
+        heading.TextTrimming = TextTrimming.CharacterEllipsis;
+        heading.TextWrapping = TextWrapping.NoWrap;
+        Place(heading, 0, 0, width, 42);
         var commands = new List<(string Label, string Image, Action? Run)>();
         commands.Add(("宿帳を開く", "COMMAND2", openBook));
-        bool party = inn?.Members.Length > 0;
         if (inn is not null)
         {
             commands.Add(("アルバム", "COMMAND3", null));
@@ -47,24 +61,27 @@ internal sealed class InnScreen : Grid
 
         int columns = (commands.Count + 1) / 2;
         if (commands.Count == 2) columns = 2;
+        double commandCenter = hasIllustration ? (248 + width) / 2 : width / 2;
         for (int i = 0; i < commands.Count; i++)
         {
             var command = commands[i];
             var card = TitleScreen.Card(command.Label, command.Image, command.Run, 1);
-            Place(card, (632 - (columns * 85 - 5)) / 2 + i % columns * 85,
-                (commands.Count == 2 ? 88 : 27) + i / columns * 115, 80, 110);
+            Place(card, commandCenter - (columns * 86 - 6) / 2 + i % columns * 86,
+                (commands.Count == 2 ? 105 : 51) + i / columns * 116, 80, 110);
         }
         if (inn is not null)
         {
+            var divider = new Border { Background = Edge };
+            if (party) Place(divider, 0, 286, width, 1);
             for (int i = 0; i < inn.Members.Length; i++)
             {
                 int slot = i;
                 string? portrait = i < inn.MemberPortraits.Length ? inn.MemberPortraits[i] : null;
-                var art = portrait is null ? null : RegistrationScreen.PortraitPicture(portrait);
-                var card = TitleScreen.Card(inn.Members[i], "FATHER", () => openParty(slot), 1.16, art);
-                Place(card, 10 + i * 104, 286, 93, 128);
+                var portraitArt = portrait is null ? null : RegistrationScreen.PortraitPicture(portrait);
+                var card = TitleScreen.Card(inn.Members[i], "FATHER", () => openParty(slot), 1.16, portraitArt);
+                Place(card, (width - (inn.Members.Length * 104 - 11)) / 2 + i * 104, 298, 93, 128);
             }
         }
-        Children.Add(new Viewbox { Child = scene, Stretch = Stretch.Uniform, MaxWidth = 790, MaxHeight = 525 });
+        Children.Add(new Viewbox { Child = Cover(Page(scene)), Stretch = Stretch.Uniform, MaxWidth = 850, MaxHeight = 590 });
     }
 }

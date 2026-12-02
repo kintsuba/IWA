@@ -1,63 +1,80 @@
-using Microsoft.UI.Composition;
-using Microsoft.UI.Input;
-using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Media;
-using Windows.UI;
+
+using static IWA.LedgerTheme;
 
 namespace IWA;
 
 internal sealed class BookScreen : Grid
 {
     private readonly ListView _roster = new();
-    private readonly StackPanel _detail = new() { Spacing = 12 };
-    private readonly TextBlock _message = Note("");
-    private readonly Button _back = LedgerButton("戻る");
-    private readonly Button _new = LedgerButton("新規登録");
+    private readonly ScrollViewer _detail = new() { VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+        HorizontalScrollMode = ScrollMode.Disabled, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
+    private readonly TextBlock _message = Text("", 14, Muted);
+    private readonly Button _back = Button("戻る");
+    private readonly Button _new = Button("新規登録");
     private bool _busy;
 
     public BookScreen(InnView inn, long? selectedId, Action back, Action<long?> create, Func<AdventurerView, Task> enlist, string? confirmation)
     {
-        Background = Ink(52, 39, 28);
-        Children.Add(TitleScreen.Picture("MapOfWirth", CompositionStretch.UniformToFill));
-        Children.Add(new Grid { Background = new SolidColorBrush(Color.FromArgb(138, 36, 27, 19)) });
-        RequestedTheme = ElementTheme.Light;
+        SetBackdrop(this);
+        StyleList(_roster);
 
-        var cover = new Grid
-        {
-            HorizontalAlignment = HorizontalAlignment.Center,
-            VerticalAlignment = VerticalAlignment.Center,
-            Background = Ink(234, 221, 183)
-        };
-        AutomationProperties.SetAutomationId(cover, "LedgerCover");
-        cover.Children.Add(TitleScreen.Picture("Book", CompositionStretch.Uniform));
-        Children.Add(cover);
+        var index = new Grid { RowSpacing = 12 };
+        index.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        index.RowDefinitions.Add(new RowDefinition());
+        index.Children.Add(Text("宿帳", 32, display: true));
 
-        var paper = new Grid { RowSpacing = 8 };
-        paper.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        paper.RowDefinitions.Add(new RowDefinition());
-        paper.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        paper.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        cover.Children.Add(paper);
-        paper.Children.Add(Heading("宿帳", 23));
-
-        var spread = new Grid { ColumnSpacing = 12 };
-        spread.ColumnDefinitions.Add(new ColumnDefinition());
+        var spread = new Grid();
+        spread.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.24, GridUnitType.Star) });
         spread.ColumnDefinitions.Add(new ColumnDefinition());
         spread.RowDefinitions.Add(new RowDefinition());
         spread.RowDefinitions.Add(new RowDefinition { Height = new GridLength(0) });
-        Grid.SetRow(spread, 1);
-        paper.Children.Add(spread);
+        spread.Children.Add(Page(index));
+        var detailPage = Page(_detail, right: true);
+        spread.Children.Add(detailPage);
+        Grid.SetColumn(detailPage, 1);
 
-        var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
-        Grid.SetRow(actions, 3);
-        paper.Children.Add(actions);
+        var actions = new Grid { ColumnSpacing = 8 };
+        actions.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        actions.ColumnDefinitions.Add(new ColumnDefinition());
+        actions.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        actions.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        actions.Children.Add(_back);
+        var footer = new StackPanel { Spacing = 6 };
+        footer.Children.Add(_message);
+        footer.Children.Add(actions);
+        var book = new Grid();
+        book.RowDefinitions.Add(new RowDefinition());
+        book.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        book.Children.Add(spread);
+        var bookFooter = Footer(footer);
+        book.Children.Add(bookFooter);
+        Grid.SetRow(bookFooter, 1);
+        Children.Add(Cover(book));
+
+        void ArrangeDetails(double width)
+        {
+            bool stacked = width < 570;
+            spread.ColumnDefinitions[0].Width = new GridLength(stacked ? 1 : 1.24, GridUnitType.Star);
+            spread.ColumnDefinitions[1].Width = stacked ? new GridLength(0) : new GridLength(1, GridUnitType.Star);
+            spread.RowDefinitions[0].Height = new GridLength(stacked ? 1 : 2, GridUnitType.Star);
+            spread.RowDefinitions[1].Height = stacked ? new GridLength(2, GridUnitType.Star) : new GridLength(0);
+            Grid.SetColumn(detailPage, stacked ? 0 : 1);
+            Grid.SetRow(detailPage, stacked ? 1 : 0);
+        }
+        spread.SizeChanged += (_, e) => ArrangeDetails(e.NewSize.Width);
+
         _back.Click += (_, _) => back();
         _new.Click += (_, _) => create(Selected?.Id);
         _new.IsEnabled = inn.SupportsRoster && !inn.HasCheckpoint;
+        if (inn.SupportsRoster)
+        {
+            actions.Children.Add(_new);
+            Grid.SetColumn(_new, 3);
+        }
 
         string? status = !inn.SupportsRoster ? "宿帳を使うには、CardWirthRE を冒険者登録に対応した版に更新してください。" :
             inn.HasCheckpoint ? "中断中の冒険があります。帰宿後に登録や編入ができます。" :
@@ -65,43 +82,29 @@ internal sealed class BookScreen : Grid
         _message.Text = string.Join("　", new[] { confirmation, status }.Where(x => !string.IsNullOrEmpty(x)));
         AutomationProperties.SetLiveSetting(_message, AutomationLiveSetting.Polite);
         _message.Visibility = _message.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
-        Grid.SetRow(_message, 2);
-        paper.Children.Add(_message);
-
         bool hasEntries = inn.SupportsRoster && inn.Adventurers.Length > 0;
         if (!hasEntries)
         {
-            _new.VerticalAlignment = VerticalAlignment.Top;
-            _new.HorizontalAlignment = HorizontalAlignment.Left;
-            Grid.SetColumnSpan(_new, 2);
-            if (inn.SupportsRoster) spread.Children.Add(_new);
+            var empty = Text("待機中の冒険者はいません。", 14, Muted);
+            empty.VerticalAlignment = VerticalAlignment.Top;
+            index.Children.Add(empty);
+            Grid.SetRow(empty, 1);
             var firstAction = _new.IsEnabled ? _new : _back;
             Loaded += (_, _) => firstAction.Focus(FocusState.Programmatic);
         }
         else
         {
             AutomationProperties.SetName(_roster, "待機中の冒険者");
-            spread.Children.Add(_roster);
-            var details = new ScrollViewer { Content = _detail, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-                HorizontalScrollMode = ScrollMode.Disabled, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
-            spread.Children.Add(details);
-            void ArrangeDetails(double width)
-            {
-                bool stacked = width < 420;
-                spread.ColumnDefinitions[1].Width = stacked ? new GridLength(0) : new GridLength(1.3, GridUnitType.Star);
-                spread.RowDefinitions[1].Height = stacked ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
-                Grid.SetColumn(details, stacked ? 0 : 1);
-                Grid.SetRow(details, stacked ? 1 : 0);
-            }
-            spread.SizeChanged += (_, e) => ArrangeDetails(e.NewSize.Width);
-            var join = LedgerButton("編入");
+            index.Children.Add(_roster);
+            Grid.SetRow(_roster, 1);
+            var join = Button("編入", primary: true);
             join.IsEnabled = !inn.HasCheckpoint && inn.Members.Length < 6;
             join.Click += async (_, _) =>
             {
                 if (Selected is { } adventurer) await EnlistAsync(join, adventurer, enlist);
             };
             actions.Children.Add(join);
-            actions.Children.Add(_new);
+            Grid.SetColumn(join, 2);
 
             ListViewItem? selected = null;
             foreach (AdventurerView adventurer in inn.Adventurers)
@@ -112,7 +115,7 @@ internal sealed class BookScreen : Grid
                 var item = new ListViewItem
                 {
                     Tag = adventurer,
-                    Content = Columns(thumbnail, Note(adventurer.Name)),
+                    Content = Columns(thumbnail, Text(adventurer.Name, 16, display: true)),
                     HorizontalContentAlignment = HorizontalAlignment.Stretch,
                 };
                 AutomationProperties.SetName(item, adventurer.Name);
@@ -125,16 +128,6 @@ internal sealed class BookScreen : Grid
             _roster.Loaded += (_, _) => _roster.Focus(FocusState.Programmatic);
         }
 
-        actions.Children.Add(_back);
-        void SizeBook(double width, double height)
-        {
-            const double aspect = 460.0 / 280.0;
-            double w = Math.Max(0, Math.Min(820, Math.Min(width - 16, (height - 16) * aspect)));
-            cover.Width = w;
-            cover.Height = w / aspect;
-            paper.Margin = new Thickness(w * 0.115, w * 0.047, w * 0.065, w * 0.045);
-        }
-        SizeChanged += (_, e) => SizeBook(e.NewSize.Width, e.NewSize.Height);
         var escape = new Microsoft.UI.Xaml.Input.KeyboardAccelerator { Key = Windows.System.VirtualKey.Escape };
         escape.Invoked += (_, args) =>
         {
@@ -148,20 +141,20 @@ internal sealed class BookScreen : Grid
 
     private void ShowDetail()
     {
-        _detail.Children.Clear();
-        if (Selected is not { } adventurer) return;
+        if (Selected is not { } adventurer)
+        {
+            _detail.Content = null;
+            return;
+        }
 
         var profile = adventurer.Profile;
         var portrait = RegistrationScreen.PortraitPicture(profile.Portrait);
-        portrait.Width = 72;
-        portrait.Height = 88;
-        var identity = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Spacing = 4 };
-        identity.Children.Add(Heading(adventurer.Name, 27));
-        identity.Children.Add(Note($"レベル {adventurer.Level}　{profile.Sex}　{profile.Age}"));
-        _detail.Children.Add(Columns(portrait, identity));
-
-        _detail.Children.Add(Note(profile.Aptitude));
-        if (profile.Traits.Length > 0) _detail.Children.Add(Note(string.Join("、", profile.Traits)));
+        portrait.Width = 122;
+        portrait.Height = 140;
+        _detail.Content = ProfileCard(Text(adventurer.Name, 23, display: true), portrait,
+            Text($"レベル {adventurer.Level}　・　{profile.Sex}　・　{profile.Age}", 14, Muted),
+            Text(profile.Aptitude, 18, Olive, display: true),
+            Text(profile.Traits.Length == 0 ? "なし" : string.Join("、", profile.Traits), 14));
     }
 
     private async Task EnlistAsync(Button button, AdventurerView adventurer, Func<AdventurerView, Task> enlist)
@@ -197,43 +190,4 @@ internal sealed class BookScreen : Grid
         Grid.SetColumn(body, 1);
         return grid;
     }
-
-    private sealed class HandButton : Button
-    {
-        public HandButton() => ProtectedCursor = InputSystemCursor.Create(InputSystemCursorShape.Hand);
-    }
-
-    private static Button LedgerButton(string label) => new HandButton
-    {
-        Content = label,
-        MinHeight = 36,
-        VerticalAlignment = VerticalAlignment.Center,
-        Background = Ink(238, 224, 191),
-        Foreground = Ink(52, 40, 28),
-        BorderBrush = Ink(151, 128, 91),
-        BorderThickness = new Thickness(1, 1, 1, 2),
-        CornerRadius = new CornerRadius(3),
-        Padding = new Thickness(12, 5, 12, 5),
-        UseSystemFocusVisuals = true,
-    };
-
-    private static TextBlock Heading(string text, double size)
-    {
-        var heading = Note(text);
-        heading.FontSize = size;
-        heading.FontFamily = new FontFamily("Yu Mincho");
-        heading.FontWeight = FontWeights.SemiBold;
-        return heading;
-    }
-
-    private static TextBlock Note(string text) => new()
-    {
-        Text = text,
-        Foreground = Ink(52, 40, 28),
-        TextWrapping = TextWrapping.Wrap,
-        VerticalAlignment = VerticalAlignment.Center,
-    };
-
-    private static SolidColorBrush Ink(byte red, byte green, byte blue) =>
-        new(Color.FromArgb(255, red, green, blue));
 }
