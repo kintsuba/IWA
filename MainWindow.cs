@@ -17,22 +17,17 @@ internal sealed class MainWindow : Window
 
     private readonly ListView _innList = new() { MaxHeight = 240 };
     private readonly ListView _partyList = new() { MaxHeight = 296 };
-    private readonly TextBox _innName = new()
-    {
-        Header = new TextBlock { Text = "宿の名前", FontFamily = UiFonts.For(FontRole.FieldLabel),
-            FontSize = UiFonts.Size(FontRole.FieldLabel, 14) }
-    };
+    private readonly TextBox _innName = new() { Header = Text("宿の名前", 17, role: FontRole.FieldLabel) };
     private readonly Button _create = Button("作成", primary: true);
     private readonly Button _up = Button("上に移動");
     private readonly Button _down = Button("下に移動");
-    private readonly StackPanel _moveControls;
     private readonly ProgressBar _progress = new() { Height = 3, IsIndeterminate = true };
-    private readonly TextBlock _creationResult = Text("", 14, Muted, role: FontRole.Status);
+    private readonly TextBlock _creationResult = Text("", 17, Muted, role: FontRole.Status);
     private readonly InfoBar _notice = new() { IsClosable = true, FontFamily = UiFonts.For(FontRole.Status),
-        FontSize = UiFonts.Size(FontRole.Status, 14) };
-    private readonly TextBlock _innEmpty = Text("宿はまだありません。", 16, Muted, role: FontRole.Status);
-    private readonly TextBlock _partyHint = Text("", 16, Muted, role: FontRole.Status);
-    private readonly TextBlock _partyInn = Heading("", 22);
+        FontSize = UiFonts.Size(FontRole.Status, 17) };
+    private readonly TextBlock _innEmpty = Text("宿はまだありません。", 18, Muted, role: FontRole.Status);
+    private readonly TextBlock _partyHint = Text("", 18, Muted, role: FontRole.Status);
+    private readonly TextBlock _partyInn = Heading("", 24);
     private List<InnEntry> _inns = [];
     private bool _busy;
     private bool _openingBook;
@@ -54,35 +49,31 @@ internal sealed class MainWindow : Window
         StyleList(_innList);
         StyleList(_partyList);
         StyleEntry(_innName, 20);
-        _moveControls = Stack(_up, _down);
+        var moveControls = Stack(_up, _down);
+        moveControls.Orientation = Orientation.Horizontal;
+        moveControls.HorizontalAlignment = HorizontalAlignment.Right;
         var returnToInn = Button("宿画面へ");
         var partyBody = Stack(Heading("隊列"), _partyInn, _partyHint, _partyList);
-        var partyActions = new Grid { ColumnSpacing = 8 };
+        var partyActions = new Grid { ColumnSpacing = 8, RowSpacing = 8 };
         partyActions.ColumnDefinitions.Add(new ColumnDefinition());
         partyActions.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         partyActions.Children.Add(returnToInn);
-        partyActions.Children.Add(_moveControls);
-        Grid.SetColumn(_moveControls, 1);
+        partyActions.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        partyActions.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        partyActions.Children.Add(moveControls);
+        partyActions.SizeChanged += (_, args) =>
+        {
+            bool stacked = args.NewSize.Width < 116 + UiFonts.Size(FontRole.Button, 208);
+            Grid.SetColumn(moveControls, stacked ? 0 : 1);
+            Grid.SetRow(moveControls, stacked ? 1 : 0);
+            Grid.SetColumnSpan(moveControls, stacked ? 2 : 1);
+            moveControls.Orientation = args.NewSize.Width < 46 + UiFonts.Size(FontRole.Button, 160)
+                ? Orientation.Vertical : Orientation.Horizontal;
+        };
         var partyPage = new StackPanel();
         partyPage.Children.Add(Page(partyBody));
         partyPage.Children.Add(Footer(partyActions));
-        var partyCover = Cover(partyPage, width: 750);
-        partyCover.VerticalAlignment = VerticalAlignment.Center;
-
-        var scroll = new ScrollViewer
-        {
-            Content = partyCover,
-            HorizontalContentAlignment = HorizontalAlignment.Center,
-            VerticalContentAlignment = VerticalAlignment.Center,
-            HorizontalScrollMode = ScrollMode.Disabled,
-            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
-            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-        };
-        scroll.SizeChanged += (_, args) =>
-        {
-            partyCover.Width = Math.Clamp(args.NewSize.Width - 48, 0, 750);
-            SetLayout(args.NewSize.Width);
-        };
+        var scroll = ScrollPage(Cover(partyPage, width: 750, height: double.PositiveInfinity));
 
         var status = Stack(_progress, _notice);
         status.Margin = new Thickness(24, 0, 24, 12);
@@ -100,31 +91,30 @@ internal sealed class MainWindow : Window
         root.RowDefinitions.Add(new RowDefinition());
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         var picker = new Grid();
-        var pickBack = IconButton(Symbol.Back, "戻る");
+        var pickBack = Button("戻る");
         var enter = Button("入る", primary: true);
         enter.HorizontalAlignment = HorizontalAlignment.Stretch;
-        var sign = TitleScreen.Picture("COMMAND0", Microsoft.UI.Composition.CompositionStretch.Uniform);
+        var sign = TitleScreen.HasPicture("COMMAND0")
+            ? TitleScreen.Picture("COMMAND0", Microsoft.UI.Composition.CompositionStretch.Uniform) : Icon(Symbol.Home);
         sign.Width = 86;
         sign.Height = 104;
+        sign.HorizontalAlignment = HorizontalAlignment.Center;
         var previewName = Heading("", 26);
-        var members = Text("", 16, Muted);
-        var manage = IconButton(Symbol.More, "管理");
+        var members = Text("", 18, Muted, role: FontRole.Status);
+        members.TextAlignment = TextAlignment.Center;
+        var manage = Button("管理");
+        manage.HorizontalAlignment = HorizontalAlignment.Right;
         var duplicate = new MenuFlyoutItem { Text = "複製", FontFamily = UiFonts.For(FontRole.MenuItem),
-            FontSize = UiFonts.Size(FontRole.MenuItem, 14) };
+            FontSize = UiFonts.Size(FontRole.MenuItem, 17) };
         var delete = new MenuFlyoutItem { Text = "削除…", FontFamily = UiFonts.For(FontRole.MenuItem),
-            FontSize = UiFonts.Size(FontRole.MenuItem, 14) };
+            FontSize = UiFonts.Size(FontRole.MenuItem, 17) };
         var menu = new MenuFlyout();
         menu.Items.Add(duplicate);
         menu.Items.Add(new MenuFlyoutSeparator());
         menu.Items.Add(delete);
         manage.Flyout = menu;
-        var nameRow = new Grid { ColumnSpacing = 8 };
-        nameRow.ColumnDefinitions.Add(new ColumnDefinition());
-        nameRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        nameRow.Children.Add(previewName);
-        nameRow.Children.Add(manage);
-        Grid.SetColumn(manage, 1);
-        var details = Stack(nameRow, sign, members, enter);
+        previewName.TextAlignment = TextAlignment.Center;
+        var details = Stack(manage, previewName, sign, members, enter);
         duplicate.Click += async (_, _) =>
         {
             if (SelectedInn is not { } source) return;
@@ -149,16 +139,20 @@ internal sealed class MainWindow : Window
                 Setters =
                 {
                     new Setter(Control.FontFamilyProperty, UiFonts.For(FontRole.Button)),
-                    new Setter(Control.FontSizeProperty, UiFonts.Size(FontRole.Button, 14))
+                    new Setter(Control.FontSizeProperty, UiFonts.Size(FontRole.Button, 17)),
+                    new Setter(Control.HorizontalContentAlignmentProperty, HorizontalAlignment.Center),
+                    new Setter(Control.VerticalContentAlignmentProperty, VerticalAlignment.Center),
+                    new Setter(Control.PaddingProperty, new Thickness(10, 8, 10, 4))
                 }
             };
             var dialog = new ContentDialog
             {
                 XamlRoot = picker.XamlRoot,
+                RequestedTheme = ElementTheme.Light,
                 // WinUI's default dialog template sets its own typography for string title and content.
-                Title = new TextBlock { Text = title, FontFamily = family, FontSize = UiFonts.Size(FontRole.Dialog, 20),
+                Title = new TextBlock { Text = title, FontFamily = family, FontSize = UiFonts.Size(FontRole.Dialog, 22),
                     FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap },
-                Content = new TextBlock { Text = warning, FontFamily = family, FontSize = UiFonts.Size(FontRole.Dialog, 14),
+                Content = new TextBlock { Text = warning, FontFamily = family, FontSize = UiFonts.Size(FontRole.Dialog, 17),
                     TextWrapping = TextWrapping.Wrap },
                 PrimaryButtonText = "削除する", CloseButtonText = "キャンセル",
                 PrimaryButtonStyle = buttonStyle, CloseButtonStyle = buttonStyle,
@@ -204,22 +198,18 @@ internal sealed class MainWindow : Window
         spread.Children.Add(choices);
         spread.Children.Add(details);
         var selection = Stack(header, spread);
-        var createBack = IconButton(Symbol.Back, "宿の選択に戻る");
+        var createBack = Button("戻る", accessibleName: "宿の選択に戻る");
         var createHeading = Stack(createBack, Heading("宿の作成"));
         createHeading.Orientation = Orientation.Horizontal;
         var creation = Stack(createHeading, createRow);
         var pageContent = new Border { Child = selection };
-        var paper = Cover(Page(pageContent), width: 750);
-        paper.VerticalAlignment = VerticalAlignment.Center;
-        var pickerScroll = new ScrollViewer { Content = paper, HorizontalScrollMode = ScrollMode.Disabled,
-            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
-            HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center,
-            VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+        var paper = Cover(Page(pageContent), width: 750, height: double.PositiveInfinity);
+        var pickerScroll = ScrollPage(paper);
         picker.Children.Add(pickerScroll);
-        pickerScroll.SizeChanged += (_, args) =>
+        spread.SizeChanged += (_, args) =>
         {
-            paper.Width = Math.Clamp(args.NewSize.Width - 48, 0, 750);
-            bool wide = args.NewSize.Width >= 690;
+            bool wide = args.NewSize.Width >= 590;
+            spread.ColumnSpacing = wide ? 24 : 0;
             spread.ColumnDefinitions[1].Width = wide ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
             Grid.SetColumn(details, wide ? 1 : 0);
             Grid.SetRow(details, wide ? 0 : 1);
@@ -353,18 +343,12 @@ internal sealed class MainWindow : Window
         returnToInn.Click += (_, _) => { if (!_busy) OpenInn(); };
 
         OpenTitle();
-        SetLayout(0);
         ShowParty();
     }
 
     private static string LastInnFile => Path.Combine(EngineClient.InnDirectory, "last-inn.txt");
 
     private InnEntry? SelectedInn => _innList.SelectedItem as InnEntry;
-
-    private void SetLayout(double width)
-    {
-        _moveControls.Orientation = width >= 420 ? Orientation.Horizontal : Orientation.Vertical;
-    }
 
     private async Task LoadInnsAsync()
     {
@@ -552,16 +536,6 @@ internal sealed class MainWindow : Window
         _notice.Message = message;
         _notice.Severity = severity;
         _notice.IsOpen = true;
-    }
-
-    private static Button IconButton(Symbol symbol, string label)
-    {
-        var button = Button(label, toolTip: label);
-        button.Content = new SymbolIcon(symbol);
-        button.Width = 42;
-        button.Padding = new Thickness(0);
-        AutomationProperties.SetName(button, label);
-        return button;
     }
 
     private static StackPanel Stack(params UIElement[] children)

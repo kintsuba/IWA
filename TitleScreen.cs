@@ -16,7 +16,8 @@ internal sealed class TitleScreen : Grid
     public TitleScreen(Action start, Action exit)
     {
         SetBackdrop(this);
-        var title = new StackPanel { Spacing = 18, Width = 430 };
+        var title = new StackPanel { Spacing = 24, HorizontalAlignment = HorizontalAlignment.Stretch,
+            Margin = new Thickness(0, 16, 0, 16) };
         var logo = Picture("TITLE", CompositionStretch.Uniform);
         logo.Height = 104;
         if (HasPicture("TITLE"))
@@ -33,7 +34,9 @@ internal sealed class TitleScreen : Grid
         cards.Children.Add(Card("スタート", "COMMAND0", start));
         cards.Children.Add(Card("終了", "COMMAND1", exit));
         title.Children.Add(cards);
-        Children.Add(new Viewbox { Child = Cover(Page(title)), StretchDirection = StretchDirection.DownOnly });
+        title.SizeChanged += (_, e) => cards.Orientation = e.NewSize.Width < 2 * CardWidth + 19
+            ? Orientation.Vertical : Orientation.Horizontal;
+        Children.Add(ScrollPage(Cover(Page(title), width: 560, height: double.PositiveInfinity)));
     }
 
     internal static bool HasPicture(string name) =>
@@ -60,37 +63,52 @@ internal sealed class TitleScreen : Grid
         public CardButton() => ProtectedCursor = InputSystemCursor.Create(InputSystemCursorShape.Hand);
     }
 
-    private static double CaptionHeight => UiFonts.Size(FontRole.CardCaption, 1) > 1
-        ? Math.Ceiling(UiFonts.Size(FontRole.CardCaption, 13) * 2.7)
-        : 20;
+    internal const double CardWidth = 132;
 
-    internal static double CardHeight(double scale) => (90 + CaptionHeight) * scale;
-
-    internal static Grid Card(string label, string image, Action? action, double scale = 1.25, FrameworkElement? customArt = null)
+    internal static Grid Card(string label, string image, Action? action, FrameworkElement? customArt = null)
     {
-        double captionHeight = CaptionHeight;
-        var face = new Grid { Width = 84 * scale, Height = CardHeight(scale), Background = Brush(0xE8D7BB),
+        var face = new Grid { Background = Brush(0xE8D7BB),
             BorderBrush = Brush(0x5C4136), BorderThickness = new Thickness(1, 1, 1, 2) };
+        face.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        face.RowDefinitions.Add(new RowDefinition());
         var texture = Picture("NORMAL", CompositionStretch.Fill);
         texture.Opacity = 0.37;
         face.Children.Add(texture);
-        var art = customArt ?? Picture(image, CompositionStretch.Uniform);
+        Grid.SetRowSpan(texture, 2);
+        var art = customArt ?? (HasPicture(image) ? Picture(image, CompositionStretch.Uniform) : Icon(image switch
+        {
+            "COMMAND0" or "COMMAND4" => Symbol.Play,
+            "COMMAND1" => Symbol.Back,
+            "COMMAND2" => Symbol.Library,
+            "COMMAND3" => Symbol.Pictures,
+            "COMMAND5" or "COMMAND7" => Symbol.Folder,
+            "COMMAND6" => Symbol.Document,
+            "COMMAND10" => Symbol.Remove,
+            "COMMAND11" => Symbol.Save,
+            _ => Symbol.Contact
+        }));
+        if (art is SymbolIcon icon)
+            art = new Viewbox { Child = icon, MaxWidth = 48, MaxHeight = 48 };
         art.IsHitTestVisible = false;
-        art.Width = 74 * scale;
-        art.Height = 84 * scale;
-        art.Margin = new Thickness(0, (captionHeight + 2) * scale, 0, 0);
-        art.VerticalAlignment = VerticalAlignment.Top;
+        art.Width = 80;
+        art.Height = 83;
+        art.Margin = new Thickness(0, 6, 0, 6);
+        art.VerticalAlignment = VerticalAlignment.Center;
+        art.HorizontalAlignment = HorizontalAlignment.Center;
         face.Children.Add(art);
-        var caption = Text(label, 13 * scale, action is null ? Muted : Ink, role: FontRole.CardCaption);
+        Grid.SetRow(art, 1);
+        var caption = Text(label, 17, action is null ? Muted : Ink, role: FontRole.CardCaption);
         caption.FontWeight = Microsoft.UI.Text.FontWeights.SemiBold;
         caption.TextAlignment = TextAlignment.Center;
-        caption.TextWrapping = captionHeight > 20 ? TextWrapping.Wrap : TextWrapping.NoWrap;
-        caption.MaxLines = captionHeight > 20 ? 2 : 1;
+        caption.MaxLines = 2;
         caption.TextTrimming = TextTrimming.CharacterEllipsis;
+        int lineCount = caption.FontSize * 7 > CardWidth - 10 ? 2 : 1;
         face.Children.Add(new Border { Child = caption, Background = Brush(0xF2E7D1), BorderBrush = Edge,
-            BorderThickness = new Thickness(0, 0, 0, 1), Height = captionHeight * scale,
-            VerticalAlignment = VerticalAlignment.Top });
+            BorderThickness = new Thickness(0, 0, 0, 1), MinHeight = Math.Ceiling(caption.FontSize * 1.5 * lineCount) + 4,
+            Padding = new Thickness(3, 3, 3, 0) });
         var button = new CardButton { Content = face, Padding = new Thickness(0), BorderThickness = new Thickness(0),
+            HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Stretch,
+            HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Stretch,
             UseSystemFocusVisuals = true, Translation = new Vector3(0, 0, 12),
             TranslationTransition = new Vector3Transition { Duration = TimeSpan.FromMilliseconds(100) } };
         AutomationProperties.SetName(button, label);
@@ -99,6 +117,8 @@ internal sealed class TitleScreen : Grid
         button.IsEnabled = action is not null;
         if (!button.IsEnabled) art.Opacity = 0.48;
         if (action is not null) button.Click += (_, _) => action();
-        return WithShadow(button, blur: 8, depth: 4);
+        var card = WithShadow(button, blur: 8, depth: 4);
+        card.Width = CardWidth;
+        return card;
     }
 }

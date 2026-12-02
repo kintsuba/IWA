@@ -52,18 +52,19 @@ internal sealed class RegistrationScreen : Grid
 
     private readonly Func<AdventurerDraft, Task> _register;
     private readonly TextBox _nameBox = new() { MaxLength = 80 };
-    private readonly TextBlock _error = Text("", 13, Brush(0x852E26), role: FontRole.Status);
+    private readonly TextBlock _error = Text("", 17, Brush(0x852E26), role: FontRole.Status);
     private readonly Grid _steps = new() { ColumnSpacing = 4, HorizontalAlignment = HorizontalAlignment.Left,
-        MaxWidth = 90 + UiFonts.Size(FontRole.Tab, 152) };
+        MaxWidth = 75 + UiFonts.Size(FontRole.Tab, 200) };
     private readonly ScrollViewer _scroll = new() { HorizontalScrollMode = ScrollMode.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
     private readonly ScrollViewer _compactScroll = new() { HorizontalScrollMode = ScrollMode.Disabled,
         HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
-    private readonly Grid _portraitHost = new() { Width = 122, Height = 140 };
+    private readonly Grid _portraitHost = new() { Width = 110, Height = 123 };
     private readonly TextBlock _previewName = Text("", 28, display: true, role: FontRole.ProfileName);
-    private readonly TextBlock _previewProfile = Text("", 15, Muted, role: FontRole.ProfileDetail);
-    private readonly TextBlock _previewAptitude = Text("", 19, Seal, display: true, role: FontRole.ProfileAptitude);
-    private readonly TextBlock _previewTraits = Text("", 16, role: FontRole.ProfileDetail);
-    private readonly StackPanel _portraitControls = new() { Spacing = 8 };
+    private readonly TextBlock _previewProfile = Text("", 17, Muted, role: FontRole.ProfileDetail);
+    private readonly TextBlock _previewAptitude = Text("", 21, Seal, display: true, role: FontRole.ProfileAptitude);
+    private readonly TextBlock _previewTraits = Text("", 18, role: FontRole.ProfileDetail);
+    private readonly Grid _portraitControls = new() { ColumnSpacing = 8, RowSpacing = 8,
+        HorizontalAlignment = HorizontalAlignment.Center };
     private readonly Button _previousPortrait;
     private readonly Button _nextPortrait;
     private readonly Button _clearPortrait;
@@ -85,8 +86,8 @@ internal sealed class RegistrationScreen : Grid
         _register = register;
         SetBackdrop(this);
 
-        _previousPortrait = Button("‹", () => ChangePortrait(-1), accessibleName: "前の顔画像");
-        _nextPortrait = Button("›", () => ChangePortrait(1), accessibleName: "次の顔画像");
+        _previousPortrait = IconButton(Symbol.Back, "前の顔画像", () => ChangePortrait(-1));
+        _nextPortrait = IconButton(Symbol.Forward, "次の顔画像", () => ChangePortrait(1));
         _clearPortrait = Button("解除", () => SetPortrait(null), accessibleName: "顔画像を解除");
         _cancel = Button("中止", cancel);
         _back = Button("戻る", () => ShowStep(_step - 1));
@@ -99,7 +100,7 @@ internal sealed class RegistrationScreen : Grid
         };
         AutomationProperties.SetName(_nameBox, "名前");
         _nameBox.TextChanged += (_, _) => { UpdatePreview(); UpdateActions(); };
-        StyleEntry(_nameBox, 20);
+        StyleEntry(_nameBox, 22);
         AutomationProperties.SetLiveSetting(_error, AutomationLiveSetting.Polite);
 
         for (int i = 0; i < Steps.Length; i++)
@@ -129,8 +130,9 @@ internal sealed class RegistrationScreen : Grid
         panes.ColumnDefinitions.Add(new ColumnDefinition());
         var writingPage = Page(page);
         var reader = new ScrollViewer { Content = BuildPreview(), HorizontalScrollMode = ScrollMode.Disabled,
-            VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Margin = new Thickness(0, 5, 0, 0) };
-        var preview = new Grid { RowSpacing = 3 };
+            HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+        var preview = new Grid { RowSpacing = 4 };
         preview.RowDefinitions.Add(new RowDefinition());
         preview.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         Add(preview, reader, 0, 0);
@@ -146,7 +148,7 @@ internal sealed class RegistrationScreen : Grid
         Add(spread, _compactScroll, 0, 0);
         Add(spread, footer, 1, 0);
         bool? wide = null;
-        double splitWidth = 570 + Math.Max(0, UiFonts.Size(FontRole.Button, 170) - 170);
+        double splitWidth = 700 + Math.Max(0, UiFonts.Size(FontRole.Button, 170) - 170);
         spread.SizeChanged += (_, args) =>
         {
             bool showSpread = args.NewSize.Width >= splitWidth;
@@ -177,12 +179,13 @@ internal sealed class RegistrationScreen : Grid
         _steps.Children.Clear();
         for (int i = 0; i < Steps.Length; i++)
         {
-            var label = Text(Steps[i], 16, i == step ? Ivory : Ink, role: FontRole.Tab);
+            var label = Text(Steps[i], 18, i == step ? Ivory : Ink, role: FontRole.Tab);
+            label.TextAlignment = TextAlignment.Center;
             label.CharacterSpacing = 30;
             label.FontWeight = FontWeights.SemiBold;
             Add(_steps, new Border { Child = label, BorderBrush = i == step ? Seal : Edge,
                 Background = i == step ? Seal : null, BorderThickness = new Thickness(0, 0, 0, 1),
-                Padding = new Thickness(11, 7, 11, 6) }, 0, i);
+                Padding = new Thickness(7, 9, 7, 6) }, 0, i);
         }
         var content = _pages[step] ??= step switch { 0 => BasicInformation(), 1 => AptitudePage(), _ => TraitPage() };
         content.Margin = new Thickness(0, 0, 10, 4);
@@ -198,11 +201,12 @@ internal sealed class RegistrationScreen : Grid
     {
         var nameRow = Columns(GridLength.Auto, 8);
         Add(nameRow, _nameBox, 0, 0);
-        Add(nameRow, Button("⚄", () =>
+        var randomize = IconButton(Dice(), "名前を自動で選ぶ", () =>
         {
             var alternatives = Names[_sex].Where(name => name != _nameBox.Text).ToArray();
             _nameBox.Text = alternatives[Random.Shared.Next(alternatives.Length)];
-        }, accessibleName: "名前を自動で選ぶ", toolTip: "名前を自動で選ぶ"), 0, 1);
+        });
+        Add(nameRow, randomize, 0, 1);
         var age = Options(Ages, _age, index => { _age = index; RefreshPortraitForProfile(); });
         var sex = Options(Sexes, _sex, index => { _sex = index; RefreshPortraitForProfile(); });
         return Stack(1, IdentityRow("名前", nameRow), IdentityRow("性別", sex), IdentityRow("年代", age));
@@ -211,9 +215,9 @@ internal sealed class RegistrationScreen : Grid
     private static Border IdentityRow(string label, FrameworkElement entry)
     {
         var row = new Grid { ColumnSpacing = 10 };
-        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(Math.Max(58, UiFonts.Size(FontRole.FieldLabel, 34))) });
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(Math.Max(58, UiFonts.Size(FontRole.FieldLabel, 40))) });
         row.ColumnDefinitions.Add(new ColumnDefinition());
-        var caption = Text(label, 16, role: FontRole.FieldLabel);
+        var caption = Text(label, 18, role: FontRole.FieldLabel);
         caption.FontWeight = FontWeights.SemiBold;
         Add(row, caption, 0, 0);
         Add(row, entry, 0, 1);
@@ -241,7 +245,7 @@ internal sealed class RegistrationScreen : Grid
             };
             choices.Add(choice);
         }
-        return Stack(10, Text("冒険者の得意分野を1つ選びます。", 16, Muted), ResponsiveGrid(choices, 470));
+        return Stack(10, Text("冒険者の得意分野を1つ選びます。", 18, Muted), ResponsiveGrid(choices, 470));
     }
 
     private FrameworkElement TraitPage()
@@ -270,7 +274,7 @@ internal sealed class RegistrationScreen : Grid
             var frame = new Border { Child = buttons, BorderBrush = Edge, BorderThickness = new Thickness(0, 0, 0, 1) };
             pairs.Add(frame);
         }
-        return Stack(10, Text("各組から1つまで選べます。選んだ項目をもう一度押すと解除します。", 16, Muted),
+        return Stack(10, Text("各組から1つまで選べます。選んだ項目をもう一度押すと解除します。", 18, Muted),
             ResponsiveGrid(pairs, 460));
     }
 
@@ -285,17 +289,33 @@ internal sealed class RegistrationScreen : Grid
         AutomationProperties.SetAutomationId(_previewAptitude, "PreviewAptitude");
         AutomationProperties.SetAutomationId(_previewTraits, "PreviewTraits");
 
-        var pick = Button("画像を選ぶ…", null);
+        var pick = Button("画像を選ぶ…");
+        pick.HorizontalAlignment = HorizontalAlignment.Center;
         pick.Click += async (_, _) => await PickPortraitAsync();
-        var arrows = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8,
-            HorizontalAlignment = HorizontalAlignment.Center };
-        arrows.Children.Add(_previousPortrait);
-        arrows.Children.Add(pick);
-        arrows.Children.Add(_nextPortrait);
-        _clearPortrait.HorizontalAlignment = HorizontalAlignment.Center;
-        _portraitControls.Children.Add(arrows);
-        _portraitControls.Children.Add(_clearPortrait);
+        for (int i = 0; i < 3; i++)
+            _portraitControls.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        _portraitControls.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        _portraitControls.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        Add(_portraitControls, _previousPortrait, 0, 0);
+        Add(_portraitControls, _clearPortrait, 0, 1);
+        Add(_portraitControls, _nextPortrait, 0, 2);
+        Add(_portraitControls, pick, 1, 0);
+        Grid.SetColumnSpan(pick, 3);
         return ProfileCard(_previewName, _portraitHost, _previewProfile, _previewAptitude, _previewTraits);
+    }
+
+    private static Border Dice()
+    {
+        var pips = new Grid();
+        for (int i = 0; i < 3; i++)
+        {
+            pips.RowDefinitions.Add(new RowDefinition());
+            pips.ColumnDefinitions.Add(new ColumnDefinition());
+        }
+        foreach (var (row, column) in new[] { (0, 0), (0, 2), (1, 1), (2, 0), (2, 2) })
+            Add(pips, new Microsoft.UI.Xaml.Shapes.Ellipse { Width = 3, Height = 3, Fill = Ink }, row, column);
+        return new Border { Child = pips, BorderBrush = Ink, BorderThickness = new Thickness(1.5),
+            Padding = new Thickness(2), CornerRadius = new CornerRadius(3), Width = 20, Height = 20 };
     }
 
     private void UpdatePreview()
@@ -431,7 +451,8 @@ internal sealed class RegistrationScreen : Grid
 
     internal static FrameworkElement PortraitPicture(string? portrait)
     {
-        var placeholder = new SymbolIcon(Symbol.Contact) { Foreground = Muted };
+        var placeholder = Icon(Symbol.Contact);
+        placeholder.Foreground = Muted;
         var picture = new Grid { Background = Brush(0xE9DBB9) };
         picture.Children.Add(placeholder);
         if (string.IsNullOrEmpty(portrait)) return picture;
@@ -536,7 +557,7 @@ internal sealed class RegistrationScreen : Grid
 
     private sealed class ChoiceButton : ToggleButton
     {
-        private readonly TextBlock _mark = Text("✓", 17, Seal, role: FontRole.Choice);
+        private readonly SymbolIcon _mark = Icon(Symbol.Accept);
 
         public ChoiceButton(string label, string? description = null)
         {
@@ -553,11 +574,12 @@ internal sealed class RegistrationScreen : Grid
             IsThreeState = false;
             var content = Columns(new GridLength(1, GridUnitType.Star), 6);
             content.ColumnDefinitions[0].Width = GridLength.Auto;
-            _mark.Width = _mark.FontSize;
-            var title = Text(label, 16, role: FontRole.Choice);
+            _mark.Width = 20;
+            _mark.Foreground = Seal;
+            var title = Text(label, 18, role: FontRole.Choice);
             title.FontWeight = FontWeights.SemiBold;
             Add(content, _mark, 0, 0);
-            Add(content, description is null ? title : Stack(3, title, Text(description, 14, Muted)), 0, 1);
+            Add(content, description is null ? title : Stack(3, title, Text(description, 16, Muted)), 0, 1);
             Content = content;
             AutomationProperties.SetName(this, label);
             if (description is not null) AutomationProperties.SetHelpText(this, description);

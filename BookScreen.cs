@@ -11,8 +11,9 @@ internal sealed class BookScreen : Grid
 {
     private readonly ListView _roster = new();
     private readonly ScrollViewer _detail = new() { VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+        HorizontalContentAlignment = HorizontalAlignment.Stretch,
         HorizontalScrollMode = ScrollMode.Disabled, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
-    private readonly TextBlock _message = Text("", 14, Muted, role: FontRole.Status);
+    private readonly TextBlock _message = Text("", 17, Muted, role: FontRole.Status);
     private readonly Button _back = Button("戻る");
     private readonly Button _new = Button("新規登録");
     private bool _busy;
@@ -22,6 +23,7 @@ internal sealed class BookScreen : Grid
         SetBackdrop(this);
         StyleList(_roster);
 
+        bool hasEntries = inn.SupportsRoster && inn.Adventurers.Length > 0;
         var index = new Grid { RowSpacing = 14 };
         index.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         index.RowDefinitions.Add(new RowDefinition());
@@ -34,7 +36,7 @@ internal sealed class BookScreen : Grid
         spread.RowDefinitions.Add(new RowDefinition { Height = new GridLength(0) });
         spread.Children.Add(Page(index));
         var detailPage = Page(_detail, right: true);
-        spread.Children.Add(detailPage);
+        if (hasEntries) spread.Children.Add(detailPage);
         Grid.SetColumn(detailPage, 1);
 
         var actions = new Grid { ColumnSpacing = 8 };
@@ -53,18 +55,19 @@ internal sealed class BookScreen : Grid
         var bookFooter = Footer(footer);
         book.Children.Add(bookFooter);
         Grid.SetRow(bookFooter, 1);
-        Children.Add(Cover(book));
+        Children.Add(hasEntries ? Cover(book, height: 690) : ScrollPage(Cover(book, width: 750, height: double.PositiveInfinity)));
+        if (!hasEntries) book.RowDefinitions[0].Height = GridLength.Auto;
 
         double indexWeight = Math.Max(1, Math.Max(UiFonts.Size(FontRole.Heading, 1),
             Math.Max(UiFonts.Size(FontRole.RosterName, 1), UiFonts.Size(FontRole.ListDetail, 1))));
         void ArrangeDetails(double width)
         {
-            bool stacked = width < 570;
+            bool stacked = hasEntries && width < 660;
             detailPage.SetGutter(stacked);
-            spread.ColumnDefinitions[0].Width = new GridLength(stacked ? 1 : 1.24, GridUnitType.Star);
-            spread.ColumnDefinitions[1].Width = stacked ? new GridLength(0) : new GridLength(1, GridUnitType.Star);
-            spread.RowDefinitions[0].Height = new GridLength(stacked ? indexWeight : 2, GridUnitType.Star);
-            spread.RowDefinitions[1].Height = stacked ? new GridLength(2, GridUnitType.Star) : new GridLength(0);
+            spread.ColumnDefinitions[1].Width = stacked || !hasEntries ? new GridLength(0) : new GridLength(1, GridUnitType.Star);
+            spread.RowDefinitions[0].Height = stacked || !hasEntries ? GridLength.Auto : new GridLength(1, GridUnitType.Star);
+            spread.RowDefinitions[1].Height = stacked ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
+            _roster.MaxHeight = stacked ? Math.Clamp(spread.ActualHeight * 0.28 * indexWeight, 64, 170) : double.PositiveInfinity;
             Grid.SetColumn(detailPage, stacked ? 0 : 1);
             Grid.SetRow(detailPage, stacked ? 1 : 0);
         }
@@ -85,10 +88,10 @@ internal sealed class BookScreen : Grid
         _message.Text = string.Join("　", new[] { confirmation, status }.Where(x => !string.IsNullOrEmpty(x)));
         AutomationProperties.SetLiveSetting(_message, AutomationLiveSetting.Polite);
         _message.Visibility = _message.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
-        bool hasEntries = inn.SupportsRoster && inn.Adventurers.Length > 0;
         if (!hasEntries)
         {
-            var empty = Text("待機中の冒険者はいません。", 16, Muted, role: FontRole.Status);
+            var empty = Text("待機中の冒険者はいません。", 18, Muted, role: FontRole.Status);
+            empty.Margin = new Thickness(0, 0, 0, 18);
             empty.VerticalAlignment = VerticalAlignment.Top;
             index.Children.Add(empty);
             Grid.SetRow(empty, 1);
@@ -115,12 +118,13 @@ internal sealed class BookScreen : Grid
                 var thumbnail = RegistrationScreen.PortraitPicture(adventurer.Profile.Portrait);
                 thumbnail.Width = 40;
                 thumbnail.Height = 46;
-                var name = Text(adventurer.Name, 19, display: true, role: FontRole.RosterName);
+                var name = Text(adventurer.Name, 21, display: true, role: FontRole.RosterName);
                 name.TextWrapping = TextWrapping.NoWrap;
                 name.TextTrimming = TextTrimming.CharacterEllipsis;
                 var row = Columns(thumbnail, name);
                 row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-                var level = Text($"Lv. {adventurer.Level}", 16, Muted, role: FontRole.ListDetail);
+                var level = Text($"Lv. {adventurer.Level}", 17, Muted, role: FontRole.ListDetail);
+                level.TextWrapping = TextWrapping.NoWrap;
                 row.Children.Add(level);
                 Grid.SetColumn(level, 2);
                 var item = new ListViewItem
@@ -161,12 +165,12 @@ internal sealed class BookScreen : Grid
 
         var profile = adventurer.Profile;
         var portrait = RegistrationScreen.PortraitPicture(profile.Portrait);
-        portrait.Width = 122;
-        portrait.Height = 140;
+        portrait.Width = 98;
+        portrait.Height = 110;
         _detail.Content = ProfileCard(Text(adventurer.Name, 28, display: true, role: FontRole.ProfileName), portrait,
-            Text($"レベル {adventurer.Level}　・　{profile.Sex}　・　{profile.Age}", 15, Muted, role: FontRole.ProfileDetail),
-            Text(profile.Aptitude, 19, Seal, display: true, role: FontRole.ProfileAptitude),
-            Text(profile.Traits.Length == 0 ? "なし" : string.Join("、", profile.Traits), 16, role: FontRole.ProfileDetail));
+            Text($"レベル {adventurer.Level}　・　{profile.Sex}　・　{profile.Age}", 17, Muted, role: FontRole.ProfileDetail),
+            Text(profile.Aptitude, 21, Seal, display: true, role: FontRole.ProfileAptitude),
+            Text(profile.Traits.Length == 0 ? "なし" : string.Join("、", profile.Traits), 18, role: FontRole.ProfileDetail));
     }
 
     private async Task EnlistAsync(Button button, AdventurerView adventurer, Func<AdventurerView, Task> enlist)

@@ -75,6 +75,35 @@ internal static class LedgerTheme
         BorderThickness = new Thickness(0, 2, 0, 0), Padding = new Thickness(18, 8, 18, 8)
     };
 
+    internal static ScrollViewer ScrollPage(FrameworkElement child)
+    {
+        child.VerticalAlignment = VerticalAlignment.Center;
+        return new ScrollViewer
+        {
+            Content = child, HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            VerticalContentAlignment = VerticalAlignment.Center, HorizontalScrollMode = ScrollMode.Disabled,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Auto
+        };
+    }
+
+    internal static SymbolIcon Icon(Symbol symbol) => new(symbol)
+    {
+        HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+        IsHitTestVisible = false
+    };
+
+    internal static Button IconButton(Symbol symbol, string label, Action? action = null) =>
+        IconButton(Icon(symbol), label, action);
+
+    internal static Button IconButton(FrameworkElement icon, string label, Action? action = null)
+    {
+        var button = Button(label, action, accessibleName: label, toolTip: label);
+        button.Content = icon;
+        button.MinWidth = 44;
+        button.Padding = new Thickness(8);
+        return button;
+    }
+
     internal static void StyleList(ListView list)
     {
         list.Resources["ListViewItemBackgroundPointerOver"] = Brush(0xEFE4C8);
@@ -85,14 +114,15 @@ internal static class LedgerTheme
         list.Resources["ListViewItemSelectionIndicatorBrush"] = Seal;
         list.Foreground = Ink;
         list.FontFamily = UiFonts.For(FontRole.ListItem);
-        list.FontSize = UiFonts.Size(FontRole.ListItem, 17);
+        list.FontSize = UiFonts.Size(FontRole.ListItem, 19);
         list.ItemContainerStyle = new Style(typeof(ListViewItem))
         {
             Setters =
             {
-                new Setter(FrameworkElement.MinHeightProperty, 48d),
+                new Setter(FrameworkElement.MinHeightProperty, 50d),
                 new Setter(Control.FontFamilyProperty, list.FontFamily),
                 new Setter(Control.FontSizeProperty, list.FontSize),
+                new Setter(Control.VerticalContentAlignmentProperty, VerticalAlignment.Center),
                 new Setter(Control.PaddingProperty, new Thickness(12, 6, 12, 6)),
                 new Setter(Control.BorderBrushProperty, Edge),
                 new Setter(Control.BorderThicknessProperty, new Thickness(0, 0, 0, 1))
@@ -236,9 +266,9 @@ internal static class LedgerTheme
         var frame = new Border { Child = portrait, Background = Brush(0x3E2B2E), BorderBrush = Brass,
             BorderThickness = new Thickness(2), Padding = new Thickness(5),
             HorizontalAlignment = HorizontalAlignment.Center };
-        var details = Stack(10, Stack(3, FieldLabel("素質"), aptitude),
-            Stack(3, FieldLabel("特性"), traits));
-        var card = Stack(10, name, frame, profile, details);
+        var details = Stack(6, Stack(0, FieldLabel("素質"), aptitude),
+            Stack(0, FieldLabel("特性"), traits));
+        var card = Stack(4, name, frame, profile, details);
         var face = new Grid { Background = Brush(0xF0E5D0), BorderBrush = Brush(0x47312C), BorderThickness = new Thickness(2) };
         AddPaper(face);
         face.Children.Add(new Border
@@ -247,10 +277,10 @@ internal static class LedgerTheme
             Padding = new Thickness(13, 12, 13, 14), Margin = new Thickness(4)
         });
         var raised = WithShadow(face, blur: 14, depth: 6);
-        raised.Margin = new Thickness(8, 3, 8, 14);
-        raised.MaxWidth = 280;
+        raised.MinWidth = 220;
+        raised.MaxWidth = 300;
         raised.VerticalAlignment = VerticalAlignment.Top;
-        return raised;
+        return new Grid { Padding = new Thickness(10, 4, 10, 15), Children = { raised } };
     }
 
     internal static Grid WithShadow(FrameworkElement face, float blur, float depth)
@@ -282,7 +312,7 @@ internal static class LedgerTheme
 
     internal static Border FieldLabel(string label) => new()
     {
-        Child = Text(label, 16, Muted, role: FontRole.FieldLabel),
+        Child = Text(label, 17, Muted, role: FontRole.FieldLabel),
         BorderBrush = Edge, BorderThickness = new Thickness(0, 0, 0, 1),
         Padding = new Thickness(0, 0, 0, 4)
     };
@@ -326,11 +356,13 @@ internal static class LedgerTheme
             Background = primary ? Bevel(0x65323E, 0xC69283, 0x3A1823) : Bevel(0xE8D7BB, 0xFFF5DC, 0xB49976),
             Foreground = primary ? Ivory : Ink,
             BorderBrush = primary ? Brush(0x45202A) : Brass, BorderThickness = new Thickness(1),
-            Padding = new Thickness(13, 6, 13, 7), MinHeight = 42, CornerRadius = new CornerRadius(2),
-            FontSize = UiFonts.Size(FontRole.Button, label == "⚄" ? 22 : 16),
+            Padding = new Thickness(14, 9, 14, 5), MinHeight = 44, CornerRadius = new CornerRadius(2),
+            FontSize = UiFonts.Size(FontRole.Button, 18),
             FontFamily = UiFonts.For(FontRole.Button), FontWeight = FontWeights.SemiBold, CharacterSpacing = 30,
             UseSystemFocusVisuals = true,
-            VerticalAlignment = VerticalAlignment.Center
+            VerticalAlignment = VerticalAlignment.Center,
+            HorizontalContentAlignment = HorizontalAlignment.Center,
+            VerticalContentAlignment = VerticalAlignment.Center
         };
         button.Resources["ButtonBackgroundPointerOver"] = primary ? Bevel(0x7C3C4D, 0xD4A095, 0x4C2330) : Bevel(0xF3E4CB, 0xFFF9E9, 0xBA9B75);
         button.Resources["ButtonBackgroundPressed"] = primary ? Bevel(0x542936, 0x391A24, 0xA56964) : Bevel(0xDFC7A8, 0xAE916D, 0xFAEAD2);
@@ -348,7 +380,7 @@ internal static class LedgerTheme
             {
                 Content = toolTip,
                 FontFamily = UiFonts.For(FontRole.Body),
-                FontSize = UiFonts.Size(FontRole.Body, 14)
+                FontSize = UiFonts.Size(FontRole.Body, 16)
             });
         }
         if (action is not null) button.Click += (_, _) => action();
