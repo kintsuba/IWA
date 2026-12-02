@@ -1,5 +1,3 @@
-using System.Diagnostics;
-using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
@@ -85,36 +83,7 @@ internal static class EngineClient
     private static async Task<JsonNode> RequestAsync(JsonObject request, CancellationToken cancellation = default)
     {
         cancellation.ThrowIfCancellationRequested();
-        string executable = Environment.GetEnvironmentVariable("CARDWIRTHRE_ENGINE")
-            ?? Path.Combine(AppContext.BaseDirectory, "cardwirth-engine.exe");
-        if (!File.Exists(executable))
-            throw new FileNotFoundException("CardWirthRE が見つかりません。セット版のフォルダーを確認してください。");
-        request["version"] = 1;
-        var utf8 = new UTF8Encoding(false);
-        using var engine = Process.Start(new ProcessStartInfo(executable)
-        {
-            UseShellExecute = false, CreateNoWindow = true,
-            RedirectStandardInput = true, RedirectStandardOutput = true,
-            StandardInputEncoding = utf8, StandardOutputEncoding = utf8
-        }) ?? throw new IOException("CardWirthRE を起動できませんでした。");
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
-        timeout.CancelAfter(TimeSpan.FromSeconds(15));
-        try
-        {
-            await engine.StandardInput.WriteLineAsync(request.ToJsonString().AsMemory(), timeout.Token);
-            engine.StandardInput.Close();
-            string? line = await engine.StandardOutput.ReadLineAsync(timeout.Token);
-            await engine.WaitForExitAsync(timeout.Token);
-            var reply = JsonNode.Parse(line ?? throw new IOException("CardWirthRE の応答がありません。"));
-            if (reply?["error"] is JsonNode error)
-                throw new InvalidOperationException(error.GetValue<string>());
-            return reply?["result"] ?? throw new IOException("CardWirthRE から結果を取得できませんでした。");
-        }
-        catch (OperationCanceledException)
-        {
-            if (!engine.HasExited) engine.Kill();
-            cancellation.ThrowIfCancellationRequested();
-            throw new TimeoutException("CardWirthRE の応答がタイムアウトしました。");
-        }
+        await using var engine = new EngineConnection();
+        return await engine.RequestAsync(request, cancellation);
     }
 }

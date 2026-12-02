@@ -20,6 +20,7 @@ internal sealed class ScenarioBoard : Grid
     private readonly ListView _entries = new();
     private readonly TextBlock _location = Line("", 17, FontRole.ListDetail);
     private readonly TextBlock _status = Text("", 17, Muted, role: FontRole.Status);
+    private readonly TextBlock _startStatus = Text("", 16, Muted, role: FontRole.Status);
     private readonly Button _up;
     private readonly Button _chooseDirectory = IconButton(Symbol.Folder, "シナリオフォルダー…");
     private readonly Button _entryAction = Button("依頼を見る", primary: true);
@@ -32,9 +33,12 @@ internal sealed class ScenarioBoard : Grid
     private bool _updatingList;
     private bool _compact;
     private bool _readingCompact;
+    private bool _starting;
+    private readonly string? _startProblem;
 
-    internal ScenarioBoard(Action back)
+    internal ScenarioBoard(Action back, Func<ScenarioView, CancellationToken, Task> start, string? startProblem)
     {
+        _startProblem = startProblem;
         SetBackdrop(this);
         StyleEntry(_search, 19);
         _search.Padding = new Thickness(36, 4, 4, 3);
@@ -42,6 +46,7 @@ internal sealed class ScenarioBoard : Grid
         AutomationProperties.SetName(_search, "シナリオを検索");
         AutomationProperties.SetName(_entries, "フォルダーとシナリオ");
         AutomationProperties.SetLiveSetting(_status, AutomationLiveSetting.Polite);
+        AutomationProperties.SetLiveSetting(_startStatus, AutomationLiveSetting.Polite);
         _sort.Items.Add("作品名順");
         _sort.Items.Add("対象レベル順");
         _sort.SelectedIndex = 0;
@@ -128,7 +133,35 @@ internal sealed class ScenarioBoard : Grid
             args.Handled = true;
             OpenEntry(item.Tag);
         }), handledEventsToo: true);
-        _entryAction.Click += (_, _) => OpenEntry(_shownEntry);
+        _entryAction.Click += async (_, _) =>
+        {
+            if (_starting) return;
+            if (_shownEntry is not ScenarioView work || (_compact && !_readingCompact))
+            {
+                OpenEntry(_shownEntry);
+                return;
+            }
+            if (StartProblem(work) is not null) return;
+            var cancellation = _lifetime.Token;
+            _starting = true;
+            _entries.IsEnabled = _search.IsEnabled = _sort.IsEnabled = _chooseDirectory.IsEnabled = backToList.IsEnabled = false;
+            _up.IsEnabled = false;
+            UpdateEntryAction();
+            _startStatus.Text = "依頼を受けています…";
+            try { await start(work, cancellation); }
+            catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
+            catch (Exception error)
+            {
+                _startStatus.Text = $"依頼を受けられませんでした。{error.Message}";
+            }
+            finally
+            {
+                _starting = false;
+                _entries.IsEnabled = _search.IsEnabled = _sort.IsEnabled = _chooseDirectory.IsEnabled = backToList.IsEnabled = true;
+                _up.IsEnabled = _folder?.Parent is not null;
+                _entryAction.IsEnabled = StartProblem(work) is null;
+            }
+        };
         void ReturnToList()
         {
             _readingCompact = false;
@@ -145,7 +178,9 @@ internal sealed class ScenarioBoard : Grid
         };
 
         var actions = Row(Button("宿へ戻る", back), new Grid(), _entryAction);
-        var footer = Footer(actions);
+        _startStatus.RegisterPropertyChangedCallback(TextBlock.TextProperty, (_, _) =>
+            _startStatus.Visibility = _startStatus.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible);
+        var footer = Footer(Stack(5, _startStatus, actions));
         footer.Background = Brush(0xD9C6AA);
         var board = new Grid();
         board.RowDefinitions.Add(new RowDefinition());
@@ -158,7 +193,7 @@ internal sealed class ScenarioBoard : Grid
         escape.Invoked += (_, args) =>
         {
             args.Handled = true;
-            if (_compact && _readingCompact) ReturnToList();
+            if (!_starting && _compact && _readingCompact) ReturnToList();
             else back();
         };
         KeyboardAccelerators.Add(escape);
@@ -310,10 +345,19 @@ internal sealed class ScenarioBoard : Grid
     private void UpdateEntryAction()
     {
         bool isFolder = _shownEntry is ScenarioFolder;
-        _entryAction.Content = isFolder ? "フォルダーを開く" : "依頼を見る";
-        _entryAction.Visibility = isFolder || (_compact && !_readingCompact && _shownEntry is ScenarioView)
-            ? Visibility.Visible : Visibility.Collapsed;
+        var work = _shownEntry as ScenarioView;
+        bool canRead = _compact && !_readingCompact;
+        bool isStart = work is not null && !canRead;
+        string? problem = isStart ? StartProblem(work!) : null;
+        _entryAction.Content = isFolder ? "フォルダーを開く" : isStart ? "依頼を受ける" : "依頼を見る";
+        _entryAction.Visibility = isFolder || work is not null ? Visibility.Visible : Visibility.Collapsed;
+        _entryAction.IsEnabled = !_starting && problem is null;
+        _startStatus.Text = _starting ? "依頼を受けています…" : problem ?? "";
+        _startStatus.Visibility = _startStatus.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
     }
+
+    private string? StartProblem(ScenarioView work) => work.Unreadable
+        ? "このシナリオは読み込めません。" : _startProblem;
 
     private static StackPanel BuildFolder(ScenarioFolder folder)
     {

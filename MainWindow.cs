@@ -282,8 +282,35 @@ internal sealed class MainWindow : Window
         }
         void OpenScenarioBoard()
         {
+            if (SelectedInn is not { } inn) return;
             Title = "CardWirth REIWA · 貼り紙";
-            Content = new ScenarioBoard(OpenInn);
+            string? startProblem = inn.View.HasCheckpoint ? "この宿には中断中の冒険があります。"
+                : inn.View.Members.Length == 0 ? "宿帳から冒険者を隊列に編入してください。" : null;
+            Content = new ScenarioBoard(OpenInn, async (work, cancellation) =>
+            {
+                var engine = new EngineConnection();
+                try
+                {
+                    var arrival = await engine.RequestAsync(new()
+                    {
+                        ["command"] = "start", ["path"] = work.Path, ["inn_path"] = inn.Path,
+                    }, cancellation);
+                    cancellation.ThrowIfCancellationRequested();
+                    var adventure = new AdventureScreen(work, inn.View, engine, arrival, async () =>
+                    {
+                        try { ReplaceInn(inn, await EngineClient.GetAsync(inn.Path), -1); }
+                        catch (Exception error) { System.Diagnostics.Trace.TraceWarning("Could not reload inn: {0}", error.Message); }
+                        finally { OpenInn(); }
+                    });
+                    Title = "CardWirth REIWA · " + work.Name;
+                    Content = adventure;
+                }
+                catch
+                {
+                    await engine.DisposeAsync();
+                    throw;
+                }
+            }, startProblem);
         }
         void OpenInn()
         {
@@ -347,6 +374,7 @@ internal sealed class MainWindow : Window
         };
         returnToInn.Click += (_, _) => { if (!_busy) OpenInn(); };
 
+        Closed += async (_, _) => { if (Content is AdventureScreen adventure) await adventure.CloseAsync(); };
         OpenTitle();
         ShowParty();
     }
