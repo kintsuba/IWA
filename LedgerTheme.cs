@@ -342,7 +342,15 @@ internal static class LedgerTheme
         button.Resources["ButtonForegroundDisabled"] = Muted;
         button.Resources["ButtonBorderBrushDisabled"] = Edge;
         if (accessibleName is not null) AutomationProperties.SetName(button, accessibleName);
-        if (toolTip is not null) ToolTipService.SetToolTip(button, toolTip);
+        if (toolTip is not null)
+        {
+            ToolTipService.SetToolTip(button, new ToolTip
+            {
+                Content = toolTip,
+                FontFamily = UiFonts.For(FontRole.Body),
+                FontSize = UiFonts.Size(FontRole.Body, 14)
+            });
+        }
         if (action is not null) button.Click += (_, _) => action();
         return button;
     }

@@ -143,22 +143,28 @@ internal sealed class MainWindow : Window
             if (_busy || SelectedInn is not { } target) return;
             string title = $"「{target.View.Name}」を削除しますか？";
             const string warning = "隊列と冒険の記録も削除されます。この操作は取り消せません。";
+            var family = UiFonts.For(FontRole.Dialog);
+            var buttonStyle = new Style(typeof(Button))
+            {
+                Setters =
+                {
+                    new Setter(Control.FontFamilyProperty, UiFonts.For(FontRole.Button)),
+                    new Setter(Control.FontSizeProperty, UiFonts.Size(FontRole.Button, 14))
+                }
+            };
             var dialog = new ContentDialog
             {
-                XamlRoot = picker.XamlRoot, Title = title, Content = warning,
+                XamlRoot = picker.XamlRoot,
+                // WinUI's default dialog template sets its own typography for string title and content.
+                Title = new TextBlock { Text = title, FontFamily = family, FontSize = UiFonts.Size(FontRole.Dialog, 20),
+                    FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap },
+                Content = new TextBlock { Text = warning, FontFamily = family, FontSize = UiFonts.Size(FontRole.Dialog, 14),
+                    TextWrapping = TextWrapping.Wrap },
                 PrimaryButtonText = "削除する", CloseButtonText = "キャンセル",
+                PrimaryButtonStyle = buttonStyle, CloseButtonStyle = buttonStyle,
                 DefaultButton = ContentDialogButton.Close
             };
-            if (UiFonts.IsCustomized(FontRole.Dialog))
-            {
-                // WinUI's default dialog template sets its own typography for string title and content.
-                var family = UiFonts.For(FontRole.Dialog);
-                dialog.Title = new TextBlock { Text = title, FontFamily = family, FontSize = UiFonts.Size(FontRole.Dialog, 20),
-                    FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap };
-                dialog.Content = new TextBlock { Text = warning, FontFamily = family, FontSize = UiFonts.Size(FontRole.Dialog, 14),
-                    TextWrapping = TextWrapping.Wrap };
-                AutomationProperties.SetName(dialog, title);
-            }
+            AutomationProperties.SetName(dialog, title);
             if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
             await RunAsync(async () =>
             {
@@ -550,12 +556,11 @@ internal sealed class MainWindow : Window
 
     private static Button IconButton(Symbol symbol, string label)
     {
-        var button = Button(label);
+        var button = Button(label, toolTip: label);
         button.Content = new SymbolIcon(symbol);
         button.Width = 42;
         button.Padding = new Thickness(0);
         AutomationProperties.SetName(button, label);
-        ToolTipService.SetToolTip(button, label);
         return button;
     }
 

@@ -29,17 +29,8 @@ internal static class UiFonts
 {
     private static readonly Lazy<Dictionary<FontRole, FontSetting>> Overrides = new(Load);
     private static readonly FontFamily Mincho = new("Yu Mincho");
-    private static readonly FontFamily Gothic = new("Yu Gothic UI");
 
-    internal static FontFamily For(FontRole role) => Overrides.Value.GetValueOrDefault(role).Family ?? role switch
-    {
-        FontRole.Heading or FontRole.Input or FontRole.RosterName or FontRole.ProfileName or
-            FontRole.ProfileAptitude => Mincho,
-        FontRole.MenuItem or FontRole.Dialog => FontFamily.XamlAutoFontFamily,
-        _ => Gothic,
-    };
-
-    internal static bool IsCustomized(FontRole role) => Overrides.Value.ContainsKey(role);
+    internal static FontFamily For(FontRole role) => Overrides.Value.GetValueOrDefault(role).Family ?? Mincho;
 
     internal static double Size(FontRole role, double defaultSize) =>
         defaultSize * (Overrides.Value.TryGetValue(role, out var setting) ? setting.Scale : 1);

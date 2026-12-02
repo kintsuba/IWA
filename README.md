@@ -84,7 +84,7 @@ Windowsのデスクトップセッションで実行し、撮影時は IWA を�
 | `status` | 確認・エラー・空一覧などのメッセージ |
 | `menuItem` / `dialog` | 宿の管理メニュー / 確認ダイアログの見出しと本文 |
 
-省略した項目には既定値を使います。ファイルは起動時に読み込むため、編集したあとは IWA を起動し直してください。テスト時は、前節の `Inspect-IWA.ps1` の起動コマンドに `-FontSettings out/fonts-review.json` を追加すると、普段の設定ファイルの代わりに比較用の設定を読み込めます。スクリプトを使わずに起動する場合は、環境変数 `IWA_FONT_SETTINGS_PATH` に比較用ファイルの絶対パスを指定できます。
+書体を省略した項目には游明朝を使います。ファイルは起動時に読み込むため、編集したあとは IWA を起動し直してください。テスト時は、前節の `Inspect-IWA.ps1` の起動コマンドに `-FontSettings out/fonts-review.json` を追加すると、普段の設定ファイルの代わりに比較用の設定を読み込めます。スクリプトを使わずに起動する場合は、環境変数 `IWA_FONT_SETTINGS_PATH` に比較用ファイルの絶対パスを指定できます。
 
 [CardWirthRE](https://github.com/kintsuba/CardWirthRE) · [宿と編成の完了条件](https://github.com/kintsuba/CardWirthRE/issues/2)
 
