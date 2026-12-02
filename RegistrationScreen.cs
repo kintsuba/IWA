@@ -449,7 +449,7 @@ internal sealed class RegistrationScreen : Grid
         UpdateActions();
     }
 
-    internal static FrameworkElement PortraitPicture(string? portrait)
+    internal static FrameworkElement PortraitPicture(string? portrait, Stretch stretch = Stretch.Uniform)
     {
         var placeholder = Icon(Symbol.Contact);
         placeholder.Foreground = Muted;
@@ -466,7 +466,7 @@ internal sealed class RegistrationScreen : Grid
                     : Path.IsPathFullyQualified(portrait) ? portrait : Path.Combine(PortraitDirectory, Path.GetFileName(portrait));
                 var source = await LoadPortraitAsync(path);
                 picture.Children.Clear();
-                picture.Children.Add(new Image { Source = source, Stretch = Stretch.Uniform });
+                picture.Children.Add(new Image { Source = source, Stretch = stretch });
             }
             catch (Exception)
             {

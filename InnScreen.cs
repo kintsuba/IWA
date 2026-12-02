@@ -1,6 +1,7 @@
 using Microsoft.UI.Composition;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
 using static IWA.LedgerTheme;
 
 namespace IWA;
@@ -9,6 +10,7 @@ internal sealed class InnScreen : Grid
 {
     private const double CardGap = 14;
     private const double ArtWidth = 248;
+    private const int PartyColumns = 6;
 
     public InnScreen(InnView? inn, Action openBook, Action<int> openParty, Action leave)
     {
@@ -61,14 +63,27 @@ internal sealed class InnScreen : Grid
         room.Children.Add(commands);
         page.Children.Add(room);
 
-        var members = CardGrid();
         if (inn is not null && party)
         {
+            var members = new Grid { ColumnSpacing = CardGap, RowSpacing = CardGap };
+            for (int column = 0; column < PartyColumns; column++)
+                members.ColumnDefinitions.Add(new ColumnDefinition());
+
             foreach (var (name, slot) in inn.Members.Select((name, slot) => (name, slot)))
             {
+                if (slot % PartyColumns == 0)
+                    members.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
                 string? portrait = slot < inn.MemberPortraits.Length ? inn.MemberPortraits[slot] : null;
-                members.Children.Add(TitleScreen.Card(name, "FATHER", () => openParty(slot),
-                    RegistrationScreen.PortraitPicture(portrait)));
+                var card = new Viewbox
+                {
+                    Child = TitleScreen.Card(name, "FATHER", () => openParty(slot),
+                        RegistrationScreen.PortraitPicture(portrait, Stretch.UniformToFill)),
+                    StretchDirection = StretchDirection.DownOnly,
+                    HorizontalAlignment = HorizontalAlignment.Left
+                };
+                Grid.SetColumn(card, slot % PartyColumns);
+                Grid.SetRow(card, slot / PartyColumns);
+                members.Children.Add(card);
             }
             page.Children.Add(new Border { Height = 1, Background = Edge, Margin = new Thickness(0, 0, 0, 2) });
             page.Children.Add(members);
@@ -86,7 +101,6 @@ internal sealed class InnScreen : Grid
             Grid.SetColumn(commands, beside ? 1 : 0);
             Grid.SetRow(commands, hasIllustration && !beside ? 1 : 0);
             ArrangeCards(commands, beside ? width - ArtWidth - room.ColumnSpacing : width, preferredColumns);
-            if (party) ArrangeCards(members, width, 6);
         }
 
         page.SizeChanged += (_, args) => Arrange(args.NewSize.Width);

@@ -77,14 +77,18 @@ function Click($name, $type = 'Button') {
     $null = Send-Request @{ command = 'activate'; name = $name; type = $type }
 }
 
+function Get-CardBounds($state, $name) {
+    $cards = @($state.controls | Where-Object { $_.type -eq 'Button' -and $_.name -ceq $name })
+    if ($cards.Count -eq 1) { $cards[0].bounds }
+}
+
 function Assert-CardRatios($screen, $width, $cardNames) {
     $state = Send-Request @{ command = 'state'; bounds = $true }
     foreach ($name in $cardNames) {
-        $cards = @($state.controls | Where-Object { $_.type -eq 'Button' -and $_.name -ceq $name })
-        if ($cards.Count -ne 1 -or !$cards[0].bounds.width -or !$cards[0].bounds.height) {
+        $bounds = Get-CardBounds $state $name
+        if (!$bounds.width -or !$bounds.height) {
             throw "Expected visible card '$name' in $screen at ${width}px."
         }
-        $bounds = $cards[0].bounds
         $expectedHeight = $bounds.width * 110 / 80
         if ([Math]::Abs($bounds.height - $expectedHeight) -gt 2) {
             $failures.Add("$screen at ${width}px, card '$name' was $($bounds.width)x$($bounds.height) (expected 8:11)")
@@ -92,14 +96,15 @@ function Assert-CardRatios($screen, $width, $cardNames) {
     }
 }
 
-function Assert-Centered($screen, $cardNames, $wideCardNames) {
+function Assert-Centered($screen, $cardNames, $wideCardNames, $narrowHeight = 730, $wideHeight = 730) {
     foreach ($width in 560, 1600) {
-        $null = Send-Request @{ command = 'resize'; width = $width; height = 730 }
+        $height = if ($width -eq 560) { $narrowHeight } else { $wideHeight }
+        $null = Send-Request @{ command = 'resize'; width = $width; height = $height }
         $path = Join-Path $run "$screen-$width.png"
         Start-Sleep -Milliseconds 350
         $shot = Send-Request @{ command = 'screenshot'; path = $path }
-        if ($shot.width -ne $width -or $shot.height -ne 730) {
-            throw "Requested ${width}x730, captured $($shot.width)x$($shot.height). See $path"
+        if ($shot.width -ne $width -or $shot.height -ne $height) {
+            throw "Requested ${width}x$height, captured $($shot.width)x$($shot.height). See $path"
         }
         $left, $right = [IwaCoverBounds]::Read($path)
         $offset = ($left + $right + 1 - $shot.width) / 2
@@ -140,6 +145,7 @@ try {
     $null = Send-Request @{ command = 'set'; name = '名前'; type = 'Edit'; value = 'リサ' }
     Wait-Control '次へ'
     Assert-Centered 'registration-basic'
+    if (Test-Path (Join-Path (Split-Path $app) 'ClassicTitle/Face')) { Click '次の顔画像' }
     Click '次へ'
     Wait-Control '知将型'
     Assert-Centered 'registration-aptitude'
@@ -153,13 +159,35 @@ try {
     Wait-Control '新規登録'
     Click '戻る'
     Wait-Control 'パーティ情報'
-    Assert-Centered 'inn-party' @('宿帳を開く') @('パーティ情報', 'リサ')
+    Assert-Centered 'inn-party' @('宿帳を開く', 'リサ') @('パーティ情報') -narrowHeight 1260 -wideHeight 850
+    $firstCard = Get-CardBounds (Send-Request @{ command = 'state'; bounds = $true }) 'リサ'
+    Click '宿帳を開く'
+    Click '新規登録'
+    Wait-Control '名前' 'Edit'
+    $null = Send-Request @{ command = 'set'; name = '名前'; type = 'Edit'; value = 'レオン' }
+    Click '次へ'
+    Click '次へ'
+    Click '登録'
+    Click '編入'
+    Wait-Control '新規登録'
+    Click '戻る'
+    Wait-Control 'レオン'
+    Assert-Centered 'inn-party-two' @('宿帳を開く', 'リサ', 'レオン') -narrowHeight 1260 -wideHeight 850
+    $state = Send-Request @{ command = 'state'; bounds = $true }
+    $leftCard = Get-CardBounds $state 'リサ'
+    $rightCard = Get-CardBounds $state 'レオン'
+    if ([Math]::Abs($leftCard.x - $firstCard.x) -gt 2 -or
+        [Math]::Abs($leftCard.y - $rightCard.y) -gt 2 -or
+        $rightCard.x -lt ($leftCard.x + $leftCard.width)) {
+        $failures.Add('Adding a party member moved the first card or failed to place the new card to its right')
+    }
+
     Click 'パーティ情報'
     Wait-Control '宿画面へ'
     Assert-Centered 'party-order'
     $null = Send-Request @{ command = 'quit' }
     if ($failures.Count) { throw "Layout checks failed: $($failures -join '; ')." }
-    Write-Output 'PASS: covers are centered and tested cards retain the Classic ratio.'
+    Write-Output 'PASS: covers are centered, tested cards retain the Classic ratio, and party cards fill from the left.'
 } finally {
     $inputStream.Close()
     [void]$agent.WaitForExit(5000)

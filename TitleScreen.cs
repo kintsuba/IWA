@@ -77,7 +77,7 @@ internal sealed class TitleScreen : Grid
         texture.Opacity = 0.37;
         face.Children.Add(texture);
         Grid.SetRowSpan(texture, 2);
-        var art = customArt ?? (HasPicture(image) ? Picture(image, CompositionStretch.Uniform) : Icon(image switch
+        var art = customArt ?? (HasPicture(image) ? Picture(image, CompositionStretch.UniformToFill) : Icon(image switch
         {
             "COMMAND0" or "COMMAND4" => Symbol.Play,
             "COMMAND1" => Symbol.Back,
@@ -90,11 +90,8 @@ internal sealed class TitleScreen : Grid
             _ => Symbol.Contact
         }));
         if (art is SymbolIcon icon)
-            art = new Viewbox { Child = icon };
+            art = new Viewbox { Child = icon, MaxWidth = 48, MaxHeight = 48, Margin = new Thickness(0, 6, 0, 6) };
         art.IsHitTestVisible = false;
-        art.MaxWidth = art is Viewbox ? 48 : 80;
-        art.MaxHeight = art is Viewbox ? 48 : 94;
-        art.Margin = new Thickness(0, 6, 0, 6);
         face.Children.Add(art);
         Grid.SetRow(art, 1);
         var caption = Text(label, 17, action is null ? Muted : Ink, role: FontRole.CardCaption);
