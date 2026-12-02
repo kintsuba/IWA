@@ -1,0 +1,451 @@
+using System.Runtime.InteropServices.WindowsRuntime;
+using Microsoft.UI.Text;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Automation.Peers;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Media.Imaging;
+using Windows.Graphics.Imaging;
+using Windows.Storage.Pickers;
+using static IWA.LedgerTheme;
+
+namespace IWA;
+
+internal sealed class ScenarioBoard : Grid
+{
+    private readonly TextBox _search = new() { PlaceholderText = "作品名・作者で検索" };
+    private readonly ComboBox _sort = Menu("並び順");
+    private readonly ListView _entries = new() { IsItemClickEnabled = true };
+    private readonly TextBlock _location = Line("", 17, FontRole.ListDetail);
+    private readonly TextBlock _status = Text("", 17, Muted, role: FontRole.Status);
+    private readonly Button _up;
+    private readonly Button _chooseDirectory = Button("シナリオフォルダー…");
+    private readonly Button _compactAction = Button("依頼を見る", primary: true);
+    private readonly Border _detail = new();
+    private readonly CancellationTokenSource _lifetime = new();
+    private ScenarioFolder? _folder;
+    private string _directory = ScenarioFiles.InitialDirectory();
+    private CancellationTokenSource? _detailRequest;
+    private object? _shownEntry;
+    private bool _updatingList;
+    private bool _compact;
+    private bool _readingCompact;
+
+    internal ScenarioBoard(Action back)
+    {
+        SetBackdrop(this);
+        StyleEntry(_search, 19);
+        StyleList(_entries);
+        AutomationProperties.SetName(_search, "シナリオを検索");
+        AutomationProperties.SetName(_entries, "フォルダーとシナリオ");
+        AutomationProperties.SetLiveSetting(_status, AutomationLiveSetting.Polite);
+        _sort.Items.Add("作品名順");
+        _sort.Items.Add("対象レベル順");
+        _sort.SelectedIndex = 0;
+        _up = IconButton(Symbol.Back, "上のフォルダーへ", () =>
+        {
+            if (_folder?.Parent is { } parent) OpenFolder(parent, _folder);
+        });
+        _search.TextChanged += (_, _) => RefreshRows();
+        _sort.SelectionChanged += (_, _) => RefreshRows();
+        _entries.SelectionChanged += (_, _) => { if (!_updatingList) ShowSelectedEntry(); };
+
+        var location = Row(_up, _location, _sort);
+        var index = new Grid { RowSpacing = 10 };
+        index.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        index.RowDefinitions.Add(new RowDefinition());
+        index.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        index.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        Put(index, Stack(8, Heading("貼り紙"), _search, location), 0);
+        Put(index, _entries, 1);
+        Put(index, _status, 2);
+        Put(index, _compactAction, 3);
+
+        var spread = new Grid();
+        spread.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(0.9, GridUnitType.Star) });
+        spread.ColumnDefinitions.Add(new ColumnDefinition());
+        var indexPage = Page(index);
+        var backToList = Button("一覧に戻る");
+        var compactDetail = new Grid { RowSpacing = 8 };
+        compactDetail.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        compactDetail.RowDefinitions.Add(new RowDefinition());
+        Put(compactDetail, backToList, 0);
+        Put(compactDetail, _detail, 1);
+        var detailPage = Page(compactDetail, right: true);
+        Put(spread, indexPage, 0);
+        Put(spread, detailPage, 0, 1);
+        void ArrangePanes()
+        {
+            _compact = spread.ActualWidth < 760;
+            detailPage.SetGutter(_compact);
+            spread.ColumnDefinitions[1].Width = _compact ? new GridLength(0) : new GridLength(1, GridUnitType.Star);
+            Grid.SetColumn(detailPage, _compact ? 0 : 1);
+            indexPage.Visibility = _compact && _readingCompact ? Visibility.Collapsed : Visibility.Visible;
+            detailPage.Visibility = !_compact || _readingCompact ? Visibility.Visible : Visibility.Collapsed;
+            backToList.Visibility = _compact ? Visibility.Visible : Visibility.Collapsed;
+            compactDetail.RowSpacing = _compact ? 8 : 0;
+            UpdateCompactAction();
+        }
+        void OpenEntry(object? entry)
+        {
+            if (entry is ScenarioFolder folder) OpenFolder(folder);
+            else if (entry is ScenarioView && _compact)
+            {
+                _readingCompact = true;
+                ArrangePanes();
+                backToList.Focus(FocusState.Programmatic);
+            }
+        }
+        _entries.ItemClick += (_, args) =>
+        {
+            if (args.ClickedItem is not ListViewItem item) return;
+            if (item.Tag is ScenarioView) _entries.SelectedItem = item;
+            OpenEntry(item.Tag);
+        };
+        _compactAction.Click += (_, _) => OpenEntry(_shownEntry);
+        void ReturnToList()
+        {
+            _readingCompact = false;
+            ArrangePanes();
+            _entries.Focus(FocusState.Programmatic);
+        }
+        backToList.Click += (_, _) => ReturnToList();
+        spread.SizeChanged += (_, _) => ArrangePanes();
+        _chooseDirectory.Click += async (_, _) =>
+        {
+            _readingCompact = false;
+            ArrangePanes();
+            await ChooseDirectoryAsync();
+        };
+
+        var actions = Row(Button("宿へ戻る", back), new Grid(), _chooseDirectory);
+        var board = new Grid();
+        board.RowDefinitions.Add(new RowDefinition());
+        board.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        Put(board, spread, 0);
+        Put(board, Footer(actions), 1);
+        Children.Add(Cover(board, height: 760));
+
+        var escape = new Microsoft.UI.Xaml.Input.KeyboardAccelerator { Key = Windows.System.VirtualKey.Escape };
+        escape.Invoked += (_, args) =>
+        {
+            args.Handled = true;
+            if (_compact && _readingCompact) ReturnToList();
+            else back();
+        };
+        KeyboardAccelerators.Add(escape);
+        Loaded += async (_, _) => await LoadAsync();
+        Unloaded += (_, _) =>
+        {
+            _lifetime.Cancel();
+            _lifetime.Dispose();
+            CancelDetail();
+        };
+    }
+
+    private async Task ChooseDirectoryAsync()
+    {
+        _chooseDirectory.IsEnabled = false;
+        var cancellation = _lifetime.Token;
+        try
+        {
+            var picker = new FolderPicker { SuggestedStartLocation = PickerLocationId.DocumentsLibrary };
+            picker.FileTypeFilter.Add("*");
+            WinRT.Interop.InitializeWithWindow.Initialize(picker,
+                Microsoft.UI.Win32Interop.GetWindowFromWindowId(XamlRoot.ContentIslandEnvironment.AppWindowId));
+            var directory = await picker.PickSingleFolderAsync();
+            if (directory is null || cancellation.IsCancellationRequested) return;
+            _directory = directory.Path;
+            await LoadAsync();
+            if (cancellation.IsCancellationRequested) return;
+            try { ScenarioFiles.SaveDirectory(_directory); }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            {
+                _status.Text = "次回起動用にフォルダーの場所を保存できませんでした。";
+            }
+        }
+        catch (Exception error)
+        {
+            if (!cancellation.IsCancellationRequested) _status.Text = $"フォルダーを選べませんでした。{error.Message}";
+        }
+        finally { _chooseDirectory.IsEnabled = true; }
+    }
+
+    private async Task LoadAsync()
+    {
+        var cancellation = _lifetime.Token;
+        _chooseDirectory.IsEnabled = _search.IsEnabled = _sort.IsEnabled = false;
+        _folder = null;
+        _location.Text = new DirectoryInfo(_directory).Name;
+        ToolTipService.SetToolTip(_location, _directory);
+        RefreshRows();
+        _status.Text = "シナリオを探しています…";
+        try
+        {
+            if (!Directory.Exists(_directory))
+            {
+                _status.Text = "「シナリオフォルダー…」から展開済みのシナリオがある場所を選んでください。";
+                return;
+            }
+            var scenarios = await EngineClient.ListScenariosAsync(_directory, cancellation);
+            cancellation.ThrowIfCancellationRequested();
+            OpenFolder(ScenarioFolder.FromListing(_directory, scenarios));
+        }
+        catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
+        catch (Exception error)
+        {
+            _status.Text = $"貼り紙を読み込めませんでした。{error.Message}";
+        }
+        finally { _chooseDirectory.IsEnabled = _search.IsEnabled = _sort.IsEnabled = true; }
+    }
+
+    private void OpenFolder(ScenarioFolder folder, object? preferred = null)
+    {
+        _folder = folder;
+        if (_search.Text.Length > 0) _search.Text = "";
+        RefreshRows(preferred);
+    }
+
+    private void RefreshRows(object? preferred = null)
+    {
+        var selected = preferred ?? (_entries.SelectedItem as ListViewItem)?.Tag;
+        _up.IsEnabled = _folder?.Parent is not null;
+        _updatingList = true;
+        _entries.Items.Clear();
+        if (_folder is { } folder)
+        {
+            string relative = Path.GetRelativePath(_directory, folder.DirectoryPath);
+            _location.Text = new DirectoryInfo(_directory).Name + (relative == "." ? "" : " / " + relative.Replace("\\", " / "));
+            ToolTipService.SetToolTip(_location, folder.DirectoryPath);
+            string query = _search.Text.Trim();
+            var works = query.Length == 0 ? folder.Scenarios : folder.AllScenarios().Where(work =>
+                work.Name.Contains(query, StringComparison.CurrentCultureIgnoreCase) ||
+                (work.Author?.Contains(query, StringComparison.CurrentCultureIgnoreCase) ?? false));
+            if (query.Length == 0)
+                foreach (var subfolder in folder.Folders.Values.OrderBy(item => item.Name, StringComparer.CurrentCultureIgnoreCase))
+                    AddEntry(subfolder, Symbol.Folder, subfolder.Name, $"{subfolder.Count}件");
+            var order = _sort.SelectedIndex == 1
+                ? works.OrderBy(work => work.LevelMin ?? uint.MaxValue).ThenBy(work => work.LevelMax ?? uint.MaxValue)
+                    .ThenBy(work => work.Name, StringComparer.CurrentCultureIgnoreCase)
+                : works.OrderBy(work => work.Name, StringComparer.CurrentCultureIgnoreCase);
+            foreach (var work in order)
+                AddEntry(work, Symbol.Document, work.Name, work.Unreadable ? "読み込み不可" : work.Level);
+
+            _status.Text = _entries.Items.Count == 0
+                ? query.Length == 0 ? "展開済みのシナリオがありません。" : "検索に一致するシナリオがありません。"
+                : $"{_entries.Items.Count}件";
+            if (_entries.Items.Count > 0)
+                _entries.SelectedItem = _entries.Items.Cast<ListViewItem>().FirstOrDefault(item => ReferenceEquals(item.Tag, selected))
+                    ?? _entries.Items[0];
+        }
+        _updatingList = false;
+        ShowSelectedEntry();
+    }
+
+    private void AddEntry(object item, Symbol symbol, string name, string? metadata)
+    {
+        var icon = Icon(symbol);
+        icon.Foreground = Seal;
+        var title = Line(name, 19, FontRole.ListItem, Ink);
+        var row = Row(icon, title, Text(metadata ?? "", 15, Muted, role: FontRole.ListDetail));
+        var entry = new ListViewItem { Content = row, Tag = item, HorizontalContentAlignment = HorizontalAlignment.Stretch };
+        AutomationProperties.SetName(entry, name);
+        _entries.Items.Add(entry);
+    }
+
+    private void CancelDetail()
+    {
+        _detailRequest?.Cancel();
+        _detailRequest?.Dispose();
+        _detailRequest = null;
+    }
+
+    private void ShowSelectedEntry()
+    {
+        object? selected = (_entries.SelectedItem as ListViewItem)?.Tag;
+        if (ReferenceEquals(_shownEntry, selected)) return;
+        _shownEntry = selected;
+        CancelDetail();
+        _detail.Child = selected switch
+        {
+            ScenarioFolder folder => Stack(12, Heading(folder.Name, 28),
+                Text($"シナリオ {folder.Count}件", 17, Muted, role: FontRole.ListDetail),
+                Button("フォルダーを開く", () => OpenFolder(folder), primary: true)),
+            ScenarioView work => BuildQuest(work),
+            _ => null
+        };
+        UpdateCompactAction();
+    }
+
+    private void UpdateCompactAction()
+    {
+        _compactAction.Content = _shownEntry is ScenarioFolder ? "フォルダーを開く" : "依頼を見る";
+        _compactAction.Visibility = _compact && _shownEntry is not null ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private Grid BuildQuest(ScenarioView work)
+    {
+        _detailRequest = new CancellationTokenSource();
+        var cancellation = _detailRequest.Token;
+        var title = Heading(work.Name, 29);
+        title.MaxLines = 2;
+        title.TextTrimming = TextTrimming.CharacterEllipsis;
+        var metadata = new[] { work.Author, work.Level, work.Format }.Where(value => !string.IsNullOrWhiteSpace(value));
+        var details = new Grid { RowSpacing = 7 };
+        details.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        details.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        details.RowDefinitions.Add(new RowDefinition());
+        Put(details, Stack(5, title, Text(string.Join("　・　", metadata), 16, Muted, role: FontRole.ListDetail)), 0);
+
+        var image = new Image { MaxHeight = 116, MaxWidth = 164, Stretch = Stretch.Uniform, Visibility = Visibility.Collapsed };
+        if (work.HasImage) _ = LoadImageAsync(work, image, cancellation);
+        var description = Text(work.Unreadable ? "このシナリオの貼り紙を読み込めませんでした。" :
+            string.IsNullOrWhiteSpace(work.Description) ? "概要はありません。" : work.Description, 19);
+        description.IsTextSelectionEnabled = true;
+        AutomationProperties.SetAutomationId(description, "ScenarioOverview");
+        var overview = Stack(12, image, description);
+        string[] files;
+        try { files = ScenarioFiles.Attachments(work); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { files = []; }
+
+        var reader = new ScrollViewer { Content = overview, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            HorizontalScrollMode = ScrollMode.Disabled, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            HorizontalContentAlignment = HorizontalAlignment.Stretch };
+        Put(details, reader, 2);
+        if (files.Length == 0) return details;
+
+        var attachment = Text("", 18);
+        attachment.IsTextSelectionEnabled = true;
+        AutomationProperties.SetAutomationId(attachment, "ScenarioDocument");
+        var fileMenu = Menu("添付文書を選ぶ");
+        fileMenu.HorizontalAlignment = HorizontalAlignment.Stretch;
+        foreach (string file in files) fileMenu.Items.Add(Path.GetFileName(file));
+        fileMenu.SelectionChanged += async (_, _) =>
+        {
+            int index = fileMenu.SelectedIndex;
+            if (index < 0) return;
+            attachment.Text = "読み込んでいます…";
+            string text;
+            try { text = await ScenarioFiles.ReadAttachmentAsync(files[index], cancellation); }
+            catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { return; }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            {
+                text = "添付文書を読み込めませんでした。";
+            }
+            if (!cancellation.IsCancellationRequested && index == fileMenu.SelectedIndex)
+            {
+                attachment.Text = text;
+                reader.ChangeView(null, 0, null, true);
+            }
+        };
+        var document = Stack(10, fileMenu, attachment);
+        var summaryTab = Button("概要");
+        var documentTab = Button("添付文書");
+        var tabs = Stack(8, summaryTab, documentTab);
+        tabs.Orientation = Orientation.Horizontal;
+        void ShowDocument(bool show)
+        {
+            summaryTab.Background = show ? Brush(0xE8D7BB) : Selection;
+            documentTab.Background = show ? Selection : Brush(0xE8D7BB);
+            AutomationProperties.SetItemStatus(summaryTab, show ? "" : "表示中");
+            AutomationProperties.SetItemStatus(documentTab, show ? "表示中" : "");
+            if (!ReferenceEquals(reader.Content, show ? document : overview))
+            {
+                reader.Content = show ? document : overview;
+                reader.ChangeView(null, 0, null, true);
+            }
+            if (show && fileMenu.SelectedIndex < 0) fileMenu.SelectedIndex = 0;
+        }
+        summaryTab.Click += (_, _) => ShowDocument(false);
+        documentTab.Click += (_, _) => ShowDocument(true);
+        ShowDocument(false);
+        Put(details, tabs, 1);
+        return details;
+    }
+
+    private static async Task LoadImageAsync(ScenarioView work, Image image, CancellationToken cancellation)
+    {
+        try
+        {
+            var bytes = await EngineClient.GetScenarioImageAsync(work.Path, cancellation);
+            using var stream = new MemoryStream(bytes);
+            using var source = stream.AsRandomAccessStream();
+            ImageSource bitmap;
+            if (bytes is [(byte)'B', (byte)'M', ..]) bitmap = await ReadMaskedBitmapAsync(source);
+            else
+            {
+                var decoded = new BitmapImage { DecodePixelWidth = 328 };
+                await decoded.SetSourceAsync(source);
+                bitmap = decoded;
+            }
+            if (cancellation.IsCancellationRequested) return;
+            image.Source = bitmap;
+            image.Visibility = Visibility.Visible;
+        }
+        catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
+        catch (Exception error) { System.Diagnostics.Trace.TraceWarning("Could not show scenario image: {0}", error.Message); }
+    }
+
+    private static async Task<WriteableBitmap> ReadMaskedBitmapAsync(Windows.Storage.Streams.IRandomAccessStream source)
+    {
+        var decoder = await BitmapDecoder.CreateAsync(source);
+        if ((ulong)decoder.PixelWidth * decoder.PixelHeight > 8_000_000)
+            throw new IOException("The scenario bitmap is too large to preview.");
+        var data = await decoder.GetPixelDataAsync(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Ignore,
+            new BitmapTransform(), ExifOrientationMode.IgnoreExifOrientation, ColorManagementMode.DoNotColorManage);
+        var pixels = data.DetachPixelData();
+        byte blue = pixels[0], green = pixels[1], red = pixels[2];
+        for (int index = 0; index < pixels.Length; index += 4)
+            if (pixels[index] == blue && pixels[index + 1] == green && pixels[index + 2] == red)
+                Array.Clear(pixels, index, 4);
+            else pixels[index + 3] = 255;
+        var bitmap = new WriteableBitmap((int)decoder.PixelWidth, (int)decoder.PixelHeight);
+        using var buffer = bitmap.PixelBuffer.AsStream();
+        buffer.Write(pixels);
+        bitmap.Invalidate();
+        return bitmap;
+    }
+
+    private static ComboBox Menu(string accessibleName)
+    {
+        var combo = new ComboBox { MinHeight = 44, FontFamily = UiFonts.For(FontRole.Button),
+            FontSize = UiFonts.Size(FontRole.Button, 16), VerticalAlignment = VerticalAlignment.Center };
+        AutomationProperties.SetName(combo, accessibleName);
+        return combo;
+    }
+
+    private static TextBlock Line(string value, double size, FontRole role, SolidColorBrush? color = null)
+    {
+        var line = Text(value, size, color ?? Muted, role: role);
+        line.TextWrapping = TextWrapping.NoWrap;
+        line.TextTrimming = TextTrimming.CharacterEllipsis;
+        return line;
+    }
+
+    private static Grid Row(FrameworkElement left, FrameworkElement center, FrameworkElement right)
+    {
+        var row = new Grid { ColumnSpacing = 8 };
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        row.ColumnDefinitions.Add(new ColumnDefinition());
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        Put(row, left, 0, 0);
+        Put(row, center, 0, 1);
+        Put(row, right, 0, 2);
+        return row;
+    }
+
+    private static StackPanel Stack(double spacing, params UIElement[] elements)
+    {
+        var panel = new StackPanel { Spacing = spacing };
+        foreach (var element in elements) panel.Children.Add(element);
+        return panel;
+    }
+
+    private static void Put(Grid grid, FrameworkElement element, int row, int column = 0)
+    {
+        Grid.SetRow(element, row);
+        Grid.SetColumn(element, column);
+        grid.Children.Add(element);
+    }
+}

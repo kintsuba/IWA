@@ -280,10 +280,15 @@ internal sealed class MainWindow : Window
             }
             if (Content == previousScreen) OpenBook(confirmation: errorMessage);
         }
+        void OpenScenarioBoard()
+        {
+            Title = "CardWirth REIWA · 貼り紙";
+            Content = new ScenarioBoard(OpenInn);
+        }
         void OpenInn()
         {
             Title = "CardWirth REIWA · " + (SelectedInn?.View.Name ?? "冒険者の宿");
-            Content = new InnScreen(SelectedInn?.View, OpenBookFromInn, OpenParty, OpenPicker);
+            Content = new InnScreen(SelectedInn?.View, OpenBookFromInn, OpenParty, OpenScenarioBoard, OpenPicker);
         }
         void OpenTitle()
         {

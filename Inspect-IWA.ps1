@@ -6,6 +6,8 @@ param(
     [string]$InnDirectory,
     [Parameter(ParameterSetName = 'Launch')]
     [string]$FontSettings,
+    [Parameter(ParameterSetName = 'Launch')]
+    [string]$ScenarioDirectory,
     [Parameter(ParameterSetName = 'Attach', Mandatory)]
     [int]$ProcessId
 )
@@ -96,9 +98,19 @@ function Write-Reply($Reply) {
 }
 
 function Get-Controls {
-    $window = [System.Windows.Automation.AutomationElement]::FromHandle($windowHandle)
-    foreach ($element in $window.FindAll('Descendants', [System.Windows.Automation.Condition]::TrueCondition)) {
-        if ($element.Current.IsControlElement -and !$element.Current.IsOffscreen) { $element }
+    for ($attempt = 0; $attempt -lt 5; $attempt++) {
+        try {
+            $window = [System.Windows.Automation.AutomationElement]::FromHandle($windowHandle)
+            $visible = foreach ($element in $window.FindAll('Descendants', [System.Windows.Automation.Condition]::TrueCondition)) {
+                if ($element.Current.IsControlElement -and !$element.Current.IsOffscreen) { $element }
+            }
+            return $visible
+        } catch {
+            $failure = $_.Exception.GetBaseException()
+            if ($attempt -eq 4 -or ($failure -isnot [Runtime.InteropServices.COMException] -and
+                $failure -isnot [System.Windows.Automation.ElementNotAvailableException])) { throw }
+            Start-Sleep -Milliseconds 80
+        }
     }
 }
 
@@ -128,6 +140,9 @@ try {
         }
         if ($FontSettings) {
             $start.EnvironmentVariables['IWA_FONT_SETTINGS_PATH'] = (Resolve-Path -LiteralPath $FontSettings).Path
+        }
+        if ($ScenarioDirectory) {
+            $start.EnvironmentVariables['IWA_SCENARIO_DIRECTORY'] = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($ScenarioDirectory)
         }
         $process = [Diagnostics.Process]::Start($start)
     } else {

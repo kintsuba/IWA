@@ -12,7 +12,7 @@ internal sealed class InnScreen : Grid
     private const double ArtWidth = 248;
     private const int PartyColumns = 6;
 
-    public InnScreen(InnView? inn, Action openBook, Action<int> openParty, Action leave)
+    public InnScreen(InnView? inn, Action openBook, Action<int> openParty, Action openBoard, Action leave)
     {
         SetBackdrop(this);
         bool party = inn?.Members.Length > 0;
@@ -27,10 +27,8 @@ internal sealed class InnScreen : Grid
             commands.Children.Add(TitleScreen.Card("アルバム", "COMMAND3", null));
             commands.Children.Add(TitleScreen.Card("冒険の再開", "COMMAND4", null));
             if (party)
-            {
                 commands.Children.Add(TitleScreen.Card("仲間を外す", "COMMAND10", null));
-                commands.Children.Add(TitleScreen.Card("貼紙を見る", "COMMAND6", null));
-            }
+            commands.Children.Add(TitleScreen.Card("貼紙を見る", "COMMAND6", openBoard));
             commands.Children.Add(TitleScreen.Card("カード置場", "COMMAND5", null));
             if (party)
             {

@@ -47,13 +47,29 @@ $fonts = Join-Path $run 'fonts.json'
 [IO.File]::WriteAllText($fonts, (@{ cardCaption = @{ scale = $CardCaptionScale } } | ConvertTo-Json -Compress))
 $inspect = Join-Path $PSScriptRoot 'Inspect-IWA.ps1'
 $inns = Join-Path $run 'Inns'
+$scenarioRoot = Join-Path $run 'Scenario'
+$questPath = Join-Path $scenarioRoot '見本の依頼/洞窟'
+$null = New-Item -ItemType Directory -Path $questPath -Force
+$cp932 = [Text.Encoding]::GetEncoding(932)
+$summary = [IO.BinaryWriter]::new([IO.File]::Create((Join-Path $questPath 'Summary.wsm')))
+try {
+    $summary.Write([int]0)
+    foreach ($value in '洞窟の調査', '洞窟の奥を調査してください。', '見本の作者', '') {
+        $bytes = $cp932.GetBytes($value + "`0")
+        $summary.Write([int]$bytes.Length)
+        $summary.Write([byte[]]$bytes)
+    }
+    foreach ($value in 0, 40001, 0, 0, 0, 1, 3) { $summary.Write([int]$value) }
+} finally { $summary.Dispose() }
+[IO.File]::WriteAllText((Join-Path $questPath 'Readme.txt'), '依頼書の添付文書です。', $cp932)
+[IO.File]::WriteAllText((Join-Path $questPath '旅の記録.md'), 'こちらも同梱文書です。')
 $app = (Resolve-Path -LiteralPath $Executable).Path
 $start = [Diagnostics.ProcessStartInfo]::new('powershell.exe')
 $start.UseShellExecute = $false
 $start.RedirectStandardInput = $true
 $start.RedirectStandardOutput = $true
 $start.StandardOutputEncoding = [Text.UTF8Encoding]::new($false)
-$start.Arguments = "-NoProfile -File `"$inspect`" -Executable `"$app`" -InnDirectory `"$inns`" -FontSettings `"$fonts`""
+$start.Arguments = "-NoProfile -File `"$inspect`" -Executable `"$app`" -InnDirectory `"$inns`" -FontSettings `"$fonts`" -ScenarioDirectory `"$scenarioRoot`""
 $agent = [Diagnostics.Process]::Start($start)
 $inputStream = $agent.StandardInput.BaseStream
 $failures = [Collections.Generic.List[string]]::new()
@@ -64,7 +80,7 @@ function Send-Request($request) {
     $inputStream.Write($bytes, 0, $bytes.Length)
     $inputStream.Flush()
     $reply = $agent.StandardOutput.ReadLine() | ConvertFrom-Json
-    if (!$reply.ok) { throw "$($request.command): $($reply.error)" }
+    if (!$reply.ok) { throw "$($request.command) $($request.name)$($request.id): $($reply.error)" }
     $reply.result
 }
 
@@ -137,6 +153,23 @@ try {
     Click '入る'
     Wait-Control '宿帳を開く'
     Assert-Centered 'inn-empty' @('宿帳を開く', 'アルバム')
+    Click '貼紙を見る'
+    Wait-Control '見本の依頼' 'ListItem'
+    Click 'フォルダーを開く'
+    Wait-Control '洞窟の調査' 'ListItem'
+    $null = Send-Request @{ command = 'wait'; id = 'ScenarioOverview'; name = '洞窟の奥を調査してください。' }
+    Assert-Centered 'scenario-board'
+    $null = Send-Request @{ command = 'resize'; width = 560; height = 730 }
+    Click '依頼を見る'
+    Wait-Control '一覧に戻る'
+    Assert-Centered 'scenario-quest'
+    Click '添付文書'
+    $null = Send-Request @{ command = 'wait'; id = 'ScenarioDocument'; name = '依頼書の添付文書です。' }
+    Assert-Centered 'scenario-document'
+    Click '上のフォルダーへ'
+    $null = Send-Request @{ command = 'set'; name = 'シナリオを検索'; type = 'Edit'; value = '見本の作者' }
+    Wait-Control '洞窟の調査' 'ListItem'
+    Click '宿へ戻る'
     Click '宿帳を開く'
     Wait-Control '新規登録'
     Assert-Centered 'book-empty'

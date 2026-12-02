@@ -54,14 +54,42 @@ internal static class EngineClient
     public static Task<InnView> ReorderAsync(string path, int[] order, string revision) =>
         SendAsync(path, new() { ["command"] = "inn_reorder", ["order"] = JsonSerializer.SerializeToNode(order), ["revision"] = revision });
 
+    public static async Task<ScenarioView[]> ListScenariosAsync(string directory, CancellationToken cancellation)
+    {
+        var result = await RequestAsync(new() { ["command"] = "list", ["directory"] = directory }, cancellation);
+        return result["scenarios"]!.AsArray().Select(item => new ScenarioView(
+            item!["path"]!.GetValue<string>(), item["title"]?.GetValue<string>(), item["author"]?.GetValue<string>(),
+            item["description"]?.GetValue<string>(), item["format"]?.GetValue<string>(),
+            item["level_min"]?.GetValue<uint>(), item["level_max"]?.GetValue<uint>(),
+            item["has_image"]?.GetValue<bool>() ?? false, item["error"] is not null)).ToArray();
+    }
+
+    public static async Task<byte[]> GetScenarioImageAsync(string path, CancellationToken cancellation)
+    {
+        var result = await RequestAsync(new() { ["command"] = "scenario_image", ["path"] = path }, cancellation);
+        return result["image"]!.AsArray().Select(value => value!.GetValue<byte>()).ToArray();
+    }
+
     private static async Task<InnView> SendAsync(string path, JsonObject request)
     {
+        request["inn_path"] = path;
+        var result = await RequestAsync(request);
+        return new(result["name"]?.GetValue<string>() ?? Path.GetFileNameWithoutExtension(path),
+            result["members"]!.AsArray().Select((member, i) =>
+                member?["name"]?.GetValue<string>() ?? $"冒険者 {i + 1}").ToArray(),
+            result["has_checkpoint"]!.GetValue<bool>(), result["revision"]!.GetValue<string>(),
+            result["adventurers"]?.AsArray().Select(ReadAdventurer).ToArray() ?? [], result["adventurers"] is JsonArray,
+            result["members"]!.AsArray().Select(member => member?["profile"]?["portrait"]?.GetValue<string>()).ToArray());
+    }
+
+    private static async Task<JsonNode> RequestAsync(JsonObject request, CancellationToken cancellation = default)
+    {
+        cancellation.ThrowIfCancellationRequested();
         string executable = Environment.GetEnvironmentVariable("CARDWIRTHRE_ENGINE")
             ?? Path.Combine(AppContext.BaseDirectory, "cardwirth-engine.exe");
         if (!File.Exists(executable))
             throw new FileNotFoundException("CardWirthRE が見つかりません。セット版のフォルダーを確認してください。");
         request["version"] = 1;
-        request["inn_path"] = path;
         var utf8 = new UTF8Encoding(false);
         using var engine = Process.Start(new ProcessStartInfo(executable)
         {
@@ -69,7 +97,8 @@ internal static class EngineClient
             RedirectStandardInput = true, RedirectStandardOutput = true,
             StandardInputEncoding = utf8, StandardOutputEncoding = utf8
         }) ?? throw new IOException("CardWirthRE を起動できませんでした。");
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
+        timeout.CancelAfter(TimeSpan.FromSeconds(15));
         try
         {
             await engine.StandardInput.WriteLineAsync(request.ToJsonString().AsMemory(), timeout.Token);
@@ -79,18 +108,13 @@ internal static class EngineClient
             var reply = JsonNode.Parse(line ?? throw new IOException("CardWirthRE の応答がありません。"));
             if (reply?["error"] is JsonNode error)
                 throw new InvalidOperationException(error.GetValue<string>());
-            var result = reply?["result"] ?? throw new IOException("宿の情報を取得できませんでした。");
-            return new(result["name"]?.GetValue<string>() ?? Path.GetFileNameWithoutExtension(path),
-                result["members"]!.AsArray().Select((member, i) =>
-                    member?["name"]?.GetValue<string>() ?? $"冒険者 {i + 1}").ToArray(),
-                result["has_checkpoint"]!.GetValue<bool>(), result["revision"]!.GetValue<string>(),
-                result["adventurers"]?.AsArray().Select(ReadAdventurer).ToArray() ?? [], result["adventurers"] is JsonArray,
-                result["members"]!.AsArray().Select(member => member?["profile"]?["portrait"]?.GetValue<string>()).ToArray());
+            return reply?["result"] ?? throw new IOException("CardWirthRE から結果を取得できませんでした。");
         }
         catch (OperationCanceledException)
         {
             if (!engine.HasExited) engine.Kill();
-            throw new TimeoutException("CardWirthRE の応答がタイムアウトしました。宿を開き直してください。");
+            cancellation.ThrowIfCancellationRequested();
+            throw new TimeoutException("CardWirthRE の応答がタイムアウトしました。");
         }
     }
 }
