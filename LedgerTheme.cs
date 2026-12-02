@@ -32,6 +32,12 @@ internal static class LedgerTheme
     private static readonly SolidColorBrush ButtonDisabled = Brush(0xD8CBB6);
 
     private static readonly Lazy<WriteableBitmap> Paper = new(CreatePaper);
+    internal const double PartyCoverWidth = 1100;
+    internal const double CoverMargin = 14;
+    private const double CoverEdge = 2, CoverPadding = 3, CoverInnerMargin = 5;
+    private const double PageInnerMargin = 6, PageHorizontalPadding = 19, FrameRule = 1;
+    internal const double CoverContentInset = CoverEdge + CoverPadding + CoverInnerMargin + FrameRule;
+    internal const double PageContentInset = 2 * FrameRule + PageInnerMargin + PageHorizontalPadding;
 
     internal static void SetBackdrop(Grid screen)
     {
@@ -46,7 +52,7 @@ internal static class LedgerTheme
     {
         var binding = new Grid();
         binding.Children.Add(new Border { Child = child, BorderBrush = Brass,
-            BorderThickness = new Thickness(1), Margin = new Thickness(5) });
+            BorderThickness = new Thickness(FrameRule), Margin = new Thickness(CoverInnerMargin) });
         foreach (var horizontal in new[] { HorizontalAlignment.Left, HorizontalAlignment.Right })
         foreach (var vertical in new[] { VerticalAlignment.Top, VerticalAlignment.Bottom })
         {
@@ -68,8 +74,8 @@ internal static class LedgerTheme
         return new Border
         {
             Child = binding, Background = Brush(0x34212A), BorderBrush = Brush(0x201616),
-            BorderThickness = new Thickness(2), Padding = new Thickness(3),
-            Margin = new Thickness(14), MaxWidth = width, MaxHeight = height
+            BorderThickness = new Thickness(CoverEdge), Padding = new Thickness(CoverPadding),
+            Margin = new Thickness(CoverMargin), MaxWidth = width, MaxHeight = height
         };
     }
 
@@ -191,10 +197,10 @@ internal static class LedgerTheme
         {
             Background = Brush(0xF0E5D0);
             BorderBrush = Edge;
-            BorderThickness = new Thickness(1);
+            BorderThickness = new Thickness(FrameRule);
             AddPaper(this);
-            _inset = new Border { Child = child, BorderBrush = Edge, BorderThickness = new Thickness(1),
-                Padding = new Thickness(19, 14, 19, 12), Margin = new Thickness(6) };
+            _inset = new Border { Child = child, BorderBrush = Edge, BorderThickness = new Thickness(FrameRule),
+                Padding = new Thickness(PageHorizontalPadding, 14, PageHorizontalPadding, 12), Margin = new Thickness(PageInnerMargin) };
             if (right)
             {
                 _gutterShade = new LinearGradientBrush

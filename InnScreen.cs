@@ -1,7 +1,6 @@
 using Microsoft.UI.Composition;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Media;
 using static IWA.LedgerTheme;
 
 namespace IWA;
@@ -10,7 +9,6 @@ internal sealed class InnScreen : Grid
 {
     private const double CardGap = 14;
     private const double ArtWidth = 248;
-    private const int PartyColumns = 6;
 
     public InnScreen(InnView? inn, Action openBook, Action<int> openParty, Action openBoard, Action leave)
     {
@@ -64,28 +62,8 @@ internal sealed class InnScreen : Grid
 
         if (inn is not null && party)
         {
-            var members = new Grid { ColumnSpacing = CardGap, RowSpacing = CardGap };
-            for (int column = 0; column < PartyColumns; column++)
-                members.ColumnDefinitions.Add(new ColumnDefinition());
-
-            foreach (var (name, slot) in inn.Members.Select((name, slot) => (name, slot)))
-            {
-                if (slot % PartyColumns == 0)
-                    members.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-                string? portrait = slot < inn.MemberPortraits.Length ? inn.MemberPortraits[slot] : null;
-                var card = new Viewbox
-                {
-                    Child = TitleScreen.Card(name, "FATHER", () => openParty(slot),
-                        RegistrationScreen.PortraitPicture(portrait, Stretch.UniformToFill)),
-                    StretchDirection = StretchDirection.DownOnly,
-                    HorizontalAlignment = HorizontalAlignment.Left
-                };
-                Grid.SetColumn(card, slot % PartyColumns);
-                Grid.SetRow(card, slot / PartyColumns);
-                members.Children.Add(card);
-            }
             page.Children.Add(new Border { Height = 1, Background = Edge, Margin = new Thickness(0, 0, 0, 2) });
-            page.Children.Add(members);
+            page.Children.Add(new PartyRow(inn, openParty));
         }
 
         void Arrange(double width)
@@ -104,7 +82,7 @@ internal sealed class InnScreen : Grid
 
         page.SizeChanged += (_, args) => Arrange(args.NewSize.Width);
         Arrange(0);
-        Children.Add(ScrollPage(Cover(Page(page), width: party ? 1100 : 820, height: double.PositiveInfinity)));
+        Children.Add(ScrollPage(Cover(Page(page), width: party ? PartyCoverWidth : 820, height: double.PositiveInfinity)));
     }
 
     private static Grid CardGrid() => new()

@@ -21,7 +21,7 @@ internal sealed class AdventureScreen : Grid
     private readonly AdventureMusic _music;
     private readonly Canvas _background = new() { Width = SceneWidth, Height = SceneHeight };
     private readonly Canvas _foreground = new() { Width = SceneWidth, Height = SceneHeight, IsHitTestVisible = false };
-    private readonly Grid _party = new() { ColumnSpacing = 7 };
+    private readonly PartyRow _party;
     private readonly StackPanel _dialog = new() { Spacing = 8, MaxWidth = 560, VerticalAlignment = VerticalAlignment.Center,
         Margin = new Thickness(16, 10, 16, 6) };
     private readonly TextBlock _message = Text("", 24, Ivory, role: FontRole.Dialog);
@@ -41,39 +41,30 @@ internal sealed class AdventureScreen : Grid
         _assetDirectory = Path.GetDirectoryName(work.Path)!;
         _music = new AdventureMusic(DispatcherQueue, () => SetStatus("BGMを再生できませんでした。"));
         Background = Brush(0x211A22);
-        var frame = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
-        Children.Add(frame);
-
-        var scene = new Grid { Background = Brush(0x100F15), HorizontalAlignment = HorizontalAlignment.Center,
-            VerticalAlignment = VerticalAlignment.Center };
-        scene.RowDefinitions.Add(new RowDefinition { Height = new GridLength(2, GridUnitType.Star) });
-        scene.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+        RequestedTheme = ElementTheme.Light;
+        RowDefinitions.Add(new RowDefinition());
+        RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         void AddLayers(Canvas layers)
         {
             layers.HorizontalAlignment = HorizontalAlignment.Left;
             layers.VerticalAlignment = VerticalAlignment.Top;
             layers.IsHitTestVisible = false;
-            Grid.SetRowSpan(layers, 2);
-            scene.Children.Add(layers);
+            // The host measures to the viewport even when the logical canvas is wider.
+            var host = new Canvas { IsHitTestVisible = false };
+            host.Children.Add(layers);
+            Grid.SetRowSpan(host, 3);
+            Children.Add(host);
         }
         AddLayers(_background);
-        frame.Children.Add(scene);
-        _choices.SizeChanged += (_, args) => _messageScroll.MaxHeight =
-            Math.Max(32, scene.ActualHeight * 2 / 3 - args.NewSize.Height - 52);
-
-        for (int slot = 0; slot < 6; slot++) _party.ColumnDefinitions.Add(new ColumnDefinition());
-        for (int slot = 0; slot < Math.Min(6, inn.Members.Length); slot++)
+        const double innInset = CoverContentInset + PageContentInset;
+        _party = new PartyRow(inn)
         {
-            string? portrait = slot < inn.MemberPortraits.Length ? inn.MemberPortraits[slot] : null;
-            var card = PartyCard(inn.Members[slot], portrait);
-            Grid.SetColumn(card, slot);
-            _party.Children.Add(card);
-        }
-        _party.Margin = new Thickness(12, 0, 12, 10);
-        _party.VerticalAlignment = VerticalAlignment.Bottom;
-        AutomationProperties.SetName(_party, "隊列");
+            MaxWidth = PartyCoverWidth - 2 * innInset,
+            Margin = new Thickness(CoverMargin + innInset, 0, CoverMargin + innInset, 10)
+        };
         Grid.SetRow(_party, 1);
-        scene.Children.Add(_party);
+        Children.Add(_party);
         AddLayers(_foreground);
 
         _message.TextAlignment = TextAlignment.Center;
@@ -87,7 +78,13 @@ internal sealed class AdventureScreen : Grid
         };
         _dialog.Children.Add(WithShadow(narration, blur: 16, depth: 5));
         _dialog.Children.Add(_choices);
-        scene.Children.Add(_dialog);
+        var dialogueArea = new Grid();
+        dialogueArea.Children.Add(_dialog);
+        Children.Add(dialogueArea);
+        void FitMessage() => _messageScroll.MaxHeight =
+            Math.Max(32, dialogueArea.ActualHeight - _choices.ActualHeight - 60);
+        dialogueArea.SizeChanged += (_, _) => FitMessage();
+        _choices.SizeChanged += (_, _) => FitMessage();
         _dialog.Visibility = Visibility.Collapsed;
         _party.Visibility = Visibility.Collapsed;
 
@@ -103,19 +100,23 @@ internal sealed class AdventureScreen : Grid
         AutomationProperties.SetLiveSetting(_status, AutomationLiveSetting.Polite);
         var footer = new Border { Child = bar, Background = Brush(0x34242D),
             BorderBrush = Brush(0x997952), BorderThickness = new Thickness(0, 1, 0, 0) };
-        frame.Children.Add(footer);
-        void ArrangeScene()
+        Grid.SetRow(footer, 2);
+        Children.Add(footer);
+        SizeChanged += (_, args) =>
         {
-            double scale = Math.Max(0, Math.Min(ActualWidth / SceneWidth, (ActualHeight - footer.ActualHeight) / SceneHeight));
-            scene.Width = frame.Width = scale * SceneWidth;
-            scene.Height = scale * SceneHeight;
-            _background.RenderTransform = new ScaleTransform { ScaleX = scale, ScaleY = scale };
-            _foreground.RenderTransform = new ScaleTransform { ScaleX = scale, ScaleY = scale };
-            _messageScroll.MaxHeight = Math.Max(32, scene.Height * 2 / 3 - _choices.ActualHeight - 52);
-            scene.Clip = new RectangleGeometry { Rect = new Windows.Foundation.Rect(0, 0, scene.Width, scene.Height) };
-        }
-        SizeChanged += (_, _) => ArrangeScene();
-        footer.SizeChanged += (_, _) => ArrangeScene();
+            double width = args.NewSize.Width, height = args.NewSize.Height;
+            double scale = Math.Max(width / SceneWidth, height / SceneHeight);
+            foreach (var layer in new[] { _background, _foreground })
+            {
+                layer.RenderTransform = new CompositeTransform
+                {
+                    ScaleX = scale, ScaleY = scale,
+                    TranslateX = (width - SceneWidth * scale) / 2,
+                    TranslateY = (height - SceneHeight * scale) / 2
+                };
+            }
+            Clip = new RectangleGeometry { Rect = new Windows.Foundation.Rect(0, 0, width, height) };
+        };
 
         _leave.Click += async (_, _) =>
         {
@@ -260,24 +261,4 @@ internal sealed class AdventureScreen : Grid
     }
 
     private void SetStatus(string text) => _status.Text = text;
-
-    private static Viewbox PartyCard(string name, string? portrait)
-    {
-        var face = new Grid { Width = 96, Height = 132, Background = Brush(0xEFE0C4),
-            BorderBrush = Brush(0x8F6A4C), BorderThickness = new Thickness(1), Padding = new Thickness(2) };
-        face.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        face.RowDefinitions.Add(new RowDefinition());
-        var heading = Text(name, 12.5, role: FontRole.CardCaption);
-        heading.TextAlignment = TextAlignment.Center;
-        heading.MaxLines = 1;
-        heading.TextTrimming = TextTrimming.CharacterEllipsis;
-        heading.Margin = new Thickness(0, 2, 0, 2);
-        face.Children.Add(heading);
-        var picture = RegistrationScreen.PortraitPicture(portrait, Stretch.UniformToFill);
-        Grid.SetRow(picture, 1);
-        face.Children.Add(picture);
-        return new Viewbox { Child = WithShadow(face, blur: 7, depth: 3),
-            StretchDirection = StretchDirection.DownOnly, VerticalAlignment = VerticalAlignment.Bottom,
-            HorizontalAlignment = HorizontalAlignment.Left };
-    }
 }
