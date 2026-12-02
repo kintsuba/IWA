@@ -145,7 +145,24 @@ try {
     $null = Send-Request @{ command = 'set'; name = '名前'; type = 'Edit'; value = 'リサ' }
     Wait-Control '次へ'
     Assert-Centered 'registration-basic'
-    if (Test-Path (Join-Path (Split-Path $app) 'ClassicTitle/Face')) { Click '次の顔画像' }
+    $portraitButtons = @{}
+    $portraitState = Send-Request @{ command = 'state'; bounds = $true }
+    foreach ($label in '前の顔画像', '次の顔画像', '顔画像を解除', '画像を選ぶ…') {
+        $portraitButtons[$label] = Get-CardBounds $portraitState $label
+        if (!$portraitButtons[$label].width) { throw "Expected visible portrait button '$label'." }
+    }
+    $previous = $portraitButtons['前の顔画像']
+    $next = $portraitButtons['次の顔画像']
+    $clear = $portraitButtons['顔画像を解除']
+    $pick = $portraitButtons['画像を選ぶ…']
+    if ($previous.x -ge $clear.x -or $clear.x -ge $next.x -or $clear.y -ge $next.y -or $pick.y -le $next.y) {
+        throw 'Expected portrait arrows on either side, clear above the arrows, and image picker below.'
+    }
+    if (Test-Path (Join-Path (Split-Path $app) 'ClassicTitle/Face')) {
+        Click '前の顔画像'
+        Click '顔画像を解除'
+        Click '次の顔画像'
+    }
     Click '次へ'
     Wait-Control '知将型'
     Assert-Centered 'registration-aptitude'

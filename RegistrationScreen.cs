@@ -63,11 +63,11 @@ internal sealed class RegistrationScreen : Grid
     private readonly TextBlock _previewProfile = Text("", 17, Muted, role: FontRole.ProfileDetail);
     private readonly TextBlock _previewAptitude = Text("", 21, Seal, display: true, role: FontRole.ProfileAptitude);
     private readonly TextBlock _previewTraits = Text("", 18, role: FontRole.ProfileDetail);
-    private readonly Grid _portraitControls = new() { ColumnSpacing = 8, RowSpacing = 8,
-        HorizontalAlignment = HorizontalAlignment.Center };
+    private readonly StackPanel _previewDetails;
     private readonly Button _previousPortrait;
     private readonly Button _nextPortrait;
     private readonly Button _clearPortrait;
+    private readonly Button _pickPortrait;
     private readonly Button _back;
     private readonly Button _next;
     private readonly Button _cancel;
@@ -88,7 +88,17 @@ internal sealed class RegistrationScreen : Grid
 
         _previousPortrait = IconButton(Symbol.Back, "前の顔画像", () => ChangePortrait(-1));
         _nextPortrait = IconButton(Symbol.Forward, "次の顔画像", () => ChangePortrait(1));
-        _clearPortrait = Button("解除", () => SetPortrait(null), accessibleName: "顔画像を解除");
+        _clearPortrait = IconButton(new Viewbox { Child = Icon(Symbol.Cancel), Width = 12, Height = 12 },
+            "顔画像を解除", () => SetPortrait(null));
+        _clearPortrait.MinWidth = _clearPortrait.MinHeight = 26;
+        _clearPortrait.Padding = new Thickness(2);
+        _clearPortrait.Margin = new Thickness(2);
+        _clearPortrait.HorizontalAlignment = HorizontalAlignment.Right;
+        _clearPortrait.VerticalAlignment = VerticalAlignment.Top;
+        _pickPortrait = Button("画像を選ぶ…");
+        _pickPortrait.HorizontalAlignment = HorizontalAlignment.Center;
+        _pickPortrait.Click += async (_, _) => await PickPortraitAsync();
+        _previewDetails = Stack(4, _previewProfile, ProfileDetails(_previewAptitude, _previewTraits));
         _cancel = Button("中止", cancel);
         _back = Button("戻る", () => ShowStep(_step - 1));
         _next = Button("次へ", null, primary: true);
@@ -132,12 +142,7 @@ internal sealed class RegistrationScreen : Grid
         var reader = new ScrollViewer { Content = BuildPreview(), HorizontalScrollMode = ScrollMode.Disabled,
             HorizontalContentAlignment = HorizontalAlignment.Stretch,
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
-        var preview = new Grid { RowSpacing = 4 };
-        preview.RowDefinitions.Add(new RowDefinition());
-        preview.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        Add(preview, reader, 0, 0);
-        Add(preview, _portraitControls, 1, 0);
-        var cardPage = Page(preview, right: true);
+        var cardPage = Page(reader, right: true);
         var footer = Footer(Stack(6, _error, actions));
         Add(panes, writingPage, 0, 0);
         Add(panes, cardPage, 0, 1);
@@ -158,7 +163,6 @@ internal sealed class RegistrationScreen : Grid
             panes.ColumnDefinitions[0].Width = new GridLength(showSpread ? 1.24 : 1, GridUnitType.Star);
             panes.ColumnDefinitions[1].Width = showSpread ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
             panes.RowDefinitions[0].Height = showSpread ? new GridLength(1, GridUnitType.Star) : GridLength.Auto;
-            preview.RowDefinitions[0].Height = showSpread ? new GridLength(1, GridUnitType.Star) : GridLength.Auto;
             _compactScroll.VerticalScrollMode = showSpread ? ScrollMode.Disabled : ScrollMode.Enabled;
             _compactScroll.VerticalScrollBarVisibility = showSpread ? ScrollBarVisibility.Disabled : ScrollBarVisibility.Auto;
             _scroll.VerticalScrollMode = reader.VerticalScrollMode = showSpread ? ScrollMode.Enabled : ScrollMode.Disabled;
@@ -192,7 +196,9 @@ internal sealed class RegistrationScreen : Grid
         _scroll.Content = content;
         _scroll.ChangeView(null, 0, null, true);
         _compactScroll.ChangeView(null, 0, null, true);
-        _portraitControls.Visibility = step == 0 ? Visibility.Visible : Visibility.Collapsed;
+        _previousPortrait.Visibility = _nextPortrait.Visibility = _clearPortrait.Visibility = _pickPortrait.Visibility =
+            step == 0 ? Visibility.Visible : Visibility.Collapsed;
+        _previewDetails.Visibility = step == 0 ? Visibility.Collapsed : Visibility.Visible;
         _error.Text = "";
         UpdateActions();
     }
@@ -280,7 +286,6 @@ internal sealed class RegistrationScreen : Grid
 
     private FrameworkElement BuildPreview()
     {
-        _previewName.TextAlignment = TextAlignment.Center;
         _previewName.TextWrapping = TextWrapping.NoWrap;
         _previewName.TextTrimming = TextTrimming.CharacterEllipsis;
         _previewProfile.TextAlignment = TextAlignment.Center;
@@ -289,19 +294,14 @@ internal sealed class RegistrationScreen : Grid
         AutomationProperties.SetAutomationId(_previewAptitude, "PreviewAptitude");
         AutomationProperties.SetAutomationId(_previewTraits, "PreviewTraits");
 
-        var pick = Button("画像を選ぶ…");
-        pick.HorizontalAlignment = HorizontalAlignment.Center;
-        pick.Click += async (_, _) => await PickPortraitAsync();
+        var image = new Grid { Children = { _portraitHost, _clearPortrait } };
+        var controls = new Grid { ColumnSpacing = 6, HorizontalAlignment = HorizontalAlignment.Center };
         for (int i = 0; i < 3; i++)
-            _portraitControls.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        _portraitControls.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        _portraitControls.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        Add(_portraitControls, _previousPortrait, 0, 0);
-        Add(_portraitControls, _clearPortrait, 0, 1);
-        Add(_portraitControls, _nextPortrait, 0, 2);
-        Add(_portraitControls, pick, 1, 0);
-        Grid.SetColumnSpan(pick, 3);
-        return ProfileCard(_previewName, _portraitHost, _previewProfile, _previewAptitude, _previewTraits);
+            controls.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        Add(controls, _previousPortrait, 0, 0);
+        Add(controls, PortraitFrame(image), 0, 1);
+        Add(controls, _nextPortrait, 0, 2);
+        return ProfileCard(_previewName, Stack(8, controls, _pickPortrait), _previewDetails);
     }
 
     private static Border Dice()

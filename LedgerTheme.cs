@@ -265,13 +265,24 @@ internal static class LedgerTheme
     internal static Grid ProfileCard(TextBlock name, FrameworkElement portrait, TextBlock profile,
         TextBlock aptitude, TextBlock traits)
     {
-        name.TextAlignment = profile.TextAlignment = TextAlignment.Center;
-        var frame = new Border { Child = portrait, Background = Brush(0x3E2B2E), BorderBrush = Brass,
-            BorderThickness = new Thickness(2), Padding = new Thickness(5),
-            HorizontalAlignment = HorizontalAlignment.Center };
-        var details = Stack(6, Stack(0, FieldLabel("素質"), aptitude),
-            Stack(0, FieldLabel("特性"), traits));
-        var card = Stack(4, name, frame, profile, details);
+        profile.TextAlignment = TextAlignment.Center;
+        return ProfileCard(name, PortraitFrame(portrait), Stack(4, profile, ProfileDetails(aptitude, traits)));
+    }
+
+    internal static Border PortraitFrame(FrameworkElement portrait) => new()
+    {
+        Child = portrait, Background = Brush(0x3E2B2E), BorderBrush = Brass,
+        BorderThickness = new Thickness(2), Padding = new Thickness(5),
+        HorizontalAlignment = HorizontalAlignment.Center
+    };
+
+    internal static StackPanel ProfileDetails(TextBlock aptitude, TextBlock traits) =>
+        Stack(6, Stack(0, FieldLabel("素質"), aptitude), Stack(0, FieldLabel("特性"), traits));
+
+    internal static Grid ProfileCard(TextBlock name, FrameworkElement portrait, FrameworkElement details)
+    {
+        name.TextAlignment = TextAlignment.Center;
+        var card = Stack(4, name, portrait, details);
         var face = new Grid { Background = Brush(0xF0E5D0), BorderBrush = Brush(0x47312C), BorderThickness = new Thickness(2) };
         AddPaper(face);
         face.Children.Add(new Border
