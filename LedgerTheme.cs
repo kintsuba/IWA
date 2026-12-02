@@ -78,9 +78,12 @@ internal static class LedgerTheme
     internal static ScrollViewer ScrollPage(FrameworkElement child)
     {
         child.VerticalAlignment = VerticalAlignment.Center;
+        // Let the viewport stretch the host. The Grid centers its width-capped cover in that full width.
+        var viewportContent = new Grid();
+        viewportContent.Children.Add(child);
         return new ScrollViewer
         {
-            Content = child, HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            Content = viewportContent, HorizontalContentAlignment = HorizontalAlignment.Stretch,
             VerticalContentAlignment = VerticalAlignment.Center, HorizontalScrollMode = ScrollMode.Disabled,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Auto
         };

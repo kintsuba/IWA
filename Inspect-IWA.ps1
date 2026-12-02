@@ -38,6 +38,24 @@ public static class IwaWindowCapture
     [DllImport("user32.dll")]
     private static extern bool PrintWindow(IntPtr window, IntPtr target, uint flags);
 
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool SetWindowPos(IntPtr window, IntPtr after, int x, int y, int width, int height, uint flags);
+
+    public static void Resize(IntPtr window, int width, int height)
+    {
+        IntPtr previous = SetThreadDpiAwarenessContext(new IntPtr(-4));
+        try
+        {
+            const uint KeepPositionZOrderAndFocus = 0x16;
+            if (!SetWindowPos(window, IntPtr.Zero, 0, 0, width, height, KeepPositionZOrderAndFocus))
+                throw new Win32Exception();
+        }
+        finally
+        {
+            if (previous != IntPtr.Zero) SetThreadDpiAwarenessContext(previous);
+        }
+    }
+
     public static int[] Save(IntPtr window, string path)
     {
         if (IsIconic(window)) throw new InvalidOperationException("Restore IWA before capturing it.");
@@ -152,6 +170,15 @@ try {
                     $size = [IwaWindowCapture]::Save($windowHandle, $path)
                     @{ path = $path; width = $size[0]; height = $size[1] }
                 }
+                'resize' {
+                    foreach ($dimension in 'width', 'height') {
+                        if (($request.$dimension -isnot [int] -and $request.$dimension -isnot [long]) -or
+                            $request.$dimension -lt 1 -or $request.$dimension -gt [int]::MaxValue) {
+                            throw "Specify a positive integer $dimension in pixels."
+                        }
+                    }
+                    [IwaWindowCapture]::Resize($windowHandle, $request.width, $request.height)
+                }
                 { $_ -cin 'activate', 'set', 'wait' } {
                     foreach ($field in 'name', 'id', 'type') {
                         if ($null -ne $request.$field -and $request.$field -isnot [string]) { throw "$field must be a string." }
@@ -184,7 +211,7 @@ try {
                     }
                     @{ name = $name }
                 }
-                default { throw 'Unknown command. Use state, activate, set, wait, screenshot or quit.' }
+                default { throw 'Unknown command. Use state, activate, set, wait, resize, screenshot or quit.' }
             }
             Write-Reply @{ ok = $true; result = $result }
         } catch {
