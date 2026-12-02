@@ -6,7 +6,6 @@ using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Hosting;
 using Microsoft.UI.Xaml.Media;
-using Windows.UI;
 
 using static IWA.LedgerTheme;
 
@@ -24,12 +23,12 @@ internal sealed class TitleScreen : Grid
             title.Children.Add(logo);
         else
         {
-            var heading = Text("CardWirth REIWA", 42, display: true);
+            var heading = Heading("CardWirth REIWA", 42);
             heading.TextAlignment = TextAlignment.Center;
             title.Children.Add(heading);
         }
 
-        var cards = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12,
+        var cards = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 19,
             HorizontalAlignment = HorizontalAlignment.Center };
         cards.Children.Add(Card("スタート", "COMMAND0", start));
         cards.Children.Add(Card("終了", "COMMAND1", exit));
@@ -61,46 +60,28 @@ internal sealed class TitleScreen : Grid
         public CardButton() => ProtectedCursor = InputSystemCursor.Create(InputSystemCursorShape.Hand);
     }
 
-    private static Grid WithCardShadow(Button button)
-    {
-        var layer = new Grid { IsHitTestVisible = false };
-        var compositor = ElementCompositionPreview.GetElementVisual(layer).Compositor;
-        var shadow = compositor.CreateDropShadow();
-        shadow.Color = Color.FromArgb(255, 28, 23, 18);
-        shadow.Opacity = 0.44f;
-        shadow.BlurRadius = 8;
-        shadow.Offset = new Vector3(0, 3, 0);
-        var caster = compositor.CreateSpriteVisual();
-        caster.RelativeSizeAdjustment = Vector2.One;
-        caster.Brush = compositor.CreateColorBrush(shadow.Color);
-        caster.Shadow = shadow;
-        ElementCompositionPreview.SetElementChildVisual(layer, caster);
-        var stack = new Grid();
-        stack.Children.Add(layer);
-        stack.Children.Add(button);
-        return stack;
-    }
-
     internal static Grid Card(string label, string image, Action? action, double scale = 1.25, FrameworkElement? customArt = null)
     {
-
-        var face = new Grid { Width = 80 * scale, Height = 110 * scale, Background = Brush(0xEBD1A5), BorderBrush = Edge, BorderThickness = new Thickness(1) };
+        var face = new Grid { Width = 84 * scale, Height = 110 * scale, Background = Brush(0xE8D7BB),
+            BorderBrush = Brush(0x5C4136), BorderThickness = new Thickness(1, 1, 1, 2) };
         var texture = Picture("NORMAL", CompositionStretch.Fill);
         texture.Opacity = 0.37;
         face.Children.Add(texture);
-        var art = customArt ?? Picture(image, CompositionStretch.Fill);
+        var art = customArt ?? Picture(image, CompositionStretch.Uniform);
         art.IsHitTestVisible = false;
         art.Width = 74 * scale;
-        art.Height = 94 * scale;
-        art.Margin = new Thickness(0, 13 * scale, 0, 0);
+        art.Height = 84 * scale;
+        art.Margin = new Thickness(0, 22 * scale, 0, 0);
         art.VerticalAlignment = VerticalAlignment.Top;
         face.Children.Add(art);
-        var caption = Text(label, 12 * scale, display: true);
-        caption.Margin = new Thickness(5, 1, 4, 0);
-        caption.VerticalAlignment = VerticalAlignment.Top;
+        var caption = Text(label, 13 * scale, action is null ? Muted : Ink);
+        caption.FontWeight = Microsoft.UI.Text.FontWeights.SemiBold;
+        caption.TextAlignment = TextAlignment.Center;
         caption.TextWrapping = TextWrapping.NoWrap;
         caption.TextTrimming = TextTrimming.CharacterEllipsis;
-        face.Children.Add(caption);
+        face.Children.Add(new Border { Child = caption, Background = Brush(0xF2E7D1), BorderBrush = Edge,
+            BorderThickness = new Thickness(0, 0, 0, 1), Height = 20 * scale,
+            VerticalAlignment = VerticalAlignment.Top });
         var button = new CardButton { Content = face, Padding = new Thickness(0), BorderThickness = new Thickness(0),
             UseSystemFocusVisuals = true, Translation = new Vector3(0, 0, 12),
             TranslationTransition = new Vector3Transition { Duration = TimeSpan.FromMilliseconds(100) } };
@@ -108,8 +89,8 @@ internal sealed class TitleScreen : Grid
         button.PointerEntered += (_, _) => button.Translation = new Vector3(0, -2, 20);
         button.PointerExited += (_, _) => button.Translation = new Vector3(0, 0, 12);
         button.IsEnabled = action is not null;
-        if (!button.IsEnabled) face.Opacity = 0.63;
+        if (!button.IsEnabled) art.Opacity = 0.48;
         if (action is not null) button.Click += (_, _) => action();
-        return WithCardShadow(button);
+        return WithShadow(button, blur: 8, depth: 4);
     }
 }

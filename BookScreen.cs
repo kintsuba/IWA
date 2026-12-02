@@ -22,10 +22,10 @@ internal sealed class BookScreen : Grid
         SetBackdrop(this);
         StyleList(_roster);
 
-        var index = new Grid { RowSpacing = 12 };
+        var index = new Grid { RowSpacing = 14 };
         index.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         index.RowDefinitions.Add(new RowDefinition());
-        index.Children.Add(Text("宿帳", 32, display: true));
+        index.Children.Add(Heading("宿帳"));
 
         var spread = new Grid();
         spread.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.24, GridUnitType.Star) });
@@ -58,6 +58,7 @@ internal sealed class BookScreen : Grid
         void ArrangeDetails(double width)
         {
             bool stacked = width < 570;
+            detailPage.SetGutter(stacked);
             spread.ColumnDefinitions[0].Width = new GridLength(stacked ? 1 : 1.24, GridUnitType.Star);
             spread.ColumnDefinitions[1].Width = stacked ? new GridLength(0) : new GridLength(1, GridUnitType.Star);
             spread.RowDefinitions[0].Height = new GridLength(stacked ? 1 : 2, GridUnitType.Star);
@@ -85,7 +86,7 @@ internal sealed class BookScreen : Grid
         bool hasEntries = inn.SupportsRoster && inn.Adventurers.Length > 0;
         if (!hasEntries)
         {
-            var empty = Text("待機中の冒険者はいません。", 14, Muted);
+            var empty = Text("待機中の冒険者はいません。", 16, Muted);
             empty.VerticalAlignment = VerticalAlignment.Top;
             index.Children.Add(empty);
             Grid.SetRow(empty, 1);
@@ -110,12 +111,21 @@ internal sealed class BookScreen : Grid
             foreach (AdventurerView adventurer in inn.Adventurers)
             {
                 var thumbnail = RegistrationScreen.PortraitPicture(adventurer.Profile.Portrait);
-                thumbnail.Width = 32;
-                thumbnail.Height = 38;
+                thumbnail.Width = 40;
+                thumbnail.Height = 46;
+                var name = Text(adventurer.Name, 19, display: true);
+                name.TextWrapping = TextWrapping.NoWrap;
+                name.TextTrimming = TextTrimming.CharacterEllipsis;
+                var row = Columns(thumbnail, name);
+                row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                var level = Text($"Lv. {adventurer.Level}", 16, Muted);
+                row.Children.Add(level);
+                Grid.SetColumn(level, 2);
                 var item = new ListViewItem
                 {
                     Tag = adventurer,
-                    Content = Columns(thumbnail, Text(adventurer.Name, 16, display: true)),
+                    Content = row,
+                    MinHeight = 64,
                     HorizontalContentAlignment = HorizontalAlignment.Stretch,
                 };
                 AutomationProperties.SetName(item, adventurer.Name);
@@ -151,10 +161,10 @@ internal sealed class BookScreen : Grid
         var portrait = RegistrationScreen.PortraitPicture(profile.Portrait);
         portrait.Width = 122;
         portrait.Height = 140;
-        _detail.Content = ProfileCard(Text(adventurer.Name, 23, display: true), portrait,
-            Text($"レベル {adventurer.Level}　・　{profile.Sex}　・　{profile.Age}", 14, Muted),
-            Text(profile.Aptitude, 18, Olive, display: true),
-            Text(profile.Traits.Length == 0 ? "なし" : string.Join("、", profile.Traits), 14));
+        _detail.Content = ProfileCard(Heading(adventurer.Name, 28), portrait,
+            Text($"レベル {adventurer.Level}　・　{profile.Sex}　・　{profile.Age}", 15, Muted),
+            Text(profile.Aptitude, 19, Seal, display: true),
+            Text(profile.Traits.Length == 0 ? "なし" : string.Join("、", profile.Traits), 16));
     }
 
     private async Task EnlistAsync(Button button, AdventurerView adventurer, Func<AdventurerView, Task> enlist)

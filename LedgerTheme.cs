@@ -1,10 +1,12 @@
 using System.Runtime.InteropServices.WindowsRuntime;
+using System.Numerics;
 using Microsoft.UI.Composition;
 using Microsoft.UI.Input;
 using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Hosting;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
 using Windows.UI;
@@ -13,57 +15,100 @@ namespace IWA;
 
 internal static class LedgerTheme
 {
-    internal static readonly SolidColorBrush Ink = Brush(0x3F2C21);
-    internal static readonly SolidColorBrush Muted = Brush(0x6F543B);
-    internal static readonly SolidColorBrush Ivory = Brush(0xF7E7C6);
-    internal static readonly SolidColorBrush Edge = Brush(0x9D784F);
-    internal static readonly SolidColorBrush Olive = Brush(0x38472E);
-    internal static readonly SolidColorBrush Seal = Brush(0x873D32);
+    internal static readonly SolidColorBrush Ink = Brush(0x231E1B);
+    internal static readonly SolidColorBrush Muted = Brush(0x534942);
+    internal static readonly SolidColorBrush Ivory = Brush(0xFFF5DF);
+    internal static readonly SolidColorBrush Edge = Brush(0x997D61);
+    internal static readonly SolidColorBrush Seal = Brush(0x792D3A);
+    internal static readonly SolidColorBrush Selection = Brush(0xEBD3CB);
+    internal static readonly SolidColorBrush SelectionHover = Brush(0xE7C7BF);
+    internal static readonly SolidColorBrush SelectionPressed = Brush(0xDDB8AE);
 
-    private static readonly Lazy<WriteableBitmap> Grain = new(PaperGrain);
+    private static readonly SolidColorBrush Brass = Brush(0x9D764B);
+    private static readonly SolidColorBrush BrassLight = Brush(0xE6C48E);
+    private static readonly FontFamily DisplayFace = new("Yu Mincho");
+    private static readonly FontFamily UtilityFace = new("Yu Gothic UI");
+
+    private static readonly Lazy<WriteableBitmap> Paper = new(CreatePaper);
 
     internal static void SetBackdrop(Grid screen)
     {
-        screen.Background = Gradient(0x492D21, 0x201510, new Windows.Foundation.Point(0.8, 1));
+        screen.Background = Brush(0x241D1B);
         screen.Children.Add(TitleScreen.Picture("MapOfWirth", CompositionStretch.UniformToFill));
         screen.Children.Add(new Border { IsHitTestVisible = false,
-            Background = new SolidColorBrush(Color.FromArgb(170, 36, 25, 19)) });
+            Background = new SolidColorBrush(Color.FromArgb(183, 28, 22, 21)) });
         screen.RequestedTheme = ElementTheme.Light;
     }
 
-    internal static Border Cover(UIElement child, double width = 1140, double height = 650) => new()
+    internal static Border Cover(UIElement child, double width = 1140, double height = 650)
     {
-        Child = child, Background = Brush(0x583623), BorderBrush = Brush(0x9A7051),
-        BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(4), Padding = new Thickness(6),
-        Margin = new Thickness(14), MaxWidth = width, MaxHeight = height
-    };
+        var binding = new Grid();
+        binding.Children.Add(new Border { Child = child, BorderBrush = Brass,
+            BorderThickness = new Thickness(1), Margin = new Thickness(5) });
+        foreach (var horizontal in new[] { HorizontalAlignment.Left, HorizontalAlignment.Right })
+        foreach (var vertical in new[] { VerticalAlignment.Top, VerticalAlignment.Bottom })
+        {
+            bool left = horizontal == HorizontalAlignment.Left;
+            bool top = vertical == VerticalAlignment.Top;
+            binding.Children.Add(new Border
+            {
+                IsHitTestVisible = false, Width = 24, Height = 24,
+                HorizontalAlignment = horizontal, VerticalAlignment = vertical,
+                BorderBrush = BrassLight,
+                BorderThickness = new Thickness(left ? 2 : 0, top ? 2 : 0, left ? 0 : 2, top ? 0 : 2)
+            });
+            binding.Children.Add(new Border
+            {
+                IsHitTestVisible = false, Width = 3, Height = 3, Background = BrassLight,
+                HorizontalAlignment = horizontal, VerticalAlignment = vertical, Margin = new Thickness(2)
+            });
+        }
+        return new Border
+        {
+            Child = binding, Background = Brush(0x34212A), BorderBrush = Brush(0x201616),
+            BorderThickness = new Thickness(2), Padding = new Thickness(3),
+            Margin = new Thickness(14), MaxWidth = width, MaxHeight = height
+        };
+    }
 
     internal static Border Footer(UIElement child) => new()
     {
-        Child = child, Background = Brush(0xDDC299), BorderBrush = Edge,
-        BorderThickness = new Thickness(0, 1, 0, 0), Padding = new Thickness(16, 8, 16, 8)
+        Child = child, Background = Brush(0xE4D6C4), BorderBrush = Brass,
+        BorderThickness = new Thickness(0, 2, 0, 0), Padding = new Thickness(18, 8, 18, 8)
     };
 
     internal static void StyleList(ListView list)
     {
         list.Resources["ListViewItemBackgroundPointerOver"] = Brush(0xEFE4C8);
         list.Resources["ListViewItemBackgroundPressed"] = Brush(0xDFD0AD);
-        list.Resources["ListViewItemBackgroundSelected"] = Brush(0xE5CAA1);
-        list.Resources["ListViewItemBackgroundSelectedPointerOver"] = Brush(0xDFC193);
-        list.Resources["ListViewItemBackgroundSelectedPressed"] = Brush(0xD9B788);
+        list.Resources["ListViewItemBackgroundSelected"] = Selection;
+        list.Resources["ListViewItemBackgroundSelectedPointerOver"] = SelectionHover;
+        list.Resources["ListViewItemBackgroundSelectedPressed"] = SelectionPressed;
         list.Resources["ListViewItemSelectionIndicatorBrush"] = Seal;
         list.Foreground = Ink;
+        list.FontFamily = UtilityFace;
+        list.FontSize = 17;
+        list.ItemContainerStyle = new Style(typeof(ListViewItem))
+        {
+            Setters =
+            {
+                new Setter(FrameworkElement.MinHeightProperty, 48d),
+                new Setter(Control.PaddingProperty, new Thickness(12, 6, 12, 6)),
+                new Setter(Control.BorderBrushProperty, Edge),
+                new Setter(Control.BorderThicknessProperty, new Thickness(0, 0, 0, 1))
+            }
+        };
     }
 
     internal static void StyleEntry(TextBox entry, double size)
     {
-        entry.MinHeight = 38;
+        entry.MinHeight = 44;
         entry.Foreground = Ink;
         entry.Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent);
         entry.BorderBrush = Edge;
         entry.BorderThickness = new Thickness(0, 0, 0, 1);
         entry.CornerRadius = new CornerRadius(0);
-        entry.FontFamily = new FontFamily("Yu Mincho");
+        entry.FontFamily = DisplayFace;
         entry.FontSize = size;
         entry.Padding = new Thickness(4, 4, 4, 3);
         entry.Resources["TextControlBackgroundPointerOver"] = entry.Background;
@@ -71,12 +116,73 @@ internal static class LedgerTheme
         entry.Resources["TextControlBorderBrushFocused"] = Seal;
     }
 
-    internal static Grid Page(UIElement child, bool right = false)
+    internal static LedgerPage Page(UIElement child, bool right = false) => new(child, right);
+
+    internal sealed class LedgerPage : Grid
     {
-        var page = new Grid { Background = Gradient(right ? 0xD3AE7Eu : 0xF4E4C0u, right ? 0xF1DFB9u : 0xDDC095u, new Windows.Foundation.Point(1, 0)),
-            BorderBrush = Edge, BorderThickness = new Thickness(1) };
+        private readonly Border _inset;
+        private readonly Border? _gutter;
+        private readonly LinearGradientBrush? _gutterShade;
+
+        internal LedgerPage(UIElement child, bool right)
+        {
+            Background = Brush(0xF0E5D0);
+            BorderBrush = Edge;
+            BorderThickness = new Thickness(1);
+            AddPaper(this);
+            _inset = new Border { Child = child, BorderBrush = Edge, BorderThickness = new Thickness(1),
+                Padding = new Thickness(19, 14, 19, 12), Margin = new Thickness(6) };
+            if (right)
+            {
+                _gutterShade = new LinearGradientBrush
+                {
+                    GradientStops =
+                    [
+                        new GradientStop { Color = Color.FromArgb(110, 53, 34, 32), Offset = 0 },
+                        new GradientStop { Color = Color.FromArgb(0, 53, 34, 32), Offset = 1 }
+                    ]
+                };
+                _gutter = new Border { Background = _gutterShade, IsHitTestVisible = false };
+                Children.Add(_gutter);
+                SetGutter(stacked: false);
+            }
+            Children.Add(_inset);
+        }
+
+        internal void SetGutter(bool stacked)
+        {
+            if (_gutter is null || _gutterShade is null) return;
+            if (stacked)
+            {
+                _gutter.Width = double.NaN;
+                _gutter.Height = 15;
+                _gutter.HorizontalAlignment = HorizontalAlignment.Stretch;
+                _gutter.VerticalAlignment = VerticalAlignment.Top;
+                _gutterShade.StartPoint = new Windows.Foundation.Point(0.5, 0);
+                _gutterShade.EndPoint = new Windows.Foundation.Point(0.5, 1);
+                _inset.BorderThickness = new Thickness(1, 0, 1, 1);
+                _inset.Margin = new Thickness(6, 0, 6, 6);
+                _inset.Padding = new Thickness(19, 20, 19, 12);
+            }
+            else
+            {
+                _gutter.Width = 15;
+                _gutter.Height = double.NaN;
+                _gutter.HorizontalAlignment = HorizontalAlignment.Left;
+                _gutter.VerticalAlignment = VerticalAlignment.Stretch;
+                _gutterShade.StartPoint = new Windows.Foundation.Point(0, 0.5);
+                _gutterShade.EndPoint = new Windows.Foundation.Point(1, 0.5);
+                _inset.BorderThickness = new Thickness(0, 1, 1, 1);
+                _inset.Margin = new Thickness(0, 6, 6, 6);
+                _inset.Padding = new Thickness(20, 14, 19, 12);
+            }
+        }
+    }
+
+    private static void AddPaper(Grid page)
+    {
         var texture = new Canvas { IsHitTestVisible = false };
-        var grain = new Image { Source = Grain.Value, Stretch = Stretch.Fill };
+        var grain = new Image { Source = Paper.Value, Stretch = Stretch.Fill };
         texture.Children.Add(grain);
         texture.SizeChanged += (_, args) =>
         {
@@ -84,49 +190,87 @@ internal static class LedgerTheme
             grain.Height = args.NewSize.Height;
         };
         page.Children.Add(texture);
-        page.Children.Add(new Border { Child = child, BorderBrush = Edge, BorderThickness = new Thickness(1),
-            Padding = new Thickness(16, 14, 16, 12), Margin = new Thickness(5) });
-        return page;
     }
 
-    private static WriteableBitmap PaperGrain()
+    private static WriteableBitmap CreatePaper()
     {
-        const int size = 384;
-        var grain = new WriteableBitmap(size, size);
+        const int size = 512;
+        var paper = new WriteableBitmap(size, size);
         var random = new Random(2619);
         byte[] pixels = new byte[size * size * 4];
-        for (int offset = 0; offset < pixels.Length; offset += 4)
+        var mottling = new double[18, 18];
+        for (int y = 0; y < 18; y++)
+        for (int x = 0; x < 18; x++)
+            mottling[x, y] = random.NextDouble();
+        for (int y = 0; y < size; y++)
+        for (int x = 0; x < size; x++)
         {
-            byte alpha = (byte)random.Next(12);
-            // WinUI uses premultiplied BGRA. Alternate light and dark flecks.
-            byte tone = random.Next(2) == 0 ? alpha : (byte)0;
-            pixels[offset] = pixels[offset + 1] = pixels[offset + 2] = tone;
-            pixels[offset + 3] = alpha;
+            double u = x / (double)size;
+            double v = y / (double)size;
+            int column = (int)(u * 17);
+            int row = (int)(v * 17);
+            double h = u * 17 - column;
+            double k = v * 17 - row;
+            double cloud = (mottling[column, row] * (1 - h) + mottling[column + 1, row] * h) * (1 - k)
+                + (mottling[column, row + 1] * (1 - h) + mottling[column + 1, row + 1] * h) * k;
+            double edge = Math.Min(Math.Min(u, 1 - u), Math.Min(v, 1 - v));
+            double wear = Math.Max(0, 1 - edge * (13 + cloud * 8));
+            double light = Math.Max(0, 1 - Math.Pow((u - 0.43) * 1.48, 2) - Math.Pow((v - 0.37) * 1.33, 2));
+            double tone = 7 * light + 11 * (cloud - 0.5) + random.Next(-4, 5) - 27 * wear * wear;
+            int offset = (y * size + x) * 4;
+            pixels[offset] = (byte)(211 + tone - wear * 13);
+            pixels[offset + 1] = (byte)(228 + tone - wear * 6);
+            pixels[offset + 2] = (byte)Math.Min(255, 240 + tone);
+            pixels[offset + 3] = 255;
         }
-        using var buffer = grain.PixelBuffer.AsStream();
+        using var buffer = paper.PixelBuffer.AsStream();
         buffer.Write(pixels);
-        grain.Invalidate();
-        return grain;
+        paper.Invalidate();
+        return paper;
     }
 
-    internal static Border ProfileCard(TextBlock name, FrameworkElement portrait, TextBlock profile,
+    internal static Grid ProfileCard(TextBlock name, FrameworkElement portrait, TextBlock profile,
         TextBlock aptitude, TextBlock traits)
     {
         name.TextAlignment = profile.TextAlignment = TextAlignment.Center;
-        var frame = new Border { Child = portrait, Background = Brush(0x66472F), BorderBrush = Edge,
+        var frame = new Border { Child = portrait, Background = Brush(0x3E2B2E), BorderBrush = Brass,
             BorderThickness = new Thickness(2), Padding = new Thickness(5),
             HorizontalAlignment = HorizontalAlignment.Center };
         var details = Stack(10, Stack(3, FieldLabel("素質"), aptitude),
             Stack(3, FieldLabel("特性"), traits));
         var card = Stack(10, name, frame, profile, details);
-        return new Border
+        var face = new Grid { Background = Brush(0xF0E5D0), BorderBrush = Brush(0x47312C), BorderThickness = new Thickness(2) };
+        AddPaper(face);
+        face.Children.Add(new Border
         {
-            Child = new Border { Child = card, BorderBrush = Edge, BorderThickness = new Thickness(1),
-                Padding = new Thickness(12, 10, 12, 12), Margin = new Thickness(4) },
-            Background = Gradient(0xF9EDD3, 0xE0BF88, new Windows.Foundation.Point(1, 1)),
-            BorderBrush = Brush(0x6B4932), BorderThickness = new Thickness(2),
-            MaxWidth = 264, HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Top
-        };
+            Child = card, BorderBrush = Brass, BorderThickness = new Thickness(1),
+            Padding = new Thickness(13, 12, 13, 14), Margin = new Thickness(4)
+        });
+        var raised = WithShadow(face, blur: 14, depth: 6);
+        raised.Margin = new Thickness(8, 3, 8, 14);
+        raised.MaxWidth = 280;
+        raised.VerticalAlignment = VerticalAlignment.Top;
+        return raised;
+    }
+
+    internal static Grid WithShadow(FrameworkElement face, float blur, float depth)
+    {
+        var layer = new Grid { IsHitTestVisible = false };
+        var compositor = ElementCompositionPreview.GetElementVisual(layer).Compositor;
+        var shadow = compositor.CreateDropShadow();
+        shadow.Color = ColorFromRgb(0x2B1818);
+        shadow.Opacity = 0.58f;
+        shadow.BlurRadius = blur;
+        shadow.Offset = new Vector3(1, depth, 0);
+        var caster = compositor.CreateSpriteVisual();
+        caster.RelativeSizeAdjustment = Vector2.One;
+        caster.Brush = compositor.CreateColorBrush(shadow.Color);
+        caster.Shadow = shadow;
+        ElementCompositionPreview.SetElementChildVisual(layer, caster);
+        var frame = new Grid();
+        frame.Children.Add(layer);
+        frame.Children.Add(face);
+        return frame;
     }
 
     private static StackPanel Stack(double spacing, params UIElement[] elements)
@@ -138,16 +282,19 @@ internal static class LedgerTheme
 
     internal static Border FieldLabel(string label) => new()
     {
-        Child = Text(label, 15, Muted, display: true),
+        Child = Text(label, 16, Muted),
         BorderBrush = Edge, BorderThickness = new Thickness(0, 0, 0, 1),
         Padding = new Thickness(0, 0, 0, 4)
     };
 
+    internal static TextBlock Heading(string value, double size = 36) => Text(value, size, display: true);
+
     internal static TextBlock Text(string value, double size, SolidColorBrush? foreground = null, bool display = false) => new()
     {
         Text = value, FontSize = size, Foreground = foreground ?? Ink, TextWrapping = TextWrapping.Wrap,
-        FontFamily = new FontFamily(display ? "Yu Mincho" : "Yu Gothic UI"),
-        FontWeight = display ? FontWeights.SemiBold : FontWeights.Normal,
+        FontFamily = display ? DisplayFace : UtilityFace,
+        FontWeight = display ? FontWeights.Bold : FontWeights.Normal,
+        CharacterSpacing = display ? 45 : 0,
         VerticalAlignment = VerticalAlignment.Center
     };
 
@@ -155,14 +302,16 @@ internal static class LedgerTheme
 
     internal static SolidColorBrush Brush(uint rgb) => new(ColorFromRgb(rgb));
 
-    private static LinearGradientBrush Gradient(uint start, uint end, Windows.Foundation.Point direction) => new()
+    private static LinearGradientBrush Bevel(uint face, uint upper, uint lower) => new()
     {
-        StartPoint = new Windows.Foundation.Point(0, 0),
-        EndPoint = direction,
+        StartPoint = new Windows.Foundation.Point(0.5, 0),
+        EndPoint = new Windows.Foundation.Point(0.5, 1),
         GradientStops =
         [
-            new GradientStop { Color = ColorFromRgb(start), Offset = 0 },
-            new GradientStop { Color = ColorFromRgb(end), Offset = 1 }
+            new GradientStop { Color = ColorFromRgb(upper), Offset = 0.02 },
+            new GradientStop { Color = ColorFromRgb(face), Offset = 0.07 },
+            new GradientStop { Color = ColorFromRgb(face), Offset = 0.9 },
+            new GradientStop { Color = ColorFromRgb(lower), Offset = 0.97 }
         ]
     };
 
@@ -171,19 +320,24 @@ internal static class LedgerTheme
     {
         var button = new BookButton
         {
-            Content = label, Background = primary ? Olive : Brush(0xEBD1A5), Foreground = primary ? Ivory : Ink,
-            BorderBrush = primary ? Olive : Edge, BorderThickness = new Thickness(1),
-            Padding = new Thickness(11, 5, 11, 6), MinHeight = 36, CornerRadius = new CornerRadius(2),
-            FontSize = label == "⚄" ? 20 : 14,
-            FontFamily = new FontFamily("Yu Gothic UI"), UseSystemFocusVisuals = true,
+            Content = label,
+            Background = primary ? Bevel(0x65323E, 0xC69283, 0x3A1823) : Bevel(0xE8D7BB, 0xFFF5DC, 0xB49976),
+            Foreground = primary ? Ivory : Ink,
+            BorderBrush = primary ? Brush(0x45202A) : Brass, BorderThickness = new Thickness(1),
+            Padding = new Thickness(13, 6, 13, 7), MinHeight = 42, CornerRadius = new CornerRadius(2),
+            FontSize = label == "⚄" ? 22 : 16,
+            FontFamily = UtilityFace, FontWeight = FontWeights.SemiBold, CharacterSpacing = 30,
+            UseSystemFocusVisuals = true,
             VerticalAlignment = VerticalAlignment.Center
         };
-        button.Resources["ButtonBackgroundPointerOver"] = primary ? Brush(0x56623B) : Brush(0xEFE4C8);
-        button.Resources["ButtonBackgroundPressed"] = primary ? Brush(0x3A4527) : Brush(0xDFD0AD);
+        button.Resources["ButtonBackgroundPointerOver"] = primary ? Bevel(0x7C3C4D, 0xD4A095, 0x4C2330) : Bevel(0xF3E4CB, 0xFFF9E9, 0xBA9B75);
+        button.Resources["ButtonBackgroundPressed"] = primary ? Bevel(0x542936, 0x391A24, 0xA56964) : Bevel(0xDFC7A8, 0xAE916D, 0xFAEAD2);
+        button.Resources["ButtonBorderBrushPointerOver"] = primary ? BrassLight : Brass;
+        button.Resources["ButtonBorderBrushPressed"] = button.BorderBrush;
         button.Resources["ButtonForegroundPointerOver"] = button.Foreground;
         button.Resources["ButtonForegroundPressed"] = button.Foreground;
-        button.Resources["ButtonBackgroundDisabled"] = Brush(0xD5C3A0);
-        button.Resources["ButtonForegroundDisabled"] = Brush(0x564233);
+        button.Resources["ButtonBackgroundDisabled"] = Brush(0xD8CBB6);
+        button.Resources["ButtonForegroundDisabled"] = Muted;
         button.Resources["ButtonBorderBrushDisabled"] = Edge;
         if (accessibleName is not null) AutomationProperties.SetName(button, accessibleName);
         if (toolTip is not null) ToolTipService.SetToolTip(button, toolTip);

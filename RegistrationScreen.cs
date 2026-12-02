@@ -58,10 +58,10 @@ internal sealed class RegistrationScreen : Grid
     private readonly ScrollViewer _compactScroll = new() { HorizontalScrollMode = ScrollMode.Disabled,
         HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
     private readonly Grid _portraitHost = new() { Width = 122, Height = 140 };
-    private readonly TextBlock _previewName = Text("", 23, display: true);
-    private readonly TextBlock _previewProfile = Text("", 14, Muted);
-    private readonly TextBlock _previewAptitude = Text("", 18, Olive, display: true);
-    private readonly TextBlock _previewTraits = Text("", 14);
+    private readonly TextBlock _previewName = Heading("", 28);
+    private readonly TextBlock _previewProfile = Text("", 15, Muted);
+    private readonly TextBlock _previewAptitude = Text("", 19, Seal, display: true);
+    private readonly TextBlock _previewTraits = Text("", 16);
     private readonly StackPanel _portraitControls = new() { Spacing = 8 };
     private readonly Button _previousPortrait;
     private readonly Button _nextPortrait;
@@ -101,8 +101,8 @@ internal sealed class RegistrationScreen : Grid
         StyleEntry(_nameBox, 20);
         AutomationProperties.SetLiveSetting(_error, AutomationLiveSetting.Polite);
 
-        var header = Stack(12, Text("冒険者の登録", 32, display: true), _steps);
-        header.Margin = new Thickness(0, 0, 0, 14);
+        var header = Stack(13, Heading("冒険者の登録"), _steps);
+        header.Margin = new Thickness(0, 0, 0, 18);
         var actions = new Grid { ColumnSpacing = 8 };
         actions.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         actions.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -141,6 +141,7 @@ internal sealed class RegistrationScreen : Grid
             bool showSpread = args.NewSize.Width >= 570;
             if (showSpread == wide) return;
             wide = showSpread;
+            cardPage.SetGutter(stacked: !showSpread);
             panes.ColumnDefinitions[0].Width = new GridLength(showSpread ? 1.24 : 1, GridUnitType.Star);
             panes.ColumnDefinitions[1].Width = showSpread ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
             panes.RowDefinitions[0].Height = showSpread ? new GridLength(1, GridUnitType.Star) : GridLength.Auto;
@@ -164,11 +165,12 @@ internal sealed class RegistrationScreen : Grid
         _steps.Children.Clear();
         for (int i = 0; i < Steps.Length; i++)
         {
-            var label = Text(Steps[i], 14, i == step ? Seal : Muted, display: true);
-            if (i == step) label.FontWeight = FontWeights.Bold;
+            var label = Text(Steps[i], 16, i == step ? Ivory : Ink);
+            label.CharacterSpacing = 30;
+            label.FontWeight = FontWeights.SemiBold;
             _steps.Children.Add(new Border { Child = label, BorderBrush = i == step ? Seal : Edge,
-                Background = i == step ? Ivory : null, BorderThickness = new Thickness(0, 0, 0, i == step ? 2 : 1),
-                Padding = new Thickness(11, 5, 11, 4) });
+                Background = i == step ? Seal : null, BorderThickness = new Thickness(0, 0, 0, 1),
+                Padding = new Thickness(11, 7, 11, 6) });
         }
         var content = _pages[step] ??= step switch { 0 => BasicInformation(), 1 => AptitudePage(), _ => TraitPage() };
         content.Margin = new Thickness(0, 0, 10, 4);
@@ -191,8 +193,23 @@ internal sealed class RegistrationScreen : Grid
         }, accessibleName: "名前を自動で選ぶ", toolTip: "名前を自動で選ぶ"), 0, 1);
         var age = Options(Ages, _age, index => { _age = index; RefreshPortraitForProfile(); });
         var sex = Options(Sexes, _sex, index => { _sex = index; RefreshPortraitForProfile(); });
-        return Stack(20, Stack(4, Text("名前", 15, Muted, display: true), nameRow), Stack(4, FieldLabel("性別"), sex),
-            Stack(4, FieldLabel("年代"), age));
+        return Stack(1, IdentityRow("名前", nameRow), IdentityRow("性別", sex), IdentityRow("年代", age));
+    }
+
+    private static Border IdentityRow(string label, FrameworkElement entry)
+    {
+        var row = new Grid { ColumnSpacing = 10 };
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(58) });
+        row.ColumnDefinitions.Add(new ColumnDefinition());
+        var caption = Text(label, 16);
+        caption.FontWeight = FontWeights.SemiBold;
+        Add(row, caption, 0, 0);
+        Add(row, entry, 0, 1);
+        return new Border
+        {
+            Child = row, BorderBrush = Edge, BorderThickness = new Thickness(0, 0, 0, 1),
+            Padding = new Thickness(0, 11, 0, 12)
+        };
     }
 
     private FrameworkElement AptitudePage()
@@ -212,7 +229,7 @@ internal sealed class RegistrationScreen : Grid
             };
             choices.Add(choice);
         }
-        return Stack(10, Text("冒険者の得意分野を1つ選びます。", 14, Muted), ResponsiveGrid(choices, 470));
+        return Stack(10, Text("冒険者の得意分野を1つ選びます。", 16, Muted), ResponsiveGrid(choices, 470));
     }
 
     private FrameworkElement TraitPage()
@@ -241,7 +258,7 @@ internal sealed class RegistrationScreen : Grid
             var frame = new Border { Child = buttons, BorderBrush = Edge, BorderThickness = new Thickness(0, 0, 0, 1) };
             pairs.Add(frame);
         }
-        return Stack(10, Text("各組から1つまで選べます。選んだ項目をもう一度押すと解除します。", 14, Muted),
+        return Stack(10, Text("各組から1つまで選べます。選んだ項目をもう一度押すと解除します。", 16, Muted),
             ResponsiveGrid(pairs, 460));
     }
 
@@ -267,8 +284,8 @@ internal sealed class RegistrationScreen : Grid
         _portraitControls.Children.Add(arrows);
         _portraitControls.Children.Add(_clearPortrait);
         var slip = ProfileCard(_previewName, _portraitHost, _previewProfile, _previewAptitude, _previewTraits);
-        var preview = Stack(12, slip, _portraitControls);
-        preview.Margin = new Thickness(0, 6, 0, 8);
+        var preview = Stack(3, slip, _portraitControls);
+        preview.Margin = new Thickness(0, 5, 0, 3);
         return preview;
     }
 
@@ -510,7 +527,7 @@ internal sealed class RegistrationScreen : Grid
 
     private sealed class ChoiceButton : ToggleButton
     {
-        private readonly TextBlock _mark = Text("✓", 15, Seal);
+        private readonly TextBlock _mark = Text("✓", 17, Seal);
 
         public ChoiceButton(string label, string? description = null)
         {
@@ -518,8 +535,8 @@ internal sealed class RegistrationScreen : Grid
             HorizontalAlignment = HorizontalAlignment.Stretch;
             HorizontalContentAlignment = HorizontalAlignment.Stretch;
             VerticalAlignment = VerticalAlignment.Stretch;
-            MinHeight = 35;
-            Padding = new Thickness(8, 4, 8, 4);
+            MinHeight = 44;
+            Padding = new Thickness(8, 6, 8, 6);
             CornerRadius = new CornerRadius(0);
             BorderThickness = new Thickness(0);
             Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent);
@@ -527,18 +544,19 @@ internal sealed class RegistrationScreen : Grid
             IsThreeState = false;
             var content = Columns(new GridLength(1, GridUnitType.Star), 6);
             content.ColumnDefinitions[0].Width = GridLength.Auto;
-            _mark.Width = 16;
-            var title = Text(label, 14, display: description is not null);
+            _mark.Width = 17;
+            var title = Text(label, 16);
+            title.FontWeight = FontWeights.SemiBold;
             Add(content, _mark, 0, 0);
-            Add(content, description is null ? title : Stack(3, title, Text(description, 13, Muted)), 0, 1);
+            Add(content, description is null ? title : Stack(3, title, Text(description, 14, Muted)), 0, 1);
             Content = content;
             AutomationProperties.SetName(this, label);
             if (description is not null) AutomationProperties.SetHelpText(this, description);
             Resources["ToggleButtonBackgroundPointerOver"] = Brush(0xEFE4C8);
             Resources["ToggleButtonBackgroundPressed"] = Brush(0xDFD0AD);
-            Resources["ToggleButtonBackgroundChecked"] = Brush(0xE5CAA1);
-            Resources["ToggleButtonBackgroundCheckedPointerOver"] = Brush(0xDFC193);
-            Resources["ToggleButtonBackgroundCheckedPressed"] = Brush(0xD9B788);
+            Resources["ToggleButtonBackgroundChecked"] = Selection;
+            Resources["ToggleButtonBackgroundCheckedPointerOver"] = SelectionHover;
+            Resources["ToggleButtonBackgroundCheckedPressed"] = SelectionPressed;
         }
 
         public void SetSelected(bool isSelected)

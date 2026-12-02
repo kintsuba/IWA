@@ -15,7 +15,7 @@ internal sealed class MainWindow : Window
     private const int MaxPartySize = 6;
 
     private readonly ListView _innList = new() { MaxHeight = 240 };
-    private readonly ListView _partyList = new() { MaxHeight = 280 };
+    private readonly ListView _partyList = new() { MaxHeight = 296 };
     private readonly TextBox _innName = new() { Header = "宿の名前" };
     private readonly Button _create = Button("作成", primary: true);
     private readonly Button _up = Button("上に移動");
@@ -24,9 +24,9 @@ internal sealed class MainWindow : Window
     private readonly ProgressBar _progress = new() { Height = 3, IsIndeterminate = true };
     private readonly TextBlock _creationResult = Text("", 14, Muted);
     private readonly InfoBar _notice = new() { IsClosable = true };
-    private readonly TextBlock _innEmpty = Text("宿はまだありません。", 14, Muted);
-    private readonly TextBlock _partyHint = Text("", 14, Muted);
-    private readonly TextBlock _partyInn = Text("", 18, display: true);
+    private readonly TextBlock _innEmpty = Text("宿はまだありません。", 16, Muted);
+    private readonly TextBlock _partyHint = Text("", 16, Muted);
+    private readonly TextBlock _partyInn = Heading("", 22);
     private List<InnEntry> _inns = [];
     private bool _busy;
     private bool _openingBook;
@@ -49,7 +49,7 @@ internal sealed class MainWindow : Window
         StyleEntry(_innName, 20);
         _moveControls = Stack(_up, _down);
         var returnToInn = Button("宿画面へ");
-        var partyBody = Stack(Text("隊列", 32, display: true), _partyInn, _partyHint, _partyList);
+        var partyBody = Stack(Heading("隊列"), _partyInn, _partyHint, _partyList);
         var partyActions = new Grid { ColumnSpacing = 8 };
         partyActions.ColumnDefinitions.Add(new ColumnDefinition());
         partyActions.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -99,8 +99,8 @@ internal sealed class MainWindow : Window
         var sign = TitleScreen.Picture("COMMAND0", Microsoft.UI.Composition.CompositionStretch.Uniform);
         sign.Width = 86;
         sign.Height = 104;
-        var previewName = Text("", 26, display: true);
-        var members = Text("", 14, Muted);
+        var previewName = Heading("", 26);
+        var members = Text("", 16, Muted);
         var manage = IconButton(Symbol.More, "管理");
         var duplicate = new MenuFlyoutItem { Text = "複製" };
         var delete = new MenuFlyoutItem { Text = "削除…" };
@@ -149,7 +149,7 @@ internal sealed class MainWindow : Window
         var header = new Grid { ColumnSpacing = 10 };
         header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         header.ColumnDefinitions.Add(new ColumnDefinition());
-        var pickerHeading = Text("宿の選択", 32, display: true);
+        var pickerHeading = Heading("宿の選択");
         header.Children.Add(pickBack);
         header.Children.Add(pickerHeading);
         Grid.SetColumn(pickerHeading, 1);
@@ -179,7 +179,7 @@ internal sealed class MainWindow : Window
         spread.Children.Add(details);
         var selection = Stack(header, spread);
         var createBack = IconButton(Symbol.Back, "宿の選択に戻る");
-        var createHeading = Stack(createBack, Text("宿の作成", 32, display: true));
+        var createHeading = Stack(createBack, Heading("宿の作成"));
         createHeading.Orientation = Orientation.Horizontal;
         var creation = Stack(createHeading, createRow);
         var pageContent = new Border { Child = selection };
@@ -532,7 +532,7 @@ internal sealed class MainWindow : Window
     {
         var button = Button(label);
         button.Content = new SymbolIcon(symbol);
-        button.Width = 36;
+        button.Width = 42;
         button.Padding = new Thickness(0);
         AutomationProperties.SetName(button, label);
         ToolTipService.SetToolTip(button, label);

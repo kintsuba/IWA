@@ -28,15 +28,15 @@ internal sealed class InnScreen : Grid
             var art = new Border
             {
                 Child = TitleScreen.Picture("AdventurersInn", CompositionStretch.Uniform),
-                Background = Brush(0x66472F), BorderBrush = Edge, BorderThickness = new Thickness(1),
+                Background = Brush(0x3E2B2E), BorderBrush = Edge, BorderThickness = new Thickness(2),
                 Padding = new Thickness(4)
             };
-            Place(art, 0, 76, 248, 164);
+            Place(WithShadow(art, blur: 10, depth: 4), 0, 76, 248, 164);
         }
-        var heading = Text(inn?.Name ?? "冒険者の宿", 32, display: true);
+        var heading = Heading(inn?.Name ?? "冒険者の宿");
         heading.TextTrimming = TextTrimming.CharacterEllipsis;
         heading.TextWrapping = TextWrapping.NoWrap;
-        Place(heading, 0, 0, width, 42);
+        Place(heading, 0, 0, width, 47);
         var commands = new List<(string Label, string Image, Action? Run)>();
         commands.Add(("宿帳を開く", "COMMAND2", openBook));
         if (inn is not null)
@@ -66,8 +66,8 @@ internal sealed class InnScreen : Grid
         {
             var command = commands[i];
             var card = TitleScreen.Card(command.Label, command.Image, command.Run, 1);
-            Place(card, commandCenter - (columns * 86 - 6) / 2 + i % columns * 86,
-                (commands.Count == 2 ? 105 : 51) + i / columns * 116, 80, 110);
+            Place(card, commandCenter - (columns * 91 - 7) / 2 + i % columns * 91,
+                (commands.Count == 2 ? 105 : 52) + i / columns * 117, 84, 110);
         }
         if (inn is not null)
         {
@@ -78,7 +78,7 @@ internal sealed class InnScreen : Grid
                 int slot = i;
                 string? portrait = i < inn.MemberPortraits.Length ? inn.MemberPortraits[i] : null;
                 var portraitArt = portrait is null ? null : RegistrationScreen.PortraitPicture(portrait);
-                var card = TitleScreen.Card(inn.Members[i], "FATHER", () => openParty(slot), 1.16, portraitArt);
+                var card = TitleScreen.Card(inn.Members[i], "FATHER", () => openParty(slot), 1.1, portraitArt);
                 Place(card, (width - (inn.Members.Length * 104 - 11)) / 2 + i * 104, 298, 93, 128);
             }
         }
