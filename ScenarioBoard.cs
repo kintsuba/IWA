@@ -1,4 +1,3 @@
-using System.Runtime.InteropServices.WindowsRuntime;
 using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
@@ -6,8 +5,6 @@ using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
-using Microsoft.UI.Xaml.Media.Imaging;
-using Windows.Graphics.Imaging;
 using Windows.Storage.Pickers;
 using static IWA.LedgerTheme;
 
@@ -466,41 +463,13 @@ internal sealed class ScenarioBoard : Grid
         {
             var bytes = await EngineClient.GetScenarioImageAsync(work.Path, cancellation);
             using var stream = new MemoryStream(bytes);
-            using var source = stream.AsRandomAccessStream();
-            ImageSource bitmap;
-            if (bytes is [(byte)'B', (byte)'M', ..]) bitmap = await ReadMaskedBitmapAsync(source);
-            else
-            {
-                var decoded = new BitmapImage { DecodePixelWidth = 328 };
-                await decoded.SetSourceAsync(source);
-                bitmap = decoded;
-            }
+            var bitmap = await ScenarioImages.ReadCardArtAsync(stream, 328);
             if (cancellation.IsCancellationRequested) return;
             illustration.Child = new Image { Source = bitmap, MaxHeight = 116, MaxWidth = 164, Stretch = Stretch.Uniform };
             illustration.Visibility = Visibility.Visible;
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
         catch (Exception error) { System.Diagnostics.Trace.TraceWarning("Could not show scenario image: {0}", error.Message); }
-    }
-
-    private static async Task<WriteableBitmap> ReadMaskedBitmapAsync(Windows.Storage.Streams.IRandomAccessStream source)
-    {
-        var decoder = await BitmapDecoder.CreateAsync(source);
-        if ((ulong)decoder.PixelWidth * decoder.PixelHeight > 8_000_000)
-            throw new IOException("The scenario bitmap is too large to preview.");
-        var data = await decoder.GetPixelDataAsync(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Ignore,
-            new BitmapTransform(), ExifOrientationMode.IgnoreExifOrientation, ColorManagementMode.DoNotColorManage);
-        var pixels = data.DetachPixelData();
-        byte blue = pixels[0], green = pixels[1], red = pixels[2];
-        for (int index = 0; index < pixels.Length; index += 4)
-            if (pixels[index] == blue && pixels[index + 1] == green && pixels[index + 2] == red)
-                Array.Clear(pixels, index, 4);
-            else pixels[index + 3] = 255;
-        var bitmap = new WriteableBitmap((int)decoder.PixelWidth, (int)decoder.PixelHeight);
-        using var buffer = bitmap.PixelBuffer.AsStream();
-        buffer.Write(pixels);
-        bitmap.Invalidate();
-        return bitmap;
     }
 
     private static ComboBox Menu(string accessibleName)
