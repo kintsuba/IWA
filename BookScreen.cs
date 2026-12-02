@@ -12,7 +12,7 @@ internal sealed class BookScreen : Grid
     private readonly ListView _roster = new();
     private readonly ScrollViewer _detail = new() { VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
         HorizontalScrollMode = ScrollMode.Disabled, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
-    private readonly TextBlock _message = Text("", 14, Muted);
+    private readonly TextBlock _message = Text("", 14, Muted, role: FontRole.Status);
     private readonly Button _back = Button("戻る");
     private readonly Button _new = Button("新規登録");
     private bool _busy;
@@ -86,7 +86,7 @@ internal sealed class BookScreen : Grid
         bool hasEntries = inn.SupportsRoster && inn.Adventurers.Length > 0;
         if (!hasEntries)
         {
-            var empty = Text("待機中の冒険者はいません。", 16, Muted);
+            var empty = Text("待機中の冒険者はいません。", 16, Muted, role: FontRole.Status);
             empty.VerticalAlignment = VerticalAlignment.Top;
             index.Children.Add(empty);
             Grid.SetRow(empty, 1);
@@ -113,12 +113,12 @@ internal sealed class BookScreen : Grid
                 var thumbnail = RegistrationScreen.PortraitPicture(adventurer.Profile.Portrait);
                 thumbnail.Width = 40;
                 thumbnail.Height = 46;
-                var name = Text(adventurer.Name, 19, display: true);
+                var name = Text(adventurer.Name, 19, display: true, role: FontRole.RosterName);
                 name.TextWrapping = TextWrapping.NoWrap;
                 name.TextTrimming = TextTrimming.CharacterEllipsis;
                 var row = Columns(thumbnail, name);
                 row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-                var level = Text($"Lv. {adventurer.Level}", 16, Muted);
+                var level = Text($"Lv. {adventurer.Level}", 16, Muted, role: FontRole.ListDetail);
                 row.Children.Add(level);
                 Grid.SetColumn(level, 2);
                 var item = new ListViewItem
@@ -161,10 +161,10 @@ internal sealed class BookScreen : Grid
         var portrait = RegistrationScreen.PortraitPicture(profile.Portrait);
         portrait.Width = 122;
         portrait.Height = 140;
-        _detail.Content = ProfileCard(Heading(adventurer.Name, 28), portrait,
-            Text($"レベル {adventurer.Level}　・　{profile.Sex}　・　{profile.Age}", 15, Muted),
-            Text(profile.Aptitude, 19, Seal, display: true),
-            Text(profile.Traits.Length == 0 ? "なし" : string.Join("、", profile.Traits), 16));
+        _detail.Content = ProfileCard(Text(adventurer.Name, 28, display: true, role: FontRole.ProfileName), portrait,
+            Text($"レベル {adventurer.Level}　・　{profile.Sex}　・　{profile.Age}", 15, Muted, role: FontRole.ProfileDetail),
+            Text(profile.Aptitude, 19, Seal, display: true, role: FontRole.ProfileAptitude),
+            Text(profile.Traits.Length == 0 ? "なし" : string.Join("、", profile.Traits), 16, role: FontRole.ProfileDetail));
     }
 
     private async Task EnlistAsync(Button button, AdventurerView adventurer, Func<AdventurerView, Task> enlist)

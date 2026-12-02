@@ -49,6 +49,34 @@ Windowsのデスクトップセッションで実行し、撮影時は IWA を�
 
 起動済みの IWA を撮影する場合は、`-ProcessId` に `Get-Process IWA` で確認した ID を指定します。セッション終了時は、スクリプトから起動した IWA だけを閉じます。
 
+## 画面のフォントを変更する
+
+通常起動では `%LOCALAPPDATA%\CardWirth REIWA\fonts.json` を読み込みます。UTF-8 の JSON に、変更したい箇所と PC に入っているフォントのファミリー名を書いてください。たとえば、手元に Zen Antique がある場合に絵札の文字だけを試す設定です。
+
+```json
+{
+  "cardCaption": "Zen Antique"
+}
+```
+
+| キー | 変更する箇所 |
+| --- | --- |
+| `heading` | 画面見出しと宿の名前の見出し |
+| `body` | 説明文 |
+| `button` | 「戻る」「次へ」「編入」などのボタン |
+| `cardCaption` | タイトル・宿画面の絵札の文字 |
+| `tab` | 冒険者登録の段階名 |
+| `fieldLabel` | 「名前」「性別」「素質」などの項目名 |
+| `input` | 宿名・冒険者名の入力文字 |
+| `choice` | 冒険者登録の選択肢 |
+| `listItem` | 宿の一覧と隊列の項目 |
+| `rosterName` / `listDetail` | 宿帳の一覧に載る冒険者名 / レベル |
+| `profileName` / `profileDetail` / `profileAptitude` | 冒険者カードの名前 / プロフィールと特性 / 素質名 |
+| `status` | 確認・エラー・空一覧などのメッセージ |
+| `menuItem` / `dialog` | 宿の管理メニュー / 確認ダイアログの見出しと本文 |
+
+省略した項目には既定値を使います。ファイルは起動時に読み込むため、編集したあとは IWA を起動し直してください。テスト時は、前節の `Inspect-IWA.ps1` の起動コマンドに `-FontSettings out/fonts-review.json` を追加すると、普段の設定ファイルの代わりに比較用の設定を読み込めます。スクリプトを使わずに起動する場合は、環境変数 `IWA_FONT_SETTINGS_PATH` に比較用ファイルの絶対パスを指定できます。
+
 [CardWirthRE](https://github.com/kintsuba/CardWirthRE) · [宿と編成の完了条件](https://github.com/kintsuba/CardWirthRE/issues/2)
 
 タイトル画面に手元のCardWirthPy Classic素材を使う場合は、Build-REIWA.ps1 の -ClassicSkinRoot に Data/Skin/Classic のパスを渡してください。画像はビルド出力の ClassicTitle に取り込みます。素材の指定を省いた新規ビルドでも、文字付きカードで宿への移動と終了を操作できます。

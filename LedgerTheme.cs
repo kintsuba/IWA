@@ -26,8 +26,6 @@ internal static class LedgerTheme
 
     private static readonly SolidColorBrush Brass = Brush(0x9D764B);
     private static readonly SolidColorBrush BrassLight = Brush(0xE6C48E);
-    private static readonly FontFamily DisplayFace = new("Yu Mincho");
-    private static readonly FontFamily UtilityFace = new("Yu Gothic UI");
 
     private static readonly Lazy<WriteableBitmap> Paper = new(CreatePaper);
 
@@ -86,13 +84,14 @@ internal static class LedgerTheme
         list.Resources["ListViewItemBackgroundSelectedPressed"] = SelectionPressed;
         list.Resources["ListViewItemSelectionIndicatorBrush"] = Seal;
         list.Foreground = Ink;
-        list.FontFamily = UtilityFace;
+        list.FontFamily = UiFonts.For(FontRole.ListItem);
         list.FontSize = 17;
         list.ItemContainerStyle = new Style(typeof(ListViewItem))
         {
             Setters =
             {
                 new Setter(FrameworkElement.MinHeightProperty, 48d),
+                new Setter(Control.FontFamilyProperty, list.FontFamily),
                 new Setter(Control.PaddingProperty, new Thickness(12, 6, 12, 6)),
                 new Setter(Control.BorderBrushProperty, Edge),
                 new Setter(Control.BorderThicknessProperty, new Thickness(0, 0, 0, 1))
@@ -108,7 +107,7 @@ internal static class LedgerTheme
         entry.BorderBrush = Edge;
         entry.BorderThickness = new Thickness(0, 0, 0, 1);
         entry.CornerRadius = new CornerRadius(0);
-        entry.FontFamily = DisplayFace;
+        entry.FontFamily = UiFonts.For(FontRole.Input);
         entry.FontSize = size;
         entry.Padding = new Thickness(4, 4, 4, 3);
         entry.Resources["TextControlBackgroundPointerOver"] = entry.Background;
@@ -282,17 +281,19 @@ internal static class LedgerTheme
 
     internal static Border FieldLabel(string label) => new()
     {
-        Child = Text(label, 16, Muted),
+        Child = Text(label, 16, Muted, role: FontRole.FieldLabel),
         BorderBrush = Edge, BorderThickness = new Thickness(0, 0, 0, 1),
         Padding = new Thickness(0, 0, 0, 4)
     };
 
-    internal static TextBlock Heading(string value, double size = 36) => Text(value, size, display: true);
+    internal static TextBlock Heading(string value, double size = 36) =>
+        Text(value, size, display: true, role: FontRole.Heading);
 
-    internal static TextBlock Text(string value, double size, SolidColorBrush? foreground = null, bool display = false) => new()
+    internal static TextBlock Text(string value, double size, SolidColorBrush? foreground = null, bool display = false,
+        FontRole role = FontRole.Body) => new()
     {
         Text = value, FontSize = size, Foreground = foreground ?? Ink, TextWrapping = TextWrapping.Wrap,
-        FontFamily = display ? DisplayFace : UtilityFace,
+        FontFamily = UiFonts.For(role),
         FontWeight = display ? FontWeights.Bold : FontWeights.Normal,
         CharacterSpacing = display ? 45 : 0,
         VerticalAlignment = VerticalAlignment.Center
@@ -326,7 +327,7 @@ internal static class LedgerTheme
             BorderBrush = primary ? Brush(0x45202A) : Brass, BorderThickness = new Thickness(1),
             Padding = new Thickness(13, 6, 13, 7), MinHeight = 42, CornerRadius = new CornerRadius(2),
             FontSize = label == "⚄" ? 22 : 16,
-            FontFamily = UtilityFace, FontWeight = FontWeights.SemiBold, CharacterSpacing = 30,
+            FontFamily = UiFonts.For(FontRole.Button), FontWeight = FontWeights.SemiBold, CharacterSpacing = 30,
             UseSystemFocusVisuals = true,
             VerticalAlignment = VerticalAlignment.Center
         };

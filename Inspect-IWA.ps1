@@ -4,6 +4,8 @@ param(
     [string]$Executable,
     [Parameter(ParameterSetName = 'Launch')]
     [string]$InnDirectory,
+    [Parameter(ParameterSetName = 'Launch')]
+    [string]$FontSettings,
     [Parameter(ParameterSetName = 'Attach', Mandatory)]
     [int]$ProcessId
 )
@@ -103,6 +105,9 @@ try {
         $start.WorkingDirectory = [IO.Path]::GetDirectoryName($program)
         if ($InnDirectory) {
             $start.EnvironmentVariables['IWA_INN_DIRECTORY'] = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($InnDirectory)
+        }
+        if ($FontSettings) {
+            $start.EnvironmentVariables['IWA_FONT_SETTINGS_PATH'] = (Resolve-Path -LiteralPath $FontSettings).Path
         }
         $process = [Diagnostics.Process]::Start($start)
     } else {

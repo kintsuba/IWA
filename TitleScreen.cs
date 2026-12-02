@@ -74,7 +74,7 @@ internal sealed class TitleScreen : Grid
         art.Margin = new Thickness(0, 22 * scale, 0, 0);
         art.VerticalAlignment = VerticalAlignment.Top;
         face.Children.Add(art);
-        var caption = Text(label, 13 * scale, action is null ? Muted : Ink);
+        var caption = Text(label, 13 * scale, action is null ? Muted : Ink, role: FontRole.CardCaption);
         caption.FontWeight = Microsoft.UI.Text.FontWeights.SemiBold;
         caption.TextAlignment = TextAlignment.Center;
         caption.TextWrapping = TextWrapping.NoWrap;

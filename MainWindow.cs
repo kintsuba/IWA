@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
+using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
@@ -16,16 +17,19 @@ internal sealed class MainWindow : Window
 
     private readonly ListView _innList = new() { MaxHeight = 240 };
     private readonly ListView _partyList = new() { MaxHeight = 296 };
-    private readonly TextBox _innName = new() { Header = "宿の名前" };
+    private readonly TextBox _innName = new()
+    {
+        Header = new TextBlock { Text = "宿の名前", FontFamily = UiFonts.For(FontRole.FieldLabel) }
+    };
     private readonly Button _create = Button("作成", primary: true);
     private readonly Button _up = Button("上に移動");
     private readonly Button _down = Button("下に移動");
     private readonly StackPanel _moveControls;
     private readonly ProgressBar _progress = new() { Height = 3, IsIndeterminate = true };
-    private readonly TextBlock _creationResult = Text("", 14, Muted);
-    private readonly InfoBar _notice = new() { IsClosable = true };
-    private readonly TextBlock _innEmpty = Text("宿はまだありません。", 16, Muted);
-    private readonly TextBlock _partyHint = Text("", 16, Muted);
+    private readonly TextBlock _creationResult = Text("", 14, Muted, role: FontRole.Status);
+    private readonly InfoBar _notice = new() { IsClosable = true, FontFamily = UiFonts.For(FontRole.Status) };
+    private readonly TextBlock _innEmpty = Text("宿はまだありません。", 16, Muted, role: FontRole.Status);
+    private readonly TextBlock _partyHint = Text("", 16, Muted, role: FontRole.Status);
     private readonly TextBlock _partyInn = Heading("", 22);
     private List<InnEntry> _inns = [];
     private bool _busy;
@@ -36,6 +40,7 @@ internal sealed class MainWindow : Window
         Title = "IWA · 冒険者の宿";
 
         AutomationProperties.SetName(_innList, "宿を選択");
+        AutomationProperties.SetName(_innName, "宿の名前");
         AutomationProperties.SetName(_partyList, "隊列の順番");
         AutomationProperties.SetName(_progress, "宿を読み書きしています");
         _innList.SelectionChanged += (_, _) => ShowParty();
@@ -102,8 +107,8 @@ internal sealed class MainWindow : Window
         var previewName = Heading("", 26);
         var members = Text("", 16, Muted);
         var manage = IconButton(Symbol.More, "管理");
-        var duplicate = new MenuFlyoutItem { Text = "複製" };
-        var delete = new MenuFlyoutItem { Text = "削除…" };
+        var duplicate = new MenuFlyoutItem { Text = "複製", FontFamily = UiFonts.For(FontRole.MenuItem) };
+        var delete = new MenuFlyoutItem { Text = "削除…", FontFamily = UiFonts.For(FontRole.MenuItem) };
         var menu = new MenuFlyout();
         menu.Items.Add(duplicate);
         menu.Items.Add(new MenuFlyoutSeparator());
@@ -132,13 +137,23 @@ internal sealed class MainWindow : Window
         delete.Click += async (_, _) =>
         {
             if (_busy || SelectedInn is not { } target) return;
+            string title = $"「{target.View.Name}」を削除しますか？";
+            const string warning = "隊列と冒険の記録も削除されます。この操作は取り消せません。";
             var dialog = new ContentDialog
             {
-                XamlRoot = picker.XamlRoot, Title = $"「{target.View.Name}」を削除しますか？",
-                Content = "隊列と冒険の記録も削除されます。この操作は取り消せません。",
+                XamlRoot = picker.XamlRoot, Title = title, Content = warning,
                 PrimaryButtonText = "削除する", CloseButtonText = "キャンセル",
                 DefaultButton = ContentDialogButton.Close
             };
+            if (UiFonts.OverrideFor(FontRole.Dialog) is { } family)
+            {
+                // WinUI's default dialog template sets its own fonts for string title and content.
+                dialog.Title = new TextBlock { Text = title, FontFamily = family, FontSize = 20,
+                    FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap };
+                dialog.Content = new TextBlock { Text = warning, FontFamily = family, FontSize = 14,
+                    TextWrapping = TextWrapping.Wrap };
+                AutomationProperties.SetName(dialog, title);
+            }
             if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
             await RunAsync(async () =>
             {

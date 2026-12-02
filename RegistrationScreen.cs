@@ -52,16 +52,16 @@ internal sealed class RegistrationScreen : Grid
 
     private readonly Func<AdventurerDraft, Task> _register;
     private readonly TextBox _nameBox = new() { MaxLength = 80 };
-    private readonly TextBlock _error = Text("", 13, Brush(0x852E26));
+    private readonly TextBlock _error = Text("", 13, Brush(0x852E26), role: FontRole.Status);
     private readonly StackPanel _steps = new() { Orientation = Orientation.Horizontal, Spacing = 4 };
     private readonly ScrollViewer _scroll = new() { HorizontalScrollMode = ScrollMode.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
     private readonly ScrollViewer _compactScroll = new() { HorizontalScrollMode = ScrollMode.Disabled,
         HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
     private readonly Grid _portraitHost = new() { Width = 122, Height = 140 };
-    private readonly TextBlock _previewName = Heading("", 28);
-    private readonly TextBlock _previewProfile = Text("", 15, Muted);
-    private readonly TextBlock _previewAptitude = Text("", 19, Seal, display: true);
-    private readonly TextBlock _previewTraits = Text("", 16);
+    private readonly TextBlock _previewName = Text("", 28, display: true, role: FontRole.ProfileName);
+    private readonly TextBlock _previewProfile = Text("", 15, Muted, role: FontRole.ProfileDetail);
+    private readonly TextBlock _previewAptitude = Text("", 19, Seal, display: true, role: FontRole.ProfileAptitude);
+    private readonly TextBlock _previewTraits = Text("", 16, role: FontRole.ProfileDetail);
     private readonly StackPanel _portraitControls = new() { Spacing = 8 };
     private readonly Button _previousPortrait;
     private readonly Button _nextPortrait;
@@ -165,7 +165,7 @@ internal sealed class RegistrationScreen : Grid
         _steps.Children.Clear();
         for (int i = 0; i < Steps.Length; i++)
         {
-            var label = Text(Steps[i], 16, i == step ? Ivory : Ink);
+            var label = Text(Steps[i], 16, i == step ? Ivory : Ink, role: FontRole.Tab);
             label.CharacterSpacing = 30;
             label.FontWeight = FontWeights.SemiBold;
             _steps.Children.Add(new Border { Child = label, BorderBrush = i == step ? Seal : Edge,
@@ -201,7 +201,7 @@ internal sealed class RegistrationScreen : Grid
         var row = new Grid { ColumnSpacing = 10 };
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(58) });
         row.ColumnDefinitions.Add(new ColumnDefinition());
-        var caption = Text(label, 16);
+        var caption = Text(label, 16, role: FontRole.FieldLabel);
         caption.FontWeight = FontWeights.SemiBold;
         Add(row, caption, 0, 0);
         Add(row, entry, 0, 1);
@@ -545,7 +545,7 @@ internal sealed class RegistrationScreen : Grid
             var content = Columns(new GridLength(1, GridUnitType.Star), 6);
             content.ColumnDefinitions[0].Width = GridLength.Auto;
             _mark.Width = 17;
-            var title = Text(label, 16);
+            var title = Text(label, 16, role: FontRole.Choice);
             title.FontWeight = FontWeights.SemiBold;
             Add(content, _mark, 0, 0);
             Add(content, description is null ? title : Stack(3, title, Text(description, 14, Muted)), 0, 1);
