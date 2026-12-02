@@ -64,6 +64,8 @@ internal sealed class TitleScreen : Grid
     }
 
     internal const double CardWidth = 132;
+    // Classic's NORMAL.png card face is 80 × 110, regardless of caption size.
+    private const double CardHeight = CardWidth * 110 / 80;
 
     internal static Grid Card(string label, string image, Action? action, FrameworkElement? customArt = null)
     {
@@ -88,13 +90,11 @@ internal sealed class TitleScreen : Grid
             _ => Symbol.Contact
         }));
         if (art is SymbolIcon icon)
-            art = new Viewbox { Child = icon, MaxWidth = 48, MaxHeight = 48 };
+            art = new Viewbox { Child = icon };
         art.IsHitTestVisible = false;
-        art.Width = 80;
-        art.Height = 83;
+        art.MaxWidth = art is Viewbox ? 48 : 80;
+        art.MaxHeight = art is Viewbox ? 48 : 94;
         art.Margin = new Thickness(0, 6, 0, 6);
-        art.VerticalAlignment = VerticalAlignment.Center;
-        art.HorizontalAlignment = HorizontalAlignment.Center;
         face.Children.Add(art);
         Grid.SetRow(art, 1);
         var caption = Text(label, 17, action is null ? Muted : Ink, role: FontRole.CardCaption);
@@ -119,6 +119,7 @@ internal sealed class TitleScreen : Grid
         if (action is not null) button.Click += (_, _) => action();
         var card = WithShadow(button, blur: 8, depth: 4);
         card.Width = CardWidth;
+        card.Height = CardHeight;
         return card;
     }
 }

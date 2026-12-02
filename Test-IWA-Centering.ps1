@@ -1,5 +1,9 @@
 ﻿[CmdletBinding()]
-param([string]$Executable)
+param(
+    [string]$Executable,
+    [ValidateRange(0.5, 2.0)]
+    [double]$CardCaptionScale = 1
+)
 
 $ErrorActionPreference = 'Stop'
 if (!$Executable) { $Executable = Join-Path $PSScriptRoot 'out/REIWA/IWA.exe' }
@@ -40,7 +44,7 @@ public static class IwaCoverBounds
 $run = Join-Path $PSScriptRoot "out/centering-test/$([Guid]::NewGuid().ToString('N'))"
 $null = New-Item -ItemType Directory -Path $run -Force
 $fonts = Join-Path $run 'fonts.json'
-[IO.File]::WriteAllText($fonts, '{}')
+[IO.File]::WriteAllText($fonts, (@{ cardCaption = @{ scale = $CardCaptionScale } } | ConvertTo-Json -Compress))
 $inspect = Join-Path $PSScriptRoot 'Inspect-IWA.ps1'
 $inns = Join-Path $run 'Inns'
 $app = (Resolve-Path -LiteralPath $Executable).Path
@@ -51,14 +55,14 @@ $start.RedirectStandardOutput = $true
 $start.StandardOutputEncoding = [Text.UTF8Encoding]::new($false)
 $start.Arguments = "-NoProfile -File `"$inspect`" -Executable `"$app`" -InnDirectory `"$inns`" -FontSettings `"$fonts`""
 $agent = [Diagnostics.Process]::Start($start)
-$agent.StandardInput.AutoFlush = $true
+$inputStream = $agent.StandardInput.BaseStream
 $failures = [Collections.Generic.List[string]]::new()
 
 function Send-Request($request) {
     # Write UTF-8 bytes without a BOM so the first line starts with JSON in Windows PowerShell.
     $bytes = [Text.Encoding]::UTF8.GetBytes(($request | ConvertTo-Json -Compress) + "`n")
-    $agent.StandardInput.BaseStream.Write($bytes, 0, $bytes.Length)
-    $agent.StandardInput.BaseStream.Flush()
+    $inputStream.Write($bytes, 0, $bytes.Length)
+    $inputStream.Flush()
     $reply = $agent.StandardOutput.ReadLine() | ConvertFrom-Json
     if (!$reply.ok) { throw "$($request.command): $($reply.error)" }
     $reply.result
@@ -73,7 +77,22 @@ function Click($name, $type = 'Button') {
     $null = Send-Request @{ command = 'activate'; name = $name; type = $type }
 }
 
-function Assert-Centered($screen) {
+function Assert-CardRatios($screen, $width, $cardNames) {
+    $state = Send-Request @{ command = 'state'; bounds = $true }
+    foreach ($name in $cardNames) {
+        $cards = @($state.controls | Where-Object { $_.type -eq 'Button' -and $_.name -ceq $name })
+        if ($cards.Count -ne 1 -or !$cards[0].bounds.width -or !$cards[0].bounds.height) {
+            throw "Expected visible card '$name' in $screen at ${width}px."
+        }
+        $bounds = $cards[0].bounds
+        $expectedHeight = $bounds.width * 110 / 80
+        if ([Math]::Abs($bounds.height - $expectedHeight) -gt 2) {
+            $failures.Add("$screen at ${width}px, card '$name' was $($bounds.width)x$($bounds.height) (expected 8:11)")
+        }
+    }
+}
+
+function Assert-Centered($screen, $cardNames, $wideCardNames) {
     foreach ($width in 560, 1600) {
         $null = Send-Request @{ command = 'resize'; width = $width; height = 730 }
         $path = Join-Path $run "$screen-$width.png"
@@ -85,7 +104,10 @@ function Assert-Centered($screen) {
         $left, $right = [IwaCoverBounds]::Read($path)
         $offset = ($left + $right + 1 - $shot.width) / 2
         $check = "$screen at ${width}px (offset ${offset}px)"
-        if ([Math]::Abs($offset) -gt 4) { $failures.Add($check) }
+        if ([Math]::Abs($offset) -gt 4) { $failures.Add("$check exceeded 4px") }
+        $cards = @($cardNames | Where-Object { $_ })
+        if ($width -eq 1600 -and $wideCardNames) { $cards += $wideCardNames }
+        if ($cards.Count) { Assert-CardRatios $screen $width $cards }
         Write-Output $check
     }
 }
@@ -95,7 +117,7 @@ try {
     if (!$ready.ready) { throw "IWA failed to start: $($ready.error)" }
 
     Wait-Control 'スタート'
-    Assert-Centered 'title'
+    Assert-Centered 'title' @('スタート', '終了')
     Click 'スタート'
     Wait-Control '新規作成'
     Assert-Centered 'picker-empty'
@@ -109,7 +131,7 @@ try {
     Assert-Centered 'picker-selected'
     Click '入る'
     Wait-Control '宿帳を開く'
-    Assert-Centered 'inn-empty'
+    Assert-Centered 'inn-empty' @('宿帳を開く', 'アルバム')
     Click '宿帳を開く'
     Wait-Control '新規登録'
     Assert-Centered 'book-empty'
@@ -131,15 +153,15 @@ try {
     Wait-Control '新規登録'
     Click '戻る'
     Wait-Control 'パーティ情報'
-    Assert-Centered 'inn-party'
+    Assert-Centered 'inn-party' @('宿帳を開く') @('パーティ情報', 'リサ')
     Click 'パーティ情報'
     Wait-Control '宿画面へ'
     Assert-Centered 'party-order'
     $null = Send-Request @{ command = 'quit' }
-    if ($failures.Count) { throw "Cover center moved by more than 4px: $($failures -join ', ')." }
-    Write-Output 'PASS: all covers are centered.'
+    if ($failures.Count) { throw "Layout checks failed: $($failures -join '; ')." }
+    Write-Output 'PASS: covers are centered and tested cards retain the Classic ratio.'
 } finally {
-    $agent.StandardInput.Close()
+    $inputStream.Close()
     [void]$agent.WaitForExit(5000)
     $agent.Dispose()
     Write-Output "Test captures: $run"

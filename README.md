@@ -48,6 +48,8 @@ $OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 
 Windowsのデスクトップセッションで実行し、撮影時は IWA を表示した状態にしてください。PNGの出力先フォルダーは先に作成してください。既定では `out/REIWA/IWA.exe` を起動します。`-Executable` で別のビルドを指定できます。宿を作成・変更する検証には `-InnDirectory` でテスト用の保存先を指定してください。省略時は通常の保存先を使用します。
 
+`state` に `"bounds":true` を追加すると、各操作要素の位置と寸法もピクセル単位で取得できます。
+
 起動済みの IWA を撮影する場合は、`-ProcessId` に `Get-Process IWA` で確認した ID を指定します。セッション終了時は、スクリプトから起動した IWA だけを閉じます。
 
 ### 画面の中央揃えを確認する
@@ -59,6 +61,8 @@ powershell.exe -NoProfile -File .\Test-IWA-Centering.ps1
 ```
 
 テストは幅 560px と 1600px で各画面の外枠を測り、ウィンドウの水平中心から 4px を超えてずれると失敗します。切り抜いていない画像とテスト専用の宿は `out/centering-test` に保存されます。別のビルドには `-Executable` を指定できます。
+
+タイトルと宿の絵札については、Classic のカードと同じ幅:高さ 8:11 も検証します。`-CardCaptionScale 2` を付けると、絵札の文字サイズを200%にした場合を確認できます。
 
 スクロールする画面の外枠は `LedgerTheme.ScrollPage` 内の全幅の `Grid` に置きます。最大幅のある外枠を `ScrollViewer.Content` に直接置くと、ウィンドウが広いときに内容幅に応じて右へずれます。外枠の背景色を変更したときは、テストが外枠を検出する色も更新します。
 

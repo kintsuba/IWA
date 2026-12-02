@@ -12,7 +12,9 @@ param(
 
 $ErrorActionPreference = 'Stop'
 if (!$Executable) { $Executable = Join-Path $PSScriptRoot 'out/REIWA/IWA.exe' }
-[Console]::InputEncoding = [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
+$utf8 = [Text.UTF8Encoding]::new($false)
+[Console]::InputEncoding = [Console]::OutputEncoding = $utf8
+$requests = [IO.StreamReader]::new([Console]::OpenStandardInput(), $utf8)
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Drawing
 Add-Type -ReferencedAssemblies System.Drawing -TypeDefinition @'
 using System;
@@ -142,7 +144,7 @@ try {
     if ($windowHandle -eq [IntPtr]::Zero) { throw 'The IWA window did not open.' }
     Write-Reply @{ ready = $true; pid = $process.Id }
 
-    while ($null -ne ($line = [Console]::ReadLine())) {
+    while ($null -ne ($line = $requests.ReadLine())) {
         try {
             $request = ConvertFrom-Json -InputObject $line
             if ($request.command -isnot [string]) { throw 'Specify a command string.' }
@@ -157,7 +159,14 @@ try {
                             $control = $_.Current
                             $type = $control.ControlType.ProgrammaticName.Substring(12)
                             if ($type -in 'Button', 'Edit', 'ListItem', 'ComboBox', 'CheckBox', 'RadioButton', 'TabItem', 'MenuItem') {
-                                @{ name = $control.Name; id = $control.AutomationId; type = $type; enabled = $control.IsEnabled }
+                                $info = @{ name = $control.Name; id = $control.AutomationId; type = $type; enabled = $control.IsEnabled }
+                                if ($request.bounds -eq $true) {
+                                    $rect = $control.BoundingRectangle
+                                    if (!$rect.IsEmpty) {
+                                        $info.bounds = @{ x = $rect.X; y = $rect.Y; width = $rect.Width; height = $rect.Height }
+                                    }
+                                }
+                                $info
                             }
                         })
                     }
@@ -222,6 +231,7 @@ try {
     Write-Reply @{ ok = $false; error = $_.Exception.Message }
     exit 1
 } finally {
+    $requests.Dispose()
     if ($process) {
         if ($ownsProcess -and !$process.HasExited) { [void]$process.CloseMainWindow() }
         $process.Dispose()
