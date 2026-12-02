@@ -321,17 +321,22 @@ internal sealed class ScenarioBoard : Grid
         var title = Heading(work.Name, 29);
         title.MaxLines = 2;
         title.TextTrimming = TextTrimming.CharacterEllipsis;
+        title.TextAlignment = TextAlignment.Center;
         var metadata = new[] { work.Author, work.Level, work.Format }.Where(value => !string.IsNullOrWhiteSpace(value));
+        var byline = Text(string.Join("　・　", metadata), 16, Muted, role: FontRole.ListDetail);
+        byline.TextAlignment = TextAlignment.Center;
         var details = new Grid { RowSpacing = 7 };
         details.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         details.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         details.RowDefinitions.Add(new RowDefinition());
-        Put(details, Stack(5, title, Text(string.Join("　・　", metadata), 16, Muted, role: FontRole.ListDetail)), 0);
+        Put(details, Stack(5, title, byline), 0);
 
         var image = new Image { MaxHeight = 116, MaxWidth = 164, Stretch = Stretch.Uniform, Visibility = Visibility.Collapsed };
         if (work.HasImage) _ = LoadImageAsync(work, image, cancellation);
         var description = Text(work.Unreadable ? "このシナリオの貼り紙を読み込めませんでした。" :
             string.IsNullOrWhiteSpace(work.Description) ? "概要はありません。" : work.Description, 19);
+        description.HorizontalAlignment = HorizontalAlignment.Center;
+        description.MaxWidth = 460;
         description.IsTextSelectionEnabled = true;
         AutomationProperties.SetAutomationId(description, "ScenarioOverview");
         var overview = Stack(12, image, description);
@@ -374,6 +379,7 @@ internal sealed class ScenarioBoard : Grid
         var documentTab = Button("添付文書");
         var tabs = Stack(8, summaryTab, documentTab);
         tabs.Orientation = Orientation.Horizontal;
+        tabs.HorizontalAlignment = HorizontalAlignment.Center;
         void ShowDocument(bool show)
         {
             summaryTab.Background = show ? Brush(0xE8D7BB) : Selection;
