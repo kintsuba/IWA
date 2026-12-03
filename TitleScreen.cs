@@ -65,10 +65,10 @@ internal sealed class TitleScreen : Grid
 
     internal const double CardWidth = 132;
     // Classic's NORMAL.png card face is 80 × 110, regardless of caption size.
-    private const double CardHeight = CardWidth * 110 / 80;
+
 
     internal static Grid Card(string label, string image, Action? action, FrameworkElement? customArt = null,
-        bool displayOnly = false)
+        bool displayOnly = false, double cardWidth = CardWidth)
     {
         var face = new Grid { Background = Brush(0xE8D7BB),
             BorderBrush = Brush(0x5C4136), BorderThickness = new Thickness(1, 1, 1, 2) };
@@ -101,16 +101,16 @@ internal sealed class TitleScreen : Grid
         art.IsHitTestVisible = false;
         face.Children.Add(art);
         Grid.SetRow(art, 1);
-        var caption = Text(label, 17, action is null && !displayOnly ? Muted : Ink, role: FontRole.CardCaption);
+        var caption = Text(label, cardWidth < CardWidth ? 14 : 17, action is null && !displayOnly ? Muted : Ink, role: FontRole.CardCaption);
         caption.FontWeight = Microsoft.UI.Text.FontWeights.SemiBold;
         caption.TextAlignment = TextAlignment.Center;
         caption.MaxLines = 2;
         caption.TextTrimming = TextTrimming.CharacterEllipsis;
-        int lineCount = caption.FontSize * 7 > CardWidth - 10 ? 2 : 1;
+        int lineCount = caption.FontSize * 7 > cardWidth - 10 ? 2 : 1;
         face.Children.Add(new Border { Child = caption, Background = Brush(0xF2E7D1), BorderBrush = Edge,
             BorderThickness = new Thickness(0, 0, 0, 1), MinHeight = Math.Ceiling(caption.FontSize * 1.5 * lineCount) + 4,
             Padding = new Thickness(3, 3, 3, 0) });
-        if (displayOnly) return FrameCard(face);
+        if (displayOnly) return FrameCard(face, cardWidth);
 
         var button = new CardButton { Content = face, Padding = new Thickness(0), BorderThickness = new Thickness(0),
             HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Stretch,
@@ -123,14 +123,15 @@ internal sealed class TitleScreen : Grid
         button.IsEnabled = action is not null;
         if (!button.IsEnabled) art.Opacity = 0.48;
         if (action is not null) button.Click += (_, _) => action();
-        return FrameCard(button);
+        return FrameCard(button, cardWidth);
     }
 
-    private static Grid FrameCard(FrameworkElement face)
+    private static Grid FrameCard(FrameworkElement face, double cardWidth)
     {
         var card = WithShadow(face, blur: 8, depth: 4);
-        card.Width = CardWidth;
-        card.Height = CardHeight;
+        card.Width = cardWidth;
+        // Classic's NORMAL.png card face is 80 × 110, regardless of caption size.
+        card.Height = cardWidth * 11 / 8;
         return card;
     }
 }

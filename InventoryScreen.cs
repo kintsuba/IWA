@@ -1,0 +1,560 @@
+using System.Runtime.InteropServices;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Automation.Peers;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
+using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
+using Windows.Foundation;
+using static IWA.LedgerTheme;
+
+namespace IWA;
+
+internal sealed record InventoryCard(int Index, string Kind, string Name, string Description,
+    uint Quantity, uint? Remaining, bool Movable, byte[]? Image);
+internal sealed record InventoryView(string Revision, bool HasCheckpoint, InventoryCard[] Backpack, InventoryCard[][] Pockets);
+
+internal sealed class InventoryScreen : Grid
+{
+    private const double Gap = 10;
+    private static readonly string[] Kinds = ["skill", "item", "beast"];
+    private static readonly string[] KindNames = ["技能", "アイテム", "召喚獣"];
+    private static readonly double[] CardSizes = [92, 110, 132];
+
+    [DllImport("user32.dll")]
+    private static extern uint GetDoubleClickTime();
+
+    private readonly string _path;
+    private readonly InnView _inn;
+    private readonly TextBlock _status = Text("", 15, Muted);
+    private readonly Button _back;
+    private readonly Pane _bag;
+    private readonly Pane _pocket;
+    private readonly Grid _members = new() { ColumnSpacing = 5 };
+    private readonly Grid _kinds = new() { ColumnSpacing = 5 };
+    private readonly Grid _narrowOwner = new() { ColumnSpacing = 6 };
+    private readonly Button _bagView;
+    private readonly Button _pocketView;
+    private bool _showPocket;
+    private readonly TextBlock _bagCount = Text("", 17, Muted);
+    private InventoryView? _inventory;
+    private int _member;
+    private int _kind;
+    private bool _busy;
+    private Flyout? _detail;
+    private CancellationTokenSource? _pendingClick;
+    private Button? _pendingButton;
+    private CardPress? _press;
+    private readonly List<DropTarget> _dropTargets = [];
+
+    public InventoryScreen(string path, InnView inn, Action<string?> leave)
+    {
+        _path = path;
+        _inn = inn;
+        SetBackdrop(this);
+        _bag = new Pane("荷物袋", () => DrawCards(_bag!, null));
+        _pocket = new Pane("持ち札", () => DrawCards(_pocket!, _member));
+        _back = Button("宿へ戻る", () => leave(_inventory?.Revision));
+
+        var bagTitle = new Grid { ColumnSpacing = 8 };
+        bagTitle.ColumnDefinitions.Add(new());
+        bagTitle.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
+        bagTitle.Children.Add(Text("共有の荷物袋", 22, Ink, role: FontRole.Heading));
+        bagTitle.Children.Add(_bagCount);
+        SetColumn(_bagCount, 1);
+        _bag.Header.Children.Add(bagTitle);
+        _pocket.Header.Children.Add(Text("仲間の持ち札", 22, Ink, role: FontRole.Heading));
+        _pocket.Header.Children.Add(_members);
+        _pocket.Header.Children.Add(_kinds);
+
+
+        var panes = new Grid { ColumnSpacing = 20, RowSpacing = 12 };
+        panes.Children.Add(_bag.Root);
+        panes.Children.Add(_pocket.Root);
+        var body = new Grid { RowSpacing = 9 };
+        body.RowDefinitions.Add(new() { Height = GridLength.Auto });
+        body.RowDefinitions.Add(new() { Height = GridLength.Auto });
+        body.RowDefinitions.Add(new());
+        body.RowDefinitions.Add(new() { Height = GridLength.Auto });
+        body.Children.Add(Heading("荷物袋"));
+        _bagView = Button("共有の荷物袋", () => { _showPocket = false; ArrangePanes(body.ActualWidth); });
+        _pocketView = Button("仲間の持ち札", () => { _showPocket = true; ArrangePanes(body.ActualWidth); });
+        _narrowOwner.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
+        _narrowOwner.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
+        _narrowOwner.Children.Add(_bagView);
+        _narrowOwner.Children.Add(_pocketView);
+        SetColumn(_pocketView, 1);
+        SetRow(_narrowOwner, 1);
+        body.Children.Add(_narrowOwner);
+        SetRow(panes, 2);
+        body.Children.Add(panes);
+        var footer = new Grid { ColumnSpacing = 10 };
+        footer.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
+        footer.ColumnDefinitions.Add(new());
+        _status.TextWrapping = TextWrapping.Wrap;
+        _status.VerticalAlignment = VerticalAlignment.Center;
+        AutomationProperties.SetLiveSetting(_status, AutomationLiveSetting.Polite);
+        footer.Children.Add(_back);
+        footer.Children.Add(_status);
+        SetColumn(_status, 1);
+        SetRow(footer, 3);
+        body.Children.Add(footer);
+
+        void ArrangePanes(double width)
+        {
+            bool sideBySide = width >= 790;
+            if (panes.ColumnDefinitions.Count != (sideBySide ? 2 : 1))
+            {
+                panes.ColumnDefinitions.Clear();
+                panes.ColumnDefinitions.Add(new());
+                if (sideBySide) panes.ColumnDefinitions.Add(new());
+                SetColumn(_pocket.Root, sideBySide ? 1 : 0);
+            }
+            _narrowOwner.Visibility = sideBySide ? Visibility.Collapsed : Visibility.Visible;
+            _bag.Header.MinHeight = sideBySide ? _pocket.Header.ActualHeight : 0;
+            _bag.Root.Visibility = sideBySide || !_showPocket ? Visibility.Visible : Visibility.Collapsed;
+            _pocket.Root.Visibility = sideBySide || _showPocket ? Visibility.Visible : Visibility.Collapsed;
+        }
+        body.SizeChanged += (_, args) => ArrangePanes(args.NewSize.Width);
+        _pocket.Header.SizeChanged += (_, args) =>
+        {
+            if (_narrowOwner.Visibility == Visibility.Collapsed) _bag.Header.MinHeight = args.NewSize.Height;
+        };
+        Children.Add(Cover(Page(body), width: 1420, height: double.PositiveInfinity));
+        DrawSelectors();
+        Loaded += async (_, _) => await ReloadAsync();
+        AddHandler(PointerMovedEvent, new PointerEventHandler((_, args) => TrackDrag(args)), true);
+        AddHandler(PointerReleasedEvent, new PointerEventHandler(async (_, args) => await EndDragAsync(args)), true);
+        Unloaded += (_, _) => { CancelClick(); DismissDetail(); FinishPress(); };
+    }
+
+    private async Task ReloadAsync()
+    {
+        try
+        {
+            _status.Text = "荷物袋を読み込んでいます…";
+            var inventory = await EngineClient.GetInventoryAsync(_path);
+            if (inventory.Pockets.FirstOrDefault() is { Length: > 0 } firstPocket)
+                _kind = Math.Max(0, Array.IndexOf(Kinds, firstPocket[0].Kind));
+            Apply(inventory);
+            _status.Text = _inventory!.HasCheckpoint ? "冒険を中断している間はカードを移せません。" : "";
+        }
+        catch (Exception error)
+        {
+            System.Diagnostics.Trace.TraceWarning("Inventory load failed: {0}", error.Message);
+            _status.Text = "荷物袋を読み込めませんでした。対応するCardWirthREを確認してください。";
+        }
+    }
+
+    private void Apply(InventoryView inventory)
+    {
+        if (inventory.Pockets.Length != _inn.Members.Length)
+            throw new InvalidOperationException("The inn's party has changed.");
+        _inventory = inventory;
+        _bagCount.Text = $"{inventory.Backpack.Sum(card => (long)card.Quantity)}枚";
+        DrawSelectors();
+        DrawCards(_bag, null);
+        DrawCards(_pocket, _member);
+    }
+
+    private void DrawSelectors()
+    {
+        CancelClick();
+        _dropTargets.Clear();
+        _members.Children.Clear();
+        _members.ColumnDefinitions.Clear();
+        for (int slot = 0; slot < _inn.Members.Length; slot++)
+        {
+            int target = slot;
+            _members.ColumnDefinitions.Add(new());
+            var portrait = RegistrationScreen.PortraitPicture(_inn.MemberPortraits[slot], Stretch.UniformToFill);
+            portrait.Height = 32;
+            portrait.IsHitTestVisible = false;
+            var caption = Text(_inn.Members[slot], 13, slot == _member ? Ivory : Ink, role: FontRole.CardCaption);
+            caption.TextAlignment = TextAlignment.Center;
+            caption.MaxLines = 1;
+            caption.TextWrapping = TextWrapping.NoWrap;
+            caption.TextTrimming = TextTrimming.CharacterEllipsis;
+            var face = new StackPanel { Spacing = 2, Children = { portrait, caption } };
+            var button = Button(_inn.Members[slot], () => SelectMember(target), primary: slot == _member,
+                accessibleName: _inn.Members[slot]);
+            button.Padding = new Thickness(2);
+            button.Content = face;
+            button.HorizontalAlignment = HorizontalAlignment.Stretch;
+            SetColumn(button, slot);
+            _members.Children.Add(button);
+            _dropTargets.Add(new(button, () => target));
+        }
+        _dropTargets.Add(new(_pocketView, () => _member));
+        _dropTargets.Add(new(_bagView, null));
+        _dropTargets.Add(new(_pocket.Root, () => _member));
+        _dropTargets.Add(new(_bag.Root, null));
+        DrawKindTabs();
+    }
+
+    private void DrawKindTabs()
+    {
+        _kinds.Children.Clear();
+        _kinds.ColumnDefinitions.Clear();
+        for (int i = 0; i < Kinds.Length; i++)
+        {
+            int kind = i;
+            _kinds.ColumnDefinitions.Add(new());
+            int count = _inventory?.Pockets[_member].Count(card => card.Kind == Kinds[kind]) ?? 0;
+            var button = Button($"{KindNames[i]} {count}", () =>
+            {
+                CancelClick();
+                DismissDetail();
+                _kind = kind;
+                DrawKindTabs();
+                DrawCards(_pocket, _member);
+            }, primary: _kind == i, accessibleName: KindNames[i]);
+            button.FontSize = UiFonts.Size(FontRole.Button, 14);
+            button.Padding = new Thickness(1, 3, 1, 2);
+            button.MinHeight = 33;
+            button.HorizontalAlignment = HorizontalAlignment.Stretch;
+            SetColumn(button, i);
+            _kinds.Children.Add(button);
+        }
+    }
+
+    private void SelectMember(int slot)
+    {
+        if (slot == _member) return;
+        CancelClick();
+        DismissDetail();
+        _member = slot;
+        DrawSelectors();
+        DrawCards(_pocket, slot);
+    }
+
+    private void DrawCards(Pane pane, int? owner)
+    {
+        CancelClick();
+        DismissDetail();
+        pane.Cards.Children.Clear();
+        if (_inventory is null) return;
+        IEnumerable<InventoryCard> cards = owner is int slot
+            ? _inventory.Pockets[slot].Where(card => card.Kind == Kinds[_kind]) : _inventory.Backpack;
+        string query = pane.Search.Text.Trim();
+        if (query.Length > 0)
+            cards = cards.Where(card => card.Name.Contains(query, StringComparison.CurrentCultureIgnoreCase));
+        if (pane.Sort.SelectedIndex == 1)
+            cards = cards.OrderBy(card => card.Name, StringComparer.CurrentCulture);
+        string revision = _inventory.Revision;
+        foreach (var card in cards)
+            pane.Cards.Children.Add(CreateCard(card, owner, revision, pane.CardSize));
+        pane.Empty.Text = pane.Cards.Children.Count == 0 ? (query.Length == 0 ? "カードがありません。" : "一致するカードがありません。") : "";
+        pane.ArrangeCards();
+    }
+
+    private Button CreateCard(InventoryCard card, int? owner, string revision, double size)
+    {
+        var art = new Grid();
+        var symbol = Icon(card.Kind switch { "skill" => Symbol.Tag, "beast" => Symbol.Favorite, _ => Symbol.ShowBcc });
+
+        art.Children.Add(symbol);
+        if (card.Image is { Length: > 0 } bytes)
+        {
+            var picture = new Image { Stretch = Stretch.Uniform };
+            art.Children.Add(picture);
+            picture.Loaded += async (_, _) =>
+            {
+                if (picture.Source is not null) return;
+                try
+                {
+                    using var stream = new MemoryStream(bytes, writable: false);
+                    picture.Source = await ScenarioImages.ReadCardArtAsync(stream, 132);
+                    symbol.Visibility = Visibility.Collapsed;
+                }
+                catch (Exception error) { System.Diagnostics.Trace.TraceWarning("Card artwork: {0}", error.Message); }
+            };
+        }
+        if (card.Quantity > 1)
+        {
+            var count = new Border { Child = Text($"×{card.Quantity}", 13, Ivory), Background = Seal, Padding = new Thickness(3),
+                HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom };
+            art.Children.Add(count);
+        }
+        var face = TitleScreen.Card(card.Name, "", null, art, displayOnly: true, cardWidth: size);
+        face.IsHitTestVisible = false;
+        var button = new Button { Content = face, Padding = new Thickness(0), BorderThickness = new Thickness(0),
+            Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent), UseSystemFocusVisuals = true,
+            Width = size, Height = size * 11 / 8 };
+        AutomationProperties.SetName(button, card.Name);
+        AutomationProperties.SetAutomationId(button, $"inventory-{(owner is null ? "bag" : $"member-{owner}")}-{card.Kind}-{card.Index}");
+        var source = new DraggedCard(card, owner, revision);
+        bool pointerClick = false;
+        button.AddHandler(PointerPressedEvent, new PointerEventHandler((_, args) =>
+        {
+            var point = args.GetCurrentPoint(button);
+            if (!point.Properties.IsLeftButtonPressed) return;
+            pointerClick = true;
+            FinishPress();
+            button.CapturePointer(args.Pointer);
+            _press = new(source, button, args.Pointer.PointerId, args.GetCurrentPoint(this).Position,
+                () => button.DispatcherQueue.TryEnqueue(() => pointerClick = false));
+        }), true);
+        button.Click += (_, _) =>
+        {
+            if (!pointerClick) ShowDetail(button, source);
+        };
+        button.PointerCaptureLost += (_, args) =>
+        {
+            if (_press is not { } press || press.PointerId != args.Pointer.PointerId) return;
+            button.DispatcherQueue.TryEnqueue(() =>
+            {
+                if (ReferenceEquals(_press, press)) FinishPress();
+            });
+        };
+        return button;
+    }
+
+    private void ShowDetail(Button button, DraggedCard source)
+    {
+        if (_busy || _inventory?.Revision != source.Revision) return;
+        DismissDetail();
+        var card = source.Card;
+        int? target = source.Owner is null ? _member : null;
+        var name = Text(card.Name, 22, Ink, role: FontRole.Heading);
+        name.TextWrapping = TextWrapping.Wrap;
+        var caption = Text(KindNames[Array.IndexOf(Kinds, card.Kind)] + (card.Remaining is uint uses ? $"　残り {uses} 回" : ""), 15, Muted);
+        var description = Text(card.Description.Trim(), 16, Ink);
+        description.TextWrapping = TextWrapping.Wrap;
+        var textScroll = new ScrollViewer { Content = description, MaxHeight = 220, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+        var move = Button(target is int slot ? $"{_inn.Members[slot]}に渡す" : "荷物袋に戻す", primary: true);
+        move.IsEnabled = card.Movable && _inventory?.HasCheckpoint == false;
+        move.Click += async (_, _) => await MoveAsync(source, target);
+        var stack = new StackPanel { Width = Math.Min(250, Math.Max(125, ActualWidth - 55)), Spacing = 7,
+            Children = { name, caption, textScroll, move } };
+        var flyout = new Flyout { Content = stack, OverlayInputPassThroughElement = this };
+        var style = new Style(typeof(FlyoutPresenter));
+        style.Setters.Add(new Setter(Control.BackgroundProperty, Brush(0xF8ECD6)));
+        style.Setters.Add(new Setter(Control.BorderBrushProperty, Edge));
+        style.Setters.Add(new Setter(Control.BorderThicknessProperty, new Thickness(1)));
+        style.Setters.Add(new Setter(Control.PaddingProperty, new Thickness(13)));
+        flyout.FlyoutPresenterStyle = style;
+        flyout.Closed += (_, _) => { if (_detail == flyout) _detail = null; };
+        _detail = flyout;
+        var point = button.TransformToVisual(this).TransformPoint(new Point(0, 0));
+        double popupWidth = stack.Width + 30;
+        bool narrow = _narrowOwner.Visibility == Visibility.Visible;
+        double leftEdge = !narrow && source.Owner is not null ? ActualWidth / 2 : 0;
+        double rightEdge = !narrow && source.Owner is null ? ActualWidth / 2 : ActualWidth;
+        double availableRight = rightEdge - point.X - button.ActualWidth;
+        double availableLeft = point.X - leftEdge;
+        flyout.Placement = availableRight >= popupWidth ? FlyoutPlacementMode.RightEdgeAlignedTop
+            : availableLeft >= popupWidth ? FlyoutPlacementMode.LeftEdgeAlignedTop
+            : point.Y > ActualHeight / 2 ? FlyoutPlacementMode.Top : FlyoutPlacementMode.Bottom;
+        flyout.ShowAt(button);
+    }
+
+    private Point TrackDrag(PointerRoutedEventArgs args)
+    {
+        var position = args.GetCurrentPoint(this).Position;
+        if (_press is not { } press || press.PointerId != args.Pointer.PointerId) return position;
+        if (!press.Dragging && Math.Max(Math.Abs(position.X - press.Start.X), Math.Abs(position.Y - press.Start.Y)) >= 6)
+        {
+            press.Dragging = true;
+            press.Button.Opacity = 0.55;
+            CancelClick();
+            DismissDetail();
+        }
+        if (press.Dragging)
+        {
+            var target = CanMove(press.Source) ? DropTargetAt(press.Source, position) : null;
+            if (press.Target != target)
+            {
+                if (press.Target is { } previous) previous.Element.Opacity = 1;
+                press.Target = target;
+                if (target is not null) target.Element.Opacity = 0.83;
+            }
+        }
+        return position;
+    }
+
+    private async Task EndDragAsync(PointerRoutedEventArgs args)
+    {
+        if (_press is not { } press || press.PointerId != args.Pointer.PointerId) return;
+        var position = TrackDrag(args);
+        var target = press.Dragging && CanMove(press.Source) ? DropTargetAt(press.Source, position) : null;
+        FinishPress();
+        if (press.Dragging)
+        {
+            args.Handled = true;
+            if (target is not null) await MoveAsync(press.Source, target.Member?.Invoke());
+            return;
+        }
+        var local = args.GetCurrentPoint(press.Button).Position;
+        if (new Rect(0, 0, press.Button.ActualWidth, press.Button.ActualHeight).Contains(local))
+            await ClickCardAsync(press);
+    }
+
+    private async Task ClickCardAsync(CardPress press)
+    {
+        bool doubleClick = _pendingButton == press.Button && _pendingClick is { IsCancellationRequested: false };
+        CancelClick();
+        if (doubleClick)
+        {
+            await MoveAsync(press.Source, press.Source.Owner is null ? _member : null);
+            return;
+        }
+        using var click = new CancellationTokenSource();
+        _pendingClick = click;
+        _pendingButton = press.Button;
+        try
+        {
+            await Task.Delay(TimeSpan.FromMilliseconds(GetDoubleClickTime()), click.Token);
+            if (press.Button.XamlRoot is not null && _press is not { Dragging: true }) ShowDetail(press.Button, press.Source);
+        }
+        catch (OperationCanceledException) { }
+        finally
+        {
+            if (_pendingClick == click) { _pendingButton = null; _pendingClick = null; }
+        }
+    }
+
+    private bool CanMove(DraggedCard source) => !_busy && source.Card.Movable && _inventory?.HasCheckpoint == false;
+
+    private DropTarget? DropTargetAt(DraggedCard source, Point position)
+    {
+        foreach (var target in _dropTargets)
+        {
+            if ((source.Owner is null) != (target.Member is not null) || target.Element.Visibility != Visibility.Visible)
+                continue;
+            if ((target.Element == _bagView || target.Element == _pocketView) && _narrowOwner.Visibility == Visibility.Collapsed)
+                continue;
+            var bounds = target.Element.TransformToVisual(this).TransformBounds(new Rect(0, 0,
+                target.Element.ActualWidth, target.Element.ActualHeight));
+            if (bounds.Contains(position)) return target;
+        }
+        return null;
+    }
+
+    private void FinishPress()
+    {
+        if (_press is not { } press) return;
+        press.Button.Opacity = 1;
+        if (press.Target is { } target) target.Element.Opacity = 1;
+        _press = null;
+        press.ReleaseClick();
+    }
+
+    private async Task<bool> MoveAsync(DraggedCard source, int? target)
+    {
+        CancelClick();
+        DismissDetail();
+        if (_busy || _inventory?.Revision != source.Revision) return false;
+        if (!source.Card.Movable || _inventory.HasCheckpoint)
+        {
+            _status.Text = "このカードは移せません。";
+            return false;
+        }
+        int? slot = source.Owner ?? target;
+        if (slot is null) return false;
+        _busy = true;
+        _back.IsEnabled = false;
+        try
+        {
+            Apply(await EngineClient.MoveCardAsync(_path, source.Revision, source.Card, source.Owner, slot.Value));
+            _status.Text = target is int destination ? $"{source.Card.Name}を{_inn.Members[destination]}に渡しました。"
+                : $"{source.Card.Name}を荷物袋に戻しました。";
+            return true;
+        }
+        catch (Exception error)
+        {
+            _status.Text = error.Message == "inn was changed by another session"
+                ? "別の操作で宿が更新されました。宿へ戻って開き直してください。" : $"カードを移せませんでした。 {error.Message}";
+            return false;
+        }
+        finally { _busy = false; _back.IsEnabled = true; }
+    }
+
+    private void CancelClick() => _pendingClick?.Cancel();
+
+    private void DismissDetail()
+    {
+        _detail?.Hide();
+        _detail = null;
+    }
+
+    private sealed record DraggedCard(InventoryCard Card, int? Owner, string Revision);
+    private sealed record DropTarget(FrameworkElement Element, Func<int>? Member);
+
+    private sealed record CardPress(DraggedCard Source, Button Button, uint PointerId, Point Start, Action ReleaseClick)
+    {
+        public bool Dragging { get; set; }
+        public DropTarget? Target { get; set; }
+    }
+
+    private sealed class Pane
+    {
+        internal Grid Root { get; } = new() { RowSpacing = 7, Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent) };
+        internal StackPanel Header { get; } = new() { Spacing = 7 };
+        internal Grid Cards { get; } = new() { ColumnSpacing = Gap, RowSpacing = Gap, HorizontalAlignment = HorizontalAlignment.Left };
+        internal TextBlock Empty { get; } = Text("", 16, Muted);
+        internal TextBox Search { get; }
+        internal ComboBox Sort { get; }
+        internal double CardSize => CardSizes[_size.SelectedIndex];
+        private readonly ComboBox _size;
+        private readonly ScrollViewer _scroll;
+
+        internal Pane(string name, Action redraw)
+        {
+            Root.RowDefinitions.Add(new() { Height = GridLength.Auto });
+            Root.RowDefinitions.Add(new() { Height = GridLength.Auto });
+            Root.RowDefinitions.Add(new());
+            Root.Children.Add(Header);
+            Search = new TextBox { PlaceholderText = "カード名で検索", FontFamily = UiFonts.For(FontRole.Body),
+                FontSize = UiFonts.Size(FontRole.Body, 15), MinWidth = 0 };
+            AutomationProperties.SetName(Search, $"{name}を検索");
+            _size = Selector($"{name}の絵札サイズ", ["小", "中", "大"]);
+            Sort = Selector($"{name}の並べ替え", ["入手順", "名前順"]);
+            var toolbar = new Grid { ColumnSpacing = 5 };
+            toolbar.ColumnDefinitions.Add(new());
+            toolbar.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
+            toolbar.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
+            toolbar.Children.Add(Search);
+            toolbar.Children.Add(_size);
+            toolbar.Children.Add(Sort);
+            SetColumn(_size, 1);
+            SetColumn(Sort, 2);
+            SetRow(toolbar, 1);
+            Root.Children.Add(toolbar);
+            _scroll = new ScrollViewer { Content = Cards, HorizontalContentAlignment = HorizontalAlignment.Stretch,
+                VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollMode = ScrollMode.Disabled, Padding = new Thickness(0, 2, 14, 4) };
+            SetRow(_scroll, 2);
+            Root.Children.Add(_scroll);
+            SetRow(Empty, 2);
+            Root.Children.Add(Empty);
+            _scroll.SizeChanged += (_, _) => ArrangeCards();
+            Search.TextChanged += (_, _) => redraw();
+            _size.SelectionChanged += (_, _) => redraw();
+            Sort.SelectionChanged += (_, _) => redraw();
+        }
+
+        private static ComboBox Selector(string name, string[] options)
+        {
+            var selector = new ComboBox { ItemsSource = options, SelectedIndex = 0, MinWidth = 0,
+                FontFamily = UiFonts.For(FontRole.Button), FontSize = UiFonts.Size(FontRole.Button, 14),
+                Background = Brush(0xF0E2CA), BorderBrush = Edge };
+            AutomationProperties.SetName(selector, name);
+            return selector;
+        }
+
+        internal void ArrangeCards()
+        {
+            int columns = Math.Max(1, (int)((_scroll.ActualWidth - 14 + Gap) / (CardSize + Gap)));
+            Cards.ColumnDefinitions.Clear();
+            Cards.RowDefinitions.Clear();
+            for (int column = 0; column < columns; column++) Cards.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
+            for (int i = 0; i < Cards.Children.Count; i++)
+            {
+                if (i % columns == 0) Cards.RowDefinitions.Add(new() { Height = GridLength.Auto });
+                SetColumn((FrameworkElement)Cards.Children[i], i % columns);
+                SetRow((FrameworkElement)Cards.Children[i], i / columns);
+            }
+        }
+    }
+}

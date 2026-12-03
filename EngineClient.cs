@@ -68,6 +68,28 @@ internal static class EngineClient
         return result["image"]!.AsArray().Select(value => value!.GetValue<byte>()).ToArray();
     }
 
+    internal static async Task<InventoryView> GetInventoryAsync(string path) =>
+        ReadInventory(await RequestAsync(new() { ["command"] = "inn_inventory", ["inn_path"] = path }));
+
+    internal static async Task<InventoryView> MoveCardAsync(string path, string revision,
+        InventoryCard card, int? owner, int member) => ReadInventory(await RequestAsync(new()
+    {
+        ["command"] = "inn_move_card", ["inn_path"] = path, ["revision"] = revision,
+        ["source"] = owner is null ? "backpack" : "member", ["member_slot"] = member,
+        ["kind"] = card.Kind, ["card_index"] = card.Index,
+    }));
+
+    private static InventoryView ReadInventory(JsonNode result)
+    {
+        static InventoryCard[] ReadCards(JsonNode? cards) => cards!.AsArray().Select(card => new InventoryCard(
+            card!["index"]!.GetValue<int>(), card["kind"]!.GetValue<string>(), card["name"]!.GetValue<string>(),
+            card["description"]!.GetValue<string>(), card["quantity"]!.GetValue<uint>(),
+            card["remaining_uses"]?.GetValue<uint>(), card["movable"]!.GetValue<bool>(),
+            card["image"]?.AsArray().Select(value => value!.GetValue<byte>()).ToArray())).ToArray();
+        return new(result["revision"]!.GetValue<string>(), result["has_checkpoint"]!.GetValue<bool>(),
+            ReadCards(result["backpack"]), result["pockets"]!.AsArray().Select(ReadCards).ToArray());
+    }
+
     private static async Task<InnView> SendAsync(string path, JsonObject request)
     {
         request["inn_path"] = path;

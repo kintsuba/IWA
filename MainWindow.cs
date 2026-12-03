@@ -312,10 +312,22 @@ internal sealed class MainWindow : Window
                 }
             }, startProblem);
         }
+        void OpenInventory()
+        {
+            if (SelectedInn is not { } inn) return;
+            Title = "CardWirth REIWA · 荷物袋";
+            Content = new InventoryScreen(inn.Path, inn.View, revision =>
+            {
+                if (revision is not null && revision != inn.View.Revision)
+                    ReplaceInn(inn, inn.View with { Revision = revision }, -1);
+                OpenInn();
+            });
+        }
+
         void OpenInn()
         {
             Title = "CardWirth REIWA · " + (SelectedInn?.View.Name ?? "冒険者の宿");
-            Content = new InnScreen(SelectedInn?.View, OpenBookFromInn, OpenParty, OpenScenarioBoard, OpenPicker);
+            Content = new InnScreen(SelectedInn?.View, OpenBookFromInn, OpenParty, OpenScenarioBoard, OpenInventory, OpenPicker);
         }
         void OpenTitle()
         {
