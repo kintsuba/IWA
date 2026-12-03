@@ -25,7 +25,7 @@ internal sealed class AdventureScreen : Grid
     private readonly Canvas _background = new() { Width = SceneWidth, Height = SceneHeight };
     private readonly Canvas _foreground = new() { Width = SceneWidth, Height = SceneHeight, IsHitTestVisible = false };
     private readonly PartyRow _party;
-    private readonly StackPanel _dialog = new() { Spacing = 8, MaxWidth = 560, VerticalAlignment = VerticalAlignment.Center,
+    private readonly StackPanel _dialog = new() { Spacing = 8, MaxWidth = 600, VerticalAlignment = VerticalAlignment.Center,
         Margin = new Thickness(16, 10, 16, 6) };
     private readonly TextBlock _message = Text("", 24, Ivory, role: FontRole.Dialog);
     private readonly ScrollViewer _messageScroll = new() { VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
