@@ -3,7 +3,8 @@ using System.Text.Json.Nodes;
 
 namespace IWA;
 
-internal sealed record InnView(string Name, string[] Members, bool HasCheckpoint, string Revision, AdventurerView[] Adventurers, bool SupportsRoster, string?[] MemberPortraits);
+internal sealed record InnView(string Name, string[] Members, bool HasCheckpoint, string Revision,
+    AdventurerView[] Adventurers, bool SupportsRoster, string?[] MemberPortraits, int SharedMoney, int PartyMoney);
 internal sealed record AdventurerView(long Id, string Name, int Level, AdventurerDraft Profile);
 
 internal static class EngineClient
@@ -99,7 +100,8 @@ internal static class EngineClient
                 member?["name"]?.GetValue<string>() ?? $"冒険者 {i + 1}").ToArray(),
             result["has_checkpoint"]!.GetValue<bool>(), result["revision"]!.GetValue<string>(),
             result["adventurers"]?.AsArray().Select(ReadAdventurer).ToArray() ?? [], result["adventurers"] is JsonArray,
-            result["members"]!.AsArray().Select(member => member?["profile"]?["portrait"]?.GetValue<string>()).ToArray());
+            result["members"]!.AsArray().Select(member => member?["profile"]?["portrait"]?.GetValue<string>()).ToArray(),
+            result["shared_money"]?.GetValue<int>() ?? 0, result["money"]!.GetValue<int>());
     }
 
     private static async Task<JsonNode> RequestAsync(JsonObject request, CancellationToken cancellation = default)

@@ -233,6 +233,7 @@ internal sealed class MainWindow : WindowEx
         root.Children.Add(status);
         Grid.SetRow(status, 1);
         Title = "CardWirth REIWA";
+        bool innCamp = false;
         void OpenParty(int slot)
         {
             Title = "CardWirth REIWA · 隊列";
@@ -333,7 +334,8 @@ internal sealed class MainWindow : WindowEx
         void OpenInn()
         {
             Title = "CardWirth REIWA · " + (SelectedInn?.View.Name ?? "冒険者の宿");
-            Content = new InnScreen(SelectedInn?.View, OpenBookFromInn, OpenParty, OpenScenarioBoard, OpenInventory, OpenPicker);
+            Content = new InnScreen(SelectedInn?.View, innCamp, showCamp => innCamp = showCamp,
+                OpenBookFromInn, OpenParty, OpenScenarioBoard, OpenInventory, OpenPicker);
         }
         void OpenTitle()
         {
@@ -385,6 +387,7 @@ internal sealed class MainWindow : WindowEx
         enter.Click += (_, _) =>
         {
             if (_busy || SelectedInn is not { } inn) return;
+            innCamp = false;
             try { File.WriteAllText(LastInnFile, Path.GetFileName(inn.Path)); }
             catch (IOException) { }
             catch (UnauthorizedAccessException) { }

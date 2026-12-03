@@ -10,15 +10,21 @@ internal sealed class InnScreen : Grid
     private const double CardGap = 14;
     private const double ArtWidth = 248;
 
-    public InnScreen(InnView? inn, Action openBook, Action<int> openParty, Action openBoard, Action openInventory, Action leave)
+    public InnScreen(InnView? inn, bool camping, Action<bool> changeMode,
+        Action openBook, Action<int> openParty, Action openBoard, Action openInventory, Action leave)
     {
         SetBackdrop(this);
+        RowDefinitions.Add(new RowDefinition());
+        RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        foreach (var backdrop in Children.OfType<FrameworkElement>()) SetRowSpan(backdrop, 2);
         bool party = inn?.Members.Length > 0;
+        camping &= party;
         var heading = Heading(inn?.Name ?? "冒険者の宿");
         var page = new StackPanel { Spacing = 18 };
         page.Children.Add(heading);
 
         var commands = CardGrid();
+        var campCommands = CardGrid();
         commands.Children.Add(TitleScreen.Card("宿帳を開く", "COMMAND2", openBook));
         if (inn is not null)
         {
@@ -30,9 +36,12 @@ internal sealed class InnScreen : Grid
             commands.Children.Add(TitleScreen.Card("カード置場", "COMMAND5", null));
             if (party)
             {
-                commands.Children.Add(TitleScreen.Card("荷物袋", "COMMAND7", openInventory));
-                commands.Children.Add(TitleScreen.Card("パーティ情報", "FATHER", () => openParty(-1),
-                    TitleScreen.HasPicture("FATHER") ? null : Icon(Symbol.People)));
+                foreach (var cards in new[] { commands, campCommands })
+                {
+                    cards.Children.Add(TitleScreen.Card("荷物袋", "COMMAND7", openInventory));
+                    cards.Children.Add(TitleScreen.Card("パーティ情報", "FATHER", () => openParty(-1),
+                        TitleScreen.HasPicture("FATHER") ? null : Icon(Symbol.People)));
+                }
             }
             commands.Children.Add(TitleScreen.Card("セーブ", "COMMAND11", null));
         }
@@ -58,6 +67,7 @@ internal sealed class InnScreen : Grid
             room.Children.Add(picture);
         }
         room.Children.Add(commands);
+        room.Children.Add(campCommands);
         page.Children.Add(room);
 
         if (inn is not null && party)
@@ -75,14 +85,35 @@ internal sealed class InnScreen : Grid
             room.ColumnSpacing = beside ? 24 : 0;
             room.ColumnDefinitions[0].Width = beside ? new GridLength(ArtWidth) : new GridLength(1, GridUnitType.Star);
             room.ColumnDefinitions[1].Width = beside ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
-            Grid.SetColumn(commands, beside ? 1 : 0);
-            Grid.SetRow(commands, hasIllustration && !beside ? 1 : 0);
-            ArrangeCards(commands, beside ? width - ArtWidth - room.ColumnSpacing : width, preferredColumns);
+            double availableWidth = beside ? width - ArtWidth - room.ColumnSpacing : width;
+            foreach (var cards in new[] { commands, campCommands })
+            {
+                SetColumn(cards, beside ? 1 : 0);
+                SetRow(cards, hasIllustration && !beside ? 1 : 0);
+            }
+            ArrangeCards(commands, availableWidth, preferredColumns);
+            ArrangeCards(campCommands, availableWidth, 2);
         }
 
         page.SizeChanged += (_, args) => Arrange(args.NewSize.Width);
         Arrange(0);
         Children.Add(ScrollPage(Cover(Page(page), width: party ? PartyCoverWidth : 820, height: double.PositiveInfinity)));
+        void ShowMode(bool showCamp)
+        {
+            commands.Visibility = showCamp ? Visibility.Collapsed : Visibility.Visible;
+            campCommands.Visibility = showCamp ? Visibility.Visible : Visibility.Collapsed;
+        }
+        ShowMode(camping);
+        if (inn is not null)
+        {
+            var status = InnStatusBar.Create(inn, camping, showCamp =>
+            {
+                ShowMode(showCamp);
+                changeMode(showCamp);
+            });
+            SetRow(status, 1);
+            Children.Add(status);
+        }
     }
 
     private static Grid CardGrid() => new()
