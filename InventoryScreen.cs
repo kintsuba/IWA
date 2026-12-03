@@ -18,6 +18,7 @@ internal sealed record InventoryView(string Revision, bool HasCheckpoint, Invent
 internal sealed class InventoryScreen : Grid
 {
     private const double Gap = 10;
+    private const int MemberColumns = 6;
     private static readonly string[] Kinds = ["skill", "item", "beast"];
     private static readonly string[] KindNames = ["技能", "アイテム", "召喚獣"];
     private static readonly double[] CardSizes = [92, 110, 132];
@@ -65,6 +66,7 @@ internal sealed class InventoryScreen : Grid
         SetColumn(_bagCount, 1);
         _bag.Header.Children.Add(bagTitle);
         _pocket.Header.Children.Add(Text("仲間の持ち札", 22, Ink, role: FontRole.Heading));
+        for (int column = 0; column < MemberColumns; column++) _members.ColumnDefinitions.Add(new());
         _pocket.Header.Children.Add(_members);
         _pocket.Header.Children.Add(_kinds);
 
@@ -163,11 +165,9 @@ internal sealed class InventoryScreen : Grid
         CancelClick();
         _dropTargets.Clear();
         _members.Children.Clear();
-        _members.ColumnDefinitions.Clear();
         for (int slot = 0; slot < _inn.Members.Length; slot++)
         {
             int target = slot;
-            _members.ColumnDefinitions.Add(new());
             var portrait = RegistrationScreen.PortraitPicture(_inn.MemberPortraits[slot]);
             portrait.Width = portrait.Height = 32;
             portrait.HorizontalAlignment = HorizontalAlignment.Center;
