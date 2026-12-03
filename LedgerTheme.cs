@@ -23,6 +23,7 @@ internal static class LedgerTheme
     internal static readonly SolidColorBrush Selection = Brush(0xEBD3CB);
     internal static readonly SolidColorBrush SelectionHover = Brush(0xE7C7BF);
     internal static readonly SolidColorBrush SelectionPressed = Brush(0xDDB8AE);
+    internal static readonly Color BindingColor = ColorFromRgb(0x34212A);
 
     private static readonly SolidColorBrush Brass = Brush(0x9D764B);
     private static readonly SolidColorBrush BrassLight = Brush(0xE6C48E);
@@ -73,7 +74,7 @@ internal static class LedgerTheme
         }
         return new Border
         {
-            Child = binding, Background = Brush(0x34212A), BorderBrush = Brush(0x201616),
+            Child = binding, Background = new SolidColorBrush(BindingColor), BorderBrush = Brush(0x201616),
             BorderThickness = new Thickness(CoverEdge), Padding = new Thickness(CoverPadding),
             Margin = new Thickness(CoverMargin), MaxWidth = width, MaxHeight = height
         };
@@ -380,7 +381,7 @@ internal static class LedgerTheme
         VerticalAlignment = VerticalAlignment.Center
     };
 
-    private static Color ColorFromRgb(uint rgb) => Color.FromArgb(255, (byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb);
+    internal static Color ColorFromRgb(uint rgb) => Color.FromArgb(255, (byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb);
 
     internal static SolidColorBrush Brush(uint rgb) => new(ColorFromRgb(rgb));
 

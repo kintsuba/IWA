@@ -3,15 +3,18 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
+using Microsoft.UI.System;
 using Microsoft.UI.Text;
+using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
+using WinUIEx;
 using static IWA.LedgerTheme;
 
 namespace IWA;
 
-internal sealed class MainWindow : Window
+internal sealed class MainWindow : WindowEx
 {
     private const int MaxPartySize = 6;
 
@@ -34,7 +37,10 @@ internal sealed class MainWindow : Window
 
     public MainWindow()
     {
-        Title = "IWA · 冒険者の宿";
+        MinWidth = 480;
+        MinHeight = 400;
+        this.CenterOnScreen();
+        ConfigureTitleBar();
 
         AutomationProperties.SetName(_innList, "宿を選択");
         AutomationProperties.SetName(_innName, "宿の名前");
@@ -389,6 +395,43 @@ internal sealed class MainWindow : Window
         Closed += async (_, _) => { if (Content is AdventureScreen adventure) await adventure.CloseAsync(); };
         OpenTitle();
         ShowParty();
+    }
+
+    private void ConfigureTitleBar()
+    {
+        if (!AppWindowTitleBar.IsCustomizationSupported()) return;
+
+        var titleBar = AppWindow.TitleBar;
+        var themeSettings = ThemeSettings.CreateForWindowId(AppWindow.Id);
+        void UpdateColors()
+        {
+            if (themeSettings.HighContrast)
+            {
+                titleBar.ResetToDefault();
+                return;
+            }
+
+            titleBar.BackgroundColor = titleBar.ButtonBackgroundColor = BindingColor;
+            titleBar.ForegroundColor = titleBar.ButtonForegroundColor = Ivory.Color;
+            titleBar.InactiveBackgroundColor = titleBar.ButtonInactiveBackgroundColor = ColorFromRgb(0x42363A);
+            titleBar.InactiveForegroundColor = titleBar.ButtonInactiveForegroundColor = ColorFromRgb(0xD5C8B5);
+            titleBar.ButtonHoverBackgroundColor = ColorFromRgb(0x62454B);
+            titleBar.ButtonPressedBackgroundColor = Seal.Color;
+            titleBar.ButtonHoverForegroundColor = titleBar.ButtonPressedForegroundColor = Ivory.Color;
+        }
+
+        bool closed = false;
+        void ContrastChanged(ThemeSettings sender, object args) => DispatcherQueue.TryEnqueue(() =>
+        {
+            if (!closed) UpdateColors();
+        });
+        themeSettings.Changed += ContrastChanged;
+        Closed += (_, _) =>
+        {
+            closed = true;
+            themeSettings.Changed -= ContrastChanged;
+        };
+        UpdateColors();
     }
 
     private static string LastInnFile => Path.Combine(EngineClient.InnDirectory, "last-inn.txt");
