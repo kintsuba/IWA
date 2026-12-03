@@ -297,16 +297,23 @@ internal sealed class AdventureScreen : Grid
     private void ArrangeAreaCards(double width)
     {
         const double minCardWidth = 96;
-        int columns = Math.Clamp((int)((width + CardGap) / (minCardWidth + CardGap)), 1, 7);
+        int maxColumns = Math.Clamp((int)((width + CardGap) / (minCardWidth + CardGap)), 1, 7);
+        int rowCount = Math.Max(1, (int)Math.Ceiling((double)_areaCards.Count / maxColumns));
+        int columns = Math.Max(1, (int)Math.Ceiling((double)_areaCards.Count / rowCount));
         if (columns != _areaColumns)
         {
             foreach (var row in _areaRows.Children.OfType<StackPanel>()) row.Children.Clear();
             _areaRows.Children.Clear();
-            foreach (var cards in _areaCards.Chunk(columns))
+            int baseRowSize = _areaCards.Count / rowCount;
+            int extraCards = _areaCards.Count % rowCount;
+            int offset = 0;
+            for (int index = 0; index < rowCount && offset < _areaCards.Count; index++)
             {
+                int rowSize = baseRowSize + (index < extraCards ? 1 : 0);
                 var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = CardGap,
                     HorizontalAlignment = HorizontalAlignment.Center };
-                foreach (var card in cards) row.Children.Add(card);
+                for (int cardIndex = 0; cardIndex < rowSize; cardIndex++)
+                    row.Children.Add(_areaCards[offset++]);
                 _areaRows.Children.Add(row);
             }
             _areaColumns = columns;
