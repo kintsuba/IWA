@@ -168,8 +168,9 @@ internal sealed class InventoryScreen : Grid
         {
             int target = slot;
             _members.ColumnDefinitions.Add(new());
-            var portrait = RegistrationScreen.PortraitPicture(_inn.MemberPortraits[slot], Stretch.UniformToFill);
-            portrait.Height = 32;
+            var portrait = RegistrationScreen.PortraitPicture(_inn.MemberPortraits[slot]);
+            portrait.Width = portrait.Height = 32;
+            portrait.HorizontalAlignment = HorizontalAlignment.Center;
             portrait.IsHitTestVisible = false;
             var caption = Text(_inn.Members[slot], 13, slot == _member ? Ivory : Ink, role: FontRole.CardCaption);
             caption.TextAlignment = TextAlignment.Center;
