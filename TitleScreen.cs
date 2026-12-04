@@ -92,6 +92,7 @@ internal sealed class TitleScreen : Grid
             "COMMAND3" => Symbol.Pictures,
             "COMMAND5" or "COMMAND7" => Symbol.Folder,
             "COMMAND6" => Symbol.Document,
+            "COMMAND9" => Symbol.Pause,
             "COMMAND10" => Symbol.Remove,
             "COMMAND11" => Symbol.Save,
             _ => Symbol.Contact

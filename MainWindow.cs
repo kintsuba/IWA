@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text.Json.Nodes;
 using System.Threading.Tasks;
 using Microsoft.UI.System;
 using Microsoft.UI.Text;
@@ -293,31 +294,61 @@ internal sealed class MainWindow : WindowEx
             Title = "CardWirth REIWA · 貼り紙";
             string? startProblem = inn.View.HasCheckpoint ? "この宿には中断中の冒険があります。"
                 : inn.View.Members.Length == 0 ? "宿帳から冒険者を隊列に編入してください。" : null;
-            Content = new ScenarioBoard(OpenInn, async (work, cancellation) =>
+            Content = new ScenarioBoard(OpenInn, (work, cancellation) => OpenAdventureAsync(inn, work, cancellation),
+                startProblem);
+        }
+
+        async Task OpenAdventureAsync(InnEntry inn, ScenarioView? work, CancellationToken cancellation)
+        {
+            var previous = Content;
+            var engine = new EngineConnection();
+            try
             {
-                var engine = new EngineConnection();
-                try
+                var request = new JsonObject
                 {
-                    var arrival = await engine.RequestAsync(new()
-                    {
-                        ["command"] = "start", ["path"] = work.Path, ["inn_path"] = inn.Path,
-                    }, cancellation);
-                    cancellation.ThrowIfCancellationRequested();
-                    var adventure = new AdventureScreen(work, inn.View, engine, arrival, async () =>
-                    {
-                        try { ReplaceInn(inn, await EngineClient.GetAsync(inn.Path), -1); }
-                        catch (Exception error) { System.Diagnostics.Trace.TraceWarning("Could not reload inn: {0}", error.Message); }
-                        finally { OpenInn(); }
-                    });
-                    Title = "CardWirth REIWA · " + work.Name;
-                    Content = adventure;
-                }
-                catch
+                    ["command"] = work is null ? "resume" : "start", ["inn_path"] = inn.Path
+                };
+                if (work is not null) request["path"] = work.Path;
+                var arrival = await engine.RequestAsync(request, cancellation);
+                cancellation.ThrowIfCancellationRequested();
+                if (Content != previous)
                 {
                     await engine.DisposeAsync();
-                    throw;
+                    return;
                 }
-            }, startProblem);
+                work ??= new ScenarioView(arrival["scenario_path"]?.GetValue<string>()
+                    ?? throw new InvalidOperationException("中断したシナリオの場所を取得できませんでした。"),
+                    arrival["title"]?.GetValue<string>(), null, null, "NEXT", null, null, false, false);
+                var adventure = new AdventureScreen(work, inn.View, engine, arrival, async () =>
+                {
+                    try { ReplaceInn(inn, await EngineClient.GetAsync(inn.Path), -1); }
+                    catch (Exception error) { System.Diagnostics.Trace.TraceWarning("Could not reload inn: {0}", error.Message); }
+                    finally { OpenInn(); }
+                });
+                Title = "CardWirth REIWA · " + work.Name;
+                Content = adventure;
+            }
+            catch
+            {
+                await engine.DisposeAsync();
+                throw;
+            }
+        }
+
+        bool resuming = false;
+        async void ResumeAdventure()
+        {
+            if (resuming || SelectedInn is not { } inn) return;
+            var screen = (FrameworkElement)Content;
+            resuming = true;
+            try { await OpenAdventureAsync(inn, null, CancellationToken.None); }
+            catch (Exception error)
+            {
+                if (Content == screen)
+                    await new ContentDialog { XamlRoot = screen.XamlRoot, Title = "冒険を再開できませんでした",
+                        Content = error.Message, CloseButtonText = "閉じる" }.ShowAsync();
+            }
+            finally { resuming = false; }
         }
         void OpenInventory()
         {
@@ -335,7 +366,7 @@ internal sealed class MainWindow : WindowEx
         {
             Title = "CardWirth REIWA · " + (SelectedInn?.View.Name ?? "冒険者の宿");
             Content = new InnScreen(SelectedInn?.View, innCamp, showCamp => innCamp = showCamp,
-                OpenBookFromInn, OpenParty, OpenScenarioBoard, OpenInventory, OpenPicker);
+                OpenBookFromInn, OpenParty, OpenScenarioBoard, OpenInventory, ResumeAdventure, OpenPicker);
         }
         void OpenTitle()
         {

@@ -77,7 +77,7 @@ internal static class InnStatusBar
         };
     }
 
-    private static ToggleButton ModeButton(string label)
+    internal static ToggleButton ModeButton(string label)
     {
         var button = new ToggleButton
         {

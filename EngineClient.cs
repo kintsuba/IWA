@@ -80,14 +80,14 @@ internal static class EngineClient
         ["kind"] = card.Kind, ["card_index"] = card.Index,
     }));
 
-    private static InventoryView ReadInventory(JsonNode result)
+    internal static InventoryView ReadInventory(JsonNode result)
     {
         static InventoryCard[] ReadCards(JsonNode? cards) => cards!.AsArray().Select(card => new InventoryCard(
             card!["index"]!.GetValue<int>(), card["kind"]!.GetValue<string>(), card["name"]!.GetValue<string>(),
             card["description"]!.GetValue<string>(), card["quantity"]!.GetValue<uint>(),
             card["remaining_uses"]?.GetValue<uint>(), card["movable"]!.GetValue<bool>(),
             card["image"]?.AsArray().Select(value => value!.GetValue<byte>()).ToArray())).ToArray();
-        return new(result["revision"]!.GetValue<string>(), result["has_checkpoint"]!.GetValue<bool>(),
+        return new(result["revision"]?.GetValue<string>() ?? "", result["has_checkpoint"]?.GetValue<bool>() ?? false,
             ReadCards(result["backpack"]), result["pockets"]!.AsArray().Select(ReadCards).ToArray());
     }
 

@@ -4,6 +4,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
@@ -18,6 +19,8 @@ internal sealed class AdventureScreen : Grid
     private const double CardGap = 14;
     private const double CardInset = CoverMargin + CoverContentInset + PageContentInset;
     private readonly EngineConnection _engine;
+    private readonly InnView _inn;
+    private readonly bool _next;
     private readonly Func<Task> _returnToInn;
     private readonly string _assetDirectory;
     private readonly CancellationTokenSource _lifetime = new();
@@ -34,6 +37,16 @@ internal sealed class AdventureScreen : Grid
     private readonly StackPanel _areaRows = new() { Spacing = CardGap };
     private readonly List<Viewbox> _areaCards = [];
     private readonly ScrollViewer _area;
+    private readonly Grid _scene = new() { Background = new SolidColorBrush(Windows.UI.Color.FromArgb(0, 0, 0, 0)) };
+    private readonly Border _campShade = new()
+    {
+        Background = new SolidColorBrush(Windows.UI.Color.FromArgb(112, 29, 23, 60)),
+        IsHitTestVisible = false, Visibility = Visibility.Collapsed
+    };
+    private readonly Grid _campCards = new() { ColumnSpacing = CardGap, Visibility = Visibility.Collapsed };
+    private readonly Grid _panel = new() { Visibility = Visibility.Collapsed };
+    private readonly ToggleButton _camp = InnStatusBar.ModeButton("キャンプ");
+    private readonly ToggleButton _table = InnStatusBar.ModeButton("テーブル");
     private readonly StackPanel _areaModes = new() { Orientation = Orientation.Horizontal, Spacing = 8,
         Visibility = Visibility.Collapsed };
     private readonly TextBlock _status = Text("", 16, Ivory, role: FontRole.Status);
@@ -42,11 +55,18 @@ internal sealed class AdventureScreen : Grid
     private Task _pending = Task.CompletedTask;
     private Task? _closing;
     private bool _busy;
+    private bool _inArea;
+    private bool _campAllowed;
+    private bool _camping;
+    private bool _canSave;
+    private bool _backpackAllowed;
     private int _areaColumns;
 
     internal AdventureScreen(ScenarioView work, InnView inn, EngineConnection engine, JsonNode arrival, Func<Task> returnToInn)
     {
         _engine = engine;
+        _inn = inn;
+        _next = work.Format == "NEXT";
         _returnToInn = returnToInn;
         _assetDirectory = Path.GetDirectoryName(work.Path)!;
         _music = new AdventureMusic(DispatcherQueue, () => SetStatus("BGMを再生できませんでした。"));
@@ -55,7 +75,7 @@ internal sealed class AdventureScreen : Grid
         RowDefinitions.Add(new RowDefinition());
         RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        void AddLayers(Canvas layers)
+        void AddLayers(Grid parent, Canvas layers, int rows)
         {
             layers.HorizontalAlignment = HorizontalAlignment.Left;
             layers.VerticalAlignment = VerticalAlignment.Top;
@@ -63,10 +83,10 @@ internal sealed class AdventureScreen : Grid
             // The host measures to the viewport even when the logical canvas is wider.
             var host = new Canvas { IsHitTestVisible = false };
             host.Children.Add(layers);
-            Grid.SetRowSpan(host, 3);
-            Children.Add(host);
+            Grid.SetRowSpan(host, rows);
+            parent.Children.Add(host);
         }
-        AddLayers(_background);
+        AddLayers(this, _background, 3);
         const double innInset = CoverContentInset + PageContentInset;
         _party = new PartyRow(inn)
         {
@@ -74,8 +94,14 @@ internal sealed class AdventureScreen : Grid
             Margin = new Thickness(CardInset, 0, CardInset, 10)
         };
         Grid.SetRow(_party, 1);
-        Children.Add(_party);
-        AddLayers(_foreground);
+        Grid.SetRowSpan(_campShade, 2);
+        Children.Add(_campShade);
+        _scene.RowDefinitions.Add(new RowDefinition());
+        _scene.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        _scene.Children.Add(_party);
+        AddLayers(_scene, _foreground, 2);
+        Grid.SetRowSpan(_scene, 2);
+        Children.Add(_scene);
 
         _area = new ScrollViewer
         {
@@ -85,7 +111,33 @@ internal sealed class AdventureScreen : Grid
             HorizontalContentAlignment = HorizontalAlignment.Stretch
         };
         AutomationProperties.SetName(_area, "施設と行き先");
-        Children.Add(_area);
+        _scene.Children.Add(_area);
+        _campCards.MaxWidth = 4 * TitleScreen.CardWidth + 3 * CardGap;
+        _campCards.VerticalAlignment = VerticalAlignment.Top;
+        _scene.Children.Add(_campCards);
+        _scene.RightTapped += (_, args) =>
+        {
+            if (!CanSwitchCamp(!_camping)) return;
+            if (_party.Visibility == Visibility.Visible)
+            {
+                var position = args.GetPosition(_party);
+                foreach (var card in _party.Children.OfType<Viewbox>())
+                {
+                    var bounds = card.TransformToVisual(_party).TransformBounds(new Windows.Foundation.Rect(
+                        0, 0, card.ActualWidth, card.ActualHeight));
+                    if (bounds.Contains(position)) return;
+                }
+            }
+            for (var source = args.OriginalSource as DependencyObject; source is not null && source != _scene;
+                source = VisualTreeHelper.GetParent(source))
+            {
+                if (source is ButtonBase or ScrollBar ||
+                    source is Viewbox && VisualTreeHelper.GetParent(source) is Panel parent &&
+                    (parent == _campCards || parent.Parent == _areaRows)) return;
+            }
+            args.Handled = true;
+            RunCamp(!_camping);
+        };
         _message.TextAlignment = TextAlignment.Center;
         AutomationProperties.SetAutomationId(_message, "AdventureMessage");
         _messageScroll.Content = _message;
@@ -97,11 +149,17 @@ internal sealed class AdventureScreen : Grid
         };
         _dialog.Children.Add(WithShadow(narration, blur: 16, depth: 5));
         _dialog.Children.Add(_choices);
-        var dialogueArea = new Grid();
+        var dialogueArea = new Grid { IsHitTestVisible = false };
         dialogueArea.Children.Add(_dialog);
-        Children.Add(dialogueArea);
+        _scene.Children.Add(dialogueArea);
+        _dialog.RegisterPropertyChangedCallback(VisibilityProperty, (_, _) =>
+            dialogueArea.IsHitTestVisible = _dialog.Visibility == Visibility.Visible);
         dialogueArea.SizeChanged += (_, args) =>
-            _area.Margin = new Thickness(CardInset, Math.Clamp(args.NewSize.Height * .14, 12, 100), CardInset, 10);
+        {
+            double top = Math.Clamp(args.NewSize.Height * .14, 12, 100);
+            _area.Margin = new Thickness(CardInset, top, CardInset, 10);
+            _campCards.Margin = new Thickness(CardInset, top, CardInset, 0);
+        };
         _area.SizeChanged += (_, args) => ArrangeAreaCards(args.NewSize.Width);
         void FitMessage() => _messageScroll.MaxHeight =
             Math.Max(32, dialogueArea.ActualHeight - _choices.ActualHeight - 60);
@@ -115,12 +173,13 @@ internal sealed class AdventureScreen : Grid
         bar.ColumnDefinitions.Add(new ColumnDefinition());
         bar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         bar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        var camp = Button("キャンプ", toolTip: "キャンプ画面は準備中です。");
-        camp.IsEnabled = false;
-        _areaModes.Children.Add(camp);
-        var table = Text("テーブル", 17, Ivory, role: FontRole.Button);
-        table.VerticalAlignment = VerticalAlignment.Center;
-        _areaModes.Children.Add(new Border { Child = table, Padding = new Thickness(6, 0, 6, 0) });
+        AutomationProperties.SetAutomationId(_camp, "AdventureCamp");
+        AutomationProperties.SetAutomationId(_table, "AdventureTable");
+        AutomationProperties.SetAutomationId(_money, "AdventurePartyMoney");
+        _areaModes.Children.Add(_camp);
+        _areaModes.Children.Add(_table);
+        _camp.Click += (_, _) => RunCamp(true);
+        _table.Click += (_, _) => RunCamp(false);
         bar.Children.Add(_areaModes);
         bar.Children.Add(_leave);
         bar.Children.Add(_status);
@@ -132,6 +191,8 @@ internal sealed class AdventureScreen : Grid
             BorderBrush = Brush(0x997952), BorderThickness = new Thickness(0, 1, 0, 0) };
         Grid.SetRow(footer, 2);
         Children.Add(footer);
+        Grid.SetRowSpan(_panel, 3);
+        Children.Add(_panel);
         SizeChanged += (_, args) =>
         {
             double width = args.NewSize.Width, height = args.NewSize.Height;
@@ -184,6 +245,7 @@ internal sealed class AdventureScreen : Grid
         _busy = true;
         _leave.IsEnabled = false;
         _area.IsEnabled = false;
+        RefreshCamp();
         foreach (var choice in _choices.Children.OfType<Button>()) choice.IsEnabled = false;
         var request = AdvanceAsync(command, id, _lifetime.Token);
         _pending = request;
@@ -198,6 +260,7 @@ internal sealed class AdventureScreen : Grid
         _busy = false;
         _leave.IsEnabled = true;
         _area.IsEnabled = true;
+        RefreshCamp();
         foreach (var choice in _choices.Children.OfType<Button>()) choice.IsEnabled = true;
         FocusCurrentAction();
     }
@@ -217,6 +280,154 @@ internal sealed class AdventureScreen : Grid
         return false;
     }
 
+    private bool CanSwitchCamp(bool open) =>
+        !_busy && _closing is null && _inArea && open != _camping && (!open || _campAllowed);
+
+    private async void RunCamp(bool open)
+    {
+        if (!CanSwitchCamp(open))
+        {
+            RefreshCamp();
+            return;
+        }
+        await RunCampActionAsync(async cancellation =>
+        {
+            if (_next)
+                await _engine.RequestAsync(new() { ["command"] = open ? "open_camp" : "close_camp" }, cancellation);
+            _camping = open;
+        });
+        (open ? _camp : _table).Focus(FocusState.Programmatic);
+    }
+
+    private async Task RunCampActionAsync(Func<CancellationToken, Task> action)
+    {
+        if (_busy || _closing is not null) return;
+        _busy = true;
+        SetStatus("");
+        RefreshCamp();
+        async Task PerformAsync()
+        {
+            try { await action(_lifetime.Token); }
+            catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
+            catch (Exception error) { SetStatus(error.Message); }
+        }
+        _pending = PerformAsync();
+        await _pending;
+        if (_closing is not null) return;
+        _busy = false;
+        RefreshCamp();
+    }
+
+    private void RefreshCamp()
+    {
+        _camp.IsChecked = _camping;
+        _table.IsChecked = !_camping;
+        _camp.IsEnabled = !_busy && _campAllowed;
+        _table.IsEnabled = !_busy;
+        _areaModes.Visibility = _inArea ? Visibility.Visible : Visibility.Collapsed;
+        bool showCamp = _inArea && _camping;
+        _area.Visibility = _inArea && !showCamp ? Visibility.Visible : Visibility.Collapsed;
+        _campShade.Visibility = _campCards.Visibility = showCamp ? Visibility.Visible : Visibility.Collapsed;
+        _campCards.IsHitTestVisible = !_busy;
+        _leave.Opacity = showCamp ? 0 : 1;
+        _leave.IsEnabled = !showCamp && !_busy;
+        _leave.IsHitTestVisible = !showCamp;
+        AutomationProperties.SetAccessibilityView(_leave, showCamp ? AccessibilityView.Raw : AccessibilityView.Control);
+    }
+
+    private void FillCampCards()
+    {
+        _campCards.Children.Clear();
+        _campCards.ColumnDefinitions.Clear();
+        AddCard("荷物袋", "COMMAND7", _backpackAllowed ? OpenInventory : null,
+            "このシナリオでは荷物袋を開けません。");
+        AddCard("パーティ情報", "FATHER", OpenPartyInfo);
+        string unavailable = _next ? "この場面では保存できません。" : "Classicシナリオの冒険中の保存には未対応です。";
+        AddCard("セーブ", "COMMAND11", _canSave ? Save : null, unavailable);
+        AddCard("冒険の中断", "COMMAND9", _canSave ? Suspend : null, unavailable);
+
+        void AddCard(string label, string image, Action? action, string? unavailableReason = null)
+        {
+            var card = TitleScreen.Card(label, image, action);
+            if (action is null && unavailableReason is not null) ToolTipService.SetToolTip(card, unavailableReason);
+            var frame = new Viewbox { Child = card, StretchDirection = StretchDirection.DownOnly };
+            Grid.SetColumn(frame, _campCards.ColumnDefinitions.Count);
+            _campCards.ColumnDefinitions.Add(new ColumnDefinition());
+            _campCards.Children.Add(frame);
+        }
+    }
+
+    private async void OpenInventory()
+    {
+        InventoryView? inventory = null;
+        await RunCampActionAsync(async cancellation =>
+        {
+            var result = await _engine.RequestAsync(new() { ["command"] = "adventure_inventory" }, cancellation);
+            inventory = EngineClient.ReadInventory(result);
+        });
+        if (inventory is not null && _closing is null)
+            ShowPanel(new InventoryScreen(_inn, ClosePanel, () => Task.FromResult(inventory)));
+    }
+
+    private void OpenPartyInfo()
+    {
+        var detail = new StackPanel { Spacing = 10, Children = { Heading("パーティ情報") } };
+        if (_money.Text.Length > 0)
+            detail.Children.Add(Text($"パーティ所持金　{_money.Text}", 17, Ink, role: FontRole.Status));
+        foreach (var member in _inn.Members)
+            detail.Children.Add(Text(member, 18, Ink));
+        var close = Button("キャンプへ戻る", ClosePanel);
+        close.HorizontalAlignment = HorizontalAlignment.Left;
+        detail.Children.Add(close);
+        ShowPanel(ScrollPage(Cover(Page(detail), width: 580, height: double.PositiveInfinity)));
+        close.Focus(FocusState.Programmatic);
+    }
+
+    private void ShowPanel(FrameworkElement content)
+    {
+        _panel.Background = Brush(0x211A22);
+        _panel.Children.Add(content);
+        _panel.Visibility = Visibility.Visible;
+        _scene.Visibility = Visibility.Collapsed;
+        _areaModes.Visibility = Visibility.Collapsed;
+    }
+
+    private void ClosePanel()
+    {
+        _panel.Children.Clear();
+        _panel.Visibility = Visibility.Collapsed;
+        _scene.Visibility = Visibility.Visible;
+        RefreshCamp();
+        _camp.Focus(FocusState.Programmatic);
+    }
+
+    private async void Save() => await RunCampActionAsync(async cancellation =>
+    {
+        await _engine.RequestAsync(new() { ["command"] = "save_adventure" }, cancellation);
+        SetStatus("冒険を保存しました。");
+    });
+
+    private async void Suspend()
+    {
+        if (_busy || !_camping) return;
+        bool suspended = false;
+        await RunCampActionAsync(async cancellation =>
+        {
+            var confirmation = new ContentDialog
+            {
+                XamlRoot = XamlRoot, Title = "冒険の中断", Content = "冒険を保存して宿に戻りますか？",
+                PrimaryButtonText = "中断して宿へ戻る", CloseButtonText = "キャンセル",
+                DefaultButton = ContentDialogButton.Close
+            };
+            if (await confirmation.ShowAsync() != ContentDialogResult.Primary) return;
+            await _engine.RequestAsync(new() { ["command"] = "suspend" }, cancellation);
+            suspended = true;
+        });
+        if (!suspended || _closing is not null) return;
+        await CloseAsync();
+        await _returnToInn();
+    }
+
     private async Task DisplayAsync(JsonNode result, CancellationToken cancellation)
     {
         cancellation.ThrowIfCancellationRequested();
@@ -228,11 +439,16 @@ internal sealed class AdventureScreen : Grid
         _money.Text = result["money"]?.GetValue<int>() is int money ? $"{money:N0} SP" : "";
         string? phase = result["phase"]?.GetValue<string>();
         bool finished = result["finished"]?.GetValue<bool>() == true;
-        bool inArea = !finished && phase == "area";
-        await DisplayAreaAsync(inArea ? result["cards"] as JsonArray : null, cancellation);
-        _area.Visibility = _areaModes.Visibility = inArea ? Visibility.Visible : Visibility.Collapsed;
-        _leave.Content = inArea ? "冒険を中止" : "宿へ戻る";
-        Grid.SetColumn(_leave, inArea ? 2 : 0);
+        _inArea = !finished && phase == "area";
+        _campAllowed = _inArea && result["restrictions"]?["camp"]?.GetValue<bool>() != true;
+        _backpackAllowed = result["restrictions"]?["backpack"]?.GetValue<bool>() != true;
+        _canSave = _inArea && result["can_save"]?.GetValue<bool>() == true;
+        _camping = _campAllowed && result["camp_open"]?.GetValue<bool>() == true;
+        await DisplayAreaAsync(_inArea ? result["cards"] as JsonArray : null, cancellation);
+        if (_inArea) FillCampCards();
+        RefreshCamp();
+        _leave.Content = _inArea ? "冒険を中止" : "宿へ戻る";
+        Grid.SetColumn(_leave, _inArea ? 2 : 0);
         _message.Text = (result["message"]?.GetValue<string>() ?? "").Trim();
         _choices.Children.Clear();
         if (!finished && result["choices"] is JsonArray choices)
@@ -251,7 +467,7 @@ internal sealed class AdventureScreen : Grid
         _dialog.Visibility = _message.Text.Length > 0 || _choices.Children.Count > 0
             ? Visibility.Visible : Visibility.Collapsed;
         if (finished) SetStatus("冒険が終了しました。");
-        else if (!inArea && phase is not ("message" or "member_selection" or "skill_learning"))
+        else if (!_inArea && phase is not ("message" or "member_selection" or "skill_learning"))
             SetStatus("この場面の操作は準備中です。");
         if (!_busy) FocusCurrentAction();
         if (result["bgm"] is JsonArray { Count: > 0 } music)
@@ -266,6 +482,7 @@ internal sealed class AdventureScreen : Grid
     private void FocusCurrentAction()
     {
         if (_choices.Children.FirstOrDefault() is Button choice) choice.Focus(FocusState.Programmatic);
+        else if (_camping) _camp.Focus(FocusState.Programmatic);
         else if (_area.Visibility == Visibility.Visible && FocusManager.FindFirstFocusableElement(_areaRows) is Control card)
             card.Focus(FocusState.Programmatic);
     }

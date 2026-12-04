@@ -30,6 +30,20 @@ public static class IwaWindowCapture
     [StructLayout(LayoutKind.Sequential)]
     private struct Rect { public int Left, Top, Right, Bottom; }
 
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Point
+    {
+        public int X, Y;
+        public Point(int x, int y) { X = x; Y = y; }
+    }
+
+    // The only member of the INPUT union used here is MOUSEINPUT.
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MouseInput { public int X, Y; public uint Data, Flags, Time; public UIntPtr ExtraInfo; }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Input { public uint Type; public MouseInput Mouse; }
+
     [DllImport("user32.dll")]
     private static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
 
@@ -44,6 +58,99 @@ public static class IwaWindowCapture
 
     [DllImport("user32.dll", SetLastError = true)]
     private static extern bool SetWindowPos(IntPtr window, IntPtr after, int x, int y, int width, int height, uint flags);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetForegroundWindow();
+
+    [DllImport("user32.dll")]
+    private static extern bool SetForegroundWindow(IntPtr window);
+
+    [DllImport("user32.dll", EntryPoint = "GetWindowLongW")]
+    private static extern int GetWindowLong(IntPtr window, int index);
+
+    [DllImport("user32.dll")]
+    private static extern bool GetClientRect(IntPtr window, out Rect rect);
+
+    [DllImport("user32.dll")]
+    private static extern bool ScreenToClient(IntPtr window, ref Point point);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr WindowFromPoint(Point point);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetAncestor(IntPtr window, uint flags);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool SetCursorPos(int x, int y);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern uint SendInput(uint count, Input[] inputs, int size);
+
+    public static int[] Bounds(IntPtr window)
+    {
+        IntPtr previous = SetThreadDpiAwarenessContext(new IntPtr(-4));
+        try
+        {
+            Rect rect;
+            if (!GetWindowRect(window, out rect)) throw new Win32Exception();
+            return new[] { rect.Left, rect.Top, rect.Right - rect.Left, rect.Bottom - rect.Top };
+        }
+        finally
+        {
+            if (previous != IntPtr.Zero) SetThreadDpiAwarenessContext(previous);
+        }
+    }
+
+    public static void RightClick(IntPtr window, int x, int y)
+    {
+        if (IsIconic(window)) throw new InvalidOperationException("Restore IWA before clicking it.");
+        const uint KeepSizePositionAndFocus = 0x13;
+        const uint Root = 2;
+        bool raised = false;
+        IntPtr previous = SetThreadDpiAwarenessContext(new IntPtr(-4));
+        try
+        {
+            Rect rect, client;
+            if (!GetWindowRect(window, out rect) || !GetClientRect(window, out client)) throw new Win32Exception();
+            if (x < 0 || y < 0 || x >= rect.Right - rect.Left || y >= rect.Bottom - rect.Top)
+                throw new ArgumentOutOfRangeException("x/y", "The point is outside the IWA window.");
+            var screen = new Point(rect.Left + x, rect.Top + y);
+            var point = screen;
+            if (!ScreenToClient(window, ref point)) throw new Win32Exception();
+            if (point.X < 0 || point.Y < 0 || point.X >= client.Right || point.Y >= client.Bottom)
+                throw new InvalidOperationException("Right-click coordinates must be inside IWA's client area.");
+            if (GetForegroundWindow() != window) SetForegroundWindow(window);
+            const int ExtendedStyle = -20, TopmostStyle = 0x8;
+            // A script running in the background may be denied foreground activation.
+            // Raise only IWA for the click and verify the actual target before injecting input.
+            if (GetAncestor(WindowFromPoint(screen), Root) != window &&
+                (GetWindowLong(window, ExtendedStyle) & TopmostStyle) == 0)
+            {
+                if (!SetWindowPos(window, new IntPtr(-1), 0, 0, 0, 0, KeepSizePositionAndFocus))
+                    throw new Win32Exception();
+                raised = true;
+            }
+            if (GetAncestor(WindowFromPoint(screen), Root) != window)
+                throw new InvalidOperationException("The point is outside the visible area of IWA or is covered by another window.");
+            if (!SetCursorPos(screen.X, screen.Y))
+                throw new InvalidOperationException("Windows did not allow moving the mouse pointer.", new Win32Exception());
+            const uint RightDown = 0x0008, RightUp = 0x0010;
+            var inputs = new[] {
+                new Input { Mouse = new MouseInput { Flags = RightDown } },
+                new Input { Mouse = new MouseInput { Flags = RightUp } }
+            };
+            if (SendInput((uint)inputs.Length, inputs, Marshal.SizeOf(typeof(Input))) != inputs.Length)
+                throw new InvalidOperationException("Windows did not allow sending the right click.", new Win32Exception());
+            if (raised)
+                for (int attempt = 0; attempt < 10 && GetForegroundWindow() != window; attempt++)
+                    System.Threading.Thread.Sleep(20);
+        }
+        finally
+        {
+            if (raised) SetWindowPos(window, new IntPtr(-2), 0, 0, 0, 0, KeepSizePositionAndFocus);
+            if (previous != IntPtr.Zero) SetThreadDpiAwarenessContext(previous);
+        }
+    }
 
     public static void Resize(IntPtr window, int width, int height)
     {
@@ -168,12 +275,13 @@ try {
             $result = switch -CaseSensitive ($request.command) {
                 'state' {
                     $process.Refresh()
-                    @{
+                    $state = @{
                         title = $process.MainWindowTitle
                         controls = @(Get-Controls | ForEach-Object {
                             $control = $_.Current
                             $type = $control.ControlType.ProgrammaticName.Substring(12)
-                            if ($type -in 'Button', 'Edit', 'ListItem', 'ComboBox', 'CheckBox', 'RadioButton', 'TabItem', 'MenuItem') {
+                            if ($type -in 'Button', 'Edit', 'ListItem', 'ComboBox', 'CheckBox', 'RadioButton', 'TabItem', 'MenuItem' -or
+                                ($type -ceq 'Text' -and $request.text -eq $true)) {
                                 $info = @{ name = $control.Name; id = $control.AutomationId; type = $type; enabled = $control.IsEnabled }
                                 if ($request.bounds -eq $true) {
                                     $rect = $control.BoundingRectangle
@@ -185,6 +293,11 @@ try {
                             }
                         })
                     }
+                    if ($request.bounds -eq $true) {
+                        $x, $y, $width, $height = [IwaWindowCapture]::Bounds($windowHandle)
+                        $state.window = @{ x = $x; y = $y; width = $width; height = $height }
+                    }
+                    $state
                 }
                 'screenshot' {
                     if ($request.path -isnot [string] -or [IO.Path]::GetExtension($request.path) -ine '.png') {
@@ -202,6 +315,16 @@ try {
                         }
                     }
                     [IwaWindowCapture]::Resize($windowHandle, $request.width, $request.height)
+                }
+                'right-click' {
+                    foreach ($axis in 'x', 'y') {
+                        if (($request.$axis -isnot [int] -and $request.$axis -isnot [long]) -or
+                            $request.$axis -lt 0 -or $request.$axis -gt [int]::MaxValue) {
+                            throw "Specify a non-negative integer $axis in pixels."
+                        }
+                    }
+                    [IwaWindowCapture]::RightClick($windowHandle, $request.x, $request.y)
+                    @{ x = $request.x; y = $request.y }
                 }
                 { $_ -cin 'activate', 'set', 'wait' } {
                     foreach ($field in 'name', 'id', 'type') {
@@ -235,7 +358,7 @@ try {
                     }
                     @{ name = $name }
                 }
-                default { throw 'Unknown command. Use state, activate, set, wait, resize, screenshot or quit.' }
+                default { throw 'Unknown command. Use state, activate, set, wait, resize, right-click, screenshot or quit.' }
             }
             Write-Reply @{ ok = $true; result = $result }
         } catch {

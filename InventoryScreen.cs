@@ -26,7 +26,8 @@ internal sealed class InventoryScreen : Grid
     [DllImport("user32.dll")]
     private static extern uint GetDoubleClickTime();
 
-    private readonly string _path;
+    private readonly Func<Task<InventoryView>> _read;
+    private readonly Func<DraggedCard, int, Task<InventoryView>>? _move;
     private readonly InnView _inn;
     private readonly TextBlock _status = Text("", 15, Muted);
     private readonly Button _back;
@@ -50,13 +51,23 @@ internal sealed class InventoryScreen : Grid
     private readonly List<DropTarget> _dropTargets = [];
 
     public InventoryScreen(string path, InnView inn, Action<string?> leave)
+        : this(inn, leave, () => EngineClient.GetInventoryAsync(path),
+            (source, slot) => EngineClient.MoveCardAsync(path, source.Revision, source.Card, source.Owner, slot),
+            "宿へ戻る") { }
+
+    internal InventoryScreen(InnView inn, Action leave, Func<Task<InventoryView>> read)
+        : this(inn, _ => leave(), read, null, "キャンプへ戻る") { }
+
+    private InventoryScreen(InnView inn, Action<string?> leave, Func<Task<InventoryView>> read,
+        Func<DraggedCard, int, Task<InventoryView>>? move, string backLabel)
     {
-        _path = path;
+        _read = read;
+        _move = move;
         _inn = inn;
         SetBackdrop(this);
         _bag = new Pane("荷物袋", () => DrawCards(_bag!, null));
         _pocket = new Pane("持ち札", () => DrawCards(_pocket!, _member));
-        _back = Button("宿へ戻る", () => leave(_inventory?.Revision));
+        _back = Button(backLabel, () => leave(_inventory?.Revision));
 
         var bagTitle = new Grid { ColumnSpacing = 8 };
         bagTitle.ColumnDefinitions.Add(new());
@@ -136,11 +147,12 @@ internal sealed class InventoryScreen : Grid
         try
         {
             _status.Text = "荷物袋を読み込んでいます…";
-            var inventory = await EngineClient.GetInventoryAsync(_path);
+            var inventory = await _read();
             if (inventory.Pockets.FirstOrDefault() is { Length: > 0 } firstPocket)
                 _kind = Math.Max(0, Array.IndexOf(Kinds, firstPocket[0].Kind));
             Apply(inventory);
-            _status.Text = _inventory!.HasCheckpoint ? "冒険を中断している間はカードを移せません。" : "";
+            _status.Text = _move is null ? "冒険中のカード移動には未対応です。"
+                : inventory.HasCheckpoint ? "冒険を中断している間はカードを移せません。" : "";
         }
         catch (Exception error)
         {
@@ -325,10 +337,11 @@ internal sealed class InventoryScreen : Grid
         description.TextWrapping = TextWrapping.Wrap;
         var textScroll = new ScrollViewer { Content = description, MaxHeight = 220, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
         var move = Button(target is int slot ? $"{_inn.Members[slot]}に渡す" : "荷物袋に戻す", primary: true);
-        move.IsEnabled = card.Movable && _inventory?.HasCheckpoint == false;
+        move.IsEnabled = CanMove(source);
         move.Click += async (_, _) => await MoveAsync(source, target);
         var stack = new StackPanel { Width = Math.Min(250, Math.Max(125, ActualWidth - 55)), Spacing = 7,
-            Children = { name, caption, textScroll, move } };
+            Children = { name, caption, textScroll } };
+        if (_move is not null) stack.Children.Add(move);
         var flyout = new Flyout { Content = stack, OverlayInputPassThroughElement = this };
         var style = new Style(typeof(FlyoutPresenter));
         style.Setters.Add(new Setter(Control.BackgroundProperty, Brush(0xF8ECD6)));
@@ -416,7 +429,8 @@ internal sealed class InventoryScreen : Grid
         }
     }
 
-    private bool CanMove(DraggedCard source) => !_busy && source.Card.Movable && _inventory?.HasCheckpoint == false;
+    private bool CanMove(DraggedCard source) => _move is not null && !_busy &&
+        source.Card.Movable && _inventory?.HasCheckpoint == false;
 
     private DropTarget? DropTargetAt(DraggedCard source, Point position)
     {
@@ -447,6 +461,7 @@ internal sealed class InventoryScreen : Grid
         CancelClick();
         DismissDetail();
         if (_busy || _inventory?.Revision != source.Revision) return false;
+        if (_move is null) return false;
         if (!source.Card.Movable || _inventory.HasCheckpoint)
         {
             _status.Text = "このカードは移せません。";
@@ -458,7 +473,7 @@ internal sealed class InventoryScreen : Grid
         _back.IsEnabled = false;
         try
         {
-            Apply(await EngineClient.MoveCardAsync(_path, source.Revision, source.Card, source.Owner, slot.Value));
+            Apply(await _move(source, slot.Value));
             _status.Text = target is int destination ? $"{source.Card.Name}を{_inn.Members[destination]}に渡しました。"
                 : $"{source.Card.Name}を荷物袋に戻しました。";
             return true;

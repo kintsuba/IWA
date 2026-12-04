@@ -47,6 +47,7 @@ $OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 | `set` | 入力欄に文字列の `value` を設定する |
 | `wait` | 指定した操作要素が見えて有効になるまで最大15秒待つ |
 | `resize` | ウィンドウの外寸をピクセル単位の `width`、`height` で指定する |
+| `right-click` | ウィンドウ左上を原点とする `x`、`y` をピクセルで指定して右クリックする |
 | `screenshot` | IWAのウィンドウを `path` にPNGで保存し、絶対パスとピクセル寸法を返す |
 | `quit` | セッションを終了する。標準入力を閉じても終了する |
 
@@ -54,7 +55,9 @@ $OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 
 Windowsのデスクトップセッションで実行し、撮影時は IWA を表示した状態にしてください。PNGの出力先フォルダーは先に作成してください。既定では `out/REIWA/IWA.exe` を起動します。`-Executable` で別のビルドを指定できます。宿を作成・変更する検証には `-InnDirectory` でテスト用の保存先を指定してください。省略時は通常の保存先を使用します。
 
-`state` に `"bounds":true` を追加すると、各操作要素の位置と寸法もピクセル単位で取得できます。
+`state` に `"bounds":true` を追加すると、ウィンドウと各操作要素の画面上の座標・寸法をピクセルで取得できます。ラベルや本文も取得する場合は `"text":true` を指定します。
+
+`{"command":"right-click","x":320,"y":280}` のように、`screenshot` と同じウィンドウ左上からの座標を指定します。`state` の操作要素を基準にする場合は、その画面座標から `window.x` と `window.y` を引きます。右クリック時は IWA が前面に移り、指定位置にマウスポインターが移動します。
 
 起動済みの IWA を撮影する場合は、`-ProcessId` に `Get-Process IWA` で確認した ID を指定します。セッション終了時は、スクリプトから起動した IWA だけを閉じます。
 
