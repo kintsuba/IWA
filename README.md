@@ -16,7 +16,7 @@ CardWirth REIWA の Windows クライアントです。プレイヤーは IWA �
 
 Classicの音声素材があるセット版では、タイトルと宿の選択で `DefOpen.mid`、入った宿とそのメニューで `DefInn.mid`、全滅時に `DefOver.mid` が流れます。冒険中はシナリオのBGM指定に従います。タイトルと宿の札、冒険の札や会話の選択、スクリーンショットの保存には効果音が付きます。
 
-冒険のメニューから保存したスクリーンショットは、`%LOCALAPPDATA%\CardWirth REIWA\Screenshots` に日時付きのPNGとして保存されます。作品名を画像に入れるかは撮影時に選べます。
+冒険のメニューから保存したスクリーンショットは、`%LOCALAPPDATA%\CardWirth REIWA\Screenshots` に日時付きのPNGとして保存されます。保存すると撮影画像付きのWindows通知が表示されます。作品名を画像に入れるかは撮影時に選べます。
 
 宿の画面には WinUI 3 を使用します。シナリオ画面では Win2D で作品の論理座標とカードの重なりを再現する予定です。
 

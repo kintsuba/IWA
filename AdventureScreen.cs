@@ -293,7 +293,8 @@ internal sealed class AdventureScreen : Grid
                 await encoder.FlushAsync();
             }
             _audio.PlaySystemEffect("Screenshot");
-            SetStatus($"保存しました。{path}");
+            if (!((App)Application.Current).NotifyScreenshotSaved(path))
+                SetStatus($"保存しました。{path}");
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Runtime.InteropServices.COMException)
         {
