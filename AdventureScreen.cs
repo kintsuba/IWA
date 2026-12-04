@@ -27,7 +27,7 @@ internal sealed class AdventureScreen : Grid
     private readonly string _assetDirectory;
     private readonly CancellationTokenSource _lifetime = new();
     private readonly GameAudio _audio;
-    private readonly Func<bool> _captureStatusBar;
+    private readonly Func<ClientSettings> _settings;
     private readonly Border _footer;
     private readonly AdventureLog _log = new();
     private readonly Canvas _background = new() { Width = SceneWidth, Height = SceneHeight };
@@ -70,7 +70,7 @@ internal sealed class AdventureScreen : Grid
     private int _areaColumns;
 
     internal AdventureScreen(ScenarioView work, InnView inn, EngineConnection engine, JsonNode arrival,
-        GameAudio audio, Action toggleFullScreen, Func<Task> showSettings, Func<bool> captureStatusBar,
+        GameAudio audio, Action toggleFullScreen, Func<Task> showSettings, Func<ClientSettings> getSettings,
         Func<bool, Task> returnToInn)
     {
         _engine = engine;
@@ -81,7 +81,7 @@ internal sealed class AdventureScreen : Grid
         _returnToInn = returnToInn;
         _assetDirectory = Path.GetDirectoryName(work.Path)!;
         _audio = audio;
-        _captureStatusBar = captureStatusBar;
+        _settings = getSettings;
         Background = Brush(0x211A22);
         RequestedTheme = ElementTheme.Light;
         RowDefinitions.Add(new RowDefinition());
@@ -272,7 +272,7 @@ internal sealed class AdventureScreen : Grid
         try
         {
             var bitmap = new RenderTargetBitmap();
-            bool captureStatusBar = _captureStatusBar();
+            var settings = _settings();
             double contentRatio = (ActualHeight - _footer.ActualHeight) / ActualHeight;
             var caption = new Border
             {
@@ -285,8 +285,7 @@ internal sealed class AdventureScreen : Grid
             try { await bitmap.RenderAsync(this); }
             finally { if (showTitle) Children.Remove(caption); }
             var pixels = (await bitmap.GetPixelsAsync()).ToArray();
-            string innDirectory = Path.TrimEndingDirectorySeparator(Path.GetFullPath(EngineClient.InnDirectory));
-            string directory = Path.Combine(Path.GetDirectoryName(innDirectory) ?? innDirectory, "Screenshots");
+            string directory = settings.ScreenshotDirectory;
             Directory.CreateDirectory(directory);
             string path = Path.Combine(directory, $"CardWirth-{DateTime.Now:yyyyMMdd-HHmmss-fff}.png");
             using (var file = new FileStream(path, FileMode.CreateNew, FileAccess.ReadWrite))
@@ -296,7 +295,7 @@ internal sealed class AdventureScreen : Grid
                 double dpi = 96 * root.RasterizationScale;
                 encoder.SetPixelData(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Ignore,
                     (uint)bitmap.PixelWidth, (uint)bitmap.PixelHeight, dpi, dpi, pixels);
-                if (!captureStatusBar && bitmap.PixelHeight > 1)
+                if (!settings.CaptureStatusBar && bitmap.PixelHeight > 1)
                 {
                     uint contentHeight = (uint)Math.Clamp(Math.Floor(bitmap.PixelHeight * contentRatio), 1, bitmap.PixelHeight);
                     encoder.BitmapTransform.Bounds = new BitmapBounds
@@ -311,7 +310,8 @@ internal sealed class AdventureScreen : Grid
             if (!((App)Application.Current).NotifyScreenshotSaved(path))
                 SetStatus($"保存しました。{path}");
         }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Runtime.InteropServices.COMException)
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException
+            or NotSupportedException or System.Runtime.InteropServices.COMException)
         {
             SetStatus($"スクリーンショットを保存できませんでした。{error.Message}");
         }

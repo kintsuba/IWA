@@ -368,7 +368,7 @@ internal sealed class MainWindow : WindowEx
                     arrival["title"]?.GetValue<string>(), null, null, "NEXT", null, null, false, false);
                 _audio.StopEffects();
                 var adventure = new AdventureScreen(work, inn.View, engine, arrival, _audio, ToggleFullScreen,
-                    ShowSettingsAsync, () => _settings.CaptureStatusBar,
+                    ShowSettingsAsync, () => _settings,
                     disconnected => ReloadAndOpenInnAsync(inn, disconnected));
                 Title = "CardWirth REIWA · " + work.Name;
                 ShowScreen(adventure);

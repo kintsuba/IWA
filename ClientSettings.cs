@@ -2,13 +2,15 @@ using System.Text.Json;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
+using Windows.Storage.Pickers;
 
 namespace IWA;
 
 internal readonly record struct AudioVolumes(int Music, int Effects);
 
 internal sealed record ClientSettings(int Music = 30, int Effects = 30, bool PlayMusic = true,
-    bool PlayEffects = true, bool StartFullScreen = false, bool OpenLastInn = false, bool CaptureStatusBar = true)
+    bool PlayEffects = true, bool StartFullScreen = false, bool OpenLastInn = false, bool CaptureStatusBar = true,
+    string? ScreenshotFolder = null)
 {
     private static string DirectoryPath
     {
@@ -19,6 +21,8 @@ internal sealed record ClientSettings(int Music = 30, int Effects = 30, bool Pla
         }
     }
     private static string SettingsPath => Path.Combine(DirectoryPath, "settings.json");
+    internal static string DefaultScreenshotFolder => Path.Combine(DirectoryPath, "Screenshots");
+    internal string ScreenshotDirectory => ScreenshotFolder ?? DefaultScreenshotFolder;
 
     internal AudioVolumes PlaybackVolumes => new(PlayMusic ? Music : 0, PlayEffects ? Effects : 0);
 
@@ -28,7 +32,12 @@ internal sealed record ClientSettings(int Music = 30, int Effects = 30, bool Pla
         {
             string path = File.Exists(SettingsPath) ? SettingsPath : Path.Combine(DirectoryPath, "audio-settings.json");
             if (File.Exists(path) && JsonSerializer.Deserialize<ClientSettings>(File.ReadAllText(path)) is { } saved)
-                return saved with { Music = Math.Clamp(saved.Music, 0, 100), Effects = Math.Clamp(saved.Effects, 0, 100) };
+                return saved with
+                {
+                    Music = Math.Clamp(saved.Music, 0, 100),
+                    Effects = Math.Clamp(saved.Effects, 0, 100),
+                    ScreenshotFolder = saved.ScreenshotFolder is { } folder && Path.IsPathFullyQualified(folder) ? folder : null
+                };
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException)
         {
@@ -62,12 +71,40 @@ internal static class SettingsDialog
         var fullScreen = Check("起動時に全画面表示にする", original.StartFullScreen);
         var lastInn = Check("起動時に最後に開いた宿に入る", original.OpenLastInn);
         var statusBar = Check("スクリーンショットにステータスバーを含める", original.CaptureStatusBar);
+        string? screenshotFolder = original.ScreenshotFolder;
+        const string folderLabel = "スクリーンショットの保存先";
+        var folderPath = new TextBox { IsReadOnly = true, Text = original.ScreenshotDirectory };
+        AutomationProperties.SetName(folderPath, folderLabel);
+        ToolTipService.SetToolTip(folderPath, folderPath.Text);
+        var chooseFolder = new Button { Content = "変更…" };
+        AutomationProperties.SetName(chooseFolder, "保存先のフォルダーを選択");
+        var resetFolder = new Button { Content = "既定に戻す", IsEnabled = screenshotFolder is not null };
+        var folderSettings = new Grid
+        {
+            ColumnSpacing = 8, RowSpacing = 4,
+            ColumnDefinitions =
+            {
+                new ColumnDefinition(),
+                new ColumnDefinition { Width = GridLength.Auto },
+                new ColumnDefinition { Width = GridLength.Auto }
+            },
+            RowDefinitions = { new RowDefinition { Height = GridLength.Auto }, new RowDefinition { Height = GridLength.Auto } },
+            Children =
+            {
+                new TextBlock { Text = folderLabel, VerticalAlignment = VerticalAlignment.Center },
+                chooseFolder, resetFolder, folderPath
+            }
+        };
+        Grid.SetColumn(chooseFolder, 1);
+        Grid.SetColumn(resetFolder, 2);
+        Grid.SetRow(folderPath, 1);
+        Grid.SetColumnSpan(folderPath, 3);
         var status = new TextBlock { TextWrapping = TextWrapping.Wrap, Visibility = Visibility.Collapsed };
         var tabs = new Pivot
         {
             Items =
             {
-                Tab("一般", lastInn, statusBar),
+                Tab("一般", lastInn, statusBar, folderSettings),
                 Tab("画面", fullScreen),
                 Tab("サウンド", musicRow, effectsRow)
             }
@@ -86,7 +123,43 @@ internal static class SettingsDialog
 
         ClientSettings Read() => new((int)music.Value, (int)effects.Value,
             playMusic.IsChecked == true, playEffects.IsChecked == true,
-            fullScreen.IsChecked == true, lastInn.IsChecked == true, statusBar.IsChecked == true);
+            fullScreen.IsChecked == true, lastInn.IsChecked == true, statusBar.IsChecked == true, screenshotFolder);
+
+        void SetScreenshotFolder(string? folder)
+        {
+            screenshotFolder = folder;
+            folderPath.Text = folder ?? ClientSettings.DefaultScreenshotFolder;
+            ToolTipService.SetToolTip(folderPath, folderPath.Text);
+            resetFolder.IsEnabled = folder is not null;
+            status.Visibility = Visibility.Collapsed;
+        }
+        resetFolder.Click += (_, _) => SetScreenshotFolder(null);
+        chooseFolder.Click += async (_, _) =>
+        {
+            chooseFolder.IsEnabled = false;
+            dialog.IsPrimaryButtonEnabled = false;
+            status.Visibility = Visibility.Collapsed;
+            try
+            {
+                var picker = new FolderPicker { SuggestedStartLocation = PickerLocationId.PicturesLibrary };
+                picker.FileTypeFilter.Add("*");
+                WinRT.Interop.InitializeWithWindow.Initialize(picker,
+                    Microsoft.UI.Win32Interop.GetWindowFromWindowId(root.ContentIslandEnvironment.AppWindowId));
+                if (await picker.PickSingleFolderAsync() is { Path.Length: > 0 } folder)
+                    SetScreenshotFolder(folder.Path);
+            }
+            catch (Exception error)
+            {
+                System.Diagnostics.Trace.TraceWarning("Could not choose the screenshot folder: {0}", error);
+                status.Text = "フォルダーを選択できませんでした。";
+                status.Visibility = Visibility.Visible;
+            }
+            finally
+            {
+                chooseFolder.IsEnabled = true;
+                dialog.IsPrimaryButtonEnabled = true;
+            }
+        };
 
         void PreviewAudio()
         {
