@@ -61,14 +61,15 @@ internal static class SettingsDialog
         var effects = VolumeSlider("効果音", original.Effects, playEffects, out var effectsRow);
         var fullScreen = Check("起動時に全画面表示にする", original.StartFullScreen);
         var lastInn = Check("起動時に最後に開いた宿に入る", original.OpenLastInn);
-        var statusBar = Check("撮影画像にステータスバーを入れる", original.CaptureStatusBar);
+        var statusBar = Check("スクリーンショットにステータスバーを含める", original.CaptureStatusBar);
         var status = new TextBlock { TextWrapping = TextWrapping.Wrap, Visibility = Visibility.Collapsed };
         var tabs = new Pivot
         {
             Items =
             {
-                Tab("音", musicRow, effectsRow),
-                Tab("表示・起動", fullScreen, lastInn, statusBar)
+                Tab("一般", lastInn, statusBar),
+                Tab("画面", fullScreen),
+                Tab("サウンド", musicRow, effectsRow)
             }
         };
         var dialog = new ContentDialog
