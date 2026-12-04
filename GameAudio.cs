@@ -23,12 +23,45 @@ internal sealed class GameAudio(DispatcherQueue dispatcher) : IDisposable
 
     internal void ApplyMusic(JsonNode result, Func<string?, string?> assetPath, Action<string> status)
     {
+        if (result["phase"]?.GetValue<string>() == "game_over" && SystemAudioPath("DefOver.mid") is { } gameOver)
+        {
+            PlayMusic(gameOver, status);
+            return;
+        }
         if (result["bgm"] is not JsonArray { Count: > 0 } music) return;
         var name = music.Last()?.GetValue<string>();
-        var path = assetPath(name);
+        var file = name?.Replace('\\', '/');
+        var defaultTrack = file?.StartsWith("Bgm/", StringComparison.OrdinalIgnoreCase) == true ? file[4..] : file;
+        var path = assetPath(name) ?? (defaultTrack?.ToUpperInvariant() switch
+        {
+            "DEFOPEN.MID" => SystemAudioPath("DefOpen.mid"),
+            "DEFINN.MID" => SystemAudioPath("DefInn.mid"),
+            "DEFBATTLE.MID" => SystemAudioPath("DefBattle.mid"),
+            "DEFOVER.MID" => SystemAudioPath("DefOver.mid"),
+            _ => null
+        });
         if (path is null && !string.IsNullOrWhiteSpace(name) &&
             !string.Equals(Path.GetFileNameWithoutExtension(name), "DefReset", StringComparison.OrdinalIgnoreCase))
             status("BGMのファイルが見つかりません。");
+        PlayMusic(path, status);
+    }
+
+    internal void PlaySystemMusic(string track) => PlayMusic(SystemAudioPath(track + ".mid"), null);
+
+    internal void PlaySystemEffect(string effect)
+    {
+        if (SystemAudioPath(effect + ".ogg") is { } path)
+            PlayEffect(() => OpenFile(path, false, Volumes.Effects, RemoveEffect));
+    }
+
+    private static string? SystemAudioPath(string file)
+    {
+        string path = Path.Combine(AppContext.BaseDirectory, "ClassicAudio", file);
+        return File.Exists(path) ? path : null;
+    }
+
+    private void PlayMusic(string? path, Action<string>? status)
+    {
         if (string.Equals(path, _musicPath, StringComparison.OrdinalIgnoreCase)) return;
         StopMusic();
         if (path is null) return;
@@ -38,7 +71,7 @@ internal sealed class GameAudio(DispatcherQueue dispatcher) : IDisposable
             {
                 if (_music?.Player != sender) return;
                 StopMusic();
-                status("BGMを再生できませんでした。");
+                status?.Invoke("BGMを再生できませんでした。");
             });
             _music?.Player.Play();
             _musicPath = _music is null ? null : path;
@@ -47,7 +80,7 @@ internal sealed class GameAudio(DispatcherQueue dispatcher) : IDisposable
         {
             StopMusic();
             System.Diagnostics.Trace.TraceWarning("BGM playback failed for {0}: {1}", path, error);
-            status("BGMを再生できませんでした。");
+            status?.Invoke("BGMを再生できませんでした。");
         }
     }
 
@@ -154,7 +187,7 @@ internal sealed class GameAudio(DispatcherQueue dispatcher) : IDisposable
         if (_effects.Remove(player, out var effect)) effect.Dispose();
     }
 
-    internal void StopMusic()
+    private void StopMusic()
     {
         var music = _music;
         _music = null;

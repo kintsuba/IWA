@@ -266,6 +266,11 @@ internal sealed class MainWindow : WindowEx
         Grid.SetRow(status, 1);
         Title = "CardWirth REIWA";
         bool innCamp = false;
+        Action WithCardSound(Action action) => () =>
+        {
+            _audio.PlaySystemEffect("Click");
+            action();
+        };
         void OpenParty(int slot)
         {
             Title = "CardWirth REIWA · 隊列";
@@ -423,14 +428,18 @@ internal sealed class MainWindow : WindowEx
 
         void OpenInn()
         {
+            _audio.PlaySystemMusic("DefInn");
             Title = "CardWirth REIWA · " + (SelectedInn?.View.Name ?? "冒険者の宿");
             ShowScreen(new InnScreen(SelectedInn?.View, innCamp, showCamp => innCamp = showCamp,
-                OpenBookFromInn, OpenParty, OpenScenarioBoard, OpenInventory, ResumeAdventure, OpenPicker));
+                WithCardSound(OpenBookFromInn), slot => { _audio.PlaySystemEffect("Click"); OpenParty(slot); },
+                WithCardSound(OpenScenarioBoard), WithCardSound(OpenInventory),
+                WithCardSound(ResumeAdventure), WithCardSound(OpenPicker)));
         }
         void OpenTitle()
         {
+            _audio.PlaySystemMusic("DefOpen");
             Title = "CardWirth REIWA";
-            ShowScreen(new TitleScreen(OpenPicker, Close, ShowAudioSettingsAsync));
+            ShowScreen(new TitleScreen(WithCardSound(OpenPicker), Close, ShowAudioSettingsAsync));
         }
 
         async Task ShowAudioSettingsAsync()
@@ -440,6 +449,7 @@ internal sealed class MainWindow : WindowEx
         }
         async void OpenPicker()
         {
+            _audio.PlaySystemMusic("DefOpen");
             Title = "CardWirth REIWA · 宿の選択";
             scroll.Visibility = Visibility.Collapsed;
             picker.Visibility = Visibility.Visible;
@@ -483,6 +493,7 @@ internal sealed class MainWindow : WindowEx
         enter.Click += (_, _) =>
         {
             if (_busy || SelectedInn is not { } inn) return;
+            _audio.PlaySystemEffect("Click");
             innCamp = false;
             try { File.WriteAllText(LastInnFile, Path.GetFileName(inn.Path)); }
             catch (IOException) { }

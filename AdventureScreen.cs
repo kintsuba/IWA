@@ -294,6 +294,7 @@ internal sealed class AdventureScreen : Grid
             encoder.SetPixelData(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Ignore,
                 (uint)bitmap.PixelWidth, (uint)bitmap.PixelHeight, dpi, dpi, pixels);
             await encoder.FlushAsync();
+            _audio.PlaySystemEffect("Screenshot");
             SetStatus("スクリーンショットを保存しました。");
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Runtime.InteropServices.COMException)
@@ -324,7 +325,6 @@ internal sealed class AdventureScreen : Grid
     private async Task ReleaseAsync()
     {
         _lifetime.Cancel();
-        _audio.StopMusic();
         await _pending;
         await _engine.DisposeAsync();
         _lifetime.Dispose();
@@ -348,6 +348,7 @@ internal sealed class AdventureScreen : Grid
     private async void RunInput(string command, int id, string? reply = null)
     {
         if (_busy || _disconnected || _closing is not null) return;
+        _audio.PlaySystemEffect("Click");
         _busy = true;
         _leave.IsEnabled = false;
         _area.IsEnabled = false;

@@ -14,6 +14,8 @@ CardWirth REIWA の Windows クライアントです。プレイヤーは IWA �
 
 タイトル画面と冒険のメニューにある「音量設定」で、BGMと効果音の音量を個別に変更できます。初期値はどちらも30%です。変更は再生中の音に反映され、「保存」を押すと次回の起動時にも適用されます。0%にするとその種類の音を消せます。
 
+Classicの音声素材があるセット版では、タイトルと宿の選択で `DefOpen.mid`、入った宿とそのメニューで `DefInn.mid`、全滅時に `DefOver.mid` が流れます。冒険中はシナリオのBGM指定に従います。タイトルと宿の札、冒険の札や会話の選択、スクリーンショットの保存には効果音が付きます。
+
 宿の画面には WinUI 3 を使用します。シナリオ画面では Win2D で作品の論理座標とカードの重なりを再現する予定です。
 
 ## Windows x64 でビルドする
@@ -122,4 +124,4 @@ powershell.exe -NoProfile -File .\Test-IWA-Centering.ps1 -Executable $iwa
 
 [CardWirthRE](https://github.com/kintsuba/CardWirthRE) · [宿と編成の完了条件](https://github.com/kintsuba/CardWirthRE/issues/2)
 
-タイトル画面に手元のCardWirthPy Classic素材を使う場合は、Build-REIWA.ps1 の -ClassicSkinRoot に Data/Skin/Classic のパスを渡してください。画像はビルド出力の ClassicTitle に取り込みます。素材の指定を省いた新規ビルドでも、文字付きカードで宿への移動と終了を操作できます。
+手元のCardWirthPy Classic素材を使う場合は、`Build-REIWA.ps1` の `-ClassicSkinRoot` に `Data/Skin/Classic` のパスを渡してください。画像はビルド出力の `ClassicTitle`、音声は `ClassicAudio` に取り込みます。指定を省いた場合も、エンジンの `references/CardWirthPy/Data/Skin/Classic` があれば音声を取り込みます。素材がない環境でも起動でき、シナリオ同梱の音声を再生できます。

@@ -24,6 +24,23 @@ dotnet publish (Join-Path $PSScriptRoot 'IWA.csproj') -c Release -r win-x64 --se
 if ($LASTEXITCODE) { throw 'IWA のビルドに失敗しました。' }
 Copy-Item -LiteralPath (Join-Path $target 'release/cardwirth-engine.exe') -Destination $output
 if ($ClassicSkinRoot) { & (Join-Path $PSScriptRoot 'Import-ClassicTitle.ps1') -SkinRoot $ClassicSkinRoot -AppDirectory $output }
+$audioSkin = if ($ClassicSkinRoot) { $ClassicSkinRoot } else { Join-Path $engine 'references/CardWirthPy/Data/Skin/Classic' }
+$audioFiles = @{
+    'DefOpen.mid'   = 'Bgm/DefOpen.mid'
+    'DefInn.mid'    = 'Bgm/DefInn.mid'
+    'DefBattle.mid' = 'Bgm/DefBattle.mid'
+    'DefOver.mid'   = 'Bgm/DefOver.mid'
+    'Click.ogg'     = 'Sound/システム・クリック.ogg'
+    'Screenshot.ogg' = 'Sound/システム・スクリーンショット.ogg'
+}
+$audioOutput = Join-Path $output 'ClassicAudio'
+foreach ($file in $audioFiles.GetEnumerator()) {
+    $source = Join-Path $audioSkin $file.Value
+    if (Test-Path -LiteralPath $source -PathType Leaf) {
+        New-Item -ItemType Directory -Force -Path $audioOutput | Out-Null
+        Copy-Item -LiteralPath $source -Destination (Join-Path $audioOutput $file.Key)
+    }
+}
 [ordered]@{
     IWA = $iwaVersion.revision
     CardWirthRE = $engineVersion.revision
