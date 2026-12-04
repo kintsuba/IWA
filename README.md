@@ -51,6 +51,7 @@ $OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 | `wait` | 指定した操作要素が見えて有効になるまで最大15秒待つ |
 | `resize` | ウィンドウの外寸をピクセル単位の `width`、`height` で指定する |
 | `right-click` | ウィンドウ左上を原点とする `x`、`y` をピクセルで指定して右クリックする |
+| `wheel` | 同じ座標にポインターを置き、`direction` に `up` または `down` を指定してホイールを一目盛り回す |
 | `screenshot` | IWAのウィンドウを `path` にPNGで保存し、絶対パスとピクセル寸法を返す |
 | `quit` | セッションを終了する。標準入力を閉じても終了する |
 

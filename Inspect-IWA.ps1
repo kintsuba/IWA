@@ -100,7 +100,7 @@ public static class IwaWindowCapture
         }
     }
 
-    public static void RightClick(IntPtr window, int x, int y)
+    public static void PointInput(IntPtr window, int x, int y, int wheelDelta)
     {
         if (IsIconic(window)) throw new InvalidOperationException("Restore IWA before clicking it.");
         const uint KeepSizePositionAndFocus = 0x13;
@@ -117,7 +117,7 @@ public static class IwaWindowCapture
             var point = screen;
             if (!ScreenToClient(window, ref point)) throw new Win32Exception();
             if (point.X < 0 || point.Y < 0 || point.X >= client.Right || point.Y >= client.Bottom)
-                throw new InvalidOperationException("Right-click coordinates must be inside IWA's client area.");
+                throw new InvalidOperationException("Pointer coordinates must be inside IWA's client area.");
             if (GetForegroundWindow() != window) SetForegroundWindow(window);
             const int ExtendedStyle = -20, TopmostStyle = 0x8;
             // A script running in the background may be denied foreground activation.
@@ -133,13 +133,15 @@ public static class IwaWindowCapture
                 throw new InvalidOperationException("The point is outside the visible area of IWA or is covered by another window.");
             if (!SetCursorPos(screen.X, screen.Y))
                 throw new InvalidOperationException("Windows did not allow moving the mouse pointer.", new Win32Exception());
-            const uint RightDown = 0x0008, RightUp = 0x0010;
-            var inputs = new[] {
+            const uint RightDown = 0x0008, RightUp = 0x0010, Wheel = 0x0800;
+            var inputs = wheelDelta != 0
+                ? new[] { new Input { Mouse = new MouseInput { Flags = Wheel, Data = unchecked((uint)wheelDelta) } } }
+                : new[] {
                 new Input { Mouse = new MouseInput { Flags = RightDown } },
                 new Input { Mouse = new MouseInput { Flags = RightUp } }
             };
             if (SendInput((uint)inputs.Length, inputs, Marshal.SizeOf(typeof(Input))) != inputs.Length)
-                throw new InvalidOperationException("Windows did not allow sending the right click.", new Win32Exception());
+                throw new InvalidOperationException("Windows did not allow sending the pointer input.", new Win32Exception());
             if (raised)
                 for (int attempt = 0; attempt < 10 && GetForegroundWindow() != window; attempt++)
                     System.Threading.Thread.Sleep(20);
@@ -321,14 +323,19 @@ try {
                     }
                     [IwaWindowCapture]::Resize($windowHandle, $request.width, $request.height)
                 }
-                'right-click' {
+                { $_ -cin 'right-click', 'wheel' } {
                     foreach ($axis in 'x', 'y') {
                         if (($request.$axis -isnot [int] -and $request.$axis -isnot [long]) -or
                             $request.$axis -lt 0 -or $request.$axis -gt [int]::MaxValue) {
                             throw "Specify a non-negative integer $axis in pixels."
                         }
                     }
-                    [IwaWindowCapture]::RightClick($windowHandle, $request.x, $request.y)
+                    $delta = 0
+                    if ($request.command -ceq 'wheel') {
+                        if ($request.direction -cnotin 'up', 'down') { throw 'Specify wheel direction up or down.' }
+                        $delta = if ($request.direction -ceq 'up') { 120 } else { -120 }
+                    }
+                    [IwaWindowCapture]::PointInput($windowHandle, $request.x, $request.y, $delta)
                     @{ x = $request.x; y = $request.y }
                 }
                 { $_ -cin 'activate', 'set', 'wait' } {
@@ -368,7 +375,7 @@ try {
                     }
                     @{ name = $name }
                 }
-                default { throw 'Unknown command. Use state, activate, set, wait, resize, right-click, screenshot or quit.' }
+                default { throw 'Unknown command. Use state, activate, set, wait, resize, right-click, wheel, screenshot or quit.' }
             }
             Write-Reply @{ ok = $true; result = $result }
         } catch {

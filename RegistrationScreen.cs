@@ -67,6 +67,7 @@ internal sealed class RegistrationScreen : Grid
     private readonly Button _previousPortrait;
     private readonly Button _nextPortrait;
     private readonly Button _clearPortrait;
+    private readonly Button _portraitList;
     private readonly Button _pickPortrait;
     private readonly Button _back;
     private readonly Button _next;
@@ -94,6 +95,8 @@ internal sealed class RegistrationScreen : Grid
         _clearPortrait.Padding = new Thickness(2);
         _clearPortrait.HorizontalAlignment = HorizontalAlignment.Center;
         _clearPortrait.VerticalAlignment = VerticalAlignment.Top;
+        _portraitList = Button("顔画像の一覧", ShowPortraitList);
+        _portraitList.HorizontalAlignment = HorizontalAlignment.Center;
         _pickPortrait = Button("画像を選ぶ…");
         _pickPortrait.HorizontalAlignment = HorizontalAlignment.Center;
         _pickPortrait.Click += async (_, _) => await PickPortraitAsync();
@@ -195,7 +198,7 @@ internal sealed class RegistrationScreen : Grid
         _scroll.Content = content;
         _scroll.ChangeView(null, 0, null, true);
         _compactScroll.ChangeView(null, 0, null, true);
-        _previousPortrait.Visibility = _nextPortrait.Visibility = _clearPortrait.Visibility = _pickPortrait.Visibility =
+        _previousPortrait.Visibility = _nextPortrait.Visibility = _clearPortrait.Visibility = _portraitList.Visibility = _pickPortrait.Visibility =
             step == 0 ? Visibility.Visible : Visibility.Collapsed;
         _previewDetails.Visibility = step == 0 ? Visibility.Collapsed : Visibility.Visible;
         _error.Text = "";
@@ -212,9 +215,24 @@ internal sealed class RegistrationScreen : Grid
             _nameBox.Text = alternatives[Random.Shared.Next(alternatives.Length)];
         });
         Add(nameRow, randomize, 0, 1);
-        var age = Options(Ages, _age, index => { _age = index; RefreshPortraitForProfile(); });
-        var sex = Options(Sexes, _sex, index => { _sex = index; RefreshPortraitForProfile(); });
-        return Stack(1, IdentityRow("名前", nameRow), IdentityRow("性別", sex), IdentityRow("年代", age));
+        var age = Options(Ages, _age, index => { _age = index; RefreshPortraitForProfile(); }, out var selectAge);
+        var sex = Options(Sexes, _sex, index => { _sex = index; RefreshPortraitForProfile(); }, out var selectSex);
+        var randomDraft = Button("ランダムで下書き", () =>
+        {
+            var random = Random.Shared;
+            _age = random.Next(Ages.Length);
+            _sex = random.Next(Sexes.Length);
+            _aptitude = random.Next(Aptitudes.Length);
+            for (int group = 0; group < Traits.Length; group++)
+                _traits[group] = random.Next(3) switch { 0 => Traits[group].Left, 1 => Traits[group].Right, _ => null };
+            _pages[1] = _pages[2] = null;
+            selectAge(_age);
+            selectSex(_sex);
+            _nameBox.Text = Names[_sex][random.Next(Names[_sex].Length)];
+            ReloadPortraits();
+            SetPortrait(_portraits.Count == 0 ? null : _portraits[random.Next(_portraits.Count)]);
+        });
+        return Stack(5, IdentityRow("名前", nameRow), IdentityRow("性別", sex), IdentityRow("年代", age), randomDraft);
     }
 
     private static Border IdentityRow(string label, FrameworkElement entry)
@@ -299,7 +317,7 @@ internal sealed class RegistrationScreen : Grid
         Add(controls, PortraitFrame(_portraitHost), 0, 1);
         Add(controls, _nextPortrait, 0, 2);
         Add(controls, _clearPortrait, 0, 2);
-        return ProfileCard(_previewName, Stack(8, controls, _pickPortrait), _previewDetails);
+        return ProfileCard(_previewName, Stack(6, controls, _portraitList, _pickPortrait), _previewDetails);
     }
 
     private static Border Dice()
@@ -423,7 +441,35 @@ internal sealed class RegistrationScreen : Grid
         _previousPortrait.IsEnabled = canChange;
         _nextPortrait.IsEnabled = canChange;
         _clearPortrait.IsEnabled = path is not null;
+        _portraitList.IsEnabled = _portraits.Count > 0;
         UpdatePreview();
+    }
+
+    private void ShowPortraitList()
+    {
+        int columns = Math.Clamp((int)((ActualWidth - 64) / 66), 2, 5);
+        var pictures = new Grid { ColumnSpacing = 5, RowSpacing = 5 };
+        var scroll = new ScrollViewer { Content = pictures, MaxHeight = Math.Max(120, Math.Min(350, ActualHeight - 86)),
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollMode = ScrollMode.Disabled };
+        var picker = new Flyout { Content = scroll };
+        for (int column = 0; column < columns; column++)
+            pictures.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        for (int index = 0; index < _portraits.Count; index++)
+        {
+            string path = _portraits[index];
+            string name = Path.GetFileNameWithoutExtension(path);
+            var picture = PortraitPicture(path);
+            picture.Width = 48;
+            picture.Height = 56;
+            picture.IsHitTestVisible = false;
+            var button = Button(name, () => { SetPortrait(path); picker.Hide(); }, primary: path == _portrait, accessibleName: name);
+            button.Content = picture;
+            button.Padding = new Thickness(5);
+            ToolTipService.SetToolTip(button, name);
+            if (index % columns == 0) pictures.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            Add(pictures, button, index / columns, index % columns);
+        }
+        picker.ShowAt(_portraitList);
     }
 
     private async Task PickPortraitAsync()
@@ -483,7 +529,7 @@ internal sealed class RegistrationScreen : Grid
         return bitmap;
     }
 
-    private static FrameworkElement Options(string[] names, int selected, Action<int> changed)
+    private static FrameworkElement Options(string[] names, int selected, Action<int> changed, out Action<int> select)
     {
         var buttons = new List<ChoiceButton>();
         for (int index = 0; index < names.Length; index++)
@@ -494,6 +540,7 @@ internal sealed class RegistrationScreen : Grid
             button.Click += (_, _) => { SelectOnly(buttons, value); changed(value); };
             buttons.Add(button);
         }
+        select = value => SelectOnly(buttons, value);
         return ResponsiveGrid(buttons, 0);
     }
 
