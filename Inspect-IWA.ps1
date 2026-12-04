@@ -221,11 +221,12 @@ function Get-Controls {
 }
 
 function Find-Controls($Request) {
+    $seen = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
     Get-Controls | Where-Object {
         (!$Request.name -or $_.Current.Name -ceq $Request.name) -and
         (!$Request.id -or $_.Current.AutomationId -ceq $Request.id) -and
         (!$Request.type -or $_.Current.ControlType.ProgrammaticName -ceq "ControlType.$($Request.type)")
-    }
+    } | Where-Object { $seen.Add(($_.GetRuntimeId() -join ',')) }
 }
 
 function Get-Pattern($Element, $Pattern) {
@@ -355,9 +356,14 @@ try {
                         $invoke = Get-Pattern $target ([System.Windows.Automation.InvokePattern]::Pattern)
                         $select = Get-Pattern $target ([System.Windows.Automation.SelectionItemPattern]::Pattern)
                         $toggle = Get-Pattern $target ([System.Windows.Automation.TogglePattern]::Pattern)
+                        $expand = Get-Pattern $target ([System.Windows.Automation.ExpandCollapsePattern]::Pattern)
                         if ($invoke) { $invoke.Invoke() }
                         elseif ($select) { $select.Select() }
                         elseif ($toggle) { $toggle.Toggle() }
+                        elseif ($expand) {
+                            if ($expand.Current.ExpandCollapseState -eq 'Expanded') { $expand.Collapse() }
+                            else { $expand.Expand() }
+                        }
                         else { throw 'The control cannot be activated.' }
                     }
                     @{ name = $name }
