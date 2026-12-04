@@ -101,19 +101,44 @@ internal sealed class BookScreen : Grid
         else
         {
             AutomationProperties.SetName(_roster, "待機中の冒険者");
-            index.Children.Add(_roster);
-            Grid.SetRow(_roster, 1);
+            var result = new Grid();
+            result.Children.Add(_roster);
+            var noMatches = Text("一致する冒険者がいません。", 17, Muted, role: FontRole.Status);
+            AutomationProperties.SetLiveSetting(noMatches, AutomationLiveSetting.Polite);
+            result.Children.Add(noMatches);
+            index.RowDefinitions.Insert(1, new RowDefinition { Height = GridLength.Auto });
+            index.Children.Add(result);
+            Grid.SetRow(result, 2);
+
+            var search = new TextBox { PlaceholderText = "冒険者名で検索", MinWidth = 0 };
+            StyleEntry(search, 16);
+            AutomationProperties.SetName(search, "冒険者名で検索");
+            var levelOptions = inn.Adventurers.Select(adventurer => adventurer.Level).Distinct().Order().ToArray();
+            var levelFilter = Menu("レベルで絞り込み", ["すべてのレベル", .. levelOptions.Select(level => $"レベル {level}")]);
+            var sort = Menu("宿帳の並べ替え", ["登録順", "名前順", "レベルが低い順", "レベルが高い順"]);
+            var filters = new Grid { ColumnSpacing = 7 };
+            filters.ColumnDefinitions.Add(new ColumnDefinition());
+            filters.ColumnDefinitions.Add(new ColumnDefinition());
+            filters.Children.Add(levelFilter);
+            filters.Children.Add(sort);
+            Grid.SetColumn(sort, 1);
+            var toolbar = new StackPanel { Spacing = 7, Children = { search, filters } };
+            index.Children.Add(toolbar);
+            Grid.SetRow(toolbar, 1);
+
             var join = Button("編入", primary: true);
-            join.IsEnabled = !inn.HasCheckpoint && inn.Members.Length < 6;
+            bool canEnlist = !inn.HasCheckpoint && inn.Members.Length < 6;
             join.Click += async (_, _) =>
             {
-                if (Selected is { } adventurer) await EnlistAsync(join, adventurer, enlist);
+                if (Selected is not { } adventurer) return;
+                search.IsEnabled = levelFilter.IsEnabled = sort.IsEnabled = false;
+                try { await EnlistAsync(join, adventurer, enlist); }
+                finally { search.IsEnabled = levelFilter.IsEnabled = sort.IsEnabled = true; }
             };
             actions.Children.Add(join);
             Grid.SetColumn(join, 2);
 
-            ListViewItem? selected = null;
-            foreach (AdventurerView adventurer in inn.Adventurers)
+            var entries = inn.Adventurers.ToDictionary(adventurer => adventurer.Id, adventurer =>
             {
                 var thumbnail = RegistrationScreen.PortraitPicture(adventurer.Profile.Portrait);
                 thumbnail.Width = 40;
@@ -135,12 +160,47 @@ internal sealed class BookScreen : Grid
                     HorizontalContentAlignment = HorizontalAlignment.Stretch,
                 };
                 AutomationProperties.SetName(item, adventurer.Name);
-                _roster.Items.Add(item);
-                if (adventurer.Id == selectedId) selected = item;
+                AutomationProperties.SetAutomationId(item, $"roster-adventurer-{adventurer.Id}");
+                return item;
+            });
+
+            void RefreshRoster(long? preferred)
+            {
+                string query = search.Text.Trim();
+                IEnumerable<AdventurerView> matches = inn.Adventurers;
+                if (query.Length > 0)
+                    matches = matches.Where(adventurer => adventurer.Name.Contains(query, StringComparison.CurrentCultureIgnoreCase));
+                if (levelFilter.SelectedIndex > 0)
+                {
+                    int wanted = levelOptions[levelFilter.SelectedIndex - 1];
+                    matches = matches.Where(adventurer => adventurer.Level == wanted);
+                }
+                matches = sort.SelectedIndex switch
+                {
+                    1 => matches.OrderBy(adventurer => adventurer.Name, StringComparer.CurrentCulture),
+                    2 => matches.OrderBy(adventurer => adventurer.Level),
+                    3 => matches.OrderByDescending(adventurer => adventurer.Level),
+                    _ => matches
+                };
+                _roster.Items.Clear();
+                foreach (var adventurer in matches)
+                    _roster.Items.Add(entries[adventurer.Id]);
+                noMatches.Visibility = _roster.Items.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+                var selection = preferred is long id && entries.TryGetValue(id, out var item) && _roster.Items.Contains(item)
+                    ? item : _roster.Items.FirstOrDefault();
+                _roster.SelectedItem = selection;
+                if (selection is not null) _roster.ScrollIntoView(selection);
             }
 
-            _roster.SelectionChanged += (_, _) => ShowDetail();
-            _roster.SelectedItem = selected ?? _roster.Items[0];
+            _roster.SelectionChanged += (_, _) =>
+            {
+                join.IsEnabled = canEnlist && !_busy && Selected is not null;
+                ShowDetail();
+            };
+            search.TextChanged += (_, _) => RefreshRoster(Selected?.Id);
+            levelFilter.SelectionChanged += (_, _) => RefreshRoster(Selected?.Id);
+            sort.SelectionChanged += (_, _) => RefreshRoster(Selected?.Id);
+            RefreshRoster(selectedId);
             _roster.Loaded += (_, _) => _roster.Focus(FocusState.Programmatic);
         }
 
@@ -154,6 +214,15 @@ internal sealed class BookScreen : Grid
     }
 
     private AdventurerView? Selected => (_roster.SelectedItem as ListViewItem)?.Tag as AdventurerView;
+
+    private static ComboBox Menu(string name, string[] options)
+    {
+        var menu = new ComboBox { ItemsSource = options, SelectedIndex = 0, MinWidth = 0,
+            HorizontalAlignment = HorizontalAlignment.Stretch };
+        StylePaperComboBox(menu);
+        AutomationProperties.SetName(menu, name);
+        return menu;
+    }
 
     private void ShowDetail()
     {
