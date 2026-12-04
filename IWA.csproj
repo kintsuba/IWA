@@ -1,10 +1,13 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <TargetFramework>net9.0-windows10.0.19041.0</TargetFramework>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <PlatformTarget>x64</PlatformTarget>
     <WindowsPackageType>None</WindowsPackageType>
+    <!-- Generate the same WinUI resource index for build and publish. -->
+    <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
+    <DefaultItemExcludes>$(DefaultItemExcludes);out/**</DefaultItemExcludes>
     <EnableMsixTooling>true</EnableMsixTooling>
     <UseWinUI>true</UseWinUI>
     <Nullable>enable</Nullable>

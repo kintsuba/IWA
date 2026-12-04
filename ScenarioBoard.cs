@@ -516,13 +516,6 @@ internal sealed class ScenarioBoard : Grid
         return row;
     }
 
-    private static StackPanel Stack(double spacing, params UIElement[] elements)
-    {
-        var panel = new StackPanel { Spacing = spacing };
-        foreach (var element in elements) panel.Children.Add(element);
-        return panel;
-    }
-
     private static void Put(Grid grid, FrameworkElement element, int row, int column = 0)
     {
         Grid.SetRow(element, row);

@@ -354,7 +354,7 @@ internal static class LedgerTheme
         return frame;
     }
 
-    private static StackPanel Stack(double spacing, params UIElement[] elements)
+    internal static StackPanel Stack(double spacing, params UIElement[] elements)
     {
         var panel = new StackPanel { Spacing = spacing };
         foreach (UIElement element in elements) panel.Children.Add(element);

@@ -1,12 +1,13 @@
 ﻿[CmdletBinding()]
 param(
-    [string]$Executable,
+    [Parameter(Mandatory)][string]$Executable,
     [ValidateRange(0.5, 2.0)]
-    [double]$CardCaptionScale = 1
+    [double]$CardCaptionScale = 1,
+    [ValidateRange(1, 300)]
+    [int]$ResponseTimeoutSeconds = 30
 )
 
 $ErrorActionPreference = 'Stop'
-if (!$Executable) { $Executable = Join-Path $PSScriptRoot 'out/REIWA/IWA.exe' }
 [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
 Add-Type -ReferencedAssemblies System.Drawing -TypeDefinition @'
 using System;
@@ -64,6 +65,7 @@ try {
 [IO.File]::WriteAllText((Join-Path $questPath 'Readme.txt'), '依頼書の添付文書です。', $cp932)
 [IO.File]::WriteAllText((Join-Path $questPath '旅の記録.md'), 'こちらも同梱文書です。')
 $app = (Resolve-Path -LiteralPath $Executable).Path
+Write-Output "Executable: $app"
 $start = [Diagnostics.ProcessStartInfo]::new('powershell.exe')
 $start.UseShellExecute = $false
 $start.RedirectStandardInput = $true
@@ -73,14 +75,28 @@ $start.Arguments = "-NoProfile -File `"$inspect`" -Executable `"$app`" -InnDirec
 $agent = [Diagnostics.Process]::Start($start)
 $inputStream = $agent.StandardInput.BaseStream
 $failures = [Collections.Generic.List[string]]::new()
+$screen = 'title'
+$lastActivation = ''
+
+function Read-Reply($command) {
+    $context = "$command (layout check: $screen, last activation: '$lastActivation')"
+    $reply = $agent.StandardOutput.ReadLineAsync()
+    if (!$reply.Wait([TimeSpan]::FromSeconds($ResponseTimeoutSeconds))) {
+        throw "Timed out after ${ResponseTimeoutSeconds}s waiting for $context."
+    }
+    $line = $reply.GetAwaiter().GetResult()
+    if ($null -eq $line) { throw "Inspector closed before replying to $context." }
+    $line | ConvertFrom-Json
+}
 
 function Send-Request($request) {
     # Write UTF-8 bytes without a BOM so the first line starts with JSON in Windows PowerShell.
     $bytes = [Text.Encoding]::UTF8.GetBytes(($request | ConvertTo-Json -Compress) + "`n")
     $inputStream.Write($bytes, 0, $bytes.Length)
     $inputStream.Flush()
-    $reply = $agent.StandardOutput.ReadLine() | ConvertFrom-Json
-    if (!$reply.ok) { throw "$($request.command) $($request.name)$($request.id): $($reply.error)" }
+    $command = "$($request.command) $($request.name)$($request.id)".TrimEnd()
+    $reply = Read-Reply $command
+    if (!$reply.ok) { throw "$command (layout check: $screen, last activation: '$lastActivation') failed: $($reply.error)" }
     $reply.result
 }
 
@@ -91,6 +107,7 @@ function Wait-Control($name, $type = 'Button') {
 function Click($name, $type = 'Button') {
     Wait-Control $name $type
     $null = Send-Request @{ command = 'activate'; name = $name; type = $type }
+    $script:lastActivation = $name
 }
 
 function Get-CardBounds($state, $name) {
@@ -113,6 +130,7 @@ function Assert-CardRatios($screen, $width, $cardNames) {
 }
 
 function Assert-Centered($screen, $cardNames, $wideCardNames, $narrowHeight = 730, $wideHeight = 730) {
+    $script:screen = $screen
     foreach ($width in 560, 1600) {
         $height = if ($width -eq 560) { $narrowHeight } else { $wideHeight }
         $null = Send-Request @{ command = 'resize'; width = $width; height = $height }
@@ -134,8 +152,11 @@ function Assert-Centered($screen, $cardNames, $wideCardNames, $narrowHeight = 73
 }
 
 try {
-    $ready = $agent.StandardOutput.ReadLine() | ConvertFrom-Json
+    $ready = Read-Reply 'startup'
     if (!$ready.ready) { throw "IWA failed to start: $($ready.error)" }
+    if ($ready.versions) { Write-Output "Versions: $($ready.versions | ConvertTo-Json -Compress)" }
+    else { Write-Output 'Versions: no versions.json found beside the executable.' }
+    if ($env:CARDWIRTHRE_ENGINE) { Write-Output "Engine override: $env:CARDWIRTHRE_ENGINE" }
 
     Wait-Control 'スタート'
     Assert-Centered 'title' @('スタート', '終了')
@@ -251,7 +272,10 @@ try {
     Write-Output 'PASS: covers are centered, tested cards retain the Classic ratio, and party cards fill from the left.'
 } finally {
     $inputStream.Close()
-    [void]$agent.WaitForExit(5000)
+    if (!$agent.WaitForExit(5000)) {
+        # Windows PowerShell runs on .NET Framework, where Process.Kill has no tree option.
+        taskkill.exe /PID $agent.Id /T /F | Out-Host
+    }
     $agent.Dispose()
     Write-Output "Test captures: $run"
 }

@@ -69,8 +69,16 @@ internal static class EngineClient
         return result["image"]!.AsArray().Select(value => value!.GetValue<byte>()).ToArray();
     }
 
-    internal static async Task<InventoryView> GetInventoryAsync(string path) =>
-        ReadInventory(await RequestAsync(new() { ["command"] = "inn_inventory", ["inn_path"] = path }));
+    internal static async Task<(InnView Inn, InventoryView Inventory)> GetInnInventoryAsync(string path)
+    {
+        for (int attempt = 0; attempt < 3; attempt++)
+        {
+            var inn = await GetAsync(path);
+            var inventory = ReadInventory(await RequestAsync(new() { ["command"] = "inn_inventory", ["inn_path"] = path }));
+            if (inn.Revision == inventory.Revision) return (inn, inventory);
+        }
+        throw new InnConflictException("宿が続けて更新されました。宿へ戻って荷物袋を開き直してください。");
+    }
 
     internal static async Task<InventoryView> MoveCardAsync(string path, string revision,
         InventoryCard card, int? owner, int member) => ReadInventory(await RequestAsync(new()

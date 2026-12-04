@@ -131,7 +131,8 @@ internal sealed class MainWindow : WindowEx
                 for (int i = 2; _inns.Any(entry => entry.View.Name == name); i++)
                     name = $"{source.View.Name} のコピー ({i})";
                 string path = Path.Combine(EngineClient.InnDirectory, $"{Guid.NewGuid():N}.json");
-                var copy = await EngineClient.DuplicateAsync(source.Path, path, name, source.View.Revision);
+                var copy = await UpdateInnAsync(source.Path,
+                    _ => EngineClient.DuplicateAsync(source.Path, path, name, source.View.Revision));
                 SetInns(_inns.Append(new InnEntry(path, copy)), path);
             });
         };
@@ -169,7 +170,7 @@ internal sealed class MainWindow : WindowEx
             if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
             await RunAsync(async () =>
             {
-                await EngineClient.DeleteAsync(target.Path, target.View.Revision);
+                await UpdateInnAsync(target.Path, _ => EngineClient.DeleteAsync(target.Path, target.View.Revision));
                 SetInns(_inns.Where(entry => entry.Path != target.Path), null);
             });
         };
@@ -249,8 +250,17 @@ internal sealed class MainWindow : WindowEx
             Title = "CardWirth REIWA · 宿帳";
             Content = new BookScreen(inn.View, selectedId, OpenInn, OpenRegistration, async adventurer =>
             {
-                InnView view = await UpdateRosterAsync(inn.Path,
-                    current => EngineClient.EnlistAsync(current.Path, adventurer.Id, current.View.Revision));
+                InnView view;
+                try
+                {
+                    view = await UpdateInnAsync(inn.Path,
+                        current => EngineClient.EnlistAsync(current.Path, adventurer.Id, current.View.Revision));
+                }
+                catch (InnConflictException error)
+                {
+                    OpenBook(adventurer.Id, error.Message);
+                    return;
+                }
                 ReplaceInn(inn, view, view.Members.Length - 1);
                 OpenBook(confirmation: $"「{adventurer.Name}」を隊列に編入しました。");
             }, confirmation);
@@ -261,7 +271,7 @@ internal sealed class MainWindow : WindowEx
             Title = "CardWirth REIWA · 冒険者の登録";
             Content = new RegistrationScreen(() => OpenBook(selectedId), async draft =>
             {
-                InnView view = await UpdateRosterAsync(inn.Path,
+                InnView view = await UpdateInnAsync(inn.Path,
                     current => EngineClient.RegisterAsync(current.Path, draft, current.View.Revision));
                 ReplaceInn(inn, view, -1);
                 OpenBook(view.Adventurers.LastOrDefault()?.Id);
@@ -319,12 +329,8 @@ internal sealed class MainWindow : WindowEx
                 work ??= new ScenarioView(arrival["scenario_path"]?.GetValue<string>()
                     ?? throw new InvalidOperationException("中断したシナリオの場所を取得できませんでした。"),
                     arrival["title"]?.GetValue<string>(), null, null, "NEXT", null, null, false, false);
-                var adventure = new AdventureScreen(work, inn.View, engine, arrival, async () =>
-                {
-                    try { ReplaceInn(inn, await EngineClient.GetAsync(inn.Path), -1); }
-                    catch (Exception error) { System.Diagnostics.Trace.TraceWarning("Could not reload inn: {0}", error.Message); }
-                    finally { OpenInn(); }
-                });
+                var adventure = new AdventureScreen(work, inn.View, engine, arrival,
+                    disconnected => ReloadAndOpenInnAsync(inn, disconnected));
                 Title = "CardWirth REIWA · " + work.Name;
                 Content = adventure;
             }
@@ -354,12 +360,26 @@ internal sealed class MainWindow : WindowEx
         {
             if (SelectedInn is not { } inn) return;
             Title = "CardWirth REIWA · 荷物袋";
-            Content = new InventoryScreen(inn.Path, inn.View, revision =>
+            Content = new InventoryScreen(inn.Path, inn.View, () => ReloadAndOpenInnAsync(inn));
+        }
+
+        async Task ReloadAndOpenInnAsync(InnEntry inn, bool reportCheckpoint = false)
+        {
+            var root = (Content as FrameworkElement)?.XamlRoot;
+            string? notice = null;
+            try
             {
-                if (revision is not null && revision != inn.View.Revision)
-                    ReplaceInn(inn, inn.View with { Revision = revision }, -1);
-                OpenInn();
-            });
+                var view = await EngineClient.GetAsync(inn.Path);
+                ReplaceInn(inn, view, -1);
+                if (reportCheckpoint)
+                    notice = view.HasCheckpoint ? "中断データがあります。「冒険の再開」を選んでください。"
+                        : "この宿に再開できる中断データはありません。";
+            }
+            catch (Exception error) { notice = $"宿の記録を読み直せませんでした。{error.Message}"; }
+            OpenInn();
+            if (notice is not null && root is not null)
+                await new ContentDialog { XamlRoot = root, Title = "宿の記録", Content = notice,
+                    CloseButtonText = "閉じる" }.ShowAsync();
         }
 
         void OpenInn()
@@ -524,7 +544,7 @@ internal sealed class MainWindow : WindowEx
         _creationResult.Text = "作成完了";
     }
 
-    private async Task<InnView> UpdateRosterAsync(string path, Func<InnEntry, Task<InnView>> update)
+    private async Task<InnView> UpdateInnAsync(string path, Func<InnEntry, Task<InnView>> update)
     {
         if (SelectedInn is not { } current || current.Path != path)
             throw new InvalidOperationException("宿を開き直してください。");
@@ -532,8 +552,7 @@ internal sealed class MainWindow : WindowEx
         {
             return await update(current);
         }
-        catch (InvalidOperationException error) when (error.Message.EndsWith(
-            "inn was changed by another session", StringComparison.Ordinal))
+        catch (InnConflictException error)
         {
             InnView refreshed;
             try
@@ -545,7 +564,7 @@ internal sealed class MainWindow : WindowEx
                 throw new InvalidOperationException($"宿を読み直せませんでした。{readError.Message}", readError);
             }
             ReplaceInn(current, refreshed, -1);
-            throw new InvalidOperationException("他の操作で宿が更新されたため、最新の記録を読み直しました。", error);
+            throw new InnConflictException("他の操作で宿が更新されたため、最新の記録を読み直しました。", error);
         }
     }
 
@@ -565,7 +584,8 @@ internal sealed class MainWindow : WindowEx
 
         int[] order = Enumerable.Range(0, inn.View.Members.Length).ToArray();
         (order[current], order[target]) = (order[target], order[current]);
-        InnView view = await EngineClient.ReorderAsync(inn.Path, order, inn.View.Revision);
+        InnView view = await UpdateInnAsync(inn.Path,
+            current => EngineClient.ReorderAsync(current.Path, order, current.View.Revision));
         ReplaceInn(inn, view, target);
         ShowNotice("隊列を保存しました", string.Empty, InfoBarSeverity.Success);
     }

@@ -26,9 +26,9 @@ internal sealed class InventoryScreen : Grid
     [DllImport("user32.dll")]
     private static extern uint GetDoubleClickTime();
 
-    private readonly Func<Task<InventoryView>> _read;
+    private readonly Func<Task<(InnView Inn, InventoryView Inventory)>> _read;
     private readonly Func<DraggedCard, int, Task<InventoryView>>? _move;
-    private readonly InnView _inn;
+    private InnView _inn;
     private readonly TextBlock _status = Text("", 15, Muted);
     private readonly Button _back;
     private readonly Pane _bag;
@@ -50,15 +50,16 @@ internal sealed class InventoryScreen : Grid
     private CardPress? _press;
     private readonly List<DropTarget> _dropTargets = [];
 
-    public InventoryScreen(string path, InnView inn, Action<string?> leave)
-        : this(inn, leave, () => EngineClient.GetInventoryAsync(path),
+    public InventoryScreen(string path, InnView inn, Func<Task> leave)
+        : this(inn, leave, () => EngineClient.GetInnInventoryAsync(path),
             (source, slot) => EngineClient.MoveCardAsync(path, source.Revision, source.Card, source.Owner, slot),
             "宿へ戻る") { }
 
-    internal InventoryScreen(InnView inn, Action leave, Func<Task<InventoryView>> read)
-        : this(inn, _ => leave(), read, null, "キャンプへ戻る") { }
+    internal InventoryScreen(InnView inn, Action leave, InventoryView inventory)
+        : this(inn, () => { leave(); return Task.CompletedTask; },
+            () => Task.FromResult((inn, inventory)), null, "キャンプへ戻る") { }
 
-    private InventoryScreen(InnView inn, Action<string?> leave, Func<Task<InventoryView>> read,
+    private InventoryScreen(InnView inn, Func<Task> leave, Func<Task<(InnView Inn, InventoryView Inventory)>> read,
         Func<DraggedCard, int, Task<InventoryView>>? move, string backLabel)
     {
         _read = read;
@@ -67,7 +68,12 @@ internal sealed class InventoryScreen : Grid
         SetBackdrop(this);
         _bag = new Pane("荷物袋", () => DrawCards(_bag!, null));
         _pocket = new Pane("持ち札", () => DrawCards(_pocket!, _member));
-        _back = Button(backLabel, () => leave(_inventory?.Revision));
+        _back = Button(backLabel);
+        _back.Click += async (_, _) =>
+        {
+            _back.IsEnabled = false;
+            await leave();
+        };
 
         var bagTitle = new Grid { ColumnSpacing = 8 };
         bagTitle.ColumnDefinitions.Add(new());
@@ -135,25 +141,35 @@ internal sealed class InventoryScreen : Grid
             if (_narrowOwner.Visibility == Visibility.Collapsed) _bag.Header.MinHeight = args.NewSize.Height;
         };
         Children.Add(Cover(Page(body), width: 1420, height: double.PositiveInfinity));
-        DrawSelectors();
-        Loaded += async (_, _) => await ReloadAsync();
+        Loaded += async (_, _) =>
+        {
+            _back.IsEnabled = false;
+            await ReloadAsync();
+            _back.IsEnabled = true;
+        };
         AddHandler(PointerMovedEvent, new PointerEventHandler((_, args) => TrackDrag(args)), true);
         AddHandler(PointerReleasedEvent, new PointerEventHandler(async (_, args) => await EndDragAsync(args)), true);
         Unloaded += (_, _) => { CancelClick(); DismissDetail(); FinishPress(); };
     }
 
-    private async Task ReloadAsync()
+    private async Task ReloadAsync(string? notice = null)
     {
         try
         {
             _status.Text = "荷物袋を読み込んでいます…";
-            var inventory = await _read();
+            var (inn, inventory) = await _read();
+            if (inventory.Pockets.Length != inn.Members.Length)
+                throw new InvalidOperationException("隊列と持ち札の人数が一致しません。");
+            _inn = inn;
+            _member = 0;
             if (inventory.Pockets.FirstOrDefault() is { Length: > 0 } firstPocket)
                 _kind = Math.Max(0, Array.IndexOf(Kinds, firstPocket[0].Kind));
             Apply(inventory);
-            _status.Text = _move is null ? "冒険中のカード移動には未対応です。"
-                : inventory.HasCheckpoint ? "冒険を中断している間はカードを移せません。" : "";
+            var availability = _move is null ? "冒険中のカード移動には未対応です。"
+                : inventory.HasCheckpoint ? "冒険を中断している間はカードを移せません。" : null;
+            _status.Text = string.Join(" ", new[] { notice, availability }.OfType<string>());
         }
+        catch (InnConflictException error) { _status.Text = error.Message; }
         catch (Exception error)
         {
             System.Diagnostics.Trace.TraceWarning("Inventory load failed: {0}", error.Message);
@@ -214,7 +230,7 @@ internal sealed class InventoryScreen : Grid
         {
             int kind = i;
             _kinds.ColumnDefinitions.Add(new());
-            int count = _inventory?.Pockets[_member].Count(card => card.Kind == Kinds[kind]) ?? 0;
+            int count = _inventory?.Pockets.ElementAtOrDefault(_member)?.Count(card => card.Kind == Kinds[kind]) ?? 0;
             var button = Button($"{KindNames[i]} {count}", () =>
             {
                 CancelClick();
@@ -249,7 +265,7 @@ internal sealed class InventoryScreen : Grid
         pane.Cards.Children.Clear();
         if (_inventory is null) return;
         IEnumerable<InventoryCard> cards = owner is int slot
-            ? _inventory.Pockets[slot].Where(card => card.Kind == Kinds[_kind]) : _inventory.Backpack;
+            ? (_inventory.Pockets.ElementAtOrDefault(slot) ?? []).Where(card => card.Kind == Kinds[_kind]) : _inventory.Backpack;
         string query = pane.Search.Text.Trim();
         if (query.Length > 0)
             cards = cards.Where(card => card.Name.Contains(query, StringComparison.CurrentCultureIgnoreCase));
@@ -336,7 +352,8 @@ internal sealed class InventoryScreen : Grid
         var description = Text(card.Description.Trim(), 16, Ink);
         description.TextWrapping = TextWrapping.Wrap;
         var textScroll = new ScrollViewer { Content = description, MaxHeight = 220, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
-        var move = Button(target is int slot ? $"{_inn.Members[slot]}に渡す" : "荷物袋に戻す", primary: true);
+        var move = Button(source.Owner is not null ? "荷物袋に戻す"
+            : _inn.Members.ElementAtOrDefault(_member) is { } member ? $"{member}に渡す" : "仲間に渡す", primary: true);
         move.IsEnabled = CanMove(source);
         move.Click += async (_, _) => await MoveAsync(source, target);
         var stack = new StackPanel { Width = Math.Min(250, Math.Max(125, ActualWidth - 55)), Spacing = 7,
@@ -430,7 +447,7 @@ internal sealed class InventoryScreen : Grid
     }
 
     private bool CanMove(DraggedCard source) => _move is not null && !_busy &&
-        source.Card.Movable && _inventory?.HasCheckpoint == false;
+        _inn.Members.Length > 0 && source.Card.Movable && _inventory?.HasCheckpoint == false;
 
     private DropTarget? DropTargetAt(DraggedCard source, Point position)
     {
@@ -468,7 +485,7 @@ internal sealed class InventoryScreen : Grid
             return false;
         }
         int? slot = source.Owner ?? target;
-        if (slot is null) return false;
+        if (slot is null || slot < 0 || slot >= _inn.Members.Length) return false;
         _busy = true;
         _back.IsEnabled = false;
         try
@@ -478,10 +495,21 @@ internal sealed class InventoryScreen : Grid
                 : $"{source.Card.Name}を荷物袋に戻しました。";
             return true;
         }
+        catch (InnConflictException)
+        {
+            _inventory = null;
+            _dropTargets.Clear();
+            _members.Children.Clear();
+            _kinds.Children.Clear();
+            _bagCount.Text = _bag.Empty.Text = _pocket.Empty.Text = "";
+            DrawCards(_bag, null);
+            DrawCards(_pocket, _member);
+            await ReloadAsync("他の操作で宿が更新されたため、荷物袋を読み直しました。移動先を選び直してください。");
+            return false;
+        }
         catch (Exception error)
         {
-            _status.Text = error.Message == "inn was changed by another session"
-                ? "別の操作で宿が更新されました。宿へ戻って開き直してください。" : $"カードを移せませんでした。 {error.Message}";
+            _status.Text = $"カードを移せませんでした。 {error.Message}";
             return false;
         }
         finally { _busy = false; _back.IsEnabled = true; }

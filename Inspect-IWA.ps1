@@ -1,6 +1,6 @@
 [CmdletBinding(DefaultParameterSetName = 'Launch')]
 param(
-    [Parameter(ParameterSetName = 'Launch')]
+    [Parameter(ParameterSetName = 'Launch', Mandatory)]
     [string]$Executable,
     [Parameter(ParameterSetName = 'Launch')]
     [string]$InnDirectory,
@@ -13,7 +13,6 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-if (!$Executable) { $Executable = Join-Path $PSScriptRoot 'out/REIWA/IWA.exe' }
 $utf8 = [Text.UTF8Encoding]::new($false)
 [Console]::InputEncoding = [Console]::OutputEncoding = $utf8
 $requests = [IO.StreamReader]::new([Console]::OpenStandardInput(), $utf8)
@@ -255,6 +254,7 @@ try {
     } else {
         $process = [Diagnostics.Process]::GetProcessById($ProcessId)
         if ($process.ProcessName -ine 'IWA') { throw 'Specify the process ID of IWA.exe.' }
+        $program = $process.MainModule.FileName
     }
     $startup = [Diagnostics.Stopwatch]::StartNew()
     do {
@@ -264,7 +264,11 @@ try {
         if ($windowHandle -eq [IntPtr]::Zero) { Start-Sleep -Milliseconds 100 }
     } until ($windowHandle -ne [IntPtr]::Zero -or $startup.Elapsed.TotalSeconds -ge 15)
     if ($windowHandle -eq [IntPtr]::Zero) { throw 'The IWA window did not open.' }
-    Write-Reply @{ ready = $true; pid = $process.Id }
+    $versionPath = Join-Path (Split-Path $program) 'versions.json'
+    $versions = if (Test-Path -LiteralPath $versionPath -PathType Leaf) {
+        Get-Content -LiteralPath $versionPath -Raw | ConvertFrom-Json
+    }
+    Write-Reply @{ ready = $true; pid = $process.Id; executable = $program; versions = $versions }
 
     while ($null -ne ($line = $requests.ReadLine())) {
         try {

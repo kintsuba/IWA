@@ -16,20 +16,23 @@ CardWirth REIWA の Windows クライアントです。プレイヤーは IWA �
 
 ## Windows x64 でビルドする
 
-.NET 9 SDK、Windows SDK、Rust 1.89 以降の MSVC ツールチェーンと C++ ビルドツールを用意し、IWA リポジトリで実行します。`-EngineRoot` には CardWirthRE のチェックアウト先を指定してください。
+.NET 10 SDK、Windows SDK、Rust 1.89 以降の MSVC ツールチェーンと C++ ビルドツールを用意し、IWA リポジトリで実行します。`-EngineRoot` には CardWirthRE のチェックアウト先を指定してください。
 
 ```powershell
-.\Build-REIWA.ps1 -EngineRoot ..\CardWirthRE
-.\out\REIWA\IWA.exe
+$iwa = .\Build-REIWA.ps1 -EngineRoot ..\CardWirthRE
+& $iwa
 ```
+
+ビルドのたびに `out/reiwa-builds/<ID>/REIWA` に新しいセット版を発行します。スクリプトは成功時に `IWA.exe` の絶対パスを返します。実行ファイルと同じ場所にある `versions.json` に、両リポジトリのコミットとビルド開始時の未コミット変更の有無を記録します。
 
 開発時は `CARDWIRTHRE_ENGINE` 環境変数にビルド済みの `cardwirth-engine.exe` の絶対パスを指定して接続先を切り替えられます。通信には UTF-8 の JSON Lines を使用します。
 
 ## コマンドから画面を確認する
 
-`Inspect-IWA.ps1` はビルド済みの IWA を起動し、標準入力で UTF-8 の JSON Lines を受け取り、標準出力に JSON で返します。起動時に `ready` とプロセス ID が返り、各コマンドには `ok` と結果またはエラーが返ります。PNG は `screenshot` を送ったときだけ保存します。
+`Inspect-IWA.ps1` はビルド済みの IWA を起動し、標準入力で UTF-8 の JSON Lines を受け取り、標準出力に JSON で返します。起動時に `ready`、プロセス ID、実行ファイルのパス、`versions.json` の内容（存在する場合）が返ります。各コマンドには `ok` と結果またはエラーが返ります。PNG は `screenshot` を送ったときだけ保存します。
 
 ```powershell
+$iwa = .\Build-REIWA.ps1 -EngineRoot ..\CardWirthRE
 $OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 @'
 {"command":"activate","name":"スタート","type":"Button"}
@@ -37,7 +40,7 @@ $OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 {"command":"state"}
 {"command":"screenshot","path":"out/inn-picker.png"}
 {"command":"quit"}
-'@ | powershell.exe -NoProfile -File .\Inspect-IWA.ps1 -InnDirectory out/inspect-inns
+'@ | powershell.exe -NoProfile -File .\Inspect-IWA.ps1 -Executable $iwa -InnDirectory out/inspect-inns
 ```
 
 | コマンド | 操作 |
@@ -53,7 +56,7 @@ $OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 
 `activate`、`set`、`wait` では `name` または `id` を完全一致で指定します。同じ名前の要素がある場合は、`type` に `Button`、`Edit`、`ListItem` などを指定して絞り込めます。画面を移動した後は、移動先のボタンなどを `wait` で確認してから撮影します。
 
-Windowsのデスクトップセッションで実行し、撮影時は IWA を表示した状態にしてください。PNGの出力先フォルダーは先に作成してください。既定では `out/REIWA/IWA.exe` を起動します。`-Executable` で別のビルドを指定できます。宿を作成・変更する検証には `-InnDirectory` でテスト用の保存先を指定してください。省略時は通常の保存先を使用します。
+Windowsのデスクトップセッションで実行し、撮影時は IWA を表示した状態にしてください。PNGの出力先フォルダーは先に作成してください。起動する実行ファイルは `-Executable` で指定します。宿を作成・変更する検証には `-InnDirectory` でテスト用の保存先を指定してください。省略時は通常の保存先を使用します。
 
 `state` に `"bounds":true` を追加すると、ウィンドウと各操作要素の画面上の座標・寸法をピクセルで取得できます。ラベルや本文も取得する場合は `"text":true` を指定します。
 
@@ -66,10 +69,11 @@ Windowsのデスクトップセッションで実行し、撮影時は IWA を�
 Windows デスクトップ上でビルド済みの IWA を使って実行します。
 
 ```powershell
-powershell.exe -NoProfile -File .\Test-IWA-Centering.ps1
+$iwa = .\Build-REIWA.ps1 -EngineRoot ..\CardWirthRE
+powershell.exe -NoProfile -File .\Test-IWA-Centering.ps1 -Executable $iwa
 ```
 
-テストは幅 560px と 1600px で各画面の外枠を測り、ウィンドウの水平中心から 4px を超えてずれると失敗します。切り抜いていない画像とテスト専用の宿は `out/centering-test` に保存されます。別のビルドには `-Executable` を指定できます。
+テストは幅 560px と 1600px で各画面の外枠を測り、ウィンドウの水平中心から 4px を超えてずれると失敗します。切り抜いていない画像とテスト専用の宿は `out/centering-test` に保存されます。結果には実行ファイルのパスと `versions.json` の内容が出ます。検査プロセスの起動・コマンド応答をそれぞれ最大30秒待ちます。期限は `-ResponseTimeoutSeconds` で変更できます。
 
 タイトルと宿の絵札については、Classic のカードと同じ幅:高さ 8:11 も検証します。宿では、隊列に人物札を追加したときに先頭の札が動かず、次の札が右に並ぶことを確認します。`-CardCaptionScale 2` を付けると、絵札の文字サイズを200%にした場合を確認できます。
 

@@ -21,7 +21,7 @@ internal sealed class AdventureScreen : Grid
     private readonly EngineConnection _engine;
     private readonly InnView _inn;
     private readonly bool _next;
-    private readonly Func<Task> _returnToInn;
+    private readonly Func<bool, Task> _returnToInn;
     private readonly string _assetDirectory;
     private readonly CancellationTokenSource _lifetime = new();
     private readonly AdventureMusic _music;
@@ -55,6 +55,7 @@ internal sealed class AdventureScreen : Grid
     private Task _pending = Task.CompletedTask;
     private Task? _closing;
     private bool _busy;
+    private bool _disconnected;
     private bool _inArea;
     private bool _campAllowed;
     private bool _camping;
@@ -62,7 +63,7 @@ internal sealed class AdventureScreen : Grid
     private bool _backpackAllowed;
     private int _areaColumns;
 
-    internal AdventureScreen(ScenarioView work, InnView inn, EngineConnection engine, JsonNode arrival, Func<Task> returnToInn)
+    internal AdventureScreen(ScenarioView work, InnView inn, EngineConnection engine, JsonNode arrival, Func<bool, Task> returnToInn)
     {
         _engine = engine;
         _inn = inn;
@@ -213,7 +214,7 @@ internal sealed class AdventureScreen : Grid
         {
             _leave.IsEnabled = false;
             await CloseAsync();
-            await _returnToInn();
+            await _returnToInn(_disconnected);
         };
         Loaded += (_, _) => _pending = DisplayArrivalAsync(arrival, _lifetime.Token);
         Unloaded += async (_, _) => await CloseAsync();
@@ -241,7 +242,7 @@ internal sealed class AdventureScreen : Grid
 
     private async void RunInput(string command, int id)
     {
-        if (_busy || _closing is not null) return;
+        if (_busy || _disconnected || _closing is not null) return;
         _busy = true;
         _leave.IsEnabled = false;
         _area.IsEnabled = false;
@@ -254,15 +255,16 @@ internal sealed class AdventureScreen : Grid
         if (returnToInn)
         {
             await CloseAsync();
-            await _returnToInn();
+            await _returnToInn(false);
             return;
         }
         _busy = false;
         _leave.IsEnabled = true;
-        _area.IsEnabled = true;
+        _area.IsEnabled = !_disconnected;
         RefreshCamp();
-        foreach (var choice in _choices.Children.OfType<Button>()) choice.IsEnabled = true;
-        FocusCurrentAction();
+        foreach (var choice in _choices.Children.OfType<Button>()) choice.IsEnabled = !_disconnected;
+        if (_disconnected) _leave.Focus(FocusState.Programmatic);
+        else FocusCurrentAction();
     }
 
     private async Task<bool> AdvanceAsync(string command, int id, CancellationToken cancellation)
@@ -276,12 +278,13 @@ internal sealed class AdventureScreen : Grid
             await DisplayAsync(result, cancellation);
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
+        catch (EngineDisconnectedException error) { HandleDisconnect(error); }
         catch (Exception error) { SetStatus($"選択を進められませんでした。{error.Message}"); }
         return false;
     }
 
     private bool CanSwitchCamp(bool open) =>
-        !_busy && _closing is null && _inArea && open != _camping && (!open || _campAllowed);
+        !_busy && !_disconnected && _closing is null && _inArea && open != _camping && (!open || _campAllowed);
 
     private async void RunCamp(bool open)
     {
@@ -296,12 +299,12 @@ internal sealed class AdventureScreen : Grid
                 await _engine.RequestAsync(new() { ["command"] = open ? "open_camp" : "close_camp" }, cancellation);
             _camping = open;
         });
-        (open ? _camp : _table).Focus(FocusState.Programmatic);
+        if (!_disconnected) (open ? _camp : _table).Focus(FocusState.Programmatic);
     }
 
     private async Task RunCampActionAsync(Func<CancellationToken, Task> action)
     {
-        if (_busy || _closing is not null) return;
+        if (_busy || _disconnected || _closing is not null) return;
         _busy = true;
         SetStatus("");
         RefreshCamp();
@@ -309,6 +312,7 @@ internal sealed class AdventureScreen : Grid
         {
             try { await action(_lifetime.Token); }
             catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
+            catch (EngineDisconnectedException error) { HandleDisconnect(error); }
             catch (Exception error) { SetStatus(error.Message); }
         }
         _pending = PerformAsync();
@@ -316,16 +320,25 @@ internal sealed class AdventureScreen : Grid
         if (_closing is not null) return;
         _busy = false;
         RefreshCamp();
+        if (_disconnected) _leave.Focus(FocusState.Programmatic);
+    }
+
+    private void HandleDisconnect(EngineDisconnectedException error)
+    {
+        _disconnected = true;
+        _area.IsEnabled = false;
+        _leave.Content = "宿へ戻る";
+        _status.Text = $"{error.Message} 宿へ戻ると、保存した地点から再開できるか確認できます。";
     }
 
     private void RefreshCamp()
     {
         _camp.IsChecked = _camping;
         _table.IsChecked = !_camping;
-        _camp.IsEnabled = !_busy && _campAllowed;
-        _table.IsEnabled = !_busy;
-        _areaModes.Visibility = _inArea ? Visibility.Visible : Visibility.Collapsed;
-        bool showCamp = _inArea && _camping;
+        _camp.IsEnabled = !_busy && !_disconnected && _campAllowed;
+        _table.IsEnabled = !_busy && !_disconnected;
+        _areaModes.Visibility = _inArea && !_disconnected ? Visibility.Visible : Visibility.Collapsed;
+        bool showCamp = _inArea && _camping && !_disconnected;
         _area.Visibility = _inArea && !showCamp ? Visibility.Visible : Visibility.Collapsed;
         _campShade.Visibility = _campCards.Visibility = showCamp ? Visibility.Visible : Visibility.Collapsed;
         _campCards.IsHitTestVisible = !_busy;
@@ -366,11 +379,12 @@ internal sealed class AdventureScreen : Grid
             inventory = EngineClient.ReadInventory(result);
         });
         if (inventory is not null && _closing is null)
-            ShowPanel(new InventoryScreen(_inn, ClosePanel, () => Task.FromResult(inventory)));
+            ShowPanel(new InventoryScreen(_inn, ClosePanel, inventory));
     }
 
     private void OpenPartyInfo()
     {
+        if (_busy || _disconnected || _closing is not null) return;
         var detail = new StackPanel { Spacing = 10, Children = { Heading("パーティ情報") } };
         if (_money.Text.Length > 0)
             detail.Children.Add(Text($"パーティ所持金　{_money.Text}", 17, Ink, role: FontRole.Status));
@@ -425,7 +439,7 @@ internal sealed class AdventureScreen : Grid
         });
         if (!suspended || _closing is not null) return;
         await CloseAsync();
-        await _returnToInn();
+        await _returnToInn(false);
     }
 
     private async Task DisplayAsync(JsonNode result, CancellationToken cancellation)
@@ -609,5 +623,8 @@ internal sealed class AdventureScreen : Grid
         return File.Exists(path) ? path : null;
     }
 
-    private void SetStatus(string text) => _status.Text = text;
+    private void SetStatus(string text)
+    {
+        if (!_disconnected) _status.Text = text;
+    }
 }

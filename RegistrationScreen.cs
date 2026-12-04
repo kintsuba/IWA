@@ -546,13 +546,6 @@ internal sealed class RegistrationScreen : Grid
         parent.Children.Add(child);
     }
 
-    private static StackPanel Stack(double spacing, params UIElement[] elements)
-    {
-        var stack = new StackPanel { Spacing = spacing };
-        foreach (var element in elements) stack.Children.Add(element);
-        return stack;
-    }
-
     private sealed class ChoiceButton : ToggleButton
     {
         private readonly SymbolIcon _mark = Icon(Symbol.Accept);
