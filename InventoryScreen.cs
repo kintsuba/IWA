@@ -6,6 +6,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
+using Windows.ApplicationModel.DataTransfer;
 using Windows.Foundation;
 using static IWA.LedgerTheme;
 
@@ -330,6 +331,13 @@ internal sealed class InventoryScreen : Grid
         AutomationProperties.SetName(button, card.Name);
         AutomationProperties.SetAutomationId(button, $"inventory-{(owner is null ? "bag" : $"member-{owner}")}-{card.Kind}-{card.Index}");
         var source = new DraggedCard(card, owner, revision);
+        var menu = CreateCardMenu(button, source);
+        button.ContextFlyout = menu;
+        button.AddHandler(RightTappedEvent, new RightTappedEventHandler((_, args) =>
+        {
+            args.Handled = true;
+            menu.ShowAt(button, new FlyoutShowOptions { Position = args.GetPosition(button) });
+        }), true);
         bool pointerClick = false;
         button.AddHandler(PointerPressedEvent, new PointerEventHandler((_, args) =>
         {
@@ -354,6 +362,62 @@ internal sealed class InventoryScreen : Grid
             });
         };
         return button;
+    }
+
+    private MenuFlyout CreateCardMenu(Button button, DraggedCard source)
+    {
+        var menu = new MenuFlyout();
+        var detail = new MenuFlyoutItem { Text = "カードの詳細" };
+        detail.Click += (_, _) => ShowDetail(button, source);
+        var copy = new MenuFlyoutItem { Text = "カード名をコピー" };
+        copy.Click += (_, _) =>
+        {
+            try
+            {
+                var data = new DataPackage();
+                data.SetText(source.Card.Name);
+                Clipboard.SetContent(data);
+                _status.Text = $"「{source.Card.Name}」をコピーしました。";
+            }
+            catch (Exception error)
+            {
+                System.Diagnostics.Trace.TraceWarning("Could not copy card name: {0}", error);
+                _status.Text = "カード名をコピーできませんでした。";
+            }
+        };
+        menu.Items.Add(detail);
+        menu.Items.Add(copy);
+
+        MenuFlyoutItemBase? move = null;
+        if (_move is not null && source.Owner is not null)
+        {
+            var putBack = new MenuFlyoutItem { Text = "荷物袋に戻す" };
+            putBack.Click += async (_, _) => await MoveAsync(source, null);
+            move = putBack;
+        }
+        else if (_move is not null && _inn.Members.Length > 0)
+        {
+            var destinations = new MenuFlyoutSubItem { Text = "仲間に渡す" };
+            foreach (var (name, slot) in _inn.Members.Select((name, slot) => (name, slot)))
+            {
+                var item = new MenuFlyoutItem { Text = $"{slot + 1}. {name}" };
+                item.Click += async (_, _) => await MoveAsync(source, slot);
+                destinations.Items.Add(item);
+            }
+            move = destinations;
+        }
+        if (move is not null)
+        {
+            menu.Items.Add(new MenuFlyoutSeparator());
+            menu.Items.Add(move);
+        }
+        menu.Opening += (_, _) =>
+        {
+            CancelClick();
+            DismissDetail();
+            if (move is not null) move.IsEnabled = CanMove(source);
+        };
+        return menu;
     }
 
     private static Button CreateCardFace(InventoryCard card, double size)
@@ -503,7 +567,8 @@ internal sealed class InventoryScreen : Grid
     }
 
     private bool CanMove(DraggedCard source) => _move is not null && !_busy &&
-        _inn.Members.Length > 0 && source.Card.Movable && _inventory?.HasCheckpoint == false;
+        _inn.Members.Length > 0 && source.Card.Movable && _inventory is { HasCheckpoint: false } inventory
+        && inventory.Revision == source.Revision;
 
     private DropTarget? DropTargetAt(DraggedCard source, Point position)
     {
