@@ -1,0 +1,5 @@
+Aspirin Sterio V1.2 Bank
+
+The SoundFont's embedded copyright field identifies it as Public Domain.
+This is the Default.sf2 distributed with CardWirthNext 1.60 (cwnext160_15.zip).
+Source: https://lyna.space/cardwirth/files/cwnext/cwnext160_15.zip

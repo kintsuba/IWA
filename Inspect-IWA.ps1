@@ -287,9 +287,12 @@ try {
                         controls = @(Get-Controls | ForEach-Object {
                             $control = $_.Current
                             $type = $control.ControlType.ProgrammaticName.Substring(12)
-                            if ($type -in 'Button', 'Edit', 'ListItem', 'ComboBox', 'CheckBox', 'RadioButton', 'TabItem', 'MenuItem' -or
+                            if ($type -in 'Button', 'Edit', 'ListItem', 'ComboBox', 'CheckBox', 'RadioButton', 'TabItem', 'MenuItem', 'Slider' -or
                                 ($type -ceq 'Text' -and $request.text -eq $true)) {
                                 $info = @{ name = $control.Name; id = $control.AutomationId; type = $type; enabled = $control.IsEnabled }
+                                if ($type -ceq 'Slider' -and ($range = Get-Pattern $_ ([System.Windows.Automation.RangeValuePattern]::Pattern))) {
+                                    $info.value = $range.Current.Value
+                                }
                                 if ($request.bounds -eq $true) {
                                     $rect = $control.BoundingRectangle
                                     if (!$rect.IsEmpty) {
@@ -338,7 +341,7 @@ try {
                     [IwaWindowCapture]::PointInput($windowHandle, $request.x, $request.y, $delta)
                     @{ x = $request.x; y = $request.y }
                 }
-                { $_ -cin 'activate', 'set', 'wait' } {
+                { $_ -cin 'activate', 'set', 'set-range', 'wait' } {
                     foreach ($field in 'name', 'id', 'type') {
                         if ($null -ne $request.$field -and $request.$field -isnot [string]) { throw "$field must be a string." }
                     }
@@ -359,6 +362,13 @@ try {
                         $value = Get-Pattern $target ([System.Windows.Automation.ValuePattern]::Pattern)
                         if (!$value -or $value.Current.IsReadOnly) { throw 'The control does not accept text.' }
                         $value.SetValue($request.value)
+                    } elseif ($request.command -ceq 'set-range') {
+                        $range = Get-Pattern $target ([System.Windows.Automation.RangeValuePattern]::Pattern)
+                        if (!$range -or $range.Current.IsReadOnly) { throw 'The control does not accept a range value.' }
+                        if ($request.value -isnot [int] -and $request.value -isnot [long] -and $request.value -isnot [double]) {
+                            throw 'Specify a numeric value.'
+                        }
+                        $range.SetValue($request.value)
                     } elseif ($request.command -ceq 'activate') {
                         $invoke = Get-Pattern $target ([System.Windows.Automation.InvokePattern]::Pattern)
                         $select = Get-Pattern $target ([System.Windows.Automation.SelectionItemPattern]::Pattern)
@@ -375,7 +385,7 @@ try {
                     }
                     @{ name = $name }
                 }
-                default { throw 'Unknown command. Use state, activate, set, wait, resize, right-click, wheel, screenshot or quit.' }
+                default { throw 'Unknown command. Use state, activate, set, set-range, wait, resize, right-click, wheel, screenshot or quit.' }
             }
             Write-Reply @{ ok = $true; result = $result }
         } catch {

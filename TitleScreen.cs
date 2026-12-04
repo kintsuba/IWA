@@ -13,7 +13,7 @@ namespace IWA;
 
 internal sealed class TitleScreen : Grid
 {
-    public TitleScreen(Action start, Action exit)
+    public TitleScreen(Action start, Action exit, Func<Task> showAudioSettings)
     {
         SetBackdrop(this);
         var title = new StackPanel { Spacing = 24, HorizontalAlignment = HorizontalAlignment.Stretch,
@@ -34,6 +34,10 @@ internal sealed class TitleScreen : Grid
         cards.Children.Add(Card("スタート", "COMMAND0", start));
         cards.Children.Add(Card("終了", "COMMAND1", exit));
         title.Children.Add(cards);
+        var audio = Button("音量設定");
+        audio.HorizontalAlignment = HorizontalAlignment.Center;
+        audio.Click += async (_, _) => await showAudioSettings();
+        title.Children.Add(audio);
         title.SizeChanged += (_, e) => cards.Orientation = e.NewSize.Width < 2 * CardWidth + 19
             ? Orientation.Vertical : Orientation.Horizontal;
         Children.Add(ScrollPage(Cover(Page(title), width: 560, height: double.PositiveInfinity)));

@@ -28,7 +28,7 @@ internal sealed class AdventureScreen : Grid
     private readonly Func<bool, Task> _returnToInn;
     private readonly string _assetDirectory;
     private readonly CancellationTokenSource _lifetime = new();
-    private readonly AdventureMusic _music;
+    private readonly GameAudio _audio;
     private readonly AdventureLog _log = new();
     private readonly Canvas _background = new() { Width = SceneWidth, Height = SceneHeight };
     private readonly Canvas _foreground = new() { Width = SceneWidth, Height = SceneHeight, IsHitTestVisible = false };
@@ -70,7 +70,7 @@ internal sealed class AdventureScreen : Grid
     private int _areaColumns;
 
     internal AdventureScreen(ScenarioView work, InnView inn, EngineConnection engine, JsonNode arrival,
-        Action toggleFullScreen, Func<bool, Task> returnToInn)
+        GameAudio audio, Action toggleFullScreen, Func<bool, Task> returnToInn)
     {
         _engine = engine;
         _inn = inn;
@@ -79,7 +79,7 @@ internal sealed class AdventureScreen : Grid
         _next = work.Format == "NEXT";
         _returnToInn = returnToInn;
         _assetDirectory = Path.GetDirectoryName(work.Path)!;
-        _music = new AdventureMusic(DispatcherQueue, () => SetStatus("BGMを再生できませんでした。"));
+        _audio = audio;
         Background = Brush(0x211A22);
         RequestedTheme = ElementTheme.Light;
         RowDefinitions.Add(new RowDefinition());
@@ -212,6 +212,12 @@ internal sealed class AdventureScreen : Grid
         fullScreen.Click += (_, _) => toggleFullScreen();
         documents.Items.Add(screenshot);
         documents.Items.Add(fullScreen);
+        var audioSettings = new MenuFlyoutItem { Text = "音量設定" };
+        audioSettings.Click += async (_, _) =>
+        {
+            if (_closing is null && XamlRoot is { } root) await AudioSettings.ShowAsync(root, _audio);
+        };
+        documents.Items.Add(audioSettings);
         var reading = IconButton(Symbol.More, "冒険のメニュー");
         reading.Flyout = documents;
         bar.Children.Add(reading);
@@ -318,7 +324,7 @@ internal sealed class AdventureScreen : Grid
     private async Task ReleaseAsync()
     {
         _lifetime.Cancel();
-        _music.Dispose();
+        _audio.StopMusic();
         await _pending;
         await _engine.DisposeAsync();
         _lifetime.Dispose();
@@ -329,6 +335,8 @@ internal sealed class AdventureScreen : Grid
         _leave.IsEnabled = false;
         try
         {
+            cancellation.ThrowIfCancellationRequested();
+            _audio.PlayEffects(result, AssetPath);
             _log.Add(result["message"]?.GetValue<string>());
             await DisplayAsync(result, cancellation);
         }
@@ -370,6 +378,8 @@ internal sealed class AdventureScreen : Grid
         try
         {
             var result = await _engine.RequestAsync(new() { ["command"] = command, ["id"] = id }, cancellation);
+            cancellation.ThrowIfCancellationRequested();
+            _audio.PlayEffects(result, AssetPath);
             _log.Add(result["message"]?.GetValue<string>(), choice);
             if (result["finished"]?.GetValue<bool>() == true && result["phase"]?.GetValue<string>() != "game_over")
                 return true;
@@ -597,13 +607,7 @@ internal sealed class AdventureScreen : Grid
         else if (!_inArea && phase is not ("message" or "member_selection" or "skill_learning"))
             SetStatus("この場面の操作は準備中です。");
         if (!_busy) FocusCurrentAction();
-        if (result["bgm"] is JsonArray { Count: > 0 } music)
-        {
-            string? name = music.Last()?.GetValue<string>();
-            string? path = AssetPath(name);
-            _music.Play(path);
-            if (!string.IsNullOrWhiteSpace(name) && path is null) SetStatus("BGMのファイルが見つかりません。");
-        }
+        _audio.ApplyMusic(result, AssetPath, SetStatus);
     }
 
     private void FocusCurrentAction()

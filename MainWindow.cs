@@ -37,6 +37,7 @@ internal sealed class MainWindow : WindowEx
     private bool _busy;
     private bool _openingBook;
     private readonly KeyboardAccelerator _fullScreen = new() { Key = Windows.System.VirtualKey.F11 };
+    private readonly GameAudio _audio;
     private Windows.Graphics.RectInt32? _windowedBounds;
     private bool _wasMaximized;
 
@@ -65,6 +66,7 @@ internal sealed class MainWindow : WindowEx
 
     public MainWindow()
     {
+        _audio = new GameAudio(DispatcherQueue);
         MinWidth = 480;
         MinHeight = 400;
         this.CenterOnScreen();
@@ -357,7 +359,8 @@ internal sealed class MainWindow : WindowEx
                 work ??= new ScenarioView(arrival["scenario_path"]?.GetValue<string>()
                     ?? throw new InvalidOperationException("中断したシナリオの場所を取得できませんでした。"),
                     arrival["title"]?.GetValue<string>(), null, null, "NEXT", null, null, false, false);
-                var adventure = new AdventureScreen(work, inn.View, engine, arrival, ToggleFullScreen,
+                _audio.StopEffects();
+                var adventure = new AdventureScreen(work, inn.View, engine, arrival, _audio, ToggleFullScreen,
                     disconnected => ReloadAndOpenInnAsync(inn, disconnected));
                 Title = "CardWirth REIWA · " + work.Name;
                 ShowScreen(adventure);
@@ -427,7 +430,13 @@ internal sealed class MainWindow : WindowEx
         void OpenTitle()
         {
             Title = "CardWirth REIWA";
-            ShowScreen(new TitleScreen(OpenPicker, Close));
+            ShowScreen(new TitleScreen(OpenPicker, Close, ShowAudioSettingsAsync));
+        }
+
+        async Task ShowAudioSettingsAsync()
+        {
+            if (Content is FrameworkElement { XamlRoot: { } root })
+                await AudioSettings.ShowAsync(root, _audio);
         }
         async void OpenPicker()
         {
@@ -482,7 +491,11 @@ internal sealed class MainWindow : WindowEx
         };
         returnToInn.Click += (_, _) => { if (!_busy) OpenInn(); };
 
-        Closed += async (_, _) => { if (Content is AdventureScreen adventure) await adventure.CloseAsync(); };
+        Closed += async (_, _) =>
+        {
+            _audio.Dispose();
+            if (Content is AdventureScreen adventure) await adventure.CloseAsync();
+        };
         OpenTitle();
         ShowParty();
     }
