@@ -12,7 +12,7 @@ using static IWA.LedgerTheme;
 namespace IWA;
 
 internal sealed record InventoryCard(int Index, string Kind, string Name, string Description,
-    uint Quantity, uint? Remaining, bool Movable, byte[]? Image);
+    uint Quantity, uint? Remaining, bool Movable, byte[]? Image, int? SkillLevel, string? Rarity, bool HasRarity);
 internal sealed record InventoryView(string Revision, bool HasCheckpoint, InventoryCard[] Backpack, InventoryCard[][] Pockets);
 
 internal sealed class InventoryScreen : Grid
@@ -22,6 +22,8 @@ internal sealed class InventoryScreen : Grid
     private static readonly string[] Kinds = ["skill", "item", "beast"];
     private static readonly string[] KindNames = ["技能", "アイテム", "召喚獣"];
     private static readonly double[] CardSizes = [92, 110, 132];
+    private static readonly string[] Rarities = ["normal", "rare", "premium"];
+    private static readonly string[] RarityNames = ["通常", "レア", "プレミア"];
 
     [DllImport("user32.dll")]
     private static extern uint GetDoubleClickTime();
@@ -187,6 +189,9 @@ internal sealed class InventoryScreen : Grid
         if (inventory.Pockets.Length != _inn.Members.Length)
             throw new InvalidOperationException("The inn's party has changed.");
         _inventory = inventory;
+        bool canShowMetadata = inventory.Backpack.Concat(inventory.Pockets.SelectMany(cards => cards)).Any(card => card.HasRarity);
+        _bag.SetMetadataAvailable(canShowMetadata);
+        _pocket.SetMetadataAvailable(canShowMetadata);
         _bagCount.Text = $"{inventory.Backpack.Sum(card => (long)card.Quantity)}枚";
         DrawSelectors();
         DrawCards(_bag, null);
@@ -292,21 +297,29 @@ internal sealed class InventoryScreen : Grid
             2 => cards.Where(card => !card.Remaining.HasValue),
             _ => cards
         };
+        if (pane.Rarity.SelectedIndex is > 0 and <= 3)
+            cards = cards.Where(card => card.Rarity == Rarities[pane.Rarity.SelectedIndex - 1]);
+        else if (pane.Rarity.SelectedIndex > 3)
+            cards = cards.Where(card => RarityRank(card) < 0);
         cards = pane.Sort.SelectedItem switch
         {
             "名前順" => cards.OrderBy(card => card.Name, StringComparer.CurrentCulture),
             "種類順" => cards.OrderBy(card => Array.IndexOf(Kinds, card.Kind)),
             "残り回数が少ない順" => cards.OrderBy(card => !card.Remaining.HasValue).ThenBy(card => card.Remaining),
             "残り回数が多い順" => cards.OrderByDescending(card => card.Remaining),
+            "技能レベル順" => cards.OrderBy(card => !card.SkillLevel.HasValue).ThenBy(card => card.SkillLevel),
+            "レア度順" => cards.OrderByDescending(RarityRank),
             _ => cards
         };
         string revision = _inventory.Revision;
         foreach (var card in cards)
             pane.Cards.Children.Add(CreateCard(card, owner, revision, pane.CardSize, pane.NameList));
-        bool filtered = query.Length > 0 || pane.Uses.SelectedIndex > 0 || pane.Kind?.SelectedIndex > 0;
+        bool filtered = query.Length > 0 || pane.Uses.SelectedIndex > 0 || pane.Kind?.SelectedIndex > 0 || pane.Rarity.SelectedIndex > 0;
         pane.Empty.Text = pane.Cards.Children.Count == 0 ? (filtered ? "一致するカードがありません。" : "カードがありません。") : "";
         pane.ArrangeCards();
     }
+
+    private static int RarityRank(InventoryCard card) => Array.IndexOf(Rarities, card.Rarity);
 
     private Button CreateCard(InventoryCard card, int? owner, string revision, double size, bool nameList)
     {
@@ -386,7 +399,12 @@ internal sealed class InventoryScreen : Grid
         int? target = source.Owner is null ? _member : null;
         var name = Text(card.Name, 22, Ink, role: FontRole.Heading);
         name.TextWrapping = TextWrapping.Wrap;
-        var caption = Text(KindNames[Array.IndexOf(Kinds, card.Kind)] + (card.Remaining is uint uses ? $"　残り {uses} 回" : ""), 15, Muted);
+        var labels = new List<string> { KindNames[Array.IndexOf(Kinds, card.Kind)] };
+        if (card.Kind == "skill" && card.HasRarity)
+            labels.Add(card.SkillLevel is int level ? $"Lv. {level}" : "レベル不明");
+        if (card.HasRarity) labels.Add(RarityRank(card) is int rank && rank >= 0 ? RarityNames[rank] : "レア度不明");
+        if (card.Remaining is uint uses) labels.Add($"残り {uses} 回");
+        var caption = Text(string.Join("　", labels), 15, Muted);
         var description = Text(card.Description.Trim(), 16, Ink);
         description.TextWrapping = TextWrapping.Wrap;
         var textScroll = new ScrollViewer { Content = description, MaxHeight = 220, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
@@ -580,9 +598,11 @@ internal sealed class InventoryScreen : Grid
         internal ComboBox Sort { get; }
         internal ComboBox? Kind { get; }
         internal ComboBox Uses { get; }
+        internal ComboBox Rarity { get; }
         internal bool NameList => _view.SelectedIndex == CardSizes.Length;
         internal double CardSize => NameList ? 0 : CardSizes[_view.SelectedIndex];
         private readonly ComboBox _view;
+        private readonly string[] _sortOptions;
         private readonly ScrollViewer _scroll;
 
         internal Pane(string name, bool shared, Action redraw)
@@ -595,14 +615,18 @@ internal sealed class InventoryScreen : Grid
                 FontSize = UiFonts.Size(FontRole.Body, 15), MinWidth = 0 };
             AutomationProperties.SetName(Search, $"{name}を検索");
             _view = Selector($"{name}の表示形式", ["絵札 小", "絵札 中", "絵札 大", "名前だけ"]);
-            Sort = Selector($"{name}の並べ替え", shared
+            _sortOptions = shared
                 ? ["入手順", "名前順", "種類順", "残り回数が少ない順", "残り回数が多い順"]
-                : ["入手順", "名前順", "残り回数が少ない順", "残り回数が多い順"]);
+                : ["入手順", "名前順", "残り回数が少ない順", "残り回数が多い順"];
+            Sort = Selector($"{name}の並べ替え", _sortOptions);
             Uses = Selector($"{name}の回数表示", ["回数表示を問わない", "回数表示あり", "回数表示なし"]);
+            Rarity = Selector($"{name}のレア度", ["すべてのレア度", .. RarityNames, "レア度不明"]);
+            Rarity.Visibility = Visibility.Collapsed;
             if (shared) Kind = Selector($"{name}の種類", ["すべての種類", .. KindNames]);
             var toolbar = new Grid { ColumnSpacing = 5, RowSpacing = 5 };
             toolbar.ColumnDefinitions.Add(new());
             toolbar.ColumnDefinitions.Add(new());
+            toolbar.RowDefinitions.Add(new() { Height = GridLength.Auto });
             toolbar.RowDefinitions.Add(new() { Height = GridLength.Auto });
             toolbar.RowDefinitions.Add(new() { Height = GridLength.Auto });
             toolbar.RowDefinitions.Add(new() { Height = GridLength.Auto });
@@ -612,6 +636,7 @@ internal sealed class InventoryScreen : Grid
             AddOption(Sort, 1, 1);
             AddOption(Uses, 2, 0);
             if (Kind is not null) AddOption(Kind, 2, 1);
+            AddOption(Rarity, 3, 0);
             SetRow(toolbar, 1);
             Root.Children.Add(toolbar);
             _scroll = new ScrollViewer { Content = Cards, HorizontalContentAlignment = HorizontalAlignment.Stretch,
@@ -637,6 +662,17 @@ internal sealed class InventoryScreen : Grid
                 toolbar.Children.Add(option);
                 option.SelectionChanged += (_, _) => Refresh();
             }
+        }
+
+        internal void SetMetadataAvailable(bool available)
+        {
+            var visibility = available ? Visibility.Visible : Visibility.Collapsed;
+            if (Rarity.Visibility == visibility) return;
+            Rarity.Visibility = visibility;
+            int selectedSort = Sort.SelectedIndex;
+            Sort.ItemsSource = available ? (string[])[.. _sortOptions, "技能レベル順", "レア度順"] : _sortOptions;
+            Sort.SelectedIndex = !available && selectedSort >= _sortOptions.Length ? 0 : Math.Max(0, selectedSort);
+            if (!available) Rarity.SelectedIndex = 0;
         }
 
         private static ComboBox Selector(string name, string[] options)
