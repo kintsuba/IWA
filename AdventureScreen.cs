@@ -9,8 +9,6 @@ using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
 using Windows.Graphics.Imaging;
-using Windows.Storage;
-using Windows.Storage.Pickers;
 using static IWA.LedgerTheme;
 
 namespace IWA;
@@ -264,7 +262,7 @@ internal sealed class AdventureScreen : Grid
         if (_busy || _closing is not null || XamlRoot is not { } root) return;
         var includeTitle = new CheckBox { Content = "作品名を画像に入れる", IsChecked = true };
         if (await new ContentDialog { XamlRoot = root, Title = "スクリーンショット", Content = includeTitle,
-            PrimaryButtonText = "画像を保存…", CloseButtonText = "閉じる" }.ShowAsync() != ContentDialogResult.Primary) return;
+            PrimaryButtonText = "画像を保存", CloseButtonText = "閉じる" }.ShowAsync() != ContentDialogResult.Primary) return;
         if (_closing is not null) return;
 
         try
@@ -281,21 +279,21 @@ internal sealed class AdventureScreen : Grid
             try { await bitmap.RenderAsync(this); }
             finally { if (showTitle) Children.Remove(caption); }
             var pixels = (await bitmap.GetPixelsAsync()).ToArray();
-            var picker = new FileSavePicker { SuggestedStartLocation = PickerLocationId.PicturesLibrary,
-                SuggestedFileName = $"CardWirth-{DateTime.Now:yyyyMMdd-HHmmss}" };
-            picker.FileTypeChoices.Add("PNG 画像", [".png"]);
-            WinRT.Interop.InitializeWithWindow.Initialize(picker,
-                Microsoft.UI.Win32Interop.GetWindowFromWindowId(root.ContentIslandEnvironment.AppWindowId));
-            if (await picker.PickSaveFileAsync() is not { } file) return;
-            using var stream = await file.OpenAsync(FileAccessMode.ReadWrite);
-            stream.Size = 0;
-            var encoder = await BitmapEncoder.CreateAsync(BitmapEncoder.PngEncoderId, stream);
-            double dpi = 96 * root.RasterizationScale;
-            encoder.SetPixelData(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Ignore,
-                (uint)bitmap.PixelWidth, (uint)bitmap.PixelHeight, dpi, dpi, pixels);
-            await encoder.FlushAsync();
+            string innDirectory = Path.TrimEndingDirectorySeparator(Path.GetFullPath(EngineClient.InnDirectory));
+            string directory = Path.Combine(Path.GetDirectoryName(innDirectory) ?? innDirectory, "Screenshots");
+            Directory.CreateDirectory(directory);
+            string path = Path.Combine(directory, $"CardWirth-{DateTime.Now:yyyyMMdd-HHmmss-fff}.png");
+            using (var file = new FileStream(path, FileMode.CreateNew, FileAccess.ReadWrite))
+            using (var stream = file.AsRandomAccessStream())
+            {
+                var encoder = await BitmapEncoder.CreateAsync(BitmapEncoder.PngEncoderId, stream);
+                double dpi = 96 * root.RasterizationScale;
+                encoder.SetPixelData(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Ignore,
+                    (uint)bitmap.PixelWidth, (uint)bitmap.PixelHeight, dpi, dpi, pixels);
+                await encoder.FlushAsync();
+            }
             _audio.PlaySystemEffect("Screenshot");
-            SetStatus("スクリーンショットを保存しました。");
+            SetStatus($"保存しました。{path}");
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Runtime.InteropServices.COMException)
         {
