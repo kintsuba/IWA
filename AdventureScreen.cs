@@ -20,6 +20,7 @@ internal sealed class AdventureScreen : Grid
     private const double CardInset = CoverMargin + CoverContentInset + PageContentInset;
     private readonly EngineConnection _engine;
     private readonly InnView _inn;
+    private readonly string _scenarioName;
     private readonly bool _next;
     private readonly Func<bool, Task> _returnToInn;
     private readonly string _assetDirectory;
@@ -60,6 +61,7 @@ internal sealed class AdventureScreen : Grid
     private bool _campAllowed;
     private bool _camping;
     private bool _canSave;
+    private bool _hasSavedAdventure;
     private bool _backpackAllowed;
     private int _areaColumns;
 
@@ -67,6 +69,8 @@ internal sealed class AdventureScreen : Grid
     {
         _engine = engine;
         _inn = inn;
+        _scenarioName = work.Name;
+        _hasSavedAdventure = inn.HasCheckpoint;
         _next = work.Format == "NEXT";
         _returnToInn = returnToInn;
         _assetDirectory = Path.GetDirectoryName(work.Path)!;
@@ -417,7 +421,22 @@ internal sealed class AdventureScreen : Grid
 
     private async void Save() => await RunCampActionAsync(async cancellation =>
     {
+        var details = new StackPanel { Spacing = 8 };
+        details.Children.Add(new TextBlock { Text = _scenarioName, TextWrapping = TextWrapping.Wrap });
+        details.Children.Add(new TextBlock { Text = $"保存先　{_inn.Name}", TextWrapping = TextWrapping.Wrap });
+        if (_hasSavedAdventure)
+            details.Children.Add(new TextBlock { Text = "前回の冒険の記録に上書きします。", TextWrapping = TextWrapping.Wrap });
+
+        var confirmation = new ContentDialog
+        {
+            XamlRoot = XamlRoot, Title = "冒険の保存", Content = details,
+            PrimaryButtonText = "保存して続ける", CloseButtonText = "キャンセル",
+            DefaultButton = ContentDialogButton.Close
+        };
+        if (await confirmation.ShowAsync() != ContentDialogResult.Primary) return;
+
         await _engine.RequestAsync(new() { ["command"] = "save_adventure" }, cancellation);
+        _hasSavedAdventure = true;
         SetStatus("冒険を保存しました。");
     });
 
