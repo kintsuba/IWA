@@ -10,6 +10,7 @@ using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
 using WinUIEx;
 using static IWA.LedgerTheme;
 
@@ -35,6 +36,32 @@ internal sealed class MainWindow : WindowEx
     private List<InnEntry> _inns = [];
     private bool _busy;
     private bool _openingBook;
+    private readonly KeyboardAccelerator _fullScreen = new() { Key = Windows.System.VirtualKey.F11 };
+    private Windows.Graphics.RectInt32? _windowedBounds;
+    private bool _wasMaximized;
+
+    private void ShowScreen(FrameworkElement screen)
+    {
+        if (Content is FrameworkElement previous) previous.KeyboardAccelerators.Remove(_fullScreen);
+        Content = screen;
+        screen.KeyboardAccelerators.Add(_fullScreen);
+    }
+
+    private void ToggleFullScreen()
+    {
+        if (AppWindow.Presenter.Kind == AppWindowPresenterKind.FullScreen)
+        {
+            AppWindow.SetPresenter(AppWindowPresenterKind.Default);
+            if (_wasMaximized && AppWindow.Presenter is OverlappedPresenter presenter) presenter.Maximize();
+            else if (_windowedBounds is { } bounds) AppWindow.MoveAndResize(bounds);
+            return;
+        }
+        var position = AppWindow.Position;
+        var size = AppWindow.Size;
+        _windowedBounds = new(position.X, position.Y, size.Width, size.Height);
+        _wasMaximized = AppWindow.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Maximized };
+        AppWindow.SetPresenter(AppWindowPresenterKind.FullScreen);
+    }
 
     public MainWindow()
     {
@@ -42,6 +69,7 @@ internal sealed class MainWindow : WindowEx
         MinHeight = 400;
         this.CenterOnScreen();
         ConfigureTitleBar();
+        _fullScreen.Invoked += (_, args) => { ToggleFullScreen(); args.Handled = true; };
 
         AutomationProperties.SetName(_innList, "宿を選択");
         AutomationProperties.SetName(_innName, "宿の名前");
@@ -241,14 +269,14 @@ internal sealed class MainWindow : WindowEx
             Title = "CardWirth REIWA · 隊列";
             picker.Visibility = Visibility.Collapsed;
             scroll.Visibility = Visibility.Visible;
-            Content = root;
+            ShowScreen(root);
             if (slot >= 0) _partyList.SelectedIndex = slot;
         }
         void OpenBook(long? selectedId = null, string? confirmation = null)
         {
             if (SelectedInn is not { } inn) return;
             Title = "CardWirth REIWA · 宿帳";
-            Content = new BookScreen(inn.View, selectedId, OpenInn, OpenRegistration, async adventurer =>
+            ShowScreen(new BookScreen(inn.View, selectedId, OpenInn, OpenRegistration, async adventurer =>
             {
                 InnView view;
                 try
@@ -263,19 +291,19 @@ internal sealed class MainWindow : WindowEx
                 }
                 ReplaceInn(inn, view, view.Members.Length - 1);
                 OpenBook(confirmation: $"「{adventurer.Name}」を隊列に編入しました。");
-            }, confirmation);
+            }, confirmation));
         }
         void OpenRegistration(long? selectedId)
         {
             if (SelectedInn is not { } inn) return;
             Title = "CardWirth REIWA · 冒険者の登録";
-            Content = new RegistrationScreen(() => OpenBook(selectedId), async draft =>
+            ShowScreen(new RegistrationScreen(() => OpenBook(selectedId), async draft =>
             {
                 InnView view = await UpdateInnAsync(inn.Path,
                     current => EngineClient.RegisterAsync(current.Path, draft, current.View.Revision));
                 ReplaceInn(inn, view, -1);
                 OpenBook(view.Adventurers.LastOrDefault()?.Id);
-            });
+            }));
         }
         async void OpenBookFromInn()
         {
@@ -304,8 +332,8 @@ internal sealed class MainWindow : WindowEx
             Title = "CardWirth REIWA · 貼り紙";
             string? startProblem = inn.View.HasCheckpoint ? "この宿には中断中の冒険があります。"
                 : inn.View.Members.Length == 0 ? "宿帳から冒険者を隊列に編入してください。" : null;
-            Content = new ScenarioBoard(OpenInn, (work, cancellation) => OpenAdventureAsync(inn, work, cancellation),
-                startProblem);
+            ShowScreen(new ScenarioBoard(OpenInn, (work, cancellation) => OpenAdventureAsync(inn, work, cancellation),
+                startProblem));
         }
 
         async Task OpenAdventureAsync(InnEntry inn, ScenarioView? work, CancellationToken cancellation)
@@ -329,10 +357,18 @@ internal sealed class MainWindow : WindowEx
                 work ??= new ScenarioView(arrival["scenario_path"]?.GetValue<string>()
                     ?? throw new InvalidOperationException("中断したシナリオの場所を取得できませんでした。"),
                     arrival["title"]?.GetValue<string>(), null, null, "NEXT", null, null, false, false);
-                var adventure = new AdventureScreen(work, inn.View, engine, arrival,
+                var adventure = new AdventureScreen(work, inn.View, engine, arrival, ToggleFullScreen,
                     disconnected => ReloadAndOpenInnAsync(inn, disconnected));
                 Title = "CardWirth REIWA · " + work.Name;
-                Content = adventure;
+                ShowScreen(adventure);
+                if (request["command"]?.GetValue<string>() == "start")
+                {
+                    try { ScenarioLibrary.RecordPlay(work); }
+                    catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
+                    {
+                        System.Diagnostics.Trace.TraceWarning("Could not save scenario history: {0}", error.Message);
+                    }
+                }
             }
             catch
             {
@@ -360,7 +396,7 @@ internal sealed class MainWindow : WindowEx
         {
             if (SelectedInn is not { } inn) return;
             Title = "CardWirth REIWA · 荷物袋";
-            Content = new InventoryScreen(inn.Path, inn.View, () => ReloadAndOpenInnAsync(inn));
+            ShowScreen(new InventoryScreen(inn.Path, inn.View, () => ReloadAndOpenInnAsync(inn)));
         }
 
         async Task ReloadAndOpenInnAsync(InnEntry inn, bool reportCheckpoint = false)
@@ -385,13 +421,13 @@ internal sealed class MainWindow : WindowEx
         void OpenInn()
         {
             Title = "CardWirth REIWA · " + (SelectedInn?.View.Name ?? "冒険者の宿");
-            Content = new InnScreen(SelectedInn?.View, innCamp, showCamp => innCamp = showCamp,
-                OpenBookFromInn, OpenParty, OpenScenarioBoard, OpenInventory, ResumeAdventure, OpenPicker);
+            ShowScreen(new InnScreen(SelectedInn?.View, innCamp, showCamp => innCamp = showCamp,
+                OpenBookFromInn, OpenParty, OpenScenarioBoard, OpenInventory, ResumeAdventure, OpenPicker));
         }
         void OpenTitle()
         {
             Title = "CardWirth REIWA";
-            Content = new TitleScreen(OpenPicker, Close);
+            ShowScreen(new TitleScreen(OpenPicker, Close));
         }
         async void OpenPicker()
         {
@@ -399,7 +435,7 @@ internal sealed class MainWindow : WindowEx
             scroll.Visibility = Visibility.Collapsed;
             picker.Visibility = Visibility.Visible;
             pickerScroll.IsEnabled = false;
-            Content = root;
+            ShowScreen(root);
             await RunAsync(LoadInnsAsync);
             Preview();
             pickerScroll.IsEnabled = true;

@@ -1,0 +1,50 @@
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Controls;
+using static IWA.LedgerTheme;
+
+namespace IWA;
+
+internal sealed class ScenarioAttachmentReader : Grid
+{
+    private readonly ComboBox _files = new() { HorizontalAlignment = HorizontalAlignment.Stretch };
+
+    internal ScenarioAttachmentReader(string[] paths, CancellationToken cancellation)
+    {
+        RowSpacing = 8;
+        RowDefinitions.Add(new() { Height = GridLength.Auto });
+        RowDefinitions.Add(new());
+        var text = Text(paths.Length == 0 ? "このシナリオに添付文書はありません。" : "", 18);
+        text.IsTextSelectionEnabled = true;
+        AutomationProperties.SetAutomationId(text, "ScenarioDocument");
+        var scroll = new ScrollViewer { Content = text, HorizontalScrollMode = ScrollMode.Disabled,
+            HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+        SetRow(scroll, 1);
+        Children.Add(scroll);
+        if (paths.Length == 0) return;
+
+        StylePaperComboBox(_files);
+        AutomationProperties.SetName(_files, "添付文書を選ぶ");
+        _files.ItemsSource = paths.Select(path => Path.GetFileName(path)).ToArray();
+        Children.Add(_files);
+        int generation = 0;
+        _files.SelectionChanged += async (_, _) =>
+        {
+            int selected = _files.SelectedIndex;
+            if (selected < 0 || cancellation.IsCancellationRequested) return;
+            int request = ++generation;
+            text.Text = "読み込んでいます…";
+            string content;
+            try { content = await ScenarioFiles.ReadAttachmentAsync(paths[selected], cancellation); }
+            catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { return; }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            {
+                content = "添付文書を読み込めませんでした。";
+            }
+            if (cancellation.IsCancellationRequested || request != generation) return;
+            text.Text = content;
+            scroll.ChangeView(null, 0, null, disableAnimation: true);
+        };
+        Loaded += (_, _) => { if (_files.SelectedIndex < 0) _files.SelectedIndex = 0; };
+    }
+}

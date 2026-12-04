@@ -8,6 +8,9 @@ using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
+using Windows.Graphics.Imaging;
+using Windows.Storage;
+using Windows.Storage.Pickers;
 using static IWA.LedgerTheme;
 
 namespace IWA;
@@ -26,6 +29,7 @@ internal sealed class AdventureScreen : Grid
     private readonly string _assetDirectory;
     private readonly CancellationTokenSource _lifetime = new();
     private readonly AdventureMusic _music;
+    private readonly AdventureLog _log = new();
     private readonly Canvas _background = new() { Width = SceneWidth, Height = SceneHeight };
     private readonly Canvas _foreground = new() { Width = SceneWidth, Height = SceneHeight, IsHitTestVisible = false };
     private readonly PartyRow _party;
@@ -65,7 +69,8 @@ internal sealed class AdventureScreen : Grid
     private bool _backpackAllowed;
     private int _areaColumns;
 
-    internal AdventureScreen(ScenarioView work, InnView inn, EngineConnection engine, JsonNode arrival, Func<bool, Task> returnToInn)
+    internal AdventureScreen(ScenarioView work, InnView inn, EngineConnection engine, JsonNode arrival,
+        Action toggleFullScreen, Func<bool, Task> returnToInn)
     {
         _engine = engine;
         _inn = inn;
@@ -178,6 +183,7 @@ internal sealed class AdventureScreen : Grid
         bar.ColumnDefinitions.Add(new ColumnDefinition());
         bar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         bar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        bar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         AutomationProperties.SetAutomationId(_camp, "AdventureCamp");
         AutomationProperties.SetAutomationId(_table, "AdventureTable");
         AutomationProperties.SetAutomationId(_money, "AdventurePartyMoney");
@@ -189,8 +195,29 @@ internal sealed class AdventureScreen : Grid
         bar.Children.Add(_leave);
         bar.Children.Add(_status);
         bar.Children.Add(_money);
+        var documents = new MenuFlyout();
+        var attachments = new MenuFlyoutItem { Text = "添付文書" };
+        attachments.Click += async (_, _) => await ReadAttachmentsAsync(work);
+        var history = new MenuFlyoutItem { Text = "会話ログ" };
+        history.Click += async (_, _) =>
+        {
+            if (!_busy && _closing is null && XamlRoot is { } root) await _log.ShowAsync(root, _scenarioName);
+        };
+        documents.Items.Add(attachments);
+        documents.Items.Add(history);
+        documents.Items.Add(new MenuFlyoutSeparator());
+        var screenshot = new MenuFlyoutItem { Text = "スクリーンショットを保存…" };
+        screenshot.Click += async (_, _) => await SaveScreenshotAsync();
+        var fullScreen = new MenuFlyoutItem { Text = "全画面表示を切り替え（F11）" };
+        fullScreen.Click += (_, _) => toggleFullScreen();
+        documents.Items.Add(screenshot);
+        documents.Items.Add(fullScreen);
+        var reading = IconButton(Symbol.More, "冒険のメニュー");
+        reading.Flyout = documents;
+        bar.Children.Add(reading);
         Grid.SetColumn(_status, 1);
         Grid.SetColumn(_money, 3);
+        Grid.SetColumn(reading, 4);
         AutomationProperties.SetLiveSetting(_status, AutomationLiveSetting.Polite);
         var footer = new Border { Child = bar, Background = Brush(0x34242D),
             BorderBrush = Brush(0x997952), BorderThickness = new Thickness(0, 1, 0, 0) };
@@ -226,6 +253,68 @@ internal sealed class AdventureScreen : Grid
 
     internal Task CloseAsync() => _closing ??= ReleaseAsync();
 
+    private async Task SaveScreenshotAsync()
+    {
+        if (_busy || _closing is not null || XamlRoot is not { } root) return;
+        var includeTitle = new CheckBox { Content = "作品名を画像に入れる", IsChecked = true };
+        if (await new ContentDialog { XamlRoot = root, Title = "スクリーンショット", Content = includeTitle,
+            PrimaryButtonText = "画像を保存…", CloseButtonText = "閉じる" }.ShowAsync() != ContentDialogResult.Primary) return;
+        if (_closing is not null) return;
+
+        try
+        {
+            var bitmap = new RenderTargetBitmap();
+            var caption = new Border
+            {
+                Background = Brush(0x34242D), CornerRadius = new CornerRadius(4), Padding = new Thickness(12, 4, 12, 4),
+                Margin = new Thickness(12), Child = Text(_scenarioName, 18, Ivory),
+                HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top
+            };
+            bool showTitle = includeTitle.IsChecked == true;
+            if (showTitle) Children.Add(caption);
+            try { await bitmap.RenderAsync(this); }
+            finally { if (showTitle) Children.Remove(caption); }
+            var pixels = (await bitmap.GetPixelsAsync()).ToArray();
+            var picker = new FileSavePicker { SuggestedStartLocation = PickerLocationId.PicturesLibrary,
+                SuggestedFileName = $"CardWirth-{DateTime.Now:yyyyMMdd-HHmmss}" };
+            picker.FileTypeChoices.Add("PNG 画像", [".png"]);
+            WinRT.Interop.InitializeWithWindow.Initialize(picker,
+                Microsoft.UI.Win32Interop.GetWindowFromWindowId(root.ContentIslandEnvironment.AppWindowId));
+            if (await picker.PickSaveFileAsync() is not { } file) return;
+            using var stream = await file.OpenAsync(FileAccessMode.ReadWrite);
+            stream.Size = 0;
+            var encoder = await BitmapEncoder.CreateAsync(BitmapEncoder.PngEncoderId, stream);
+            double dpi = 96 * root.RasterizationScale;
+            encoder.SetPixelData(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Ignore,
+                (uint)bitmap.PixelWidth, (uint)bitmap.PixelHeight, dpi, dpi, pixels);
+            await encoder.FlushAsync();
+            SetStatus("スクリーンショットを保存しました。");
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Runtime.InteropServices.COMException)
+        {
+            SetStatus($"スクリーンショットを保存できませんでした。{error.Message}");
+        }
+    }
+
+    private async Task ReadAttachmentsAsync(ScenarioView work)
+    {
+        if (_busy || _closing is not null || XamlRoot is null) return;
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
+        FrameworkElement content;
+        try { content = new ScenarioAttachmentReader(ScenarioFiles.Attachments(work), cancellation.Token); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            content = Text("添付文書の一覧を読み込めませんでした。", 18);
+        }
+        content.Height = Math.Clamp(ActualHeight * 0.55, 100, 440);
+        try
+        {
+            await new ContentDialog { XamlRoot = XamlRoot, Title = "添付文書",
+                Content = content, CloseButtonText = "閉じる" }.ShowAsync();
+        }
+        finally { cancellation.Cancel(); }
+    }
+
     private async Task ReleaseAsync()
     {
         _lifetime.Cancel();
@@ -238,13 +327,17 @@ internal sealed class AdventureScreen : Grid
     private async Task DisplayArrivalAsync(JsonNode result, CancellationToken cancellation)
     {
         _leave.IsEnabled = false;
-        try { await DisplayAsync(result, cancellation); }
+        try
+        {
+            _log.Add(result["message"]?.GetValue<string>());
+            await DisplayAsync(result, cancellation);
+        }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
         catch (Exception error) { SetStatus($"冒険の画面を表示できませんでした。{error.Message}"); }
         finally { _leave.IsEnabled = true; }
     }
 
-    private async void RunInput(string command, int id)
+    private async void RunInput(string command, int id, string? reply = null)
     {
         if (_busy || _disconnected || _closing is not null) return;
         _busy = true;
@@ -252,7 +345,7 @@ internal sealed class AdventureScreen : Grid
         _area.IsEnabled = false;
         RefreshCamp();
         foreach (var choice in _choices.Children.OfType<Button>()) choice.IsEnabled = false;
-        var request = AdvanceAsync(command, id, _lifetime.Token);
+        var request = AdvanceAsync(command, id, reply, _lifetime.Token);
         _pending = request;
         bool returnToInn = await request;
         if (_closing is not null) return;
@@ -271,12 +364,13 @@ internal sealed class AdventureScreen : Grid
         else FocusCurrentAction();
     }
 
-    private async Task<bool> AdvanceAsync(string command, int id, CancellationToken cancellation)
+    private async Task<bool> AdvanceAsync(string command, int id, string? choice, CancellationToken cancellation)
     {
         SetStatus("");
         try
         {
             var result = await _engine.RequestAsync(new() { ["command"] = command, ["id"] = id }, cancellation);
+            _log.Add(result["message"]?.GetValue<string>(), choice);
             if (result["finished"]?.GetValue<bool>() == true && result["phase"]?.GetValue<string>() != "game_over")
                 return true;
             await DisplayAsync(result, cancellation);
@@ -493,7 +587,7 @@ internal sealed class AdventureScreen : Grid
                 string label = item["label"]!.GetValue<string>();
                 var button = Button(label is "ＯＫ" ? "OK" : label, primary: true);
                 button.MinWidth = 104;
-                button.Click += (_, _) => RunInput("choose", id);
+                button.Click += (_, _) => RunInput("choose", id, label);
                 _choices.Children.Add(button);
             }
         }

@@ -14,6 +14,11 @@ internal sealed class ScenarioBoard : Grid
 {
     private readonly TextBox _search = new() { PlaceholderText = "作品名・作者で検索" };
     private readonly ComboBox _sort = Menu("並び順");
+    private readonly ComboBox _collection = Menu("表示する作品");
+    private readonly ComboBox _level = Menu("対象レベルで絞り込み");
+    private readonly TextBox _targetLevel = new() { PlaceholderText = "レベルを入力", MaxLength = 10,
+        MinWidth = 0, Visibility = Visibility.Collapsed, InputScope = new InputScope
+        { Names = { new InputScopeName { NameValue = InputScopeNameValue.Number } } } };
     private readonly ListView _entries = new();
     private readonly TextBlock _location = Line("", 17, FontRole.ListDetail);
     private readonly TextBlock _status = Text("", 17, Muted, role: FontRole.Status);
@@ -24,6 +29,9 @@ internal sealed class ScenarioBoard : Grid
     private readonly Border _detail = new();
     private readonly CancellationTokenSource _lifetime = new();
     private ScenarioFolder? _folder;
+    private Dictionary<string, ScenarioView> _knownWorks = new(StringComparer.OrdinalIgnoreCase);
+    private ScenarioLibrary _library = new();
+    private string? _libraryProblem;
     private string _directory = ScenarioFiles.InitialDirectory();
     private CancellationTokenSource? _detailRequest;
     private object? _shownEntry;
@@ -46,13 +54,33 @@ internal sealed class ScenarioBoard : Grid
         AutomationProperties.SetLiveSetting(_startStatus, AutomationLiveSetting.Polite);
         _sort.Items.Add("作品名順");
         _sort.Items.Add("対象レベル順");
+        _sort.Items.Add("手動順");
+        _sort.Items.Add("最近遊んだ順");
         _sort.SelectedIndex = 0;
+        _collection.ItemsSource = new[] { "フォルダー", "お気に入り", "最近遊んだ作品" };
+        _collection.SelectedIndex = 0;
+        _level.ItemsSource = new[] { "すべての対象レベル", "対象レベル未設定", "レベルを指定" };
+        _level.SelectedIndex = 0;
+        StyleEntry(_targetLevel, 16);
+        AutomationProperties.SetName(_targetLevel, "対象レベル");
         _up = IconButton(Symbol.Back, "上のフォルダーへ", () =>
         {
             if (_folder?.Parent is { } parent) OpenFolder(parent, _folder);
         });
         _search.TextChanged += (_, _) => RefreshRows();
         _sort.SelectionChanged += (_, _) => RefreshRows();
+        _collection.SelectionChanged += (_, _) =>
+        {
+            int sort = _collection.SelectedIndex == 2 ? 3 : _sort.SelectedIndex == 3 ? 0 : _sort.SelectedIndex;
+            if (sort == _sort.SelectedIndex) RefreshRows();
+            else _sort.SelectedIndex = sort;
+        };
+        _level.SelectionChanged += (_, _) =>
+        {
+            _targetLevel.Visibility = _level.SelectedIndex == 2 ? Visibility.Visible : Visibility.Collapsed;
+            RefreshRows();
+        };
+        _targetLevel.TextChanged += (_, _) => RefreshRows();
         _entries.SelectionChanged += (_, _) => { if (!_updatingList) ShowSelectedEntry(); };
 
         var searchIcon = Icon(Symbol.Find);
@@ -64,11 +92,17 @@ internal sealed class ScenarioBoard : Grid
         searchField.Children.Add(searchIcon);
         var heading = Row(Heading("貼り紙"), new Grid(), _chooseDirectory);
         var location = Row(_up, _location, _sort);
+        var filters = new Grid { ColumnSpacing = 6 };
+        filters.ColumnDefinitions.Add(new ColumnDefinition());
+        filters.ColumnDefinitions.Add(new ColumnDefinition());
+        _collection.HorizontalAlignment = _level.HorizontalAlignment = HorizontalAlignment.Stretch;
+        Put(filters, _collection, 0);
+        Put(filters, _level, 0, 1);
         var index = new Grid { RowSpacing = 10 };
         index.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         index.RowDefinitions.Add(new RowDefinition());
         index.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        Put(index, Stack(8, heading, searchField, location), 0);
+        Put(index, Stack(8, heading, searchField, filters, _targetLevel, location), 0);
         Put(index, _entries, 1);
         Put(index, _status, 2);
 
@@ -141,7 +175,8 @@ internal sealed class ScenarioBoard : Grid
             if (StartProblem(work) is not null) return;
             var cancellation = _lifetime.Token;
             _starting = true;
-            _entries.IsEnabled = _search.IsEnabled = _sort.IsEnabled = _chooseDirectory.IsEnabled = backToList.IsEnabled = false;
+            _entries.IsEnabled = _search.IsEnabled = _sort.IsEnabled = _collection.IsEnabled = _level.IsEnabled =
+                _targetLevel.IsEnabled = _chooseDirectory.IsEnabled = backToList.IsEnabled = false;
             _up.IsEnabled = false;
             UpdateEntryAction();
             _startStatus.Text = "依頼を受けています…";
@@ -154,8 +189,9 @@ internal sealed class ScenarioBoard : Grid
             finally
             {
                 _starting = false;
-                _entries.IsEnabled = _search.IsEnabled = _sort.IsEnabled = _chooseDirectory.IsEnabled = backToList.IsEnabled = true;
-                _up.IsEnabled = _folder?.Parent is not null;
+                _entries.IsEnabled = _search.IsEnabled = _sort.IsEnabled = _collection.IsEnabled = _level.IsEnabled =
+                    _targetLevel.IsEnabled = _chooseDirectory.IsEnabled = backToList.IsEnabled = true;
+                _up.IsEnabled = _collection.SelectedIndex == 0 && _folder?.Parent is not null;
                 _entryAction.IsEnabled = StartProblem(work) is null;
             }
         };
@@ -234,8 +270,14 @@ internal sealed class ScenarioBoard : Grid
     private async Task LoadAsync()
     {
         var cancellation = _lifetime.Token;
-        _chooseDirectory.IsEnabled = _search.IsEnabled = _sort.IsEnabled = false;
+        _chooseDirectory.IsEnabled = _search.IsEnabled = _sort.IsEnabled = _collection.IsEnabled = _level.IsEnabled = false;
         _folder = null;
+        _knownWorks.Clear();
+        try { _library = ScenarioLibrary.Load(); _libraryProblem = null; }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
+        {
+            _libraryProblem = "お気に入りと履歴を読み込めませんでした。";
+        }
         _location.Text = new DirectoryInfo(_directory).Name;
         ToolTipService.SetToolTip(_location, _directory);
         RefreshRows();
@@ -244,11 +286,15 @@ internal sealed class ScenarioBoard : Grid
         {
             if (!Directory.Exists(_directory))
             {
+                _folder = new ScenarioFolder(_directory);
+                RefreshRows();
                 _status.Text = "「シナリオフォルダー…」から展開済みのシナリオがある場所を選んでください。";
                 return;
             }
             var scenarios = await EngineClient.ListScenariosAsync(_directory, cancellation);
             cancellation.ThrowIfCancellationRequested();
+            _knownWorks = scenarios.DistinctBy(work => work.Path, StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(work => work.Path, StringComparer.OrdinalIgnoreCase);
             OpenFolder(ScenarioFolder.FromListing(_directory, scenarios));
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
@@ -256,7 +302,7 @@ internal sealed class ScenarioBoard : Grid
         {
             _status.Text = $"貼り紙を読み込めませんでした。{error.Message}";
         }
-        finally { _chooseDirectory.IsEnabled = _search.IsEnabled = _sort.IsEnabled = true; }
+        finally { _chooseDirectory.IsEnabled = _search.IsEnabled = _sort.IsEnabled = _collection.IsEnabled = _level.IsEnabled = true; }
     }
 
     private void OpenFolder(ScenarioFolder folder, object? preferred = null)
@@ -269,37 +315,66 @@ internal sealed class ScenarioBoard : Grid
     private void RefreshRows(object? preferred = null)
     {
         var selected = preferred ?? (_entries.SelectedItem as ListViewItem)?.Tag;
-        _up.IsEnabled = _folder?.Parent is not null;
+        bool folderView = _collection.SelectedIndex == 0;
+        _up.IsEnabled = folderView && _folder?.Parent is not null;
         _updatingList = true;
         _entries.Items.Clear();
         if (_folder is { } folder)
         {
             string relative = Path.GetRelativePath(_directory, folder.DirectoryPath);
-            _location.Text = new DirectoryInfo(_directory).Name + (relative == "." ? "" : " / " + relative.Replace("\\", " / "));
-            ToolTipService.SetToolTip(_location, folder.DirectoryPath);
+            _location.Text = folderView
+                ? new DirectoryInfo(_directory).Name + (relative == "." ? "" : " / " + relative.Replace("\\", " / "))
+                : (string)_collection.SelectedItem;
+            ToolTipService.SetToolTip(_location, folderView ? folder.DirectoryPath : null);
             string query = _search.Text.Trim();
-            var works = query.Length == 0 ? folder.Scenarios : folder.AllScenarios().Where(work =>
-                work.Name.Contains(query, StringComparison.CurrentCultureIgnoreCase) ||
-                (work.Author?.Contains(query, StringComparison.CurrentCultureIgnoreCase) ?? false));
-            if (query.Length == 0)
+            bool filtered = query.Length > 0 || _level.SelectedIndex > 0;
+            IEnumerable<ScenarioView> works = folderView
+                ? filtered ? folder.AllScenarios() : folder.Scenarios
+                : _library.Entries.Where(entry => _collection.SelectedIndex == 1 ? entry.Favorite : entry.LastPlayed.HasValue)
+                    .Select(entry => _knownWorks.TryGetValue(entry.Path, out var current) ? current :
+                        entry.Work with { Missing = !File.Exists(entry.Path) });
+            if (query.Length > 0)
+                works = works.Where(work => work.Name.Contains(query, StringComparison.CurrentCultureIgnoreCase)
+                    || work.Author?.Contains(query, StringComparison.CurrentCultureIgnoreCase) == true
+                    || _library.Get(work).Tags?.Any(tag => tag.Contains(query, StringComparison.CurrentCultureIgnoreCase)) == true);
+            bool invalidLevel = false;
+            if (_level.SelectedIndex == 1)
+                works = works.Where(work => work.Level is null);
+            else if (_level.SelectedIndex == 2)
+            {
+                invalidLevel = !uint.TryParse(_targetLevel.Text, out uint level) || level == 0;
+                works = invalidLevel ? [] : works.Where(work =>
+                    work.LevelMin is uint min && work.LevelMax is uint max && min <= level && level <= max);
+            }
+            if (folderView && !filtered)
                 foreach (var subfolder in folder.Folders.Values.OrderBy(item => item.Name, StringComparer.CurrentCultureIgnoreCase))
                     AddEntry(subfolder, Symbol.Folder, subfolder.Name, $"{subfolder.Count}件");
-            var order = _sort.SelectedIndex == 1
-                ? works.OrderBy(work => work.LevelMin ?? uint.MaxValue).ThenBy(work => work.LevelMax ?? uint.MaxValue)
-                    .ThenBy(work => work.Name, StringComparer.CurrentCultureIgnoreCase)
-                : works.OrderBy(work => work.Name, StringComparer.CurrentCultureIgnoreCase);
-            foreach (var work in order)
-                AddEntry(work, Symbol.Mail, work.Name, work.Unreadable ? "読み込み不可" : work.Level);
+            var order = _sort.SelectedIndex switch
+            {
+                1 => works.OrderBy(work => work.LevelMin ?? uint.MaxValue).ThenBy(work => work.LevelMax ?? uint.MaxValue),
+                2 => works.OrderBy(work => _library.Get(work).Position ?? int.MaxValue),
+                3 => works.OrderByDescending(work => _library.Get(work).LastPlayed),
+                _ => works.OrderBy(work => work.Name, StringComparer.CurrentCultureIgnoreCase)
+            };
+            foreach (var work in order.ThenBy(work => work.Name, StringComparer.CurrentCultureIgnoreCase))
+            {
+                var entry = _library.Get(work);
+                AddEntry(work, entry.Favorite ? Symbol.Favorite : Symbol.Mail, work.Name,
+                    work.Missing ? "移動・削除済み" : work.Unreadable ? "読み込み不可" : work.Level ?? "レベル未設定");
+            }
 
-            _status.Text = _entries.Items.Count == 0
-                ? query.Length == 0 ? "展開済みのシナリオがありません。" : "検索に一致するシナリオがありません。"
+            _status.Text = invalidLevel ? "1以上の対象レベルを入力してください。" : _entries.Items.Count == 0
+                ? filtered ? "条件に一致するシナリオがありません。" : "表示するシナリオがありません。"
                 : $"{_entries.Items.Count}件";
             if (_entries.Items.Count > 0)
-                _entries.SelectedItem = _entries.Items.Cast<ListViewItem>().FirstOrDefault(item => ReferenceEquals(item.Tag, selected))
+                _entries.SelectedItem = _entries.Items.Cast<ListViewItem>().FirstOrDefault(item =>
+                    item.Tag is ScenarioView work && selected is ScenarioView previous
+                        ? StringComparer.OrdinalIgnoreCase.Equals(work.Path, previous.Path)
+                        : ReferenceEquals(item.Tag, selected))
                     ?? _entries.Items[0];
         }
         _updatingList = false;
-        ShowSelectedEntry();
+        ShowSelectedEntry(redraw: true);
     }
 
     private void AddEntry(object item, Symbol symbol, string name, string? metadata)
@@ -323,10 +398,10 @@ internal sealed class ScenarioBoard : Grid
         _detailRequest = null;
     }
 
-    private void ShowSelectedEntry()
+    private void ShowSelectedEntry(bool redraw = false)
     {
         object? selected = (_entries.SelectedItem as ListViewItem)?.Tag;
-        if (ReferenceEquals(_shownEntry, selected)) return;
+        if (!redraw && ReferenceEquals(_shownEntry, selected)) return;
         if (!_compact) _readingCompact = false;
         _shownEntry = selected;
         CancelDetail();
@@ -353,8 +428,8 @@ internal sealed class ScenarioBoard : Grid
         _startStatus.Visibility = _startStatus.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
     }
 
-    private string? StartProblem(ScenarioView work) => work.Unreadable
-        ? "このシナリオは読み込めません。" : _startProblem;
+    private string? StartProblem(ScenarioView work) => work.Missing ? "シナリオが移動または削除されています。"
+        : work.Unreadable ? "このシナリオは読み込めません。" : _startProblem;
 
     private static StackPanel BuildFolder(ScenarioFolder folder)
     {
@@ -379,7 +454,7 @@ internal sealed class ScenarioBoard : Grid
         details.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         details.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         details.RowDefinitions.Add(new RowDefinition());
-        Put(details, Stack(5, title, byline), 0);
+        Put(details, Stack(5, title, byline, Organization(work)), 0);
 
         var illustration = new Border
         {
@@ -390,7 +465,8 @@ internal sealed class ScenarioBoard : Grid
             Visibility = Visibility.Collapsed
         };
         if (work.HasImage) _ = LoadImageAsync(work, illustration, cancellation);
-        var description = Text(work.Unreadable ? "このシナリオの貼り紙を読み込めませんでした。" :
+        var description = Text(work.Missing ? "保存されている場所にシナリオがありません。" :
+            work.Unreadable ? "このシナリオの貼り紙を読み込めませんでした。" :
             string.IsNullOrWhiteSpace(work.Description) ? "概要はありません。" : work.Description, 19);
         description.HorizontalAlignment = HorizontalAlignment.Center;
         description.MaxWidth = 460;
@@ -404,34 +480,13 @@ internal sealed class ScenarioBoard : Grid
         var reader = new ScrollViewer { Content = overview, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
             HorizontalScrollMode = ScrollMode.Disabled, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
             HorizontalContentAlignment = HorizontalAlignment.Stretch };
-        Put(details, reader, 2);
+        var body = new Grid();
+        body.Children.Add(reader);
+        Put(details, body, 2);
         if (files.Length == 0) return details;
 
-        var attachment = Text("", 18);
-        attachment.IsTextSelectionEnabled = true;
-        AutomationProperties.SetAutomationId(attachment, "ScenarioDocument");
-        var fileMenu = Menu("添付文書を選ぶ");
-        fileMenu.HorizontalAlignment = HorizontalAlignment.Stretch;
-        foreach (string file in files) fileMenu.Items.Add(Path.GetFileName(file));
-        fileMenu.SelectionChanged += async (_, _) =>
-        {
-            int index = fileMenu.SelectedIndex;
-            if (index < 0) return;
-            attachment.Text = "読み込んでいます…";
-            string text;
-            try { text = await ScenarioFiles.ReadAttachmentAsync(files[index], cancellation); }
-            catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { return; }
-            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
-            {
-                text = "添付文書を読み込めませんでした。";
-            }
-            if (!cancellation.IsCancellationRequested && index == fileMenu.SelectedIndex)
-            {
-                attachment.Text = text;
-                reader.ChangeView(null, 0, null, true);
-            }
-        };
-        var document = Stack(10, fileMenu, attachment);
+        var document = new ScenarioAttachmentReader(files, cancellation) { Visibility = Visibility.Collapsed };
+        body.Children.Add(document);
         var summaryTab = Button("概要");
         var documentTab = Button("添付文書");
         var tabs = Stack(8, summaryTab, documentTab);
@@ -443,18 +498,70 @@ internal sealed class ScenarioBoard : Grid
             documentTab.Background = show ? Selection : Brush(0xE8D7BB);
             AutomationProperties.SetItemStatus(summaryTab, show ? "" : "表示中");
             AutomationProperties.SetItemStatus(documentTab, show ? "表示中" : "");
-            if (!ReferenceEquals(reader.Content, show ? document : overview))
-            {
-                reader.Content = show ? document : overview;
-                reader.ChangeView(null, 0, null, true);
-            }
-            if (show && fileMenu.SelectedIndex < 0) fileMenu.SelectedIndex = 0;
+            reader.Visibility = show ? Visibility.Collapsed : Visibility.Visible;
+            document.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
         }
         summaryTab.Click += (_, _) => ShowDocument(false);
         documentTab.Click += (_, _) => ShowDocument(true);
         ShowDocument(false);
         Put(details, tabs, 1);
         return details;
+    }
+
+    private FrameworkElement Organization(ScenarioView work)
+    {
+        var entry = _library.Get(work);
+        var favorite = Button(entry.Favorite ? "お気に入り解除" : "お気に入りに追加");
+        var earlier = Button("↑", accessibleName: "手動順で前へ");
+        var later = Button("↓", accessibleName: "手動順で後ろへ");
+        var tags = new TextBox { Text = string.Join("、", entry.Tags ?? []), PlaceholderText = "タグ（読点で区切る）", MinWidth = 0 };
+        StyleEntry(tags, 16);
+        AutomationProperties.SetName(tags, "作品のタグ");
+        var saveTags = Button("保存");
+        var notice = Text(_libraryProblem ?? "", 15, Muted, role: FontRole.Status);
+        AutomationProperties.SetLiveSetting(notice, AutomationLiveSetting.Polite);
+        notice.Visibility = _libraryProblem is null ? Visibility.Collapsed : Visibility.Visible;
+        bool available = _libraryProblem is null;
+        favorite.IsEnabled = saveTags.IsEnabled = tags.IsEnabled = available;
+        var visible = _entries.Items.Cast<ListViewItem>().Select(item => item.Tag).OfType<ScenarioView>().ToArray();
+        int current = Array.FindIndex(visible, item => StringComparer.OrdinalIgnoreCase.Equals(item.Path, work.Path));
+        earlier.IsEnabled = available && _sort.SelectedIndex == 2 && current > 0;
+        later.IsEnabled = available && _sort.SelectedIndex == 2 && current >= 0 && current < visible.Length - 1;
+        void Save(params ScenarioBookmark[] updates)
+        {
+            try
+            {
+                _library.Save(updates);
+                RefreshRows(work);
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            {
+                notice.Text = "作品の整理情報を保存できませんでした。";
+                notice.Visibility = Visibility.Visible;
+            }
+        }
+        favorite.Click += (_, _) => Save(_library.Get(work) with { Favorite = !entry.Favorite });
+        saveTags.Click += (_, _) => Save(_library.Get(work) with
+        {
+            Tags = tags.Text.Split(['、', ',', '，'], StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
+                .Distinct(StringComparer.CurrentCultureIgnoreCase).ToArray()
+        });
+        void Move(int direction)
+        {
+            var fullOrder = _knownWorks.Values.Concat(_library.Entries.Select(item => item.Work))
+                .DistinctBy(item => item.Path, StringComparer.OrdinalIgnoreCase)
+                .OrderBy(item => _library.Get(item).Position ?? int.MaxValue)
+                .ThenBy(item => item.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
+            string neighbor = visible[current + direction].Path;
+            int from = fullOrder.FindIndex(item => StringComparer.OrdinalIgnoreCase.Equals(item.Path, work.Path));
+            fullOrder.RemoveAt(from);
+            int adjacent = fullOrder.FindIndex(item => StringComparer.OrdinalIgnoreCase.Equals(item.Path, neighbor));
+            fullOrder.Insert(adjacent + (direction > 0 ? 1 : 0), work);
+            Save(fullOrder.Select((item, position) => _library.Get(item) with { Position = position }).ToArray());
+        }
+        earlier.Click += (_, _) => Move(-1);
+        later.Click += (_, _) => Move(1);
+        return Stack(5, Row(earlier, favorite, later), Row(new Grid(), tags, saveTags), notice);
     }
 
     private static async Task LoadImageAsync(ScenarioView work, Border illustration, CancellationToken cancellation)
