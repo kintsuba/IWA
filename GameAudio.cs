@@ -6,13 +6,13 @@ using Windows.Media.Playback;
 
 namespace IWA;
 
-internal sealed class GameAudio(DispatcherQueue dispatcher) : IDisposable
+internal sealed class GameAudio(DispatcherQueue dispatcher, AudioVolumes initialVolumes) : IDisposable
 {
     private readonly Dictionary<MediaPlayer, Playback> _effects = [];
     private Playback? _music;
     private string? _musicPath;
 
-    internal AudioVolumes Volumes { get; private set; } = AudioVolumes.Load();
+    private AudioVolumes Volumes { get; set; } = initialVolumes;
 
     internal void SetVolumes(AudioVolumes volumes)
     {
@@ -105,6 +105,7 @@ internal sealed class GameAudio(DispatcherQueue dispatcher) : IDisposable
 
     private void PlayEffect(Func<Playback?> open)
     {
+        if (Volumes.Effects == 0) return;
         Playback? effect = null;
         try
         {

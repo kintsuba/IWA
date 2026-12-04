@@ -27,6 +27,8 @@ internal sealed class AdventureScreen : Grid
     private readonly string _assetDirectory;
     private readonly CancellationTokenSource _lifetime = new();
     private readonly GameAudio _audio;
+    private readonly Func<bool> _captureStatusBar;
+    private readonly Border _footer;
     private readonly AdventureLog _log = new();
     private readonly Canvas _background = new() { Width = SceneWidth, Height = SceneHeight };
     private readonly Canvas _foreground = new() { Width = SceneWidth, Height = SceneHeight, IsHitTestVisible = false };
@@ -68,7 +70,8 @@ internal sealed class AdventureScreen : Grid
     private int _areaColumns;
 
     internal AdventureScreen(ScenarioView work, InnView inn, EngineConnection engine, JsonNode arrival,
-        GameAudio audio, Action toggleFullScreen, Func<bool, Task> returnToInn)
+        GameAudio audio, Action toggleFullScreen, Func<Task> showSettings, Func<bool> captureStatusBar,
+        Func<bool, Task> returnToInn)
     {
         _engine = engine;
         _inn = inn;
@@ -78,6 +81,7 @@ internal sealed class AdventureScreen : Grid
         _returnToInn = returnToInn;
         _assetDirectory = Path.GetDirectoryName(work.Path)!;
         _audio = audio;
+        _captureStatusBar = captureStatusBar;
         Background = Brush(0x211A22);
         RequestedTheme = ElementTheme.Light;
         RowDefinitions.Add(new RowDefinition());
@@ -210,12 +214,12 @@ internal sealed class AdventureScreen : Grid
         fullScreen.Click += (_, _) => toggleFullScreen();
         documents.Items.Add(screenshot);
         documents.Items.Add(fullScreen);
-        var audioSettings = new MenuFlyoutItem { Text = "音量設定" };
-        audioSettings.Click += async (_, _) =>
+        var settings = new MenuFlyoutItem { Text = "設定" };
+        settings.Click += async (_, _) =>
         {
-            if (_closing is null && XamlRoot is { } root) await AudioSettings.ShowAsync(root, _audio);
+            if (_closing is null) await showSettings();
         };
-        documents.Items.Add(audioSettings);
+        documents.Items.Add(settings);
         var reading = IconButton(Symbol.More, "冒険のメニュー");
         reading.Flyout = documents;
         bar.Children.Add(reading);
@@ -223,10 +227,10 @@ internal sealed class AdventureScreen : Grid
         Grid.SetColumn(_money, 3);
         Grid.SetColumn(reading, 4);
         AutomationProperties.SetLiveSetting(_status, AutomationLiveSetting.Polite);
-        var footer = new Border { Child = bar, Background = Brush(0x34242D),
+        _footer = new Border { Child = bar, Background = Brush(0x34242D),
             BorderBrush = Brush(0x997952), BorderThickness = new Thickness(0, 1, 0, 0) };
-        Grid.SetRow(footer, 2);
-        Children.Add(footer);
+        Grid.SetRow(_footer, 2);
+        Children.Add(_footer);
         Grid.SetRowSpan(_panel, 3);
         Children.Add(_panel);
         SizeChanged += (_, args) =>
@@ -268,6 +272,8 @@ internal sealed class AdventureScreen : Grid
         try
         {
             var bitmap = new RenderTargetBitmap();
+            bool captureStatusBar = _captureStatusBar();
+            double contentRatio = (ActualHeight - _footer.ActualHeight) / ActualHeight;
             var caption = new Border
             {
                 Background = Brush(0x34242D), CornerRadius = new CornerRadius(4), Padding = new Thickness(12, 4, 12, 4),
@@ -290,6 +296,15 @@ internal sealed class AdventureScreen : Grid
                 double dpi = 96 * root.RasterizationScale;
                 encoder.SetPixelData(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Ignore,
                     (uint)bitmap.PixelWidth, (uint)bitmap.PixelHeight, dpi, dpi, pixels);
+                if (!captureStatusBar && bitmap.PixelHeight > 1)
+                {
+                    uint contentHeight = (uint)Math.Clamp(Math.Floor(bitmap.PixelHeight * contentRatio), 1, bitmap.PixelHeight);
+                    encoder.BitmapTransform.Bounds = new BitmapBounds
+                    {
+                        Width = (uint)bitmap.PixelWidth,
+                        Height = contentHeight
+                    };
+                }
                 await encoder.FlushAsync();
             }
             _audio.PlaySystemEffect("Screenshot");

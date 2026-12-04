@@ -11,7 +11,8 @@ internal sealed class InnScreen : Grid
     private const double ArtWidth = 248;
 
     public InnScreen(InnView? inn, bool camping, Action<bool> changeMode,
-        Action openBook, Action<int> openParty, Action openBoard, Action openInventory, Action resume, Action leave)
+        Action openBook, Action<int> openParty, Action openBoard, Action openInventory, Action resume, Action leave,
+        Func<Task> showSettings)
     {
         SetBackdrop(this);
         RowDefinitions.Add(new RowDefinition());
@@ -110,7 +111,7 @@ internal sealed class InnScreen : Grid
             {
                 ShowMode(showCamp);
                 changeMode(showCamp);
-            });
+            }, showSettings);
             SetRow(status, 1);
             Children.Add(status);
         }

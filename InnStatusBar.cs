@@ -9,7 +9,7 @@ namespace IWA;
 
 internal static class InnStatusBar
 {
-    internal static Border Create(InnView inn, bool camping, Action<bool> changeMode)
+    internal static Border Create(InnView inn, bool camping, Action<bool> changeMode, Func<Task> showSettings)
     {
         bool hasParty = inn.Members.Length > 0;
         var camp = ModeButton("キャンプ");
@@ -43,6 +43,9 @@ internal static class InnStatusBar
         };
         modes.Children.Add(camp);
         modes.Children.Add(table);
+        var settings = IconButton(Symbol.Setting, "設定");
+        settings.Click += async (_, _) => await showSettings();
+        modes.Children.Add(settings);
 
         var shared = Balance("共有資金", "InnSharedMoney", inn.SharedMoney, 0x2C372F, HorizontalAlignment.Left);
         var purse = Balance("パーティ所持金", "InnPartyMoney", inn.PartyMoney, 0x2E3042, HorizontalAlignment.Right);
@@ -59,7 +62,7 @@ internal static class InnStatusBar
         Grid.SetColumn(purse, 2);
         row.SizeChanged += (_, args) =>
         {
-            double minimum = UiFonts.Size(FontRole.Tab, 192) + 2 * UiFonts.Size(FontRole.Status, 126) + 44;
+            double minimum = UiFonts.Size(FontRole.Tab, 192) + 2 * UiFonts.Size(FontRole.Status, 126) + 88;
             bool narrow = args.NewSize.Width < minimum;
             Grid.SetColumn(modes, narrow ? 0 : 1);
             Grid.SetColumnSpan(modes, narrow ? 3 : 1);

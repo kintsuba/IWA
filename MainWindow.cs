@@ -38,6 +38,8 @@ internal sealed class MainWindow : WindowEx
     private bool _openingBook;
     private readonly KeyboardAccelerator _fullScreen = new() { Key = Windows.System.VirtualKey.F11 };
     private readonly GameAudio _audio;
+    private ClientSettings _settings = ClientSettings.Load();
+    private bool _settingsOpen;
     private Windows.Graphics.RectInt32? _windowedBounds;
     private bool _wasMaximized;
 
@@ -66,7 +68,7 @@ internal sealed class MainWindow : WindowEx
 
     public MainWindow()
     {
-        _audio = new GameAudio(DispatcherQueue);
+        _audio = new GameAudio(DispatcherQueue, _settings.PlaybackVolumes);
         MinWidth = 480;
         MinHeight = 400;
         this.CenterOnScreen();
@@ -366,6 +368,7 @@ internal sealed class MainWindow : WindowEx
                     arrival["title"]?.GetValue<string>(), null, null, "NEXT", null, null, false, false);
                 _audio.StopEffects();
                 var adventure = new AdventureScreen(work, inn.View, engine, arrival, _audio, ToggleFullScreen,
+                    ShowSettingsAsync, () => _settings.CaptureStatusBar,
                     disconnected => ReloadAndOpenInnAsync(inn, disconnected));
                 Title = "CardWirth REIWA · " + work.Name;
                 ShowScreen(adventure);
@@ -433,19 +436,41 @@ internal sealed class MainWindow : WindowEx
             ShowScreen(new InnScreen(SelectedInn?.View, innCamp, showCamp => innCamp = showCamp,
                 WithCardSound(OpenBookFromInn), slot => { _audio.PlaySystemEffect("Click"); OpenParty(slot); },
                 WithCardSound(OpenScenarioBoard), WithCardSound(OpenInventory),
-                WithCardSound(ResumeAdventure), WithCardSound(OpenPicker)));
+                WithCardSound(ResumeAdventure), WithCardSound(OpenPicker), ShowSettingsAsync));
         }
         void OpenTitle()
         {
             _audio.PlaySystemMusic("DefOpen");
             Title = "CardWirth REIWA";
-            ShowScreen(new TitleScreen(WithCardSound(OpenPicker), Close, ShowAudioSettingsAsync));
+            ShowScreen(new TitleScreen(WithCardSound(OpenPicker), Close, ShowSettingsAsync));
         }
 
-        async Task ShowAudioSettingsAsync()
+        async Task ShowSettingsAsync()
         {
-            if (Content is FrameworkElement { XamlRoot: { } root })
-                await AudioSettings.ShowAsync(root, _audio);
+            if (_settingsOpen || Content is not FrameworkElement { XamlRoot: { } root }) return;
+            _settingsOpen = true;
+            try { _settings = await SettingsDialog.ShowAsync(root, _settings, _audio); }
+            finally { _settingsOpen = false; }
+        }
+
+        async void ApplyStartupSettings()
+        {
+            if (_settings.StartFullScreen && AppWindow.Presenter.Kind != AppWindowPresenterKind.FullScreen)
+                ToggleFullScreen();
+            if (!_settings.OpenLastInn || ReadLastInnPath() is not { } path || !File.Exists(path)) return;
+
+            var title = Content;
+            try
+            {
+                var view = await EngineClient.GetAsync(path);
+                if (Content != title || _settingsOpen || !_settings.OpenLastInn) return;
+                SetInns(new[] { new InnEntry(path, view) }, path);
+                OpenInn();
+            }
+            catch (Exception error)
+            {
+                System.Diagnostics.Trace.TraceWarning("Could not reopen the last inn: {0}", error);
+            }
         }
         async void OpenPicker()
         {
@@ -509,6 +534,7 @@ internal sealed class MainWindow : WindowEx
         };
         OpenTitle();
         ShowParty();
+        DispatcherQueue.TryEnqueue(ApplyStartupSettings);
     }
 
     private void ConfigureTitleBar()
@@ -550,17 +576,23 @@ internal sealed class MainWindow : WindowEx
 
     private static string LastInnFile => Path.Combine(EngineClient.InnDirectory, "last-inn.txt");
 
+    private static string? ReadLastInnPath()
+    {
+        if (!File.Exists(LastInnFile)) return null;
+        try
+        {
+            string name = Path.GetFileName(File.ReadAllText(LastInnFile));
+            return name.EndsWith(".json", StringComparison.OrdinalIgnoreCase)
+                ? Path.Combine(EngineClient.InnDirectory, name) : null;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return null; }
+    }
+
     private InnEntry? SelectedInn => _innList.SelectedItem as InnEntry;
 
     private async Task LoadInnsAsync()
     {
-        string? previousPath = SelectedInn?.Path;
-        if (previousPath is null && File.Exists(LastInnFile))
-        {
-            try { previousPath = Path.Combine(EngineClient.InnDirectory, Path.GetFileName(File.ReadAllText(LastInnFile))); }
-            catch (IOException) { }
-            catch (UnauthorizedAccessException) { }
-        }
+        string? previousPath = SelectedInn?.Path ?? ReadLastInnPath();
         int previousSlot = _partyList.SelectedIndex;
         string directory = EngineClient.InnDirectory;
         Directory.CreateDirectory(directory);
