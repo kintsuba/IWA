@@ -3,6 +3,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Windows.Storage.Pickers;
+using static IWA.LedgerTheme;
 
 namespace IWA;
 
@@ -10,7 +11,7 @@ internal readonly record struct AudioVolumes(int Music, int Effects);
 
 internal sealed record ClientSettings(int Music = 30, int Effects = 30, bool PlayMusic = true,
     bool PlayEffects = true, bool StartFullScreen = false, bool OpenLastInn = false, bool CaptureStatusBar = true,
-    string? ScreenshotFolder = null)
+    string? ScreenshotFolder = null, ThemeColor ThemeColor = ThemeColor.Burgundy)
 {
     private static string DirectoryPath
     {
@@ -36,7 +37,8 @@ internal sealed record ClientSettings(int Music = 30, int Effects = 30, bool Pla
                 {
                     Music = Math.Clamp(saved.Music, 0, 100),
                     Effects = Math.Clamp(saved.Effects, 0, 100),
-                    ScreenshotFolder = saved.ScreenshotFolder is { } folder && Path.IsPathFullyQualified(folder) ? folder : null
+                    ScreenshotFolder = saved.ScreenshotFolder is { } folder && Path.IsPathFullyQualified(folder) ? folder : null,
+                    ThemeColor = Enum.IsDefined(saved.ThemeColor) ? saved.ThemeColor : ThemeColor.Burgundy
                 };
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException)
@@ -69,6 +71,16 @@ internal static class SettingsDialog
         var playEffects = Check("効果音を再生する", original.PlayEffects);
         var effects = VolumeSlider("効果音", original.Effects, playEffects, out var effectsRow);
         var fullScreen = Check("起動時に全画面表示にする", original.StartFullScreen);
+        var themeColor = new ComboBox
+        {
+            Header = Text("テーマカラー", 16, role: FontRole.FieldLabel),
+            ItemsSource = new[] { "えんじ", "紺", "深緑" },
+            SelectedIndex = (int)original.ThemeColor,
+            MinWidth = 150
+        };
+        StylePaperComboBox(themeColor);
+        AutomationProperties.SetName(themeColor, "テーマカラー");
+        themeColor.SelectionChanged += (_, _) => ApplyColor((ThemeColor)themeColor.SelectedIndex);
         var lastInn = Check("起動時に最後に開いた宿に入る", original.OpenLastInn);
         var statusBar = Check("スクリーンショットにステータスバーを含める", original.CaptureStatusBar);
         string? screenshotFolder = original.ScreenshotFolder;
@@ -76,9 +88,12 @@ internal static class SettingsDialog
         var folderPath = new TextBox { IsReadOnly = true, Text = original.ScreenshotDirectory };
         AutomationProperties.SetName(folderPath, folderLabel);
         ToolTipService.SetToolTip(folderPath, folderPath.Text);
-        var chooseFolder = new Button { Content = "変更…" };
+        var chooseFolder = Button("変更…");
+        chooseFolder.FontSize = UiFonts.Size(FontRole.Button, 14);
         AutomationProperties.SetName(chooseFolder, "保存先のフォルダーを選択");
-        var resetFolder = new Button { Content = "既定に戻す", IsEnabled = screenshotFolder is not null };
+        var resetFolder = Button("既定に戻す");
+        resetFolder.FontSize = chooseFolder.FontSize;
+        resetFolder.IsEnabled = screenshotFolder is not null;
         var folderSettings = new Grid
         {
             ColumnSpacing = 8, RowSpacing = 4,
@@ -91,7 +106,7 @@ internal static class SettingsDialog
             RowDefinitions = { new RowDefinition { Height = GridLength.Auto }, new RowDefinition { Height = GridLength.Auto } },
             Children =
             {
-                new TextBlock { Text = folderLabel, VerticalAlignment = VerticalAlignment.Center },
+                Text(folderLabel, 16, role: FontRole.FieldLabel),
                 chooseFolder, resetFolder, folderPath
             }
         };
@@ -105,7 +120,7 @@ internal static class SettingsDialog
             Items =
             {
                 Tab("一般", lastInn, statusBar, folderSettings),
-                Tab("画面", fullScreen),
+                Tab("画面", fullScreen, themeColor),
                 Tab("サウンド", musicRow, effectsRow)
             }
         };
@@ -113,17 +128,34 @@ internal static class SettingsDialog
         {
             XamlRoot = root, Title = "設定", PrimaryButtonText = "保存", CloseButtonText = "キャンセル",
             DefaultButton = ContentDialogButton.Primary,
+            RequestedTheme = ElementTheme.Light,
+            Background = Brush(0xF8ECD6), Foreground = Ink, BorderBrush = Binding, CornerRadius = new CornerRadius(3),
+            FontFamily = UiFonts.For(FontRole.Body),
             Content = new Grid
             {
                 RowDefinitions = { new RowDefinition(), new RowDefinition { Height = GridLength.Auto } },
                 Children = { tabs, status }
             }
         };
+        dialog.Resources["ContentDialogTopOverlay"] = dialog.Background;
+        dialog.Resources["AccentFillColorDefaultBrush"] = Seal;
+        dialog.Resources["AccentFillColorSecondaryBrush"] = Seal;
+        dialog.Resources["AccentFillColorTertiaryBrush"] = Seal;
+        dialog.Resources["AccentButtonBackground"] = Seal;
+        dialog.Resources["AccentButtonBackgroundPointerOver"] = Seal;
+        dialog.Resources["AccentButtonBackgroundPressed"] = Binding;
+        dialog.Resources["AccentButtonForeground"] = Ivory;
+        dialog.Resources["AccentButtonForegroundPointerOver"] = Ivory;
+        dialog.Resources["AccentButtonForegroundPressed"] = Ivory;
+        tabs.Resources["PivotHeaderItemForegroundSelected"] = Seal;
+        tabs.Resources["PivotHeaderItemForegroundSelectedPointerOver"] = Seal;
+        tabs.Resources["PivotHeaderItemForegroundSelectedPressed"] = Seal;
         Grid.SetRow(status, 1);
 
         ClientSettings Read() => new((int)music.Value, (int)effects.Value,
             playMusic.IsChecked == true, playEffects.IsChecked == true,
-            fullScreen.IsChecked == true, lastInn.IsChecked == true, statusBar.IsChecked == true, screenshotFolder);
+            fullScreen.IsChecked == true, lastInn.IsChecked == true, statusBar.IsChecked == true, screenshotFolder,
+            (ThemeColor)themeColor.SelectedIndex);
 
         void SetScreenshotFolder(string? folder)
         {
@@ -192,7 +224,11 @@ internal static class SettingsDialog
             }
         };
         try { await dialog.ShowAsync(); }
-        finally { audio.SetVolumes(saved.PlaybackVolumes); }
+        finally
+        {
+            audio.SetVolumes(saved.PlaybackVolumes);
+            ApplyColor(saved.ThemeColor);
+        }
         return saved;
     }
 

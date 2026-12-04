@@ -2,7 +2,6 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
-using Microsoft.UI.Xaml.Media;
 using static IWA.LedgerTheme;
 
 namespace IWA;
@@ -75,7 +74,7 @@ internal static class InnStatusBar
         };
         return new Border
         {
-            Child = row, Background = new SolidColorBrush(BindingColor),
+            Child = row, Background = Binding,
             BorderBrush = Edge, BorderThickness = new Thickness(0, 1, 0, 0)
         };
     }

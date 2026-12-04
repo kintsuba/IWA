@@ -13,6 +13,8 @@ using Windows.UI;
 
 namespace IWA;
 
+internal enum ThemeColor { Burgundy, Blue, Green }
+
 internal static class LedgerTheme
 {
     internal static readonly SolidColorBrush Ink = Brush(0x231E1B);
@@ -23,7 +25,44 @@ internal static class LedgerTheme
     internal static readonly SolidColorBrush Selection = Brush(0xEBD3CB);
     internal static readonly SolidColorBrush SelectionHover = Brush(0xE7C7BF);
     internal static readonly SolidColorBrush SelectionPressed = Brush(0xDDB8AE);
-    internal static readonly Color BindingColor = ColorFromRgb(0x34212A);
+    internal static readonly SolidColorBrush Binding = Brush(0x34212A);
+    private static readonly SolidColorBrush PrimaryEdge = Brush(0x45202A);
+    private static readonly LinearGradientBrush Primary = Bevel(0x65323E, 0xC69283, 0x3A1823);
+    private static readonly LinearGradientBrush PrimaryHover = Bevel(0x7C3C4D, 0xD4A095, 0x4C2330);
+    private static readonly LinearGradientBrush PrimaryPressed = Bevel(0x542936, 0x391A24, 0xA56964);
+
+    private readonly record struct BevelColors(uint Face, uint Upper, uint Lower);
+    private readonly record struct Palette(uint Cover, uint Accent, uint Outline, uint Selected, uint Hover, uint Pressed,
+        BevelColors Button, BevelColors ButtonHover, BevelColors ButtonPressed);
+
+    internal static void ApplyColor(ThemeColor color)
+    {
+        Palette palette = color switch
+        {
+            ThemeColor.Blue => new(0x202C42, 0x355578, 0x243A56, 0xD7E3EF, 0xCADCEC, 0xB9CEE1,
+                new(0x2F4C6A, 0x95AFCC, 0x1B2B43), new(0x3B5B7B, 0xACC2D7, 0x233958), new(0x2B415E, 0x20324C, 0x6E8DAF)),
+            ThemeColor.Green => new(0x24332B, 0x385F4B, 0x233F32, 0xDCE8D9, 0xCEDECB, 0xBACFBA,
+                new(0x315843, 0x97B69A, 0x1E3429), new(0x3B6650, 0xAECAAC, 0x244334), new(0x284A38, 0x21382D, 0x739B7D)),
+            _ => new(0x34212A, 0x792D3A, 0x45202A, 0xEBD3CB, 0xE7C7BF, 0xDDB8AE,
+                new(0x65323E, 0xC69283, 0x3A1823), new(0x7C3C4D, 0xD4A095, 0x4C2330), new(0x542936, 0x391A24, 0xA56964))
+        };
+        Seal.Color = ColorFromRgb(palette.Accent);
+        Binding.Color = ColorFromRgb(palette.Cover);
+        PrimaryEdge.Color = ColorFromRgb(palette.Outline);
+        Selection.Color = ColorFromRgb(palette.Selected);
+        SelectionHover.Color = ColorFromRgb(palette.Hover);
+        SelectionPressed.Color = ColorFromRgb(palette.Pressed);
+        Recolor(Primary, palette.Button);
+        Recolor(PrimaryHover, palette.ButtonHover);
+        Recolor(PrimaryPressed, palette.ButtonPressed);
+
+        static void Recolor(LinearGradientBrush brush, BevelColors colors)
+        {
+            brush.GradientStops[0].Color = ColorFromRgb(colors.Upper);
+            brush.GradientStops[1].Color = brush.GradientStops[2].Color = ColorFromRgb(colors.Face);
+            brush.GradientStops[3].Color = ColorFromRgb(colors.Lower);
+        }
+    }
 
     private static readonly SolidColorBrush Brass = Brush(0x9D764B);
     private static readonly SolidColorBrush BrassLight = Brush(0xE6C48E);
@@ -74,7 +113,7 @@ internal static class LedgerTheme
         }
         return new Border
         {
-            Child = binding, Background = new SolidColorBrush(BindingColor), BorderBrush = Brush(0x201616),
+            Child = binding, Background = Binding, BorderBrush = Brush(0x201616),
             BorderThickness = new Thickness(CoverEdge), Padding = new Thickness(CoverPadding),
             Margin = new Thickness(CoverMargin), MaxWidth = width, MaxHeight = height
         };
@@ -404,9 +443,9 @@ internal static class LedgerTheme
         var button = new BookButton
         {
             Content = label,
-            Background = primary ? Bevel(0x65323E, 0xC69283, 0x3A1823) : PaperButton,
+            Background = primary ? Primary : PaperButton,
             Foreground = primary ? Ivory : Ink,
-            BorderBrush = primary ? Brush(0x45202A) : Brass, BorderThickness = new Thickness(1),
+            BorderBrush = primary ? PrimaryEdge : Brass, BorderThickness = new Thickness(1),
             Padding = new Thickness(14, 9, 14, 5), MinHeight = 44, CornerRadius = new CornerRadius(2),
             FontSize = UiFonts.Size(FontRole.Button, 18),
             FontFamily = UiFonts.For(FontRole.Button), FontWeight = FontWeights.SemiBold, CharacterSpacing = 30,
@@ -415,8 +454,8 @@ internal static class LedgerTheme
             HorizontalContentAlignment = HorizontalAlignment.Center,
             VerticalContentAlignment = VerticalAlignment.Center
         };
-        button.Resources["ButtonBackgroundPointerOver"] = primary ? Bevel(0x7C3C4D, 0xD4A095, 0x4C2330) : PaperButtonHover;
-        button.Resources["ButtonBackgroundPressed"] = primary ? Bevel(0x542936, 0x391A24, 0xA56964) : PaperButtonPressed;
+        button.Resources["ButtonBackgroundPointerOver"] = primary ? PrimaryHover : PaperButtonHover;
+        button.Resources["ButtonBackgroundPressed"] = primary ? PrimaryPressed : PaperButtonPressed;
         button.Resources["ButtonBorderBrushPointerOver"] = primary ? BrassLight : Brass;
         button.Resources["ButtonBorderBrushPressed"] = button.BorderBrush;
         button.Resources["ButtonForegroundPointerOver"] = button.Foreground;

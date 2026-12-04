@@ -68,6 +68,7 @@ internal sealed class MainWindow : WindowEx
 
     public MainWindow()
     {
+        ApplyColor(_settings.ThemeColor);
         _audio = new GameAudio(DispatcherQueue, _settings.PlaybackVolumes);
         MinWidth = 480;
         MinHeight = 400;
@@ -551,15 +552,17 @@ internal sealed class MainWindow : WindowEx
                 return;
             }
 
-            titleBar.BackgroundColor = titleBar.ButtonBackgroundColor = BindingColor;
+            titleBar.BackgroundColor = titleBar.ButtonBackgroundColor = Binding.Color;
             titleBar.ForegroundColor = titleBar.ButtonForegroundColor = Ivory.Color;
             titleBar.InactiveBackgroundColor = titleBar.ButtonInactiveBackgroundColor = ColorFromRgb(0x42363A);
             titleBar.InactiveForegroundColor = titleBar.ButtonInactiveForegroundColor = ColorFromRgb(0xD5C8B5);
-            titleBar.ButtonHoverBackgroundColor = ColorFromRgb(0x62454B);
+            titleBar.ButtonHoverBackgroundColor = Seal.Color;
             titleBar.ButtonPressedBackgroundColor = Seal.Color;
             titleBar.ButtonHoverForegroundColor = titleBar.ButtonPressedForegroundColor = Ivory.Color;
         }
 
+        long colorCallback = Binding.RegisterPropertyChangedCallback(
+            Microsoft.UI.Xaml.Media.SolidColorBrush.ColorProperty, (_, _) => UpdateColors());
         bool closed = false;
         void ContrastChanged(ThemeSettings sender, object args) => DispatcherQueue.TryEnqueue(() =>
         {
@@ -569,6 +572,7 @@ internal sealed class MainWindow : WindowEx
         Closed += (_, _) =>
         {
             closed = true;
+            Binding.UnregisterPropertyChangedCallback(Microsoft.UI.Xaml.Media.SolidColorBrush.ColorProperty, colorCallback);
             themeSettings.Changed -= ContrastChanged;
         };
         UpdateColors();
