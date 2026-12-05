@@ -48,6 +48,13 @@ internal static class StatusBar
         return settings;
     }
 
+    internal static StackPanel AdventureActions(Button leave, Button menu, Button settings)
+    {
+        leave.Margin = new Thickness(0, 0, 4, 0);
+        return new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4,
+            Children = { leave, menu, settings } };
+    }
+
     internal static StackPanel InnBalances(InnView inn) => Balances(inn.SharedMoney, "InnSharedMoney",
         inn.Members.Length > 0 ? BalanceValue("InnPartyMoney", FormatMoney(inn.PartyMoney)) : null);
 
@@ -129,9 +136,9 @@ internal static class StatusBar
     private static (Windows.Foundation.Size Controls, Windows.Foundation.Size Funds) MeasureFullBar()
     {
         var navigation = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children =
-            { ModeButton("キャンプ"), ModeButton("テーブル"), Button("宿へ戻る") } };
-        var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, Children =
-            { IconButton(Symbol.More, "冒険のメニュー"), IconButton(Symbol.Setting, "設定") } };
+            { ModeButton("キャンプ"), ModeButton("テーブル") } };
+        var actions = AdventureActions(Button("冒険を中止"), IconButton(Symbol.More, "冒険のメニュー"),
+            IconButton(Symbol.Setting, "設定"));
         var funds = Balances(int.MinValue, "", BalanceValue("", FormatMoney(int.MinValue)));
         var unconstrained = new Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity);
         navigation.Measure(unconstrained);

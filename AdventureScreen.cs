@@ -189,8 +189,6 @@ internal sealed class AdventureScreen : Grid
         _areaModes.Children.Add(_table);
         _camp.Click += (_, _) => RunCamp(true);
         _table.Click += (_, _) => RunCamp(false);
-        var left = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8,
-            Children = { _areaModes, _leave } };
         var documents = new MenuFlyout();
         var attachments = new MenuFlyoutItem { Text = "添付文書" };
         attachments.Click += async (_, _) => await ReadAttachmentsAsync(work);
@@ -214,9 +212,8 @@ internal sealed class AdventureScreen : Grid
         });
         var reading = IconButton(Symbol.More, "冒険のメニュー");
         reading.Flyout = documents;
-        var right = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4,
-            Children = { reading, settings } };
-        var bar = StatusBar.Create(left, StatusBar.Balances(inn.SharedMoney, "AdventureSharedMoney", _money), right);
+        var right = StatusBar.AdventureActions(_leave, reading, settings);
+        var bar = StatusBar.Create(_areaModes, StatusBar.Balances(inn.SharedMoney, "AdventureSharedMoney", _money), right);
         _status.Visibility = Visibility.Collapsed;
         _status.Margin = new Thickness(12, 4, 12, 4);
         _status.RegisterPropertyChangedCallback(TextBlock.TextProperty, (_, _) =>
@@ -603,7 +600,6 @@ internal sealed class AdventureScreen : Grid
         if (_inArea) FillCampCards();
         RefreshCamp();
         _leave.Content = _inArea || inBattle ? "冒険を中止" : "宿へ戻る";
-        Grid.SetColumn(_leave, _inArea ? 2 : 0);
         _message.Text = (result["message"]?.GetValue<string>() ?? "").Trim();
         if (phase == "battle") _message.Text = "";
         _choices.Children.Clear();
