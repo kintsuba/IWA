@@ -17,7 +17,6 @@ internal sealed class BattlePanel : Grid
     private static readonly SolidColorBrush CardEdge = Brush(0x5C4136);
     private static readonly SolidColorBrush SelectionEdge = Brush(0xCABCFF);
     private static readonly SolidColorBrush CandidateEdge = Brush(0xFFD566);
-    private static readonly SolidColorBrush TargetEdge = Brush(0xBCE1AF);
 
     private readonly InnView _inn;
     private readonly Action<JsonObject> _send;
@@ -40,6 +39,10 @@ internal sealed class BattlePanel : Grid
     private readonly ContentControl _content;
     private readonly Grid _board;
     private readonly ScrollViewer _tableScroll;
+    private readonly BattleTargetLines _targetLines = new();
+    private FrameworkElement? _hoveredFighter;
+    private FrameworkElement? _focusedFighter;
+    private double _allyRouteGap;
     private double _fighterWidth = MinimumCardWidth;
     private double _handWidth = MinimumCardWidth;
     private JsonNode? _view;
@@ -90,10 +93,16 @@ internal sealed class BattlePanel : Grid
         _board = new Grid { RowSpacing = 5, Margin = new Thickness(14, 4, 14, 7) };
         _board.RowDefinitions.Add(new RowDefinition());
         _board.RowDefinitions.Add(new RowDefinition());
-        _board.Children.Add(ScrollCards(_enemies, "敵"));
+        var enemies = ScrollCards(_enemies, "敵");
+        _board.Children.Add(enemies);
         var allies = ScrollCards(_allies, "味方");
         SetRow(allies, 1);
         _board.Children.Add(allies);
+        SetRowSpan(_targetLines, 2);
+        _board.Children.Add(_targetLines);
+        _board.LayoutUpdated += (_, _) => _targetLines.Refresh();
+        enemies.ViewChanged += (_, _) => _targetLines.Refresh();
+        allies.ViewChanged += (_, _) => _targetLines.Refresh();
         var table = new Grid();
         table.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         table.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
@@ -147,6 +156,7 @@ internal sealed class BattlePanel : Grid
         Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
         if (!visible)
         {
+            _targetLines.SetRoutes([]);
             _battleId = null;
             _enemyArt.Clear();
             _report.Text = "";
@@ -231,6 +241,14 @@ internal sealed class BattlePanel : Grid
 
     private void RebuildFighters()
     {
+        _hoveredFighter = _focusedFighter = null;
+        UpdateRouteHighlight();
+        _targetLines.SetRoutes([]);
+        // Reserve the ally route area for the whole turn, so assigning an order cannot move the cards.
+        int allyTargeters = Ready ? Enumerable.Range(0, Members.Length).Count(slot =>
+            Element(_view?["battle_orders"], slot)?["target_member_slot"] is not null ||
+            Hand(slot).Any(card => card?["target"]?.GetValue<string>() is "ally" or "either")) : 0;
+        _allyRouteGap = BattleTargetLines.AllyRouteHeight(allyTargeters);
         _enemies.Children.Clear();
         _allies.Children.Clear();
         _enemyCards.Clear();
@@ -243,9 +261,10 @@ internal sealed class BattlePanel : Grid
             var enemyArt = enemy["portrait_slot"]?.GetValue<int>() is int portrait ? Portrait(portrait) :
                 art is null ? Icon(Symbol.Flag) : new Image { Source = art, Stretch = Stretch.Uniform };
             var card = Fighter(enemy, BattleEnemyName(id), enemyArt, $"BattleEnemy{id}", () => ChooseTarget("enemy_id", id));
-            card.Update(false, false, false, false);
+            card.Update(Ready, false, false);
             _enemyCards.Add(id, card);
             _enemies.Children.Add(card.Element);
+            WatchFighter(card.Element);
         }
         foreach (var (member, slot) in Members.Select((member, slot) => (member, slot)))
         {
@@ -256,16 +275,18 @@ internal sealed class BattlePanel : Grid
                     if (_pendingCard is null) OpenHand(slot);
                     else ChooseTarget("target_member_slot", slot);
                 });
-            card.Update(Ready, false, false, false);
+            card.Update(Ready, false, false);
             _memberCards.Add(slot, card);
             var unit = new StackPanel { Width = _fighterWidth, Children = { card.Element } };
             if (Ready)
             {
                 var intent = CreateIntent(slot);
+                intent.Container.Margin = new Thickness(0, 4 + _allyRouteGap, 0, 0);
                 _intents.Add(slot, intent);
                 unit.Children.Add(intent.Container);
             }
             _allies.Children.Add(unit);
+            WatchFighter(card.Element);
         }
         FitFighterCards();
     }
@@ -318,20 +339,22 @@ internal sealed class BattlePanel : Grid
             int id = enemy["id"]!.GetValue<int>();
             bool allowed = target is "enemy" or "either" && enemy["reversed"]?.GetValue<bool>() != true &&
                 (pending?["kind"]?.GetValue<string>() != "action" || enemy["targetable"]?.GetValue<bool>() == true);
-            bool aimed = pending is null && order?["enemy_id"]?.GetValue<int>() == id;
-            _enemyCards[id].Update(allowed, allowed, false, aimed);
+            var card = _enemyCards[id];
+            card.Update(pending is null || allowed, allowed, false);
+            card.Element.IsTabStop = allowed || (pending is null && HasIncomingOrder(id));
         }
         var members = Members;
         foreach (var (slot, card) in _memberCards)
         {
             var member = members[slot]!;
             bool allowed = target is "ally" or "either" && member["reversed"]?.GetValue<bool>() != true;
-            bool aimed = pending is null && order?["target_member_slot"]?.GetValue<int>() == slot;
-            card.Update(pending is null || allowed, allowed, slot == _member, aimed);
+            card.Update(pending is null || allowed, allowed, slot == _member);
             UpdateIntent(_intents[slot], slot, member, slot == _member ? pending : null);
         }
         foreach (var (indexInHand, card) in _handCards)
-            card.Update(true, false, (_pendingCard ?? orderedIndex) == indexInHand, false);
+            card.Update(true, false, (_pendingCard ?? orderedIndex) == indexInHand);
+
+        RefreshTargetLines();
 
         _cancel.Visibility = pending is not null ? Visibility.Visible : Visibility.Collapsed;
         _round.IsEnabled = pending is null && !_confirmEscape;
@@ -345,6 +368,49 @@ internal sealed class BattlePanel : Grid
             : hand.Length == 0 ? $"{actor}は行動できません。"
             : $"{actor}の手札";
     }
+
+    private bool HasIncomingOrder(int enemy) =>
+        Values(_view?["battle_orders"]).Any(order => order?["enemy_id"]?.GetValue<int>() == enemy);
+
+    private void RefreshTargetLines()
+    {
+        var routes = new List<BattleTargetLines.Route>();
+        foreach (var (slot, actor) in _memberCards.OrderBy(card => card.Key))
+        {
+            var order = Element(_view?["battle_orders"], slot);
+            if (order?["enemy_id"]?.GetValue<int>() is int enemy && _enemyCards.TryGetValue(enemy, out var opponent))
+                routes.Add(new(actor.Element, opponent.Element, IsAlly: false));
+            else if (order?["target_member_slot"]?.GetValue<int>() is int ally && _memberCards.TryGetValue(ally, out var companion))
+                routes.Add(new(actor.Element, companion.Element, IsAlly: true));
+        }
+        _targetLines.SetRoutes(routes);
+    }
+
+    private void WatchFighter(FrameworkElement card)
+    {
+        card.PointerEntered += (_, _) =>
+        {
+            _hoveredFighter = card;
+            UpdateRouteHighlight();
+        };
+        card.PointerExited += (_, _) =>
+        {
+            if (_hoveredFighter == card) _hoveredFighter = null;
+            UpdateRouteHighlight();
+        };
+        card.GotFocus += (_, _) =>
+        {
+            if (((Control)card).FocusState == FocusState.Keyboard) _focusedFighter = card;
+            UpdateRouteHighlight();
+        };
+        card.LostFocus += (_, _) =>
+        {
+            if (_focusedFighter == card) _focusedFighter = null;
+            UpdateRouteHighlight();
+        };
+    }
+
+    private void UpdateRouteHighlight() => _targetLines.Highlight(_hoveredFighter ?? _focusedFighter);
 
     private sealed record IntentView(Border Container, TextBlock Action, TextBlock Target);
 
@@ -421,13 +487,14 @@ internal sealed class BattlePanel : Grid
     private void FitFighterCards()
     {
         if (_tableScroll.ActualHeight <= 0) return;
+        _board.RowSpacing = Ready ? Math.Clamp(_tableScroll.ActualHeight * 0.065, 28, 44) : 5;
         double height = _tableScroll.ActualHeight - _banner.ActualHeight -
             (_shelf.Visibility == Visibility.Visible ? _shelf.ActualHeight : 0) - _board.Margin.Top - _board.Margin.Bottom;
         double width = _tableScroll.ActualWidth - _board.Margin.Left - _board.Margin.Right;
         double enemyWidth = WidthForRow(width, _enemies, Math.Min(6, _enemies.Children.Count));
         double allyWidth = WidthForRow(width, _allies, _allies.Children.Count);
         double enemyPadding = FighterRowPadding(width, _enemies);
-        double allyPadding = FighterRowPadding(width, _allies) + (Ready ? IntentHeight : 0);
+        double allyPadding = FighterRowPadding(width, _allies) + (Ready ? IntentHeight + _allyRouteGap : 0);
         double overhead = enemyPadding + allyPadding + _board.RowSpacing;
         _board.Height = Math.Max(height, 2 * TitleScreen.CardHeight(MinimumCardWidth) + overhead);
         _board.RowDefinitions[0].Height = new GridLength((_board.Height - overhead) / 2 + enemyPadding);
@@ -622,18 +689,6 @@ internal sealed class BattlePanel : Grid
             SetRow(footer, 2);
             face.Children.Add(footer);
         }
-        var arrow = new Border
-        {
-            Background = TargetEdge, BorderBrush = Brush(0x283C26), BorderThickness = new Thickness(1),
-            Padding = new Thickness(4, 1, 4, 1), Margin = new Thickness(0, 2, 2, 0),
-            HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top,
-            IsHitTestVisible = false,
-            Child = new TextBlock { Text = "▼", FontSize = 16, Foreground = Ink }
-        };
-        AutomationProperties.SetName(arrow.Child, $"{name}　行動対象");
-        AutomationProperties.SetAutomationId(arrow.Child, $"{id}Target");
-        SetRow(arrow, 1);
-        face.Children.Add(arrow);
         var candidateEdge = new Border
         {
             BorderBrush = CandidateEdge, BorderThickness = new Thickness(0, 2, 0, 0), IsHitTestVisible = false
@@ -656,21 +711,20 @@ internal sealed class BattlePanel : Grid
         AutomationProperties.SetName(element, name);
         AutomationProperties.SetAutomationId(element, id);
         string description = string.Join("　", new[] { name, caption, detail }.Where(text => text.Length > 0));
-        var view = new CardView(element, face, candidateEdge, arrow, description);
-        view.Update(click is not null, false, false, false);
+        var view = new CardView(element, face, candidateEdge, description);
+        view.Update(click is not null, false, false);
         return view;
     }
 
-    private sealed record CardView(FrameworkElement Element, Grid Face, Border Candidate, Border Arrow, string Description)
+    private sealed record CardView(FrameworkElement Element, Grid Face, Border Candidate, string Description)
     {
-        internal void Update(bool enabled, bool candidate, bool selected, bool aimed)
+        internal void Update(bool enabled, bool candidate, bool selected)
         {
             if (Element is Button button && button.IsEnabled != enabled) button.IsEnabled = enabled;
-            Face.BorderBrush = selected ? SelectionEdge : candidate ? CandidateEdge : aimed ? TargetEdge : CardEdge;
+            Face.BorderBrush = selected ? SelectionEdge : candidate ? CandidateEdge : CardEdge;
             Candidate.Visibility = selected && candidate ? Visibility.Visible : Visibility.Collapsed;
-            Arrow.Visibility = aimed ? Visibility.Visible : Visibility.Collapsed;
             string tooltip = Description + (selected ? "　選択中" : "") +
-                (candidate ? "　対象に指定" : aimed ? "　行動対象" : "");
+                (candidate ? "　対象に指定" : "");
             AutomationProperties.SetHelpText(Element, tooltip);
             ToolTipService.SetToolTip(Element, tooltip);
         }
