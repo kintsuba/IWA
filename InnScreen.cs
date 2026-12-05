@@ -11,7 +11,7 @@ internal sealed class InnScreen : Grid
     private const double ArtWidth = 248;
 
     public InnScreen(InnView? inn, bool camping, Action<bool> changeMode,
-        Action openBook, Action<int> openParty, Action openBoard, Action openInventory, Action resume, Action leave,
+        Action openFormation, Action<int> openParty, Action openBoard, Action openInventory, Action resume, Action leave,
         Func<Task> showSettings)
     {
         SetBackdrop(this);
@@ -26,23 +26,19 @@ internal sealed class InnScreen : Grid
 
         var commands = CardGrid();
         var campCommands = CardGrid();
-        commands.Children.Add(TitleScreen.Card("宿帳を開く", "COMMAND2", openBook));
+        commands.Children.Add(TitleScreen.Card("パーティ編成", "COMMAND2", openFormation));
         if (inn is not null)
         {
             commands.Children.Add(TitleScreen.Card("アルバム", "COMMAND3", null));
             commands.Children.Add(TitleScreen.Card("冒険の再開", "COMMAND4", inn.HasCheckpoint ? resume : null));
-            if (party)
-                commands.Children.Add(TitleScreen.Card("仲間を外す", "COMMAND10", null));
             commands.Children.Add(TitleScreen.Card("貼紙を見る", "COMMAND6", openBoard));
             commands.Children.Add(TitleScreen.Card("カード置場", "COMMAND5", null));
             if (party)
             {
-                foreach (var cards in new[] { commands, campCommands })
-                {
-                    cards.Children.Add(TitleScreen.Card("荷物袋", "COMMAND7", openInventory));
-                    cards.Children.Add(TitleScreen.Card("パーティ情報", "FATHER", () => openParty(-1),
-                        TitleScreen.HasPicture("FATHER") ? null : Icon(Symbol.People)));
-                }
+                commands.Children.Add(TitleScreen.Card("荷物袋", "COMMAND7", openInventory));
+                campCommands.Children.Add(TitleScreen.Card("荷物袋", "COMMAND7", openInventory));
+                campCommands.Children.Add(TitleScreen.Card("パーティ情報", "FATHER", () => openParty(-1),
+                    TitleScreen.HasPicture("FATHER") ? null : Icon(Symbol.People)));
             }
             commands.Children.Add(TitleScreen.Card("セーブ", "COMMAND11", null));
         }

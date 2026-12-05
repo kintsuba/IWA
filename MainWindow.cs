@@ -35,7 +35,7 @@ internal sealed class MainWindow : WindowEx
     private readonly TextBlock _partyInn = Heading("", 24);
     private List<InnEntry> _inns = [];
     private bool _busy;
-    private bool _openingBook;
+    private bool _openingFormation;
     private readonly KeyboardAccelerator _fullScreen = new() { Key = Windows.System.VirtualKey.F11 };
     private readonly Grid _layout = new();
     private readonly Border _screenHost = new();
@@ -313,44 +313,61 @@ internal sealed class MainWindow : WindowEx
             ShowScreen(root, SelectedInn?.View);
             if (slot >= 0) _partyList.SelectedIndex = slot;
         }
-        void OpenBook(long? selectedId = null, string? confirmation = null)
+        void OpenFormation(long? selectedId = null, int selectedSlot = 0, string? confirmation = null)
         {
             if (SelectedInn is not { } inn) return;
-            Title = "CardWirth REIWA · 宿帳";
-            ShowScreen(new BookScreen(inn.View, selectedId, OpenInn, OpenRegistration, async adventurer =>
+            Title = "CardWirth REIWA · パーティ編成";
+
+            async Task UpdateFormation(Func<Task<InnView>> update, int slotAfter,
+                Func<InnView, long?> selectAdventurer, string? message, int? slotOnConflict = null)
             {
                 InnView view;
                 try
                 {
-                    view = await UpdateInnAsync(inn.Path,
-                        current => EngineClient.EnlistAsync(current.Path, adventurer.Id, current.View.Revision));
+                    view = await UpdateInnAsync(inn.Path, _ => update());
                 }
                 catch (InnConflictException error)
                 {
-                    OpenBook(adventurer.Id, error.Message);
+                    OpenFormation(selectedId, slotOnConflict ?? selectedSlot, error.Message);
                     return;
                 }
-                ReplaceInn(inn, view, view.Members.Length - 1);
-                OpenBook(confirmation: $"「{adventurer.Name}」を隊列に編入しました。");
-            }, confirmation, _statusHost), inn.View);
+                int slot = Math.Min(slotAfter, view.Members.Length - 1);
+                ReplaceInn(inn, view, slot);
+                OpenFormation(selectAdventurer(view), slot, message);
+            }
+
+            ShowScreen(new PartyFormationScreen(inn.View, selectedId, selectedSlot, confirmation,
+                OpenInn, OpenRegistration,
+                adventurer => UpdateFormation(
+                    () => EngineClient.EnlistAsync(inn.Path, adventurer.Id, inn.View.Revision),
+                    inn.View.Members.Length, _ => null, $"「{adventurer.Name}」を隊列に編入しました。"),
+                (slot, offset) => UpdateFormation(
+                    () => EngineClient.ReorderAsync(inn.Path, MoveOrder(inn.View.Members.Length, slot, slot + offset), inn.View.Revision),
+                    slot + offset, _ => null, null, slot),
+                slot => UpdateFormation(
+                    () => EngineClient.DismissAsync(inn.Path, slot, inn.View.Revision),
+                    slot, view => view.Adventurers.FirstOrDefault(adventurer =>
+                        !inn.View.Adventurers.Any(previous => previous.Id == adventurer.Id))?.Id,
+                    $"「{inn.View.Members[slot]}」が待機中の冒険者に戻りました。", slot),
+                _statusHost), inn.View);
         }
-        void OpenRegistration(long? selectedId)
+        void OpenRegistration(long? selectedId, int selectedSlot)
         {
             if (SelectedInn is not { } inn) return;
             Title = "CardWirth REIWA · 冒険者の登録";
-            ShowScreen(new RegistrationScreen(() => OpenBook(selectedId), async draft =>
+            ShowScreen(new RegistrationScreen(() => OpenFormation(selectedId, selectedSlot), async draft =>
             {
                 InnView view = await UpdateInnAsync(inn.Path,
                     current => EngineClient.RegisterAsync(current.Path, draft, current.View.Revision));
                 ReplaceInn(inn, view, -1);
-                OpenBook(view.Adventurers.LastOrDefault()?.Id);
+                OpenFormation(view.Adventurers.LastOrDefault()?.Id, selectedSlot);
             }, _statusHost), inn.View);
         }
-        async void OpenBookFromInn()
+        async void OpenFormationFromInn()
         {
-            if (_openingBook || SelectedInn is not { } inn) return;
+            if (_openingFormation || SelectedInn is not { } inn) return;
             var previousScreen = _screenHost.Child;
-            _openingBook = true;
+            _openingFormation = true;
             string? errorMessage = null;
             try
             {
@@ -359,20 +376,20 @@ internal sealed class MainWindow : WindowEx
             }
             catch (Exception error)
             {
-                errorMessage = $"宿帳を読み直せませんでした。{error.Message}";
+                errorMessage = $"宿を読み直せませんでした。{error.Message}";
             }
             finally
             {
-                _openingBook = false;
+                _openingFormation = false;
             }
-            if (_screenHost.Child == previousScreen) OpenBook(confirmation: errorMessage);
+            if (_screenHost.Child == previousScreen) OpenFormation(confirmation: errorMessage);
         }
         void OpenScenarioBoard()
         {
             if (SelectedInn is not { } inn) return;
             Title = "CardWirth REIWA · 貼り紙";
             string? startProblem = inn.View.HasCheckpoint ? "この宿には中断中の冒険があります。"
-                : inn.View.Members.Length == 0 ? "宿帳から冒険者を隊列に編入してください。" : null;
+                : inn.View.Members.Length == 0 ? "パーティ編成から冒険者を隊列に編入してください。" : null;
             ShowScreen(new ScenarioBoard(OpenInn, (work, cancellation) => OpenAdventureAsync(inn, work, cancellation),
                 startProblem, _statusHost), inn.View);
         }
@@ -471,7 +488,7 @@ internal sealed class MainWindow : WindowEx
             _audio.PlaySystemMusic("DefInn");
             Title = "CardWirth REIWA · " + (SelectedInn?.View.Name ?? "冒険者の宿");
             ShowScreen(new InnScreen(SelectedInn?.View, innCamp, showCamp => innCamp = showCamp,
-                WithCardSound(OpenBookFromInn), slot => { _audio.PlaySystemEffect("Click"); OpenParty(slot); },
+                WithCardSound(OpenFormationFromInn), slot => { _audio.PlaySystemEffect("Click"); OpenParty(slot); },
                 WithCardSound(OpenScenarioBoard), WithCardSound(OpenInventory),
                 WithCardSound(ResumeAdventure), WithCardSound(OpenPicker), ShowSettingsAsync), showStatusBar: false);
         }
@@ -730,12 +747,18 @@ internal sealed class MainWindow : WindowEx
             return;
         }
 
-        int[] order = Enumerable.Range(0, inn.View.Members.Length).ToArray();
-        (order[current], order[target]) = (order[target], order[current]);
+        int[] order = MoveOrder(inn.View.Members.Length, current, target);
         InnView view = await UpdateInnAsync(inn.Path,
             current => EngineClient.ReorderAsync(current.Path, order, current.View.Revision));
         ReplaceInn(inn, view, target);
         ShowNotice("隊列を保存しました", string.Empty, InfoBarSeverity.Success);
+    }
+
+    private static int[] MoveOrder(int count, int current, int target)
+    {
+        int[] order = Enumerable.Range(0, count).ToArray();
+        (order[current], order[target]) = (order[target], order[current]);
+        return order;
     }
 
     private void ReplaceInn(InnEntry inn, InnView view, int selectedSlot)

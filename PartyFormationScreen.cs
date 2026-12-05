@@ -7,19 +7,22 @@ using static IWA.LedgerTheme;
 
 namespace IWA;
 
-internal sealed class BookScreen : Grid
+internal sealed class PartyFormationScreen : Grid
 {
     private readonly ListView _roster = new();
-    private readonly ScrollViewer _detail = new() { VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+    private readonly ContentControl _detail = new()
+    {
         HorizontalContentAlignment = HorizontalAlignment.Stretch,
-        HorizontalScrollMode = ScrollMode.Disabled, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
+        VerticalContentAlignment = VerticalAlignment.Center
+    };
     private readonly TextBlock _message = Text("", 17, Muted, role: FontRole.Status);
     private readonly Button _back = Button("戻る");
     private readonly Button _new = Button("新規登録");
     private bool _busy;
 
-    public BookScreen(InnView inn, long? selectedId, Action back, Action<long?> create, Func<AdventurerView, Task> enlist,
-        string? confirmation, FrameworkElement statusBar)
+    public PartyFormationScreen(InnView inn, long? selectedId, int selectedSlot, string? confirmation,
+        Action back, Action<long?, int> create, Func<AdventurerView, Task> enlist,
+        Func<int, int, Task> move, Func<int, Task> dismiss, FrameworkElement statusBar)
     {
         SetBackdrop(this);
         StyleList(_roster);
@@ -27,65 +30,80 @@ internal sealed class BookScreen : Grid
         bool hasEntries = inn.SupportsRoster && inn.Adventurers.Length > 0;
         var index = new Grid { RowSpacing = 14 };
         index.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        index.RowDefinitions.Add(new RowDefinition());
-        index.Children.Add(Heading("宿帳"));
+        index.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        index.Children.Add(Heading("待機中の冒険者"));
 
         var spread = new Grid();
         spread.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.24, GridUnitType.Star) });
         spread.ColumnDefinitions.Add(new ColumnDefinition());
-        spread.RowDefinitions.Add(new RowDefinition());
+        spread.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         spread.RowDefinitions.Add(new RowDefinition { Height = new GridLength(0) });
         spread.Children.Add(Page(index));
         var detailPage = Page(_detail, right: true);
         if (hasEntries) spread.Children.Add(detailPage);
         Grid.SetColumn(detailPage, 1);
 
-        var actions = new Grid { ColumnSpacing = 8 };
-        actions.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        actions.ColumnDefinitions.Add(new ColumnDefinition());
-        actions.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        actions.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        actions.Children.Add(_back);
-        var footer = new StackPanel { Spacing = 6 };
-        footer.Children.Add(_message);
-        footer.Children.Add(actions);
-        var book = new Grid();
-        book.RowDefinitions.Add(new RowDefinition());
-        book.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        book.Children.Add(spread);
-        var bookFooter = Footer(footer);
-        book.Children.Add(bookFooter);
-        Grid.SetRow(bookFooter, 1);
-        var cover = hasEntries ? Cover(book, height: 690) : Cover(book, width: 750, height: double.PositiveInfinity);
-        Children.Add(new PageViewport(cover, statusBar, scroll: !hasEntries));
-        if (!hasEntries) book.RowDefinitions[0].Height = GridLength.Auto;
+        var rosterActions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+        _back.HorizontalAlignment = HorizontalAlignment.Left;
+        var party = new StackPanel { Spacing = 12 };
+        party.Children.Add(Heading("パーティ編成"));
+        party.Children.Add(_message);
+        party.Children.Add(Text($"現在の隊列　{inn.Members.Length} / 6人", 19, display: true));
 
-        double indexWeight = Math.Max(1, Math.Max(UiFonts.Size(FontRole.Heading, 1),
-            Math.Max(UiFonts.Size(FontRole.RosterName, 1), UiFonts.Size(FontRole.ListDetail, 1))));
+        var up = Button("前へ");
+        var down = Button("後ろへ");
+        var remove = Button("隊列から外す");
+        var join = Button("編入", primary: true);
+        bool canEdit = !inn.HasCheckpoint;
+        int slot = Math.Clamp(selectedSlot, -1, inn.Members.Length - 1);
+        var row = new PartyRow(inn, memberSlot =>
+        {
+            slot = memberSlot;
+            UpdateControls();
+        }, selectMember: true);
+        row.SelectSlot(slot);
+        void UpdateControls()
+        {
+            up.IsEnabled = !_busy && canEdit && slot > 0;
+            down.IsEnabled = !_busy && canEdit && slot >= 0 && slot < inn.Members.Length - 1;
+            remove.IsEnabled = !_busy && canEdit && slot >= 0 && inn.SupportsDismissAdventurer;
+            _back.IsEnabled = !_busy;
+            _new.IsEnabled = !_busy && canEdit && inn.SupportsRoster;
+            join.IsEnabled = !_busy && canEdit && inn.Members.Length < 6 && Selected is not null;
+        }
+        if (inn.Members.Length == 0)
+            party.Children.Add(Text("待機中の冒険者を選んで隊列に加えられます。", 17, Muted, role: FontRole.Status));
+        else
+        {
+            party.Children.Add(row);
+            var partyActions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8,
+                Children = { up, down, remove } };
+            party.Children.Add(partyActions);
+            up.Click += async (_, _) => await ChangeAsync("隊列を並べ替えられ", () => move(slot, -1), UpdateControls);
+            down.Click += async (_, _) => await ChangeAsync("隊列を並べ替えられ", () => move(slot, 1), UpdateControls);
+            remove.Click += async (_, _) => await ChangeAsync("隊列から外せ", () => dismiss(slot), UpdateControls);
+        }
+        var book = new StackPanel { Children = { Page(party), spread, Footer(_back) } };
+        var cover = Cover(book, width: PartyCoverWidth, height: double.PositiveInfinity);
+        Children.Add(new PageViewport(cover, statusBar, scroll: true));
+        _roster.MaxHeight = 225;
         void ArrangeDetails(double width)
         {
             bool stacked = hasEntries && width < 660;
             detailPage.SetGutter(stacked);
             spread.ColumnDefinitions[1].Width = stacked || !hasEntries ? new GridLength(0) : new GridLength(1, GridUnitType.Star);
-            spread.RowDefinitions[0].Height = stacked || !hasEntries ? GridLength.Auto : new GridLength(1, GridUnitType.Star);
-            spread.RowDefinitions[1].Height = stacked ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
-            _roster.MaxHeight = stacked ? Math.Clamp(spread.ActualHeight * 0.28 * indexWeight, 64, 170) : double.PositiveInfinity;
+            spread.RowDefinitions[1].Height = stacked ? GridLength.Auto : new GridLength(0);
             Grid.SetColumn(detailPage, stacked ? 0 : 1);
             Grid.SetRow(detailPage, stacked ? 1 : 0);
         }
         spread.SizeChanged += (_, e) => ArrangeDetails(e.NewSize.Width);
 
         _back.Click += (_, _) => back();
-        _new.Click += (_, _) => create(Selected?.Id);
-        _new.IsEnabled = inn.SupportsRoster && !inn.HasCheckpoint;
-        if (inn.SupportsRoster)
-        {
-            actions.Children.Add(_new);
-            Grid.SetColumn(_new, 3);
-        }
+        _new.Click += (_, _) => create(Selected?.Id, slot);
 
-        string? status = !inn.SupportsRoster ? "宿帳を使うには、CardWirthRE を冒険者登録に対応した版に更新してください。" :
-            inn.HasCheckpoint ? "中断中の冒険があります。帰宿後に登録や編入ができます。" :
+        string? status = !inn.SupportsRoster ? "冒険者を登録するには CardWirthRE の更新が必要です。" :
+            inn.HasCheckpoint ? "中断中の冒険があります。帰宿後にパーティを編成できます。" :
+            !inn.SupportsDismissAdventurer && inn.Members.Length > 0 ? "仲間を外すには CardWirthRE の更新が必要です。" :
             inn.Adventurers.Length > 0 && inn.Members.Length >= 6 ? "隊列は6人でいっぱいです。" : null;
         _message.Text = string.Join("　", new[] { confirmation, status }.Where(x => !string.IsNullOrEmpty(x)));
         AutomationProperties.SetLiveSetting(_message, AutomationLiveSetting.Polite);
@@ -97,8 +115,6 @@ internal sealed class BookScreen : Grid
             empty.VerticalAlignment = VerticalAlignment.Top;
             index.Children.Add(empty);
             Grid.SetRow(empty, 1);
-            var firstAction = _new.IsEnabled ? _new : _back;
-            Loaded += (_, _) => firstAction.Focus(FocusState.Programmatic);
         }
         else
         {
@@ -128,21 +144,16 @@ internal sealed class BookScreen : Grid
             index.Children.Add(toolbar);
             Grid.SetRow(toolbar, 1);
 
-            var join = Button("編入", primary: true);
-            bool canEnlist = !inn.HasCheckpoint && inn.Members.Length < 6;
             join.Click += async (_, _) =>
             {
                 if (Selected is not { } adventurer) return;
-                search.IsEnabled = levelFilter.IsEnabled = sort.IsEnabled = false;
-                try { await EnlistAsync(join, adventurer, enlist); }
-                finally { search.IsEnabled = levelFilter.IsEnabled = sort.IsEnabled = true; }
+                await ChangeAsync("編入でき", () => enlist(adventurer), UpdateControls);
             };
-            actions.Children.Add(join);
-            Grid.SetColumn(join, 2);
+            rosterActions.Children.Add(join);
 
             var entries = inn.Adventurers.ToDictionary(adventurer => adventurer.Id, adventurer =>
             {
-                var thumbnail = RegistrationScreen.PortraitPicture(adventurer.Profile.Portrait);
+                var thumbnail = RegistrationScreen.PortraitPicture(adventurer.Profile?.Portrait);
                 thumbnail.Width = 40;
                 thumbnail.Height = 46;
                 var name = Text(adventurer.Name, 21, display: true, role: FontRole.RosterName);
@@ -196,15 +207,24 @@ internal sealed class BookScreen : Grid
 
             _roster.SelectionChanged += (_, _) =>
             {
-                join.IsEnabled = canEnlist && !_busy && Selected is not null;
+                UpdateControls();
                 ShowDetail();
             };
             search.TextChanged += (_, _) => RefreshRoster(Selected?.Id);
             levelFilter.SelectionChanged += (_, _) => RefreshRoster(Selected?.Id);
             sort.SelectionChanged += (_, _) => RefreshRoster(Selected?.Id);
             RefreshRoster(selectedId);
-            _roster.Loaded += (_, _) => _roster.Focus(FocusState.Programmatic);
+            if (selectedId is not null)
+                _roster.Loaded += (_, _) => _roster.Focus(FocusState.Programmatic);
         }
+        if (inn.SupportsRoster)
+        {
+            rosterActions.Children.Add(_new);
+            Grid.SetRow(rosterActions, index.RowDefinitions.Count);
+            index.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            index.Children.Add(rosterActions);
+        }
+        UpdateControls();
 
         var escape = new Microsoft.UI.Xaml.Input.KeyboardAccelerator { Key = Windows.System.VirtualKey.Escape };
         escape.Invoked += (_, args) =>
@@ -235,36 +255,43 @@ internal sealed class BookScreen : Grid
             return;
         }
 
-        var profile = adventurer.Profile;
-        var portrait = RegistrationScreen.PortraitPicture(profile.Portrait);
+        var name = Text(adventurer.Name, 28, display: true, role: FontRole.ProfileName);
+        var portrait = RegistrationScreen.PortraitPicture(adventurer.Profile?.Portrait);
         portrait.Width = 98;
         portrait.Height = 110;
-        _detail.Content = ProfileCard(Text(adventurer.Name, 28, display: true, role: FontRole.ProfileName), portrait,
+        if (adventurer.Profile is not { } profile)
+        {
+            _detail.Content = ProfileCard(name, portrait,
+                Text($"レベル {adventurer.Level}", 17, Muted, role: FontRole.ProfileDetail));
+            return;
+        }
+        _detail.Content = ProfileCard(name, portrait,
             Text($"レベル {adventurer.Level}　・　{profile.Sex}　・　{profile.Age}", 17, Muted, role: FontRole.ProfileDetail),
             Text(profile.Aptitude, 21, AccentText, display: true, role: FontRole.ProfileAptitude),
             Text(profile.Traits.Length == 0 ? "なし" : string.Join("、", profile.Traits), 18, role: FontRole.ProfileDetail));
     }
 
-    private async Task EnlistAsync(Button button, AdventurerView adventurer, Func<AdventurerView, Task> enlist)
+    private async Task ChangeAsync(string errorPrefix, Func<Task> change, Action updateControls)
     {
         if (_busy) return;
 
         _busy = true;
-        _roster.IsEnabled = _back.IsEnabled = _new.IsEnabled = button.IsEnabled = false;
-        _message.Visibility = Visibility.Collapsed;
+        _roster.IsEnabled = false;
+        updateControls();
         try
         {
-            await enlist(adventurer);
+            await change();
         }
         catch (Exception error)
         {
-            _message.Text = $"編入できませんでした。{error.Message}";
+            _message.Text = $"{errorPrefix}ませんでした。{error.Message}";
             _message.Visibility = Visibility.Visible;
         }
         finally
         {
             _busy = false;
-            _roster.IsEnabled = _back.IsEnabled = _new.IsEnabled = button.IsEnabled = true;
+            _roster.IsEnabled = true;
+            updateControls();
         }
     }
 

@@ -4,8 +4,9 @@ using System.Text.Json.Nodes;
 namespace IWA;
 
 internal sealed record InnView(string Name, string[] Members, bool HasCheckpoint, string Revision,
-    AdventurerView[] Adventurers, bool SupportsRoster, string?[] MemberPortraits, int SharedMoney, int PartyMoney);
-internal sealed record AdventurerView(long Id, string Name, int Level, AdventurerDraft Profile);
+    AdventurerView[] Adventurers, bool SupportsRoster, string?[] MemberPortraits, int SharedMoney, int PartyMoney,
+    bool SupportsDismissAdventurer);
+internal sealed record AdventurerView(long Id, string Name, int Level, AdventurerDraft? Profile);
 
 internal static class EngineClient
 {
@@ -40,14 +41,16 @@ internal static class EngineClient
     public static Task<InnView> EnlistAsync(string path, long id, string revision) =>
         SendAsync(path, new() { ["command"] = "inn_enlist_adventurer", ["revision"] = revision, ["adventurer_id"] = id });
 
+    public static Task<InnView> DismissAsync(string path, int slot, string revision) =>
+        SendAsync(path, new() { ["command"] = "inn_dismiss_adventurer", ["revision"] = revision, ["member_slot"] = slot });
+
     private static AdventurerView ReadAdventurer(JsonNode? item)
     {
-        var profile = item!["profile"]!;
-        string name = item["name"]!.GetValue<string>();
+        string name = item!["name"]?.GetValue<string>() ?? "冒険者";
         return new(item["id"]!.GetValue<long>(), name, item["level"]!.GetValue<int>(),
-            new(name, profile["sex"]!.GetValue<string>(), profile["age"]!.GetValue<string>(),
+            item["profile"] is { } profile ? new(name, profile["sex"]!.GetValue<string>(), profile["age"]!.GetValue<string>(),
                 profile["aptitude"]!.GetValue<string>(), profile["traits"]!.Deserialize<string[]>()!,
-                profile["portrait"]?.GetValue<string>()));
+                profile["portrait"]?.GetValue<string>()) : null);
     }
 
     public static Task<InnView> ReorderAsync(string path, int[] order, string revision) =>
@@ -113,7 +116,8 @@ internal static class EngineClient
             result["has_checkpoint"]!.GetValue<bool>(), result["revision"]!.GetValue<string>(),
             result["adventurers"]?.AsArray().Select(ReadAdventurer).ToArray() ?? [], result["adventurers"] is JsonArray,
             result["members"]!.AsArray().Select(member => member?["profile"]?["portrait"]?.GetValue<string>()).ToArray(),
-            result["shared_money"]?.GetValue<int>() ?? 0, result["money"]!.GetValue<int>());
+            result["shared_money"]?.GetValue<int>() ?? 0, result["money"]!.GetValue<int>(),
+            result["supports_dismiss_adventurer"]?.GetValue<bool>() ?? false);
     }
 
     private static async Task<JsonNode> RequestAsync(JsonObject request, CancellationToken cancellation = default)
