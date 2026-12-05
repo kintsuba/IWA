@@ -41,6 +41,7 @@ internal sealed class MainWindow : WindowEx
     private readonly Border _screenHost = new();
     private readonly Border _statusHost = new();
     private readonly GameAudio _audio;
+    private readonly DiscordActivity _discord = new();
     private ClientSettings _settings = ClientSettings.Load();
     private bool _settingsOpen;
     private Windows.Graphics.RectInt32? _windowedBounds;
@@ -59,7 +60,11 @@ internal sealed class MainWindow : WindowEx
     {
         if (_settingsOpen || _layout.XamlRoot is null) return;
         _settingsOpen = true;
-        try { _settings = await SettingsDialog.ShowAsync(_layout, _settings, _audio); }
+        try
+        {
+            _settings = await SettingsDialog.ShowAsync(_layout, _settings, _audio, _discord.IsAvailable);
+            _discord.SetEnabled(_settings.ShareDiscordActivity);
+        }
         finally { _settingsOpen = false; }
     }
 
@@ -94,6 +99,7 @@ internal sealed class MainWindow : WindowEx
         _layout.Children.Add(_screenHost);
         _layout.Children.Add(_statusHost);
         Grid.SetRow(_statusHost, 1);
+        _layout.KeyboardAcceleratorPlacementMode = KeyboardAcceleratorPlacementMode.Hidden;
         _layout.KeyboardAccelerators.Add(_fullScreen);
         Content = _layout;
 
@@ -553,6 +559,7 @@ internal sealed class MainWindow : WindowEx
         pickBack.Click += (_, _) => { if (!_busy) OpenTitle(); };
         var escape = new Microsoft.UI.Xaml.Input.KeyboardAccelerator { Key = Windows.System.VirtualKey.Escape };
         escape.Invoked += (_, args) => { args.Handled = true; if (_busy) return; if (pageContent.Child == creation) ShowSelection(); else OpenTitle(); };
+        picker.KeyboardAcceleratorPlacementMode = KeyboardAcceleratorPlacementMode.Hidden;
         picker.KeyboardAccelerators.Add(escape);
         enter.Click += async (_, _) =>
         {
@@ -574,11 +581,13 @@ internal sealed class MainWindow : WindowEx
         Closed += async (_, _) =>
         {
             closing = true;
+            _discord.Dispose();
             _audio.Dispose();
             if (_screenHost.Child is AdventureScreen adventure) await adventure.CloseAsync();
         };
         OpenTitle();
         ShowParty();
+        _discord.SetEnabled(_settings.ShareDiscordActivity);
         DispatcherQueue.TryEnqueue(ApplyStartupSettings);
     }
 

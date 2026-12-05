@@ -258,6 +258,7 @@ internal sealed class ScenarioBoard : Grid
             if (!_starting && _compact && _readingCompact) ReturnToList();
             else back();
         };
+        KeyboardAcceleratorPlacementMode = KeyboardAcceleratorPlacementMode.Hidden;
         KeyboardAccelerators.Add(escape);
         Loaded += async (_, _) => await LoadAsync();
         Unloaded += (_, _) =>
@@ -323,7 +324,6 @@ internal sealed class ScenarioBoard : Grid
             _library = library ?? _library;
             _libraryProblem = library is null ? "お気に入りと履歴を読み込めませんでした。" : null;
             _location.Text = new DirectoryInfo(directory).Name;
-            ToolTipService.SetToolTip(_location, directory);
             var bookmarks = _library.Entries.ToArray();
             var (knownWorks, folder, missingWorks) = await Task.Run(async () =>
             {
@@ -373,7 +373,6 @@ internal sealed class ScenarioBoard : Grid
             _location.Text = folderView
                 ? new DirectoryInfo(_directory).Name + (relative == "." ? "" : " / " + relative.Replace("\\", " / "))
                 : (string)_collection.SelectedItem;
-            ToolTipService.SetToolTip(_location, folderView ? folder.DirectoryPath : null);
             string query = _search.Text.Trim();
             bool filtered = query.Length > 0 || _level.SelectedIndex > 0;
             IEnumerable<ScenarioView> works = folderView

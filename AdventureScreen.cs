@@ -490,17 +490,14 @@ internal sealed class AdventureScreen : Grid
     {
         _campCards.Children.Clear();
         _campCards.ColumnDefinitions.Clear();
-        AddCard("荷物袋", "COMMAND7", _backpackAllowed ? OpenInventory : null,
-            "このシナリオでは荷物袋を開けません。");
+        AddCard("荷物袋", "COMMAND7", _backpackAllowed ? OpenInventory : null);
         AddCard("パーティ情報", "FATHER", OpenPartyInfo);
-        string unavailable = _next ? "この場面では保存できません。" : "Classicシナリオの冒険中の保存には未対応です。";
-        AddCard("セーブ", "COMMAND11", _canSave ? Save : null, unavailable);
-        AddCard("冒険の中断", "COMMAND9", _canSave ? Suspend : null, unavailable);
+        AddCard("セーブ", "COMMAND11", _canSave ? Save : null);
+        AddCard("冒険の中断", "COMMAND9", _canSave ? Suspend : null);
 
-        void AddCard(string label, string image, Action? action, string? unavailableReason = null)
+        void AddCard(string label, string image, Action? action)
         {
             var card = TitleScreen.Card(label, image, action);
-            if (action is null && unavailableReason is not null) ToolTipService.SetToolTip(card, unavailableReason);
             var frame = new Viewbox { Child = card, StretchDirection = StretchDirection.DownOnly };
             Grid.SetColumn(frame, _campCards.ColumnDefinitions.Count);
             _campCards.ColumnDefinitions.Add(new ColumnDefinition());
@@ -674,8 +671,6 @@ internal sealed class AdventureScreen : Grid
                 var art = await ReadAreaArtAsync(item);
                 cancellation.ThrowIfCancellationRequested();
                 var card = TitleScreen.Card(label, "", () => RunInput("click", id), art ?? Icon(Symbol.MapPin));
-                if (item["description"]?.GetValue<string>() is { } description && !string.IsNullOrWhiteSpace(description))
-                    ToolTipService.SetToolTip(card, description.Trim());
                 display.Add(new Viewbox { Child = card, StretchDirection = StretchDirection.DownOnly });
             }
         }

@@ -94,7 +94,6 @@ internal sealed class InventoryScreen : Grid
         {
             if (args.KeyModifiers.HasFlag(Windows.System.VirtualKeyModifiers.Shift)) WheelMember(args);
         }), true);
-        ToolTipService.SetToolTip(_members, "ホイールで仲間を切り替え");
 
         var panes = new Grid { ColumnSpacing = 20, RowSpacing = 12 };
         panes.Children.Add(_bag.Root);

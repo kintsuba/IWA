@@ -197,7 +197,7 @@ internal static class LedgerTheme
 
     internal static Button IconButton(FrameworkElement icon, string label, Action? action = null)
     {
-        var button = Button(label, action, accessibleName: label, toolTip: label);
+        var button = Button(label, action, accessibleName: label);
         button.Content = icon;
         button.MinWidth = 44;
         button.Padding = new Thickness(8);
@@ -501,8 +501,7 @@ internal static class LedgerTheme
         ]
     };
 
-    internal static Button Button(string label, Action? action = null, bool primary = false, string? accessibleName = null,
-        string? toolTip = null)
+    internal static Button Button(string label, Action? action = null, bool primary = false, string? accessibleName = null)
     {
         var button = new BookButton
         {
@@ -528,15 +527,6 @@ internal static class LedgerTheme
         button.Resources["ButtonForegroundDisabled"] = Muted;
         button.Resources["ButtonBorderBrushDisabled"] = Edge;
         if (accessibleName is not null) AutomationProperties.SetName(button, accessibleName);
-        if (toolTip is not null)
-        {
-            ToolTipService.SetToolTip(button, new ToolTip
-            {
-                Content = toolTip,
-                FontFamily = UiFonts.For(FontRole.Body),
-                FontSize = UiFonts.Size(FontRole.Body, 16)
-            });
-        }
         if (action is not null) button.Click += (_, _) => action();
         return button;
     }

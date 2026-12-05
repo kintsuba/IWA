@@ -465,7 +465,6 @@ internal sealed class RegistrationScreen : Grid
             var button = Button(name, () => { SetPortrait(path); picker.Hide(); }, primary: path == _portrait, accessibleName: name);
             button.Content = picture;
             button.Padding = new Thickness(5);
-            ToolTipService.SetToolTip(button, name);
             if (index % columns == 0) pictures.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             Add(pictures, button, index / columns, index % columns);
         }

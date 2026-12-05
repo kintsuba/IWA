@@ -212,6 +212,7 @@ internal sealed class BookScreen : Grid
             args.Handled = true;
             if (!_busy) back();
         };
+        KeyboardAcceleratorPlacementMode = Microsoft.UI.Xaml.Input.KeyboardAcceleratorPlacementMode.Hidden;
         KeyboardAccelerators.Add(escape);
     }
 
