@@ -101,7 +101,7 @@ internal static class ScenarioFiles
 
     internal static async Task<string> ReadAttachmentAsync(string path, CancellationToken cancellation)
     {
-        var bytes = await File.ReadAllBytesAsync(path, cancellation);
+        var bytes = await File.ReadAllBytesAsync(path, cancellation).ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
         using var stream = new MemoryStream(bytes);
         using var reader = new StreamReader(stream, new UTF8Encoding(false, true));
         try { return reader.ReadToEnd(); }

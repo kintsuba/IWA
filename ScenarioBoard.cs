@@ -5,6 +5,7 @@ using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Markup;
 using Windows.Storage.Pickers;
 using static IWA.LedgerTheme;
 
@@ -30,9 +31,10 @@ internal sealed class ScenarioBoard : Grid
     private readonly CancellationTokenSource _lifetime = new();
     private ScenarioFolder? _folder;
     private Dictionary<string, ScenarioView> _knownWorks = new(StringComparer.OrdinalIgnoreCase);
+    private HashSet<string> _missingWorks = new(StringComparer.OrdinalIgnoreCase);
     private ScenarioLibrary _library = new();
     private string? _libraryProblem;
-    private string _directory = ScenarioFiles.InitialDirectory();
+    private string _directory = "";
     private CancellationTokenSource? _detailRequest;
     private object? _shownEntry;
     private bool _updatingList;
@@ -48,6 +50,19 @@ internal sealed class ScenarioBoard : Grid
         StyleEntry(_search, 19);
         _search.Padding = new Thickness(36, 4, 4, 3);
         StyleList(_entries);
+        _entries.ItemContainerStyle.Setters.Add(new Setter(Control.HorizontalContentAlignmentProperty, HorizontalAlignment.Stretch));
+        _entries.ItemTemplate = (DataTemplate)XamlReader.Load("""
+            <DataTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation">
+                <ContentPresenter HorizontalContentAlignment="Stretch"/>
+            </DataTemplate>
+            """);
+        _entries.ContainerContentChanging += (_, args) =>
+        {
+            if (args.InRecycleQueue) return;
+            var entry = (BoardEntry)args.Item;
+            ((ContentPresenter)args.ItemContainer.ContentTemplateRoot).Content = BuildRow(entry);
+            AutomationProperties.SetName(args.ItemContainer, entry.Name);
+        };
         AutomationProperties.SetName(_search, "シナリオを検索");
         AutomationProperties.SetName(_entries, "フォルダーとシナリオ");
         AutomationProperties.SetLiveSetting(_status, AutomationLiveSetting.Polite);
@@ -136,7 +151,7 @@ internal sealed class ScenarioBoard : Grid
             if (entry is ScenarioFolder folder)
             {
                 OpenFolder(folder);
-                if (_entries.SelectedItem is ListViewItem first) first.Focus(FocusState.Programmatic);
+                if (_entries.SelectedItem is not null) _entries.Focus(FocusState.Programmatic);
                 else _search.Focus(FocusState.Programmatic);
             }
             else if (entry is ScenarioView && _compact)
@@ -153,16 +168,17 @@ internal sealed class ScenarioBoard : Grid
             {
                 if (element is not ListViewItem item) continue;
                 args.Handled = true;
-                _entries.SelectedItem = item;
-                OpenEntry(item.Tag);
+                var entry = (BoardEntry)_entries.ItemFromContainer(item);
+                _entries.SelectedItem = entry;
+                OpenEntry(entry.Value);
                 break;
             }
         }), handledEventsToo: true);
         _entries.AddHandler(KeyDownEvent, new KeyEventHandler((_, args) =>
         {
-            if (args.Key != Windows.System.VirtualKey.Enter || _entries.SelectedItem is not ListViewItem item) return;
+            if (args.Key != Windows.System.VirtualKey.Enter || _entries.SelectedItem is not BoardEntry entry) return;
             args.Handled = true;
-            OpenEntry(item.Tag);
+            OpenEntry(entry.Value);
         }), handledEventsToo: true);
         _entryAction.Click += async (_, _) =>
         {
@@ -273,29 +289,48 @@ internal sealed class ScenarioBoard : Grid
         _chooseDirectory.IsEnabled = _search.IsEnabled = _sort.IsEnabled = _collection.IsEnabled = _level.IsEnabled = false;
         _folder = null;
         _knownWorks.Clear();
-        try { _library = ScenarioLibrary.Load(); _libraryProblem = null; }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
-        {
-            _libraryProblem = "お気に入りと履歴を読み込めませんでした。";
-        }
-        _location.Text = new DirectoryInfo(_directory).Name;
-        ToolTipService.SetToolTip(_location, _directory);
         RefreshRows();
         _status.Text = "シナリオを探しています…";
         try
         {
-            if (!Directory.Exists(_directory))
+            string currentDirectory = _directory;
+            var (directory, exists, library) = await Task.Run(() =>
             {
-                _folder = new ScenarioFolder(_directory);
-                RefreshRows();
-                _status.Text = "「シナリオフォルダー…」から展開済みのシナリオがある場所を選んでください。";
-                return;
-            }
-            var scenarios = await EngineClient.ListScenariosAsync(_directory, cancellation);
+                string path = currentDirectory.Length == 0 ? ScenarioFiles.InitialDirectory() : currentDirectory;
+                ScenarioLibrary? loaded = null;
+                try { loaded = ScenarioLibrary.Load(); }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
+                {
+                    System.Diagnostics.Trace.TraceWarning("Could not read scenario library: {0}", error.Message);
+                }
+                return (path, Directory.Exists(path), loaded);
+            }, cancellation);
             cancellation.ThrowIfCancellationRequested();
-            _knownWorks = scenarios.DistinctBy(work => work.Path, StringComparer.OrdinalIgnoreCase)
-                .ToDictionary(work => work.Path, StringComparer.OrdinalIgnoreCase);
-            OpenFolder(ScenarioFolder.FromListing(_directory, scenarios));
+            _directory = directory;
+            _library = library ?? _library;
+            _libraryProblem = library is null ? "お気に入りと履歴を読み込めませんでした。" : null;
+            _location.Text = new DirectoryInfo(directory).Name;
+            ToolTipService.SetToolTip(_location, directory);
+            var bookmarks = _library.Entries.ToArray();
+            var (knownWorks, folder, missingWorks) = await Task.Run(async () =>
+            {
+                var scenarios = exists ? await EngineClient.ListScenariosAsync(directory, cancellation) : [];
+                var known = scenarios.DistinctBy(work => work.Path, StringComparer.OrdinalIgnoreCase)
+                    .ToDictionary(work => work.Path, StringComparer.OrdinalIgnoreCase);
+                var missing = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                foreach (var bookmark in bookmarks)
+                {
+                    cancellation.ThrowIfCancellationRequested();
+                    if (!known.ContainsKey(bookmark.Path) && !File.Exists(bookmark.Path)) missing.Add(bookmark.Path);
+                }
+                return (known, ScenarioFolder.FromListing(directory, scenarios), missing);
+            }, cancellation);
+            cancellation.ThrowIfCancellationRequested();
+            _knownWorks = knownWorks;
+            _missingWorks = missingWorks;
+            OpenFolder(folder);
+            if (!exists)
+                _status.Text = "「シナリオフォルダー…」から展開済みのシナリオがある場所を選んでください。";
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
         catch (Exception error)
@@ -314,11 +349,11 @@ internal sealed class ScenarioBoard : Grid
 
     private void RefreshRows(object? preferred = null)
     {
-        var selected = preferred ?? (_entries.SelectedItem as ListViewItem)?.Tag;
+        var selected = preferred ?? (_entries.SelectedItem as BoardEntry)?.Value;
         bool folderView = _collection.SelectedIndex == 0;
         _up.IsEnabled = folderView && _folder?.Parent is not null;
         _updatingList = true;
-        _entries.Items.Clear();
+        var rows = new List<BoardEntry>();
         if (_folder is { } folder)
         {
             string relative = Path.GetRelativePath(_directory, folder.DirectoryPath);
@@ -332,7 +367,7 @@ internal sealed class ScenarioBoard : Grid
                 ? filtered ? folder.AllScenarios() : folder.Scenarios
                 : _library.Entries.Where(entry => _collection.SelectedIndex == 1 ? entry.Favorite : entry.LastPlayed.HasValue)
                     .Select(entry => _knownWorks.TryGetValue(entry.Path, out var current) ? current :
-                        entry.Work with { Missing = !File.Exists(entry.Path) });
+                        entry.Work with { Missing = _missingWorks.Contains(entry.Path) });
             if (query.Length > 0)
                 works = works.Where(work => work.Name.Contains(query, StringComparison.CurrentCultureIgnoreCase)
                     || work.Author?.Contains(query, StringComparison.CurrentCultureIgnoreCase) == true
@@ -348,7 +383,7 @@ internal sealed class ScenarioBoard : Grid
             }
             if (folderView && !filtered)
                 foreach (var subfolder in folder.Folders.Values.OrderBy(item => item.Name, StringComparer.CurrentCultureIgnoreCase))
-                    AddEntry(subfolder, Symbol.Folder, subfolder.Name, $"{subfolder.Count}件");
+                    rows.Add(new(subfolder, Symbol.Folder, subfolder.Name, $"{subfolder.Count}件"));
             var order = _sort.SelectedIndex switch
             {
                 1 => works.OrderBy(work => work.LevelMin ?? uint.MaxValue).ThenBy(work => work.LevelMax ?? uint.MaxValue),
@@ -359,36 +394,33 @@ internal sealed class ScenarioBoard : Grid
             foreach (var work in order.ThenBy(work => work.Name, StringComparer.CurrentCultureIgnoreCase))
             {
                 var entry = _library.Get(work);
-                AddEntry(work, entry.Favorite ? Symbol.Favorite : Symbol.Mail, work.Name,
-                    work.Missing ? "移動・削除済み" : work.Unreadable ? "読み込み不可" : work.Level ?? "レベル未設定");
+                rows.Add(new(work, entry.Favorite ? Symbol.Favorite : Symbol.Mail, work.Name,
+                    work.Missing ? "移動・削除済み" : work.Unreadable ? "読み込み不可" : work.Level ?? "レベル未設定"));
             }
 
-            _status.Text = invalidLevel ? "1以上の対象レベルを入力してください。" : _entries.Items.Count == 0
+            _status.Text = invalidLevel ? "1以上の対象レベルを入力してください。" : rows.Count == 0
                 ? filtered ? "条件に一致するシナリオがありません。" : "表示するシナリオがありません。"
-                : $"{_entries.Items.Count}件";
-            if (_entries.Items.Count > 0)
-                _entries.SelectedItem = _entries.Items.Cast<ListViewItem>().FirstOrDefault(item =>
-                    item.Tag is ScenarioView work && selected is ScenarioView previous
-                        ? StringComparer.OrdinalIgnoreCase.Equals(work.Path, previous.Path)
-                        : ReferenceEquals(item.Tag, selected))
-                    ?? _entries.Items[0];
+                : $"{rows.Count}件";
         }
+        _entries.ItemsSource = rows;
+        _entries.SelectedItem = rows.Find(item => item.Value is ScenarioView work && selected is ScenarioView previous
+            ? StringComparer.OrdinalIgnoreCase.Equals(work.Path, previous.Path)
+            : ReferenceEquals(item.Value, selected)) ?? rows.FirstOrDefault();
         _updatingList = false;
         ShowSelectedEntry(redraw: true);
     }
 
-    private void AddEntry(object item, Symbol symbol, string name, string? metadata)
+    private sealed record BoardEntry(object Value, Symbol Symbol, string Name, string Metadata);
+
+    private static Grid BuildRow(BoardEntry entry)
     {
-        var icon = Icon(symbol);
+        var icon = Icon(entry.Symbol);
         icon.Foreground = AccentText;
-        var title = Line(name, 19, FontRole.ListItem, Ink);
-        var detail = Line(metadata ?? "", 15, FontRole.ListDetail);
+        var title = Line(entry.Name, 19, FontRole.ListItem, Ink);
+        var detail = Line(entry.Metadata, 15, FontRole.ListDetail);
         // The visible Mincho glyphs sit above the middle of the line box.
         title.Margin = detail.Margin = new Thickness(0, 4, 0, 0);
-        var row = Row(icon, title, detail);
-        var entry = new ListViewItem { Content = row, Tag = item, HorizontalContentAlignment = HorizontalAlignment.Stretch };
-        AutomationProperties.SetName(entry, name);
-        _entries.Items.Add(entry);
+        return Row(icon, title, detail);
     }
 
     private void CancelDetail()
@@ -400,7 +432,7 @@ internal sealed class ScenarioBoard : Grid
 
     private void ShowSelectedEntry(bool redraw = false)
     {
-        object? selected = (_entries.SelectedItem as ListViewItem)?.Tag;
+        object? selected = (_entries.SelectedItem as BoardEntry)?.Value;
         if (!redraw && ReferenceEquals(_shownEntry, selected)) return;
         if (!_compact) _readingCompact = false;
         _shownEntry = selected;
@@ -473,9 +505,6 @@ internal sealed class ScenarioBoard : Grid
         description.IsTextSelectionEnabled = true;
         AutomationProperties.SetAutomationId(description, "ScenarioOverview");
         var overview = Stack(12, illustration, description);
-        string[] files;
-        try { files = ScenarioFiles.Attachments(work); }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { files = []; }
 
         var reader = new ScrollViewer { Content = overview, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
             HorizontalScrollMode = ScrollMode.Disabled, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
@@ -483,7 +512,18 @@ internal sealed class ScenarioBoard : Grid
         var body = new Grid();
         body.Children.Add(reader);
         Put(details, body, 2);
-        if (files.Length == 0) return details;
+        _ = LoadAttachmentsAsync(work, details, body, reader, cancellation);
+        return details;
+    }
+
+    private static async Task LoadAttachmentsAsync(ScenarioView work, Grid details, Grid body, ScrollViewer reader,
+        CancellationToken cancellation)
+    {
+        string[] files;
+        try { files = await Task.Run(() => ScenarioFiles.Attachments(work), cancellation); }
+        catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { return; }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return; }
+        if (files.Length == 0 || cancellation.IsCancellationRequested) return;
 
         var document = new ScenarioAttachmentReader(files, cancellation) { Visibility = Visibility.Collapsed };
         body.Children.Add(document);
@@ -505,7 +545,6 @@ internal sealed class ScenarioBoard : Grid
         documentTab.Click += (_, _) => ShowDocument(true);
         ShowDocument(false);
         Put(details, tabs, 1);
-        return details;
     }
 
     private FrameworkElement Organization(ScenarioView work)
@@ -523,7 +562,7 @@ internal sealed class ScenarioBoard : Grid
         notice.Visibility = _libraryProblem is null ? Visibility.Collapsed : Visibility.Visible;
         bool available = _libraryProblem is null;
         favorite.IsEnabled = saveTags.IsEnabled = tags.IsEnabled = available;
-        var visible = _entries.Items.Cast<ListViewItem>().Select(item => item.Tag).OfType<ScenarioView>().ToArray();
+        var visible = _entries.Items.Cast<BoardEntry>().Select(item => item.Value).OfType<ScenarioView>().ToArray();
         int current = Array.FindIndex(visible, item => StringComparer.OrdinalIgnoreCase.Equals(item.Path, work.Path));
         earlier.IsEnabled = available && _sort.SelectedIndex == 2 && current > 0;
         later.IsEnabled = available && _sort.SelectedIndex == 2 && current >= 0 && current < visible.Length - 1;

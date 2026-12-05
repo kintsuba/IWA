@@ -13,7 +13,7 @@ internal sealed class EngineConnection : IAsyncDisposable
 {
     private readonly Process _engine;
 
-    internal EngineConnection()
+    private EngineConnection()
     {
         string executable = Environment.GetEnvironmentVariable("CARDWIRTHRE_ENGINE")
             ?? Path.Combine(AppContext.BaseDirectory, "cardwirth-engine.exe");
@@ -29,8 +29,14 @@ internal sealed class EngineConnection : IAsyncDisposable
         _engine.StandardInput.AutoFlush = true;
     }
 
+    internal static Task<EngineConnection> StartAsync(CancellationToken cancellation) =>
+        Task.Run(() => new EngineConnection(), cancellation);
+
     // Callers wait for each reply before sending the next input to this session.
-    internal async Task<JsonNode> RequestAsync(JsonObject request, CancellationToken cancellation)
+    internal Task<JsonNode> RequestAsync(JsonObject request, CancellationToken cancellation) =>
+        Task.Run(() => ExchangeAsync(request, cancellation));
+
+    private async Task<JsonNode> ExchangeAsync(JsonObject request, CancellationToken cancellation)
     {
         request["version"] = 1;
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellation);

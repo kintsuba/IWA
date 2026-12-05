@@ -369,9 +369,14 @@ internal sealed class MainWindow : WindowEx
         async Task OpenAdventureAsync(InnEntry inn, ScenarioView? work, CancellationToken cancellation)
         {
             var previous = _screenHost.Child;
-            var engine = new EngineConnection();
+            var engine = await EngineConnection.StartAsync(cancellation);
             try
             {
+                if (_screenHost.Child != previous)
+                {
+                    await engine.DisposeAsync();
+                    return;
+                }
                 var request = new JsonObject
                 {
                     ["command"] = work is null ? "resume" : "start", ["inn_path"] = inn.Path
@@ -470,11 +475,13 @@ internal sealed class MainWindow : WindowEx
         {
             if (_settings.StartFullScreen && AppWindow.Presenter.Kind != AppWindowPresenterKind.FullScreen)
                 ToggleFullScreen();
-            if (!_settings.OpenLastInn || ReadLastInnPath() is not { } path || !File.Exists(path)) return;
+            if (!_settings.OpenLastInn) return;
 
             var title = _screenHost.Child;
             try
             {
+                var path = await Task.Run(ReadLastInnPath);
+                if (path is null || _screenHost.Child != title) return;
                 var view = await EngineClient.GetAsync(path);
                 if (_screenHost.Child != title || _settingsOpen || !_settings.OpenLastInn) return;
                 SetInns(new[] { new InnEntry(path, view) }, path);
@@ -492,8 +499,10 @@ internal sealed class MainWindow : WindowEx
             scroll.Visibility = Visibility.Collapsed;
             picker.Visibility = Visibility.Visible;
             pickerScroll.IsEnabled = false;
+            _innEmpty.Text = "宿を読み込んでいます…";
             ShowScreen(root);
             await RunAsync(LoadInnsAsync);
+            _innEmpty.Text = "宿はまだありません。";
             Preview();
             pickerScroll.IsEnabled = true;
             if (SelectedInn is not null) enter.Focus(FocusState.Programmatic);
@@ -608,36 +617,35 @@ internal sealed class MainWindow : WindowEx
 
     private async Task LoadInnsAsync()
     {
-        string? previousPath = SelectedInn?.Path ?? ReadLastInnPath();
+        string? previousPath = SelectedInn?.Path;
         int previousSlot = _partyList.SelectedIndex;
-        string directory = EngineClient.InnDirectory;
-        Directory.CreateDirectory(directory);
-        var entries = new List<InnEntry>();
-        var failed = new List<string>();
-        foreach (string path in Directory.EnumerateFiles(directory, "*.json"))
+        var (lastPath, loaded, failures) = await Task.Run(async () =>
         {
-            try
+            string? preferred = previousPath ?? ReadLastInnPath();
+            string directory = EngineClient.InnDirectory;
+            Directory.CreateDirectory(directory);
+            var entries = new List<InnEntry>();
+            var failed = new List<string>();
+            foreach (string path in Directory.EnumerateFiles(directory, "*.json"))
             {
-                entries.Add(new InnEntry(path, await EngineClient.GetAsync(path)));
+                try { entries.Add(new InnEntry(path, await EngineClient.GetAsync(path))); }
+                catch (Exception error) { failed.Add($"{Path.GetFileName(path)} · {error.Message}"); }
             }
-            catch (Exception error)
-            {
-                failed.Add($"{Path.GetFileName(path)} · {error.Message}");
-            }
-        }
+            return (preferred, entries, failed);
+        });
 
-        if (entries.Count > 0 || failed.Count == 0)
+        if (loaded.Count > 0 || failures.Count == 0)
         {
-            SetInns(entries, previousPath);
-            if (SelectedInn?.Path == previousPath && previousPath is not null)
+            SetInns(loaded, lastPath);
+            if (SelectedInn?.Path == lastPath && lastPath is not null)
             {
                 _partyList.SelectedIndex = Math.Min(previousSlot, _partyList.Items.Count - 1);
             }
         }
 
-        if (failed.Count > 0)
+        if (failures.Count > 0)
         {
-            ShowNotice("宿を読み込めませんでした", failed[0], InfoBarSeverity.Warning);
+            ShowNotice("宿を読み込めませんでした", failures[0], InfoBarSeverity.Warning);
         }
     }
 

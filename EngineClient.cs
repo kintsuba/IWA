@@ -55,7 +55,8 @@ internal static class EngineClient
 
     public static async Task<ScenarioView[]> ListScenariosAsync(string directory, CancellationToken cancellation)
     {
-        var result = await RequestAsync(new() { ["command"] = "list", ["directory"] = directory }, cancellation);
+        var result = await RequestAsync(new() { ["command"] = "list", ["directory"] = directory }, cancellation)
+            .ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
         return result["scenarios"]!.AsArray().Select(item => new ScenarioView(
             item!["path"]!.GetValue<string>(), item["title"]?.GetValue<string>(), item["author"]?.GetValue<string>(),
             item["description"]?.GetValue<string>(), item["format"]?.GetValue<string>(),
@@ -65,7 +66,8 @@ internal static class EngineClient
 
     public static async Task<byte[]> GetScenarioImageAsync(string path, CancellationToken cancellation)
     {
-        var result = await RequestAsync(new() { ["command"] = "scenario_image", ["path"] = path }, cancellation);
+        var result = await RequestAsync(new() { ["command"] = "scenario_image", ["path"] = path }, cancellation)
+            .ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
         return result["image"]!.AsArray().Select(value => value!.GetValue<byte>()).ToArray();
     }
 
@@ -73,8 +75,9 @@ internal static class EngineClient
     {
         for (int attempt = 0; attempt < 3; attempt++)
         {
-            var inn = await GetAsync(path);
-            var inventory = ReadInventory(await RequestAsync(new() { ["command"] = "inn_inventory", ["inn_path"] = path }));
+            var inn = await GetAsync(path).ConfigureAwait(false);
+            var inventory = ReadInventory(await RequestAsync(new() { ["command"] = "inn_inventory", ["inn_path"] = path })
+                .ConfigureAwait(ConfigureAwaitOptions.ForceYielding));
             if (inn.Revision == inventory.Revision) return (inn, inventory);
         }
         throw new InnConflictException("宿が続けて更新されました。宿へ戻って荷物袋を開き直してください。");
@@ -86,7 +89,7 @@ internal static class EngineClient
         ["command"] = "inn_move_card", ["inn_path"] = path, ["revision"] = revision,
         ["source"] = owner is null ? "backpack" : "member", ["member_slot"] = member,
         ["kind"] = card.Kind, ["card_index"] = card.Index,
-    }));
+    }).ConfigureAwait(ConfigureAwaitOptions.ForceYielding));
 
     internal static InventoryView ReadInventory(JsonNode result)
     {
@@ -103,7 +106,7 @@ internal static class EngineClient
     private static async Task<InnView> SendAsync(string path, JsonObject request)
     {
         request["inn_path"] = path;
-        var result = await RequestAsync(request);
+        var result = await RequestAsync(request).ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
         return new(result["name"]?.GetValue<string>() ?? Path.GetFileNameWithoutExtension(path),
             result["members"]!.AsArray().Select((member, i) =>
                 member?["name"]?.GetValue<string>() ?? $"冒険者 {i + 1}").ToArray(),
@@ -116,7 +119,7 @@ internal static class EngineClient
     private static async Task<JsonNode> RequestAsync(JsonObject request, CancellationToken cancellation = default)
     {
         cancellation.ThrowIfCancellationRequested();
-        await using var engine = new EngineConnection();
-        return await engine.RequestAsync(request, cancellation);
+        await using var engine = await EngineConnection.StartAsync(cancellation).ConfigureAwait(false);
+        return await engine.RequestAsync(request, cancellation).ConfigureAwait(false);
     }
 }
