@@ -238,7 +238,7 @@ internal sealed class BookScreen : Grid
         portrait.Height = 110;
         _detail.Content = ProfileCard(Text(adventurer.Name, 28, display: true, role: FontRole.ProfileName), portrait,
             Text($"レベル {adventurer.Level}　・　{profile.Sex}　・　{profile.Age}", 17, Muted, role: FontRole.ProfileDetail),
-            Text(profile.Aptitude, 21, Seal, display: true, role: FontRole.ProfileAptitude),
+            Text(profile.Aptitude, 21, AccentText, display: true, role: FontRole.ProfileAptitude),
             Text(profile.Traits.Length == 0 ? "なし" : string.Join("、", profile.Traits), 18, role: FontRole.ProfileDetail));
     }
 

@@ -214,7 +214,7 @@ internal sealed class ScenarioBoard : Grid
         _startStatus.RegisterPropertyChangedCallback(TextBlock.TextProperty, (_, _) =>
             _startStatus.Visibility = _startStatus.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible);
         var footer = Footer(Stack(5, _startStatus, actions));
-        footer.Background = Brush(0xD9C6AA);
+        footer.Background = FooterPaper;
         var board = new Grid();
         board.RowDefinitions.Add(new RowDefinition());
         board.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
@@ -380,7 +380,7 @@ internal sealed class ScenarioBoard : Grid
     private void AddEntry(object item, Symbol symbol, string name, string? metadata)
     {
         var icon = Icon(symbol);
-        icon.Foreground = Seal;
+        icon.Foreground = AccentText;
         var title = Line(name, 19, FontRole.ListItem, Ink);
         var detail = Line(metadata ?? "", 15, FontRole.ListDetail);
         // The visible Mincho glyphs sit above the middle of the line box.
@@ -494,8 +494,8 @@ internal sealed class ScenarioBoard : Grid
         tabs.HorizontalAlignment = HorizontalAlignment.Center;
         void ShowDocument(bool show)
         {
-            summaryTab.Background = show ? Brush(0xE8D7BB) : Selection;
-            documentTab.Background = show ? Selection : Brush(0xE8D7BB);
+            summaryTab.Background = show ? CardPaper : Selection;
+            documentTab.Background = show ? Selection : CardPaper;
             AutomationProperties.SetItemStatus(summaryTab, show ? "" : "表示中");
             AutomationProperties.SetItemStatus(documentTab, show ? "表示中" : "");
             reader.Visibility = show ? Visibility.Collapsed : Visibility.Visible;

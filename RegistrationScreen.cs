@@ -52,7 +52,7 @@ internal sealed class RegistrationScreen : Grid
 
     private readonly Func<AdventurerDraft, Task> _register;
     private readonly TextBox _nameBox = new() { MaxLength = 80 };
-    private readonly TextBlock _error = Text("", 17, Brush(0x852E26), role: FontRole.Status);
+    private readonly TextBlock _error = Text("", 17, ErrorText, role: FontRole.Status);
     private readonly Grid _steps = new() { ColumnSpacing = 4, HorizontalAlignment = HorizontalAlignment.Left,
         MaxWidth = 75 + UiFonts.Size(FontRole.Tab, 200) };
     private readonly ScrollViewer _scroll = new() { HorizontalScrollMode = ScrollMode.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
@@ -61,7 +61,7 @@ internal sealed class RegistrationScreen : Grid
     private readonly Grid _portraitHost = new() { Width = 110, Height = 123 };
     private readonly TextBlock _previewName = Text("", 28, display: true, role: FontRole.ProfileName);
     private readonly TextBlock _previewProfile = Text("", 17, Muted, role: FontRole.ProfileDetail);
-    private readonly TextBlock _previewAptitude = Text("", 21, Seal, display: true, role: FontRole.ProfileAptitude);
+    private readonly TextBlock _previewAptitude = Text("", 21, AccentText, display: true, role: FontRole.ProfileAptitude);
     private readonly TextBlock _previewTraits = Text("", 18, role: FontRole.ProfileDetail);
     private readonly StackPanel _previewDetails;
     private readonly Button _previousPortrait;
@@ -497,7 +497,7 @@ internal sealed class RegistrationScreen : Grid
     {
         var placeholder = Icon(Symbol.Contact);
         placeholder.Foreground = Muted;
-        var picture = new Grid { Background = Brush(0xE9DBB9) };
+        var picture = new Grid { Background = CardPaper };
         picture.Children.Add(placeholder);
         if (string.IsNullOrEmpty(portrait)) return picture;
         picture.Loaded += async (_, _) =>
@@ -613,7 +613,7 @@ internal sealed class RegistrationScreen : Grid
             var content = Columns(new GridLength(1, GridUnitType.Star), 6);
             content.ColumnDefinitions[0].Width = GridLength.Auto;
             _mark.Width = 20;
-            _mark.Foreground = Seal;
+            _mark.Foreground = AccentText;
             var title = Text(label, 18, role: FontRole.Choice);
             title.FontWeight = FontWeights.SemiBold;
             Add(content, _mark, 0, 0);
@@ -621,8 +621,8 @@ internal sealed class RegistrationScreen : Grid
             Content = content;
             AutomationProperties.SetName(this, label);
             if (description is not null) AutomationProperties.SetHelpText(this, description);
-            Resources["ToggleButtonBackgroundPointerOver"] = Brush(0xEFE4C8);
-            Resources["ToggleButtonBackgroundPressed"] = Brush(0xDFD0AD);
+            Resources["ToggleButtonBackgroundPointerOver"] = PaperHover;
+            Resources["ToggleButtonBackgroundPressed"] = PaperPressed;
             Resources["ToggleButtonBackgroundChecked"] = Selection;
             Resources["ToggleButtonBackgroundCheckedPointerOver"] = SelectionHover;
             Resources["ToggleButtonBackgroundCheckedPressed"] = SelectionPressed;

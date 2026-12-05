@@ -46,6 +46,7 @@ internal sealed class MainWindow : WindowEx
     private void ShowScreen(FrameworkElement screen)
     {
         if (Content is FrameworkElement previous) previous.KeyboardAccelerators.Remove(_fullScreen);
+        screen.RequestedTheme = DisplayTheme;
         Content = screen;
         screen.KeyboardAccelerators.Add(_fullScreen);
     }
@@ -68,7 +69,7 @@ internal sealed class MainWindow : WindowEx
 
     public MainWindow()
     {
-        ApplyColor(_settings.ThemeColor);
+        ApplyTheme(_settings.ThemeColor, _settings.DarkMode);
         _audio = new GameAudio(DispatcherQueue, _settings.PlaybackVolumes);
         MinWidth = 480;
         MinHeight = 400;
@@ -125,7 +126,7 @@ internal sealed class MainWindow : WindowEx
         var root = new Grid();
         var backdrop = new Grid();
         SetBackdrop(backdrop);
-        root.RequestedTheme = ElementTheme.Light;
+        root.RequestedTheme = DisplayTheme;
         root.Children.Add(backdrop);
         Grid.SetRowSpan(backdrop, 2);
         root.RowDefinitions.Add(new RowDefinition());
@@ -189,7 +190,7 @@ internal sealed class MainWindow : WindowEx
             var dialog = new ContentDialog
             {
                 XamlRoot = picker.XamlRoot,
-                RequestedTheme = ElementTheme.Light,
+                RequestedTheme = DisplayTheme,
                 // WinUI's default dialog template sets its own typography for string title and content.
                 Title = new TextBlock { Text = title, FontFamily = family, FontSize = UiFonts.Size(FontRole.Dialog, 22),
                     FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap },
@@ -448,9 +449,9 @@ internal sealed class MainWindow : WindowEx
 
         async Task ShowSettingsAsync()
         {
-            if (_settingsOpen || Content is not FrameworkElement { XamlRoot: { } root }) return;
+            if (_settingsOpen || Content is not FrameworkElement { XamlRoot: not null } screen) return;
             _settingsOpen = true;
-            try { _settings = await SettingsDialog.ShowAsync(root, _settings, _audio); }
+            try { _settings = await SettingsDialog.ShowAsync(screen, _settings, _audio); }
             finally { _settingsOpen = false; }
         }
 

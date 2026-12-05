@@ -13,19 +13,29 @@ using Windows.UI;
 
 namespace IWA;
 
-internal enum ThemeColor { Burgundy, Blue, Green }
-
 internal static class LedgerTheme
 {
+    internal const uint DefaultThemeColor = 0xFF792D3A;
+    internal const uint PreviousBlue = 0xFF355578;
+    internal const uint PreviousGreen = 0xFF385F4B;
     internal static readonly SolidColorBrush Ink = Brush(0x231E1B);
     internal static readonly SolidColorBrush Muted = Brush(0x534942);
     internal static readonly SolidColorBrush Ivory = Brush(0xFFF5DF);
     internal static readonly SolidColorBrush Edge = Brush(0x997D61);
     internal static readonly SolidColorBrush Seal = Brush(0x792D3A);
+    internal static readonly SolidColorBrush AccentText = Brush(0x792D3A);
     internal static readonly SolidColorBrush Selection = Brush(0xEBD3CB);
     internal static readonly SolidColorBrush SelectionHover = Brush(0xE7C7BF);
     internal static readonly SolidColorBrush SelectionPressed = Brush(0xDDB8AE);
     internal static readonly SolidColorBrush Binding = Brush(0x34212A);
+    internal static readonly SolidColorBrush PopupPaper = Brush(0xF8ECD6);
+    internal static readonly SolidColorBrush CardPaper = Brush(0xE8D7BB);
+    internal static readonly SolidColorBrush CaptionPaper = Brush(0xF2E7D1);
+    internal static readonly SolidColorBrush FooterPaper = Brush(0xE4D6C4);
+    internal static readonly SolidColorBrush PaperHover = Brush(0xEFE4C8);
+    internal static readonly SolidColorBrush PaperPressed = Brush(0xDFD0AD);
+    internal static readonly SolidColorBrush ErrorText = Brush(0x852E26);
+    internal static ElementTheme DisplayTheme { get; private set; } = ElementTheme.Light;
     private static readonly SolidColorBrush PrimaryEdge = Brush(0x45202A);
     private static readonly LinearGradientBrush Primary = Bevel(0x65323E, 0xC69283, 0x3A1823);
     private static readonly LinearGradientBrush PrimaryHover = Bevel(0x7C3C4D, 0xD4A095, 0x4C2330);
@@ -35,26 +45,49 @@ internal static class LedgerTheme
     private readonly record struct Palette(uint Cover, uint Accent, uint Outline, uint Selected, uint Hover, uint Pressed,
         BevelColors Button, BevelColors ButtonHover, BevelColors ButtonPressed);
 
-    internal static void ApplyColor(ThemeColor color)
+    internal static void ApplyTheme(uint color, bool dark)
     {
         Palette palette = color switch
         {
-            ThemeColor.Blue => new(0x202C42, 0x355578, 0x243A56, 0xD7E3EF, 0xCADCEC, 0xB9CEE1,
+            PreviousBlue => new(0x202C42, 0x355578, 0x243A56, 0xD7E3EF, 0xCADCEC, 0xB9CEE1,
                 new(0x2F4C6A, 0x95AFCC, 0x1B2B43), new(0x3B5B7B, 0xACC2D7, 0x233958), new(0x2B415E, 0x20324C, 0x6E8DAF)),
-            ThemeColor.Green => new(0x24332B, 0x385F4B, 0x233F32, 0xDCE8D9, 0xCEDECB, 0xBACFBA,
+            PreviousGreen => new(0x24332B, 0x385F4B, 0x233F32, 0xDCE8D9, 0xCEDECB, 0xBACFBA,
                 new(0x315843, 0x97B69A, 0x1E3429), new(0x3B6650, 0xAECAAC, 0x244334), new(0x284A38, 0x21382D, 0x739B7D)),
-            _ => new(0x34212A, 0x792D3A, 0x45202A, 0xEBD3CB, 0xE7C7BF, 0xDDB8AE,
-                new(0x65323E, 0xC69283, 0x3A1823), new(0x7C3C4D, 0xD4A095, 0x4C2330), new(0x542936, 0x391A24, 0xA56964))
+            DefaultThemeColor => new(0x34212A, 0x792D3A, 0x45202A, 0xEBD3CB, 0xE7C7BF, 0xDDB8AE,
+                new(0x65323E, 0xC69283, 0x3A1823), new(0x7C3C4D, 0xD4A095, 0x4C2330), new(0x542936, 0x391A24, 0xA56964)),
+            _ => new(Mix(0x16161C, color, .16), Mix(0x202024, color, .30), Mix(0x16161C, color, .22),
+                Mix(0xF6EDDB, color, .16), Mix(0xF6EDDB, color, .21), Mix(0xF6EDDB, color, .28),
+                new(Mix(0x202024, color, .28), Mix(0xAFADB0, color, .32), Mix(0x141418, color, .18)),
+                new(Mix(0x272727, color, .29), Mix(0xC6C3C6, color, .30), Mix(0x16161B, color, .24)),
+                new(Mix(0x18181C, color, .25), Mix(0x101014, color, .20), Mix(0x8D898D, color, .40)))
         };
+        DisplayTheme = dark ? ElementTheme.Dark : ElementTheme.Light;
         Seal.Color = ColorFromRgb(palette.Accent);
+        AccentText.Color = ColorFromRgb(dark ? Mix(0xFFFFFF, color, .37) : palette.Accent);
         Binding.Color = ColorFromRgb(palette.Cover);
         PrimaryEdge.Color = ColorFromRgb(palette.Outline);
-        Selection.Color = ColorFromRgb(palette.Selected);
-        SelectionHover.Color = ColorFromRgb(palette.Hover);
-        SelectionPressed.Color = ColorFromRgb(palette.Pressed);
+        Selection.Color = ColorFromRgb(dark ? Mix(0x29262C, color, .20) : palette.Selected);
+        SelectionHover.Color = ColorFromRgb(dark ? Mix(0x302C33, color, .25) : palette.Hover);
+        SelectionPressed.Color = ColorFromRgb(dark ? Mix(0x29262C, color, .30) : palette.Pressed);
         Recolor(Primary, palette.Button);
         Recolor(PrimaryHover, palette.ButtonHover);
         Recolor(PrimaryPressed, palette.ButtonPressed);
+        Set(Ink, 0x231E1B, 0xFFF1D8);
+        Set(Muted, 0x534942, 0xD1C1AC);
+        Set(PopupPaper, 0xF8ECD6, 0x302B2D);
+        Set(CardPaper, 0xE8D7BB, 0x342D2F);
+        Set(CaptionPaper, 0xF2E7D1, 0x3B3231);
+        Set(FooterPaper, 0xE4D6C4, 0x332A2A);
+        Set(PaperHover, 0xEFE4C8, 0x433938);
+        Set(PaperPressed, 0xDFD0AD, 0x4B3D3A);
+        Set(ErrorText, 0x852E26, 0xFFADA3);
+        Set(ButtonDisabled, 0xD8CBB6, 0x3C3433);
+        Recolor(PaperButton, dark ? new(0x423635, 0x796351, 0x292123) : new(0xE8D7BB, 0xFFF5DC, 0xB49976));
+        Recolor(PaperButtonHover, dark ? new(0x534341, 0x8B7160, 0x34282A) : new(0xF3E4CB, 0xFFF9E9, 0xBA9B75));
+        Recolor(PaperButtonPressed, dark ? new(0x3C3030, 0x271E20, 0x716057) : new(0xDFC7A8, 0xAE916D, 0xFAEAD2));
+        if (Paper.IsValueCreated) Paper.Value.ImageSource = dark ? DarkPaper.Value : LightPaper.Value;
+
+        void Set(SolidColorBrush brush, uint light, uint shadow) => brush.Color = ColorFromRgb(dark ? shadow : light);
 
         static void Recolor(LinearGradientBrush brush, BevelColors colors)
         {
@@ -64,6 +97,12 @@ internal static class LedgerTheme
         }
     }
 
+    private static uint Mix(uint baseColor, uint tint, double amount)
+    {
+        uint Channel(int shift) => (uint)Math.Round(((baseColor >> shift) & 255) * (1 - amount) + ((tint >> shift) & 255) * amount);
+        return (Channel(16) << 16) | (Channel(8) << 8) | Channel(0);
+    }
+
     private static readonly SolidColorBrush Brass = Brush(0x9D764B);
     private static readonly SolidColorBrush BrassLight = Brush(0xE6C48E);
     private static readonly LinearGradientBrush PaperButton = Bevel(0xE8D7BB, 0xFFF5DC, 0xB49976);
@@ -71,7 +110,13 @@ internal static class LedgerTheme
     private static readonly LinearGradientBrush PaperButtonPressed = Bevel(0xDFC7A8, 0xAE916D, 0xFAEAD2);
     private static readonly SolidColorBrush ButtonDisabled = Brush(0xD8CBB6);
 
-    private static readonly Lazy<WriteableBitmap> Paper = new(CreatePaper);
+    private static readonly Lazy<WriteableBitmap> LightPaper = new(() => CreatePaper(dark: false));
+    private static readonly Lazy<WriteableBitmap> DarkPaper = new(() => CreatePaper(dark: true));
+    private static readonly Lazy<ImageBrush> Paper = new(() => new ImageBrush
+    {
+        ImageSource = DisplayTheme == ElementTheme.Dark ? DarkPaper.Value : LightPaper.Value,
+        Stretch = Stretch.Fill
+    });
     internal const double PartyCoverWidth = 1100;
     internal const double CoverMargin = 14;
     private const double CoverEdge = 2, CoverPadding = 3, CoverInnerMargin = 5;
@@ -85,7 +130,7 @@ internal static class LedgerTheme
         screen.Children.Add(TitleScreen.Picture("MapOfWirth", CompositionStretch.UniformToFill));
         screen.Children.Add(new Border { IsHitTestVisible = false,
             Background = new SolidColorBrush(Color.FromArgb(183, 28, 22, 21)) });
-        screen.RequestedTheme = ElementTheme.Light;
+        screen.RequestedTheme = DisplayTheme;
     }
 
     internal static Border Cover(UIElement child, double width = 1140, double height = 650)
@@ -121,7 +166,7 @@ internal static class LedgerTheme
 
     internal static Border Footer(UIElement child) => new()
     {
-        Child = child, Background = Brush(0xE4D6C4), BorderBrush = Brass,
+        Child = child, Background = FooterPaper, BorderBrush = Brass,
         BorderThickness = new Thickness(0, 2, 0, 0), Padding = new Thickness(18, 8, 18, 8)
     };
 
@@ -159,8 +204,8 @@ internal static class LedgerTheme
 
     internal static void StyleList(ListView list)
     {
-        list.Resources["ListViewItemBackgroundPointerOver"] = Brush(0xEFE4C8);
-        list.Resources["ListViewItemBackgroundPressed"] = Brush(0xDFD0AD);
+        list.Resources["ListViewItemBackgroundPointerOver"] = PaperHover;
+        list.Resources["ListViewItemBackgroundPressed"] = PaperPressed;
         list.Resources["ListViewItemBackgroundSelected"] = Selection;
         list.Resources["ListViewItemBackgroundSelectedPointerOver"] = SelectionHover;
         list.Resources["ListViewItemBackgroundSelectedPressed"] = SelectionPressed;
@@ -213,11 +258,11 @@ internal static class LedgerTheme
         resources["ComboBoxBorderBrushPointerOver"] = Brass;
         resources["ComboBoxBorderBrushPressed"] = Brass;
         resources["ComboBoxBorderBrushDisabled"] = Edge;
-        resources["ComboBoxDropDownBackground"] = Brush(0xF2E6D1);
+        resources["ComboBoxDropDownBackground"] = CaptionPaper;
         resources["ComboBoxDropDownBorderBrush"] = Brass;
         resources["ComboBoxDropDownForeground"] = Ink;
         resources["ComboBoxDropDownGlyphForeground"] = Muted;
-        resources["ComboBoxItemBackgroundPointerOver"] = Brush(0xE8D7BB);
+        resources["ComboBoxItemBackgroundPointerOver"] = PaperHover;
         resources["ComboBoxItemBackgroundSelected"] = Selection;
         resources["ComboBoxItemBackgroundSelectedUnfocused"] = Selection;
         resources["ComboBoxItemBackgroundSelectedPointerOver"] = SelectionHover;
@@ -290,18 +335,10 @@ internal static class LedgerTheme
 
     private static void AddPaper(Grid page)
     {
-        var texture = new Canvas { IsHitTestVisible = false };
-        var grain = new Image { Source = Paper.Value, Stretch = Stretch.Fill };
-        texture.Children.Add(grain);
-        texture.SizeChanged += (_, args) =>
-        {
-            grain.Width = args.NewSize.Width;
-            grain.Height = args.NewSize.Height;
-        };
-        page.Children.Add(texture);
+        page.Children.Add(new Canvas { IsHitTestVisible = false, Background = Paper.Value });
     }
 
-    private static WriteableBitmap CreatePaper()
+    private static WriteableBitmap CreatePaper(bool dark)
     {
         const int size = 512;
         var paper = new WriteableBitmap(size, size);
@@ -327,9 +364,9 @@ internal static class LedgerTheme
             double light = Math.Max(0, 1 - Math.Pow((u - 0.43) * 1.48, 2) - Math.Pow((v - 0.37) * 1.33, 2));
             double tone = 7 * light + 11 * (cloud - 0.5) + random.Next(-4, 5) - 27 * wear * wear;
             int offset = (y * size + x) * 4;
-            pixels[offset] = (byte)(211 + tone - wear * 13);
-            pixels[offset + 1] = (byte)(228 + tone - wear * 6);
-            pixels[offset + 2] = (byte)Math.Min(255, 240 + tone);
+            pixels[offset] = (byte)(dark ? 37 + tone * .25 : 211 + tone - wear * 13);
+            pixels[offset + 1] = (byte)(dark ? 37 + tone * .25 : 228 + tone - wear * 6);
+            pixels[offset + 2] = (byte)(dark ? 44 + tone * .25 : Math.Min(255, 240 + tone));
             pixels[offset + 3] = 255;
         }
         using var buffer = paper.PixelBuffer.AsStream();

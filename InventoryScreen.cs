@@ -481,7 +481,7 @@ internal sealed class InventoryScreen : Grid
         if (_move is not null) stack.Children.Add(move);
         var flyout = new Flyout { Content = stack, OverlayInputPassThroughElement = this };
         var style = new Style(typeof(FlyoutPresenter));
-        style.Setters.Add(new Setter(Control.BackgroundProperty, Brush(0xF8ECD6)));
+        style.Setters.Add(new Setter(Control.BackgroundProperty, PopupPaper));
         style.Setters.Add(new Setter(Control.BorderBrushProperty, Edge));
         style.Setters.Add(new Setter(Control.BorderThicknessProperty, new Thickness(1)));
         style.Setters.Add(new Setter(Control.PaddingProperty, new Thickness(13)));
@@ -744,7 +744,7 @@ internal sealed class InventoryScreen : Grid
         {
             var selector = new ComboBox { ItemsSource = options, SelectedIndex = 0, MinWidth = 0,
                 FontFamily = UiFonts.For(FontRole.Button), FontSize = UiFonts.Size(FontRole.Button, 14),
-                Background = Brush(0xF0E2CA), BorderBrush = Edge };
+                Background = CaptionPaper, BorderBrush = Edge };
             AutomationProperties.SetName(selector, name);
             return selector;
         }

@@ -83,7 +83,6 @@ internal sealed class AdventureScreen : Grid
         _audio = audio;
         _settings = getSettings;
         Background = Brush(0x211A22);
-        RequestedTheme = ElementTheme.Light;
         RowDefinitions.Add(new RowDefinition());
         RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });

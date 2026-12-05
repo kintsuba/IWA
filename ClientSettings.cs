@@ -2,6 +2,7 @@ using System.Text.Json;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
 using Windows.Storage.Pickers;
 using static IWA.LedgerTheme;
 
@@ -11,7 +12,7 @@ internal readonly record struct AudioVolumes(int Music, int Effects);
 
 internal sealed record ClientSettings(int Music = 30, int Effects = 30, bool PlayMusic = true,
     bool PlayEffects = true, bool StartFullScreen = false, bool OpenLastInn = false, bool CaptureStatusBar = true,
-    string? ScreenshotFolder = null, ThemeColor ThemeColor = ThemeColor.Burgundy)
+    string? ScreenshotFolder = null, uint ThemeColor = DefaultThemeColor, bool DarkMode = false)
 {
     private static string DirectoryPath
     {
@@ -38,7 +39,13 @@ internal sealed record ClientSettings(int Music = 30, int Effects = 30, bool Pla
                     Music = Math.Clamp(saved.Music, 0, 100),
                     Effects = Math.Clamp(saved.Effects, 0, 100),
                     ScreenshotFolder = saved.ScreenshotFolder is { } folder && Path.IsPathFullyQualified(folder) ? folder : null,
-                    ThemeColor = Enum.IsDefined(saved.ThemeColor) ? saved.ThemeColor : ThemeColor.Burgundy
+                    ThemeColor = saved.ThemeColor switch
+                    {
+                        1 => PreviousBlue,
+                        2 => PreviousGreen,
+                        >= 0xFF000000 => saved.ThemeColor,
+                        _ => DefaultThemeColor
+                    }
                 };
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException)
@@ -64,23 +71,77 @@ internal sealed record ClientSettings(int Music = 30, int Effects = 30, bool Pla
 
 internal static class SettingsDialog
 {
-    internal static async Task<ClientSettings> ShowAsync(XamlRoot root, ClientSettings original, GameAudio audio)
+    internal static async Task<ClientSettings> ShowAsync(FrameworkElement screen, ClientSettings original, GameAudio audio)
     {
         var playMusic = Check("BGMを再生する", original.PlayMusic);
         var music = VolumeSlider("BGM", original.Music, playMusic, out var musicRow);
         var playEffects = Check("効果音を再生する", original.PlayEffects);
         var effects = VolumeSlider("効果音", original.Effects, playEffects, out var effectsRow);
         var fullScreen = Check("起動時に全画面表示にする", original.StartFullScreen);
-        var themeColor = new ComboBox
+        var mode = new ComboBox
         {
-            Header = Text("テーマカラー", 16, role: FontRole.FieldLabel),
-            ItemsSource = new[] { "えんじ", "紺", "深緑" },
-            SelectedIndex = (int)original.ThemeColor,
-            MinWidth = 150
+            ItemsSource = new[] { "ライト", "ダーク" },
+            SelectedIndex = original.DarkMode ? 1 : 0,
+            MinWidth = 110
         };
-        StylePaperComboBox(themeColor);
-        AutomationProperties.SetName(themeColor, "テーマカラー");
-        themeColor.SelectionChanged += (_, _) => ApplyColor((ThemeColor)themeColor.SelectedIndex);
+        StylePaperComboBox(mode);
+        AutomationProperties.SetName(mode, "表示モード");
+        var picker = new ColorPicker
+        {
+            Color = ColorFromRgb(original.ThemeColor),
+            IsColorChannelTextInputVisible = false,
+            IsMoreButtonVisible = false,
+            IsColorPreviewVisible = false,
+            Orientation = Orientation.Horizontal
+        };
+        var closePicker = Button("設定に戻る", accessibleName: "カラーピッカーを閉じる");
+        closePicker.FontSize = UiFonts.Size(FontRole.Button, 14);
+        closePicker.Padding = new Thickness(8, 4, 8, 4);
+        closePicker.MinHeight = 34;
+        var pickerPage = new Grid
+        {
+            Visibility = Visibility.Collapsed,
+            RowSpacing = 5,
+            RowDefinitions = { new RowDefinition(), new RowDefinition { Height = GridLength.Auto } },
+            Children =
+            {
+                new ScrollViewer { Content = picker, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                    HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollMode = ScrollMode.Auto },
+                closePicker
+            }
+        };
+        Grid.SetRow(closePicker, 1);
+        var colorButton = Button("色を選ぶ…", accessibleName: "テーマカラーを選ぶ");
+        var swatch = new Border
+        {
+            Background = new SolidColorBrush(picker.Color), Width = 22, Height = 22,
+            BorderBrush = Edge, BorderThickness = new Thickness(1), VerticalAlignment = VerticalAlignment.Center
+        };
+        var colorCode = Text("", 14);
+        var resetColor = Button("既定色に戻す", () => picker.Color = ColorFromRgb(DefaultThemeColor));
+        var colorLabel = Text("テーマカラー", 16, role: FontRole.FieldLabel);
+        var colorControls = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8,
+            Children = { swatch, colorCode, colorButton, resetColor } };
+        var displaySettings = new Grid
+        {
+            RowSpacing = 6, ColumnSpacing = 10,
+            ColumnDefinitions = { new ColumnDefinition { Width = GridLength.Auto }, new ColumnDefinition() },
+            RowDefinitions = { new RowDefinition { Height = GridLength.Auto }, new RowDefinition { Height = GridLength.Auto } },
+            Children =
+            {
+                Text("表示モード", 16, role: FontRole.FieldLabel),
+                mode,
+                colorLabel,
+                colorControls
+            }
+        };
+        Grid.SetColumn(mode, 1);
+        Grid.SetRow(colorLabel, 1);
+        Grid.SetRow(colorControls, 1);
+        Grid.SetColumn(colorControls, 1);
+        colorButton.FontSize = resetColor.FontSize = UiFonts.Size(FontRole.Button, 14);
+        colorButton.Padding = resetColor.Padding = new Thickness(8, 4, 8, 4);
+        colorButton.MinHeight = resetColor.MinHeight = 34;
         var lastInn = Check("起動時に最後に開いた宿に入る", original.OpenLastInn);
         var statusBar = Check("スクリーンショットにステータスバーを含める", original.CaptureStatusBar);
         string? screenshotFolder = original.ScreenshotFolder;
@@ -120,21 +181,21 @@ internal static class SettingsDialog
             Items =
             {
                 Tab("一般", lastInn, statusBar, folderSettings),
-                Tab("画面", fullScreen, themeColor),
+                Tab("画面", fullScreen, displaySettings),
                 Tab("サウンド", musicRow, effectsRow)
             }
         };
         var dialog = new ContentDialog
         {
-            XamlRoot = root, Title = "設定", PrimaryButtonText = "保存", CloseButtonText = "キャンセル",
+            XamlRoot = screen.XamlRoot, Title = "設定", PrimaryButtonText = "保存", CloseButtonText = "キャンセル",
             DefaultButton = ContentDialogButton.Primary,
-            RequestedTheme = ElementTheme.Light,
-            Background = Brush(0xF8ECD6), Foreground = Ink, BorderBrush = Binding, CornerRadius = new CornerRadius(3),
+            RequestedTheme = DisplayTheme,
+            Background = PopupPaper, Foreground = Ink, BorderBrush = Binding, CornerRadius = new CornerRadius(3),
             FontFamily = UiFonts.For(FontRole.Body),
             Content = new Grid
             {
                 RowDefinitions = { new RowDefinition(), new RowDefinition { Height = GridLength.Auto } },
-                Children = { tabs, status }
+                Children = { tabs, pickerPage, status }
             }
         };
         dialog.Resources["ContentDialogTopOverlay"] = dialog.Background;
@@ -147,15 +208,43 @@ internal static class SettingsDialog
         dialog.Resources["AccentButtonForeground"] = Ivory;
         dialog.Resources["AccentButtonForegroundPointerOver"] = Ivory;
         dialog.Resources["AccentButtonForegroundPressed"] = Ivory;
-        tabs.Resources["PivotHeaderItemForegroundSelected"] = Seal;
-        tabs.Resources["PivotHeaderItemForegroundSelectedPointerOver"] = Seal;
-        tabs.Resources["PivotHeaderItemForegroundSelectedPressed"] = Seal;
+        tabs.Resources["PivotHeaderItemForegroundSelected"] = AccentText;
+        tabs.Resources["PivotHeaderItemForegroundSelectedPointerOver"] = AccentText;
+        tabs.Resources["PivotHeaderItemForegroundSelectedPressed"] = AccentText;
         Grid.SetRow(status, 1);
+        colorButton.Click += (_, _) => ShowPicker(true);
+        closePicker.Click += (_, _) => ShowPicker(false);
+
+        void ShowPicker(bool show)
+        {
+            dialog.Title = show ? null : "設定";
+            dialog.PrimaryButtonText = show ? "" : "保存";
+            dialog.CloseButtonText = show ? "" : "キャンセル";
+            tabs.Visibility = show ? Visibility.Collapsed : Visibility.Visible;
+            pickerPage.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+            (show ? closePicker : colorButton).Focus(FocusState.Programmatic);
+        }
+
+        uint SelectedColor() => 0xFF000000u | (uint)(picker.Color.R << 16 | picker.Color.G << 8 | picker.Color.B);
+
+        void PreviewTheme()
+        {
+            uint color = SelectedColor();
+            ((SolidColorBrush)swatch.Background).Color = picker.Color;
+            colorCode.Text = $"#{color & 0xFFFFFF:X6}";
+            resetColor.IsEnabled = color != DefaultThemeColor;
+            ApplyTheme(color, mode.SelectedIndex == 1);
+            if (dialog.RequestedTheme != DisplayTheme)
+                screen.RequestedTheme = dialog.RequestedTheme = DisplayTheme;
+        }
+        picker.ColorChanged += (_, _) => PreviewTheme();
+        mode.SelectionChanged += (_, _) => PreviewTheme();
+        PreviewTheme();
 
         ClientSettings Read() => new((int)music.Value, (int)effects.Value,
             playMusic.IsChecked == true, playEffects.IsChecked == true,
             fullScreen.IsChecked == true, lastInn.IsChecked == true, statusBar.IsChecked == true, screenshotFolder,
-            (ThemeColor)themeColor.SelectedIndex);
+            SelectedColor(), mode.SelectedIndex == 1);
 
         void SetScreenshotFolder(string? folder)
         {
@@ -176,7 +265,7 @@ internal static class SettingsDialog
                 var picker = new FolderPicker { SuggestedStartLocation = PickerLocationId.PicturesLibrary };
                 picker.FileTypeFilter.Add("*");
                 WinRT.Interop.InitializeWithWindow.Initialize(picker,
-                    Microsoft.UI.Win32Interop.GetWindowFromWindowId(root.ContentIslandEnvironment.AppWindowId));
+                    Microsoft.UI.Win32Interop.GetWindowFromWindowId(screen.XamlRoot.ContentIslandEnvironment.AppWindowId));
                 if (await picker.PickSingleFolderAsync() is { Path.Length: > 0 } folder)
                     SetScreenshotFolder(folder.Path);
             }
@@ -227,7 +316,8 @@ internal static class SettingsDialog
         finally
         {
             audio.SetVolumes(saved.PlaybackVolumes);
-            ApplyColor(saved.ThemeColor);
+            ApplyTheme(saved.ThemeColor, saved.DarkMode);
+            screen.RequestedTheme = DisplayTheme;
         }
         return saved;
     }

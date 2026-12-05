@@ -90,8 +90,8 @@ internal static class InnStatusBar
         };
         button.Resources["ToggleButtonBackgroundPointerOver"] = Brush(0x584047);
         button.Resources["ToggleButtonForegroundPointerOver"] = Ivory;
-        button.Resources["ToggleButtonBackgroundChecked"] = Brush(0xE6D2AE);
-        button.Resources["ToggleButtonBackgroundCheckedPointerOver"] = Brush(0xF1DFBD);
+        button.Resources["ToggleButtonBackgroundChecked"] = Selection;
+        button.Resources["ToggleButtonBackgroundCheckedPointerOver"] = SelectionHover;
         button.Resources["ToggleButtonForegroundChecked"] = Ink;
         button.Resources["ToggleButtonForegroundCheckedPointerOver"] = Ink;
         return button;
