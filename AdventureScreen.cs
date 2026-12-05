@@ -57,6 +57,7 @@ internal sealed class AdventureScreen : Grid
         Visibility = Visibility.Collapsed };
     private readonly TextBlock _status = Text("", 16, Ivory, role: FontRole.Status);
     private readonly TextBlock _money = StatusBar.BalanceValue("AdventurePartyMoney");
+    private readonly Border _sharedBalance;
     private readonly Button _leave = Button("宿へ戻る");
     private Task _pending = Task.CompletedTask;
     private Task? _closing;
@@ -213,7 +214,8 @@ internal sealed class AdventureScreen : Grid
         var reading = IconButton(Symbol.More, "冒険のメニュー");
         reading.Flyout = documents;
         var right = StatusBar.AdventureActions(_leave, reading, settings);
-        var bar = StatusBar.Create(_areaModes, StatusBar.Balances(inn.SharedMoney, "AdventureSharedMoney", _money), right);
+        var balances = StatusBar.Balances(inn.SharedMoney, "AdventureSharedMoney", _money, out _sharedBalance);
+        var bar = StatusBar.Create(_areaModes, balances, right);
         _status.Visibility = Visibility.Collapsed;
         _status.Margin = new Thickness(12, 4, 12, 4);
         _status.RegisterPropertyChangedCallback(TextBlock.TextProperty, (_, _) =>
@@ -588,7 +590,9 @@ internal sealed class AdventureScreen : Grid
 
         bool inBattle = result["battle"] is JsonObject;
         _party.Visibility = inBattle || result["party_visible"]?.GetValue<bool>() == false ? Visibility.Collapsed : Visibility.Visible;
-        _money.Text = result["money"]?.GetValue<int>() is int money ? StatusBar.FormatMoney(money) : "";
+        if (result["money"]?.GetValue<int>() is int money) _money.Text = StatusBar.FormatMoney(money);
+        if (inBattle && _money.Text.Length == 0) _money.Text = StatusBar.FormatMoney(_inn.PartyMoney);
+        _sharedBalance.Visibility = inBattle ? Visibility.Collapsed : Visibility.Visible;
         string? phase = result["phase"]?.GetValue<string>();
         bool finished = result["finished"]?.GetValue<bool>() == true;
         _inArea = !finished && phase == "area";

@@ -58,17 +58,25 @@ internal static class StatusBar
     internal static StackPanel InnBalances(InnView inn) => Balances(inn.SharedMoney, "InnSharedMoney",
         inn.Members.Length > 0 ? BalanceValue("InnPartyMoney", FormatMoney(inn.PartyMoney)) : null);
 
-    internal static StackPanel Balances(int sharedMoney, string sharedId, TextBlock? partyMoney)
+    internal static StackPanel Balances(int sharedMoney, string sharedId, TextBlock? partyMoney) =>
+        Balances(sharedMoney, sharedId, partyMoney, out _);
+
+    internal static StackPanel Balances(int sharedMoney, string sharedId, TextBlock? partyMoney, out Border sharedBalance)
     {
         var balances = new StackPanel { Orientation = Orientation.Horizontal };
-        balances.Children.Add(Balance("共有資金", BalanceValue(sharedId, FormatMoney(sharedMoney)), 0x2C372F));
+        var shared = Balance("共有資金", BalanceValue(sharedId, FormatMoney(sharedMoney)), 0x2C372F);
+        sharedBalance = shared;
+        balances.Children.Add(shared);
         if (partyMoney is not null)
         {
             var purse = Balance("パーティ所持金", partyMoney, 0x2E3042);
             void UpdatePurse() => purse.Visibility = partyMoney.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
             UpdatePurse();
             partyMoney.RegisterPropertyChangedCallback(TextBlock.TextProperty, (_, _) => UpdatePurse());
-            purse.Margin = new Thickness(8, 0, 0, 0);
+            void UpdateSpacing() => purse.Margin = new Thickness(
+                shared.Visibility == Visibility.Visible ? 8 : 0, 0, 0, 0);
+            UpdateSpacing();
+            shared.RegisterPropertyChangedCallback(UIElement.VisibilityProperty, (_, _) => UpdateSpacing());
             balances.Children.Add(purse);
         }
         return balances;
