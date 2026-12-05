@@ -1,12 +1,19 @@
 param(
     [Parameter(Mandatory)][string]$EngineRoot,
-    [string]$ClassicSkinRoot
+    [string]$ClassicSkinRoot,
+    [string]$TestScenarioRoot
 )
 $ErrorActionPreference = 'Stop'
 $engine = (Resolve-Path -LiteralPath $EngineRoot).Path
 $target = Join-Path $PSScriptRoot 'out/cargo'
 $buildId = [Guid]::NewGuid().ToString('N')
 $output = Join-Path $PSScriptRoot "out/reiwa-builds/$buildId/REIWA"
+$py = Join-Path $engine 'references/CardWirthPy'
+$skin = if ($ClassicSkinRoot) { (Resolve-Path -LiteralPath $ClassicSkinRoot).Path }
+    else { Join-Path $py 'Data/Skin/Classic' }
+$testScenarios = if ($TestScenarioRoot) { Get-Item -LiteralPath $TestScenarioRoot }
+$askScenarios = Join-Path $py 'Scenario/Ask'
+if ($testScenarios -and !$testScenarios.PSIsContainer) { throw 'TestScenarioRoot にはフォルダーを指定してください。' }
 
 function Get-SourceVersion($repository) {
     $revision = git -C $repository rev-parse HEAD
@@ -23,8 +30,21 @@ if ($LASTEXITCODE) { throw 'CardWirthRE のビルドに失敗しました。' }
 dotnet publish (Join-Path $PSScriptRoot 'IWA.csproj') -c Release -r win-x64 --self-contained true -o $output | Out-Host
 if ($LASTEXITCODE) { throw 'IWA のビルドに失敗しました。' }
 Copy-Item -LiteralPath (Join-Path $target 'release/cardwirth-engine.exe') -Destination $output
-if ($ClassicSkinRoot) { & (Join-Path $PSScriptRoot 'Import-ClassicTitle.ps1') -SkinRoot $ClassicSkinRoot -AppDirectory $output }
-$audioSkin = if ($ClassicSkinRoot) { $ClassicSkinRoot } else { Join-Path $engine 'references/CardWirthPy/Data/Skin/Classic' }
+if (Test-Path -LiteralPath $skin -PathType Container) {
+    powershell.exe -NoProfile -File (Join-Path $PSScriptRoot 'Import-ClassicTitle.ps1') -SkinRoot $skin -AppDirectory $output
+    if ($LASTEXITCODE) { throw 'Classic の画像素材を取り込めませんでした。' }
+}
+if ($testScenarios -or (Test-Path -LiteralPath $askScenarios -PathType Container)) {
+    $scenarioOutput = Join-Path $output 'Scenario'
+    New-Item -ItemType Directory -Path $scenarioOutput | Out-Null
+    if ($testScenarios) {
+        foreach ($entry in Get-ChildItem -LiteralPath $testScenarios.FullName -Force) {
+            Copy-Item -LiteralPath $entry.FullName -Destination $scenarioOutput -Recurse -Force
+        }
+    } else {
+        Copy-Item -LiteralPath $askScenarios -Destination $scenarioOutput -Recurse
+    }
+}
 $audioFiles = @{
     'DefOpen.mid'   = 'Bgm/DefOpen.mid'
     'DefInn.mid'    = 'Bgm/DefInn.mid'
@@ -35,7 +55,7 @@ $audioFiles = @{
 }
 $audioOutput = Join-Path $output 'ClassicAudio'
 foreach ($file in $audioFiles.GetEnumerator()) {
-    $source = Join-Path $audioSkin $file.Value
+    $source = Join-Path $skin $file.Value
     if (Test-Path -LiteralPath $source -PathType Leaf) {
         New-Item -ItemType Directory -Force -Path $audioOutput | Out-Null
         Copy-Item -LiteralPath $source -Destination (Join-Path $audioOutput $file.Key)

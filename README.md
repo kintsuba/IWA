@@ -35,6 +35,8 @@ $iwa = .\Build-REIWA.ps1 -EngineRoot ..\CardWirthRE
 
 ビルドのたびに `out/reiwa-builds/<ID>/REIWA` に新しいセット版を発行します。スクリプトは成功時に `IWA.exe` の絶対パスを返します。実行ファイルと同じ場所にある `versions.json` に、両リポジトリのコミットとビルド開始時の未コミット変更の有無を記録します。
 
+エンジンの参照用 CardWirthPy に `Scenario/Ask` があれば、テスト用にセット版の `Scenario/Ask` にコピーします。初期設定のまま「貼紙を見る」を開けば、「ゴブリンの洞窟」「交易都市リューン」を選べます。別のテスト作品を同梱する場合は、ビルド時に `-TestScenarioRoot` で作品を収めたフォルダーを指定します。
+
 開発時は `CARDWIRTHRE_ENGINE` 環境変数にビルド済みの `cardwirth-engine.exe` の絶対パスを指定して接続先を切り替えられます。通信には UTF-8 の JSON Lines を使用します。
 
 ## コマンドから画面を確認する
@@ -130,4 +132,4 @@ powershell.exe -NoProfile -File .\Test-IWA-Centering.ps1 -Executable $iwa
 
 [CardWirthRE](https://github.com/kintsuba/CardWirthRE) · [宿と編成の完了条件](https://github.com/kintsuba/CardWirthRE/issues/2)
 
-手元のCardWirthPy Classic素材を使う場合は、`Build-REIWA.ps1` の `-ClassicSkinRoot` に `Data/Skin/Classic` のパスを渡してください。画像はビルド出力の `ClassicTitle`、音声は `ClassicAudio` に取り込みます。指定を省いた場合も、エンジンの `references/CardWirthPy/Data/Skin/Classic` があれば音声を取り込みます。素材がない環境でも起動でき、シナリオ同梱の音声を再生できます。
+エンジンの `references/CardWirthPy/Data/Skin/Classic` があれば、セット版の `ClassicTitle` に画像、`ClassicAudio` に音声を取り込みます。別の Classic 素材を使う場合は、`Build-REIWA.ps1` の `-ClassicSkinRoot` で `Data/Skin/Classic` を指定します。画像素材がない場合、宿やタイトルの操作札にはアイコンが表示されます。シナリオに同梱された音声は Classic 素材の有無にかかわらず再生できます。
