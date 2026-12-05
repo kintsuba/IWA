@@ -65,19 +65,25 @@ internal sealed class TitleScreen : Grid
 
     internal const double CardWidth = 132;
     // Classic's NORMAL.png card face is 80 × 110, regardless of caption size.
+    internal static double CardHeight(double width) => width * 11 / 8;
 
+    internal static Grid CardFace(int rows)
+    {
+        var face = new Grid { Background = CardPaper,
+            BorderBrush = Brush(0x5C4136), BorderThickness = new Thickness(1, 1, 1, 2) };
+        var texture = Picture("NORMAL", CompositionStretch.Fill);
+        texture.Opacity = 0.37;
+        face.Children.Add(texture);
+        Grid.SetRowSpan(texture, rows);
+        return face;
+    }
 
     internal static Grid Card(string label, string image, Action? action, FrameworkElement? customArt = null,
         bool displayOnly = false, double cardWidth = CardWidth)
     {
-        var face = new Grid { Background = CardPaper,
-            BorderBrush = Brush(0x5C4136), BorderThickness = new Thickness(1, 1, 1, 2) };
+        var face = CardFace(2);
         face.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         face.RowDefinitions.Add(new RowDefinition());
-        var texture = Picture("NORMAL", CompositionStretch.Fill);
-        texture.Opacity = 0.37;
-        face.Children.Add(texture);
-        Grid.SetRowSpan(texture, 2);
         var art = customArt;
         if (art is null && HasPicture(image))
         {
@@ -131,8 +137,7 @@ internal sealed class TitleScreen : Grid
     {
         var card = WithShadow(face, blur: 8, depth: 4);
         card.Width = cardWidth;
-        // Classic's NORMAL.png card face is 80 × 110, regardless of caption size.
-        card.Height = cardWidth * 11 / 8;
+        card.Height = CardHeight(cardWidth);
         return card;
     }
 }
