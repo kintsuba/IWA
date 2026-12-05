@@ -12,7 +12,8 @@ internal readonly record struct AudioVolumes(int Music, int Effects);
 
 internal sealed record ClientSettings(int Music = 30, int Effects = 30, bool PlayMusic = true,
     bool PlayEffects = true, bool StartFullScreen = false, bool OpenLastInn = false, bool CaptureStatusBar = true,
-    string? ScreenshotFolder = null, uint ThemeColor = DefaultThemeColor, bool DarkMode = false)
+    string? ScreenshotFolder = null, uint ThemeColor = DefaultThemeColor, bool DarkMode = false,
+    bool ShareDiscordActivity = false)
 {
     private static string DirectoryPath
     {
@@ -71,7 +72,8 @@ internal sealed record ClientSettings(int Music = 30, int Effects = 30, bool Pla
 
 internal static class SettingsDialog
 {
-    internal static async Task<ClientSettings> ShowAsync(FrameworkElement screen, ClientSettings original, GameAudio audio)
+    internal static async Task<ClientSettings> ShowAsync(FrameworkElement screen, ClientSettings original, GameAudio audio,
+        bool discordAvailable)
     {
         var playMusic = Check("BGMを再生する", original.PlayMusic);
         var music = VolumeSlider("BGM", original.Music, playMusic, out var musicRow);
@@ -143,6 +145,8 @@ internal static class SettingsDialog
         colorButton.Padding = resetColor.Padding = new Thickness(8, 4, 8, 4);
         colorButton.MinHeight = resetColor.MinHeight = 34;
         var lastInn = Check("起動時に最後に開いた宿に入る", original.OpenLastInn);
+        var discordActivity = Check("Discord にプレイ状況を表示する", original.ShareDiscordActivity);
+        discordActivity.Visibility = discordAvailable ? Visibility.Visible : Visibility.Collapsed;
         var statusBar = Check("スクリーンショットにステータスバーを含める", original.CaptureStatusBar);
         string? screenshotFolder = original.ScreenshotFolder;
         const string folderLabel = "スクリーンショットの保存先";
@@ -179,7 +183,7 @@ internal static class SettingsDialog
         {
             Items =
             {
-                Tab("一般", lastInn, statusBar, folderSettings),
+                Tab("一般", lastInn, discordActivity, statusBar, folderSettings),
                 Tab("画面", fullScreen, displaySettings),
                 Tab("サウンド", musicRow, effectsRow)
             }
@@ -243,7 +247,7 @@ internal static class SettingsDialog
         ClientSettings Read() => new((int)music.Value, (int)effects.Value,
             playMusic.IsChecked == true, playEffects.IsChecked == true,
             fullScreen.IsChecked == true, lastInn.IsChecked == true, statusBar.IsChecked == true, screenshotFolder,
-            SelectedColor(), mode.SelectedIndex == 1);
+            SelectedColor(), mode.SelectedIndex == 1, discordActivity.IsChecked == true);
 
         void SetScreenshotFolder(string? folder)
         {
