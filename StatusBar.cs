@@ -107,17 +107,22 @@ internal static class StatusBar
         void Arrange(double width)
         {
             bool narrow = width < minimum;
+            int actionsRow = narrow ? 1 : 0;
 
             // Reserve the same rows on every screen, including those without visible balances.
-            row.RowDefinitions[0].MinHeight = narrow ? controls.Height : Math.Max(controls.Height, funds.Height);
-            row.RowDefinitions[1].MinHeight = narrow ? funds.Height : 0;
-            if (left is not null) Grid.SetColumnSpan(left, narrow ? 3 : 1);
+            row.RowDefinitions[0].MinHeight = narrow ? funds.Height : Math.Max(controls.Height, funds.Height);
+            row.RowDefinitions[1].MinHeight = narrow ? controls.Height : 0;
+            if (left is not null)
+            {
+                Grid.SetRow(left, actionsRow);
+                Grid.SetColumnSpan(left, narrow ? 3 : 1);
+            }
             if (balances is not null)
             {
                 Grid.SetColumn(balances, narrow ? 0 : 1);
                 Grid.SetColumnSpan(balances, narrow ? 3 : 1);
-                Grid.SetRow(balances, narrow ? 1 : 0);
             }
+            Grid.SetRow(right, actionsRow);
             Grid.SetColumn(right, narrow ? 0 : 2);
             Grid.SetColumnSpan(right, narrow ? 3 : 1);
             row.RowSpacing = narrow ? 6 : 0;
