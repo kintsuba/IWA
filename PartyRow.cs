@@ -14,7 +14,7 @@ internal sealed class PartyRow : Grid
     internal PartyRow(InnView inn, Action<int>? openMember = null, bool selectMember = false)
     {
         ColumnSpacing = RowSpacing = 14;
-        AutomationProperties.SetName(this, "隊列");
+        AutomationProperties.SetName(this, "パーティ");
         foreach (var (name, slot) in inn.Members.Select((name, slot) => (name, slot)))
         {
             string? portrait = slot < inn.MemberPortraits.Length ? inn.MemberPortraits[slot] : null;
@@ -43,6 +43,9 @@ internal sealed class PartyRow : Grid
         if (selectMember)
             SizeChanged += (_, args) => ArrangeCards(args.NewSize.Width < 540 ? 3 : Columns);
     }
+
+    internal IEnumerable<Button> MemberButtons => Children.OfType<Viewbox>()
+        .SelectMany(viewbox => ((Grid)viewbox.Child).Children.OfType<Button>());
 
     internal void SelectSlot(int slot)
     {

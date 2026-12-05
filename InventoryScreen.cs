@@ -166,7 +166,7 @@ internal sealed class InventoryScreen : Grid
             _status.Text = "荷物袋を読み込んでいます…";
             var (inn, inventory) = await _read();
             if (inventory.Pockets.Length != inn.Members.Length)
-                throw new InvalidOperationException("隊列と持ち札の人数が一致しません。");
+                throw new InvalidOperationException("パーティと持ち札の人数が一致しません。");
             _inn = inn;
             _member = 0;
             if (inventory.Pockets.FirstOrDefault() is { Length: > 0 } firstPocket)

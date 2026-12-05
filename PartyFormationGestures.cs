@@ -1,0 +1,158 @@
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
+using Windows.Foundation;
+
+namespace IWA;
+
+internal sealed class PartyFormationGestures
+{
+    private readonly FrameworkElement _screen;
+    private readonly ScrollViewer _scroll;
+    private readonly FrameworkElement _party;
+    private readonly FrameworkElement _roster;
+    private readonly Button[] _members;
+    private readonly Func<AdventurerView, Task>? _enlist;
+    private readonly Func<int, int, Task>? _move;
+    private readonly Func<int, Task>? _dismiss;
+    private readonly DispatcherTimer _autoScroll = new() { Interval = TimeSpan.FromMilliseconds(30) };
+    private Press? _press;
+    private FrameworkElement? _target;
+    private Point _position;
+
+    internal PartyFormationGestures(FrameworkElement screen, ScrollViewer scroll,
+        FrameworkElement party, FrameworkElement roster, Button[] members,
+        Func<AdventurerView, Task>? enlist, Func<int, int, Task>? move, Func<int, Task>? dismiss)
+    {
+        _screen = screen;
+        _scroll = scroll;
+        _party = party;
+        _roster = roster;
+        _members = members;
+        _enlist = enlist;
+        _move = move;
+        _dismiss = dismiss;
+        _autoScroll.Tick += (_, _) => ScrollAtEdge();
+        _screen.Unloaded += (_, _) => FinishPress();
+        _screen.AddHandler(UIElement.PointerMovedEvent, new PointerEventHandler((_, args) => Track(args)), true);
+        _screen.AddHandler(UIElement.PointerReleasedEvent, new PointerEventHandler(async (_, args) => await DropAsync(args)), true);
+        if (_move is null && _dismiss is null) return;
+        foreach (var (button, slot) in members.Select((button, slot) => (button, slot)))
+            Attach(new Source(button, slot, null), _dismiss is null ? null : () => _dismiss(slot));
+    }
+
+    internal void AttachWaiting(ListViewItem item, AdventurerView adventurer)
+    {
+        if (_enlist is not null)
+            Attach(new Source(item, -1, adventurer), () => _enlist(adventurer));
+    }
+
+    private void Attach(Source source, Func<Task>? doubleClick)
+    {
+        var element = source.Element;
+        element.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((_, args) =>
+        {
+            var point = args.GetCurrentPoint(_screen);
+            if (!point.Properties.IsLeftButtonPressed) return;
+            FinishPress();
+            if (element.CapturePointer(args.Pointer))
+                _press = new Press(source, args.Pointer.PointerId, point.Position);
+        }), true);
+        element.AddHandler(UIElement.PointerCaptureLostEvent, new PointerEventHandler((_, args) =>
+        {
+            if (_press is not { } press || press.PointerId != args.Pointer.PointerId) return;
+            // WinUI can report capture loss before the release bubbles up.
+            element.DispatcherQueue.TryEnqueue(() =>
+            {
+                if (ReferenceEquals(_press, press)) FinishPress();
+            });
+        }), true);
+        if (doubleClick is not null)
+            element.AddHandler(UIElement.DoubleTappedEvent, new DoubleTappedEventHandler(async (_, args) =>
+            {
+                if (_press is { Dragging: true }) return;
+                args.Handled = true;
+                await doubleClick();
+            }), true);
+    }
+
+    private void Track(PointerRoutedEventArgs args)
+    {
+        if (_press is not { } press || press.PointerId != args.Pointer.PointerId) return;
+        _position = args.GetCurrentPoint(_screen).Position;
+        if (!press.Dragging && Math.Max(Math.Abs(_position.X - press.Start.X), Math.Abs(_position.Y - press.Start.Y)) >= 6)
+        {
+            press.Dragging = true;
+            press.Source.Element.Opacity = 0.55;
+            _autoScroll.Start();
+        }
+        if (press.Dragging)
+            Highlight(TargetAt(press.Source));
+    }
+
+    private async Task DropAsync(PointerRoutedEventArgs args)
+    {
+        if (_press is not { } press || press.PointerId != args.Pointer.PointerId) return;
+        Track(args);
+        var target = _target;
+        FinishPress();
+        if (!press.Dragging) return;
+        args.Handled = true;
+        if (target is null) return;
+        if (target == _party && press.Source.Adventurer is { } adventurer)
+            await _enlist!(adventurer);
+        else if (target == _roster)
+            await _dismiss!(press.Source.Slot);
+        else if (target is Button member)
+            await _move!(press.Source.Slot, Array.IndexOf(_members, member));
+    }
+
+    private FrameworkElement? TargetAt(Source source)
+    {
+        if (!Bounds(_scroll).Contains(_position)) return null;
+        if (source.Adventurer is not null) return Bounds(_party).Contains(_position) ? _party : null;
+        if (_dismiss is not null && Bounds(_roster).Contains(_position)) return _roster;
+        return _move is null ? null : _members.FirstOrDefault(member =>
+            member != source.Element && Bounds(member).Contains(_position));
+    }
+
+    private void ScrollAtEdge()
+    {
+        if (_press is not { Dragging: true } press) return;
+        var bounds = Bounds(_scroll);
+        if (!bounds.Contains(_position)) return;
+        const double edge = 40;
+        double delta = _position.Y < bounds.Y + edge ? -18 : _position.Y > bounds.Bottom - edge ? 18 : 0;
+        if (delta != 0)
+        {
+            _scroll.ChangeView(null, Math.Clamp(_scroll.VerticalOffset + delta, 0, _scroll.ScrollableHeight), null, true);
+            Highlight(TargetAt(press.Source));
+        }
+    }
+
+    private Rect Bounds(FrameworkElement element) => element.TransformToVisual(_screen)
+        .TransformBounds(new Rect(0, 0, element.ActualWidth, element.ActualHeight));
+
+    private void Highlight(FrameworkElement? target)
+    {
+        if (_target == target) return;
+        if (_target is not null) _target.Opacity = 1;
+        _target = target;
+        if (_target is not null) _target.Opacity = 0.83;
+    }
+
+    private void FinishPress()
+    {
+        _autoScroll.Stop();
+        Highlight(null);
+        if (_press is { } press) press.Source.Element.Opacity = 1;
+        _press = null;
+    }
+
+    private sealed record Source(FrameworkElement Element, int Slot, AdventurerView? Adventurer);
+
+    private sealed record Press(Source Source, uint PointerId, Point Start)
+    {
+        public bool Dragging { get; set; }
+    }
+}

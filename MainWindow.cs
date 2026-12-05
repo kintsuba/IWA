@@ -105,7 +105,7 @@ internal sealed class MainWindow : WindowEx
 
         AutomationProperties.SetName(_innList, "宿を選択");
         AutomationProperties.SetName(_innName, "宿の名前");
-        AutomationProperties.SetName(_partyList, "隊列の順番");
+        AutomationProperties.SetName(_partyList, "パーティの順番");
         AutomationProperties.SetName(_progress, "宿を読み書きしています");
         _innList.SelectionChanged += (_, _) => ShowParty();
         _partyList.SelectionChanged += (_, _) => UpdateControls();
@@ -120,7 +120,7 @@ internal sealed class MainWindow : WindowEx
         moveControls.Orientation = Orientation.Horizontal;
         moveControls.HorizontalAlignment = HorizontalAlignment.Right;
         var returnToInn = Button("宿画面へ");
-        var partyBody = Stack(Heading("隊列"), _partyInn, _partyHint, _partyList);
+        var partyBody = Stack(Heading("パーティ"), _partyInn, _partyHint, _partyList);
         var partyActions = new Grid { ColumnSpacing = 8, RowSpacing = 8 };
         partyActions.ColumnDefinitions.Add(new ColumnDefinition());
         partyActions.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -200,7 +200,7 @@ internal sealed class MainWindow : WindowEx
         {
             if (_busy || SelectedInn is not { } target) return;
             string title = $"「{target.View.Name}」を削除しますか？";
-            const string warning = "隊列と冒険の記録も削除されます。この操作は取り消せません。";
+            const string warning = "パーティと冒険の記録も削除されます。この操作は取り消せません。";
             var family = UiFonts.For(FontRole.Dialog);
             var buttonStyle = new Style(typeof(Button))
             {
@@ -290,7 +290,7 @@ internal sealed class MainWindow : WindowEx
             var inn = SelectedInn?.View;
             details.Visibility = inn is null ? Visibility.Collapsed : Visibility.Visible;
             previewName.Text = inn?.Name ?? "";
-            members.Text = inn is null ? "" : inn.Members.Length == 0 ? "隊列は空です" : "隊列　" + string.Join("、", inn.Members);
+            members.Text = inn is null ? "" : inn.Members.Length == 0 ? "パーティは空です" : "パーティ　" + string.Join("、", inn.Members);
         }
         _innList.SelectionChanged += (_, _) => Preview();
         root.Children.Add(scroll);
@@ -307,7 +307,7 @@ internal sealed class MainWindow : WindowEx
         };
         void OpenParty(int slot)
         {
-            Title = "CardWirth REIWA · 隊列";
+            Title = "CardWirth REIWA · パーティ";
             picker.Visibility = Visibility.Collapsed;
             scroll.Visibility = Visibility.Visible;
             ShowScreen(root, SelectedInn?.View);
@@ -340,10 +340,10 @@ internal sealed class MainWindow : WindowEx
                 OpenInn, OpenRegistration,
                 adventurer => UpdateFormation(
                     () => EngineClient.EnlistAsync(inn.Path, adventurer.Id, inn.View.Revision),
-                    inn.View.Members.Length, _ => null, $"「{adventurer.Name}」を隊列に編入しました。"),
-                (slot, offset) => UpdateFormation(
-                    () => EngineClient.ReorderAsync(inn.Path, MoveOrder(inn.View.Members.Length, slot, slot + offset), inn.View.Revision),
-                    slot + offset, _ => null, null, slot),
+                    inn.View.Members.Length, _ => null, $"「{adventurer.Name}」をパーティに編入しました。"),
+                (slot, target) => UpdateFormation(
+                    () => EngineClient.ReorderAsync(inn.Path, MoveOrder(inn.View.Members.Length, slot, target), inn.View.Revision),
+                    target, _ => null, null, slot),
                 slot => UpdateFormation(
                     () => EngineClient.DismissAsync(inn.Path, slot, inn.View.Revision),
                     slot, view => view.Adventurers.FirstOrDefault(adventurer =>
@@ -389,7 +389,7 @@ internal sealed class MainWindow : WindowEx
             if (SelectedInn is not { } inn) return;
             Title = "CardWirth REIWA · 貼り紙";
             string? startProblem = inn.View.HasCheckpoint ? "この宿には中断中の冒険があります。"
-                : inn.View.Members.Length == 0 ? "パーティ編成から冒険者を隊列に編入してください。" : null;
+                : inn.View.Members.Length == 0 ? "「パーティ編成」で冒険者を編入してください。" : null;
             ShowScreen(new ScenarioBoard(OpenInn, (work, cancellation) => OpenAdventureAsync(inn, work, cancellation),
                 startProblem, _statusHost), inn.View);
         }
@@ -751,14 +751,15 @@ internal sealed class MainWindow : WindowEx
         InnView view = await UpdateInnAsync(inn.Path,
             current => EngineClient.ReorderAsync(current.Path, order, current.View.Revision));
         ReplaceInn(inn, view, target);
-        ShowNotice("隊列を保存しました", string.Empty, InfoBarSeverity.Success);
+        ShowNotice("パーティの順番を保存しました", string.Empty, InfoBarSeverity.Success);
     }
 
     private static int[] MoveOrder(int count, int current, int target)
     {
-        int[] order = Enumerable.Range(0, count).ToArray();
-        (order[current], order[target]) = (order[target], order[current]);
-        return order;
+        var order = Enumerable.Range(0, count).ToList();
+        order.RemoveAt(current);
+        order.Insert(target, current);
+        return order.ToArray();
     }
 
     private void ReplaceInn(InnEntry inn, InnView view, int selectedSlot)
@@ -786,15 +787,15 @@ internal sealed class MainWindow : WindowEx
         _partyInn.Text = view?.Name ?? "";
         if (view is null)
         {
-            _partyHint.Text = "宿を選択すると隊列を表示します。";
+            _partyHint.Text = "宿を選択するとパーティを表示します。";
         }
         else if (view.HasCheckpoint)
         {
-            _partyHint.Text = "中断中の冒険があります。冒険の再開または終了後に隊列を変更できます。";
+            _partyHint.Text = "中断中の冒険があります。冒険の再開または終了後にパーティを変更できます。";
         }
         else
         {
-            _partyHint.Text = $"隊列 · {view.Members.Length} / {MaxPartySize}人";
+            _partyHint.Text = $"パーティ · {view.Members.Length} / {MaxPartySize}人";
         }
 
         _partyList.ItemsSource = view?.Members.Select((name, index) => $"{index + 1}  {name}").ToArray();

@@ -38,7 +38,8 @@ internal sealed class PartyFormationScreen : Grid
         spread.ColumnDefinitions.Add(new ColumnDefinition());
         spread.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         spread.RowDefinitions.Add(new RowDefinition { Height = new GridLength(0) });
-        spread.Children.Add(Page(index));
+        var rosterPage = Page(index);
+        spread.Children.Add(rosterPage);
         var detailPage = Page(_detail, right: true);
         if (hasEntries) spread.Children.Add(detailPage);
         Grid.SetColumn(detailPage, 1);
@@ -48,13 +49,15 @@ internal sealed class PartyFormationScreen : Grid
         var party = new StackPanel { Spacing = 12 };
         party.Children.Add(Heading("パーティ編成"));
         party.Children.Add(_message);
-        party.Children.Add(Text($"現在の隊列　{inn.Members.Length} / 6人", 19, display: true));
+        party.Children.Add(Text($"現在のパーティ　{inn.Members.Length} / 6人", 19, display: true));
 
         var up = Button("前へ");
         var down = Button("後ろへ");
-        var remove = Button("隊列から外す");
+        var remove = Button("パーティから外す");
         var join = Button("編入", primary: true);
         bool canEdit = !inn.HasCheckpoint;
+        bool canEnlist = canEdit && inn.SupportsRoster && inn.Members.Length < 6;
+        bool canDismiss = canEdit && inn.SupportsDismissAdventurer;
         int slot = Math.Clamp(selectedSlot, -1, inn.Members.Length - 1);
         var row = new PartyRow(inn, memberSlot =>
         {
@@ -66,26 +69,37 @@ internal sealed class PartyFormationScreen : Grid
         {
             up.IsEnabled = !_busy && canEdit && slot > 0;
             down.IsEnabled = !_busy && canEdit && slot >= 0 && slot < inn.Members.Length - 1;
-            remove.IsEnabled = !_busy && canEdit && slot >= 0 && inn.SupportsDismissAdventurer;
+            remove.IsEnabled = !_busy && canDismiss && slot >= 0;
             _back.IsEnabled = !_busy;
             _new.IsEnabled = !_busy && canEdit && inn.SupportsRoster;
-            join.IsEnabled = !_busy && canEdit && inn.Members.Length < 6 && Selected is not null;
+            join.IsEnabled = !_busy && canEnlist && Selected is not null;
         }
+        Task Enlist(AdventurerView adventurer) =>
+            ChangeAsync("編入でき", () => enlist(adventurer), UpdateControls);
+        Task Move(int from, int to) =>
+            ChangeAsync("パーティを並べ替えられ", () => move(from, to), UpdateControls);
+        Task Dismiss(int memberSlot) =>
+            ChangeAsync("パーティから外せ", () => dismiss(memberSlot), UpdateControls);
+
         if (inn.Members.Length == 0)
-            party.Children.Add(Text("待機中の冒険者を選んで隊列に加えられます。", 17, Muted, role: FontRole.Status));
+            party.Children.Add(Text("待機中の冒険者を選んでパーティに加えられます。", 17, Muted, role: FontRole.Status));
         else
         {
             party.Children.Add(row);
             var partyActions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8,
                 Children = { up, down, remove } };
             party.Children.Add(partyActions);
-            up.Click += async (_, _) => await ChangeAsync("隊列を並べ替えられ", () => move(slot, -1), UpdateControls);
-            down.Click += async (_, _) => await ChangeAsync("隊列を並べ替えられ", () => move(slot, 1), UpdateControls);
-            remove.Click += async (_, _) => await ChangeAsync("隊列から外せ", () => dismiss(slot), UpdateControls);
+            up.Click += async (_, _) => await Move(slot, slot - 1);
+            down.Click += async (_, _) => await Move(slot, slot + 1);
+            remove.Click += async (_, _) => await Dismiss(slot);
         }
-        var book = new StackPanel { Children = { Page(party), spread, Footer(_back) } };
+        var partyPage = Page(party);
+        var book = new StackPanel { Children = { partyPage, spread, Footer(_back) } };
         var cover = Cover(book, width: PartyCoverWidth, height: double.PositiveInfinity);
-        Children.Add(new PageViewport(cover, statusBar, scroll: true));
+        var scroll = ScrollPage(cover);
+        Children.Add(new PageViewport(cover, statusBar, scroll, notice: null));
+        var gestures = new PartyFormationGestures(this, scroll, partyPage, rosterPage, row.MemberButtons.ToArray(),
+            canEnlist ? Enlist : null, canEdit && inn.Members.Length > 1 ? Move : null, canDismiss ? Dismiss : null);
         _roster.MaxHeight = 225;
         void ArrangeDetails(double width)
         {
@@ -104,7 +118,7 @@ internal sealed class PartyFormationScreen : Grid
         string? status = !inn.SupportsRoster ? "冒険者を登録するには CardWirthRE の更新が必要です。" :
             inn.HasCheckpoint ? "中断中の冒険があります。帰宿後にパーティを編成できます。" :
             !inn.SupportsDismissAdventurer && inn.Members.Length > 0 ? "仲間を外すには CardWirthRE の更新が必要です。" :
-            inn.Adventurers.Length > 0 && inn.Members.Length >= 6 ? "隊列は6人でいっぱいです。" : null;
+            inn.Adventurers.Length > 0 && inn.Members.Length >= 6 ? "パーティは6人でいっぱいです。" : null;
         _message.Text = string.Join("　", new[] { confirmation, status }.Where(x => !string.IsNullOrEmpty(x)));
         AutomationProperties.SetLiveSetting(_message, AutomationLiveSetting.Polite);
         _message.Visibility = _message.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
@@ -147,7 +161,7 @@ internal sealed class PartyFormationScreen : Grid
             join.Click += async (_, _) =>
             {
                 if (Selected is not { } adventurer) return;
-                await ChangeAsync("編入でき", () => enlist(adventurer), UpdateControls);
+                await Enlist(adventurer);
             };
             rosterActions.Children.Add(join);
 
@@ -174,6 +188,7 @@ internal sealed class PartyFormationScreen : Grid
                 };
                 AutomationProperties.SetName(item, adventurer.Name);
                 AutomationProperties.SetAutomationId(item, $"roster-adventurer-{adventurer.Id}");
+                gestures.AttachWaiting(item, adventurer);
                 return item;
             });
 
