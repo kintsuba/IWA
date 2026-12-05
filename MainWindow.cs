@@ -41,7 +41,6 @@ internal sealed class MainWindow : WindowEx
     private readonly Border _screenHost = new();
     private readonly Border _statusHost = new();
     private readonly GameAudio _audio;
-    private readonly DiscordActivity _discord = new();
     private ClientSettings _settings = ClientSettings.Load();
     private bool _settingsOpen;
     private Windows.Graphics.RectInt32? _windowedBounds;
@@ -60,11 +59,7 @@ internal sealed class MainWindow : WindowEx
     {
         if (_settingsOpen || _layout.XamlRoot is null) return;
         _settingsOpen = true;
-        try
-        {
-            _settings = await SettingsDialog.ShowAsync(_layout, _settings, _audio, _discord.IsAvailable);
-            _discord.SetEnabled(_settings.ShareDiscordActivity);
-        }
+        try { _settings = await SettingsDialog.ShowAsync(_layout, _settings, _audio); }
         finally { _settingsOpen = false; }
     }
 
@@ -581,13 +576,11 @@ internal sealed class MainWindow : WindowEx
         Closed += async (_, _) =>
         {
             closing = true;
-            _discord.Dispose();
             _audio.Dispose();
             if (_screenHost.Child is AdventureScreen adventure) await adventure.CloseAsync();
         };
         OpenTitle();
         ShowParty();
-        _discord.SetEnabled(_settings.ShareDiscordActivity);
         DispatcherQueue.TryEnqueue(ApplyStartupSettings);
     }
 
