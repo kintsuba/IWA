@@ -13,7 +13,7 @@ namespace IWA;
 
 internal sealed class TitleScreen : Grid
 {
-    public TitleScreen(Action start, Action exit)
+    public TitleScreen(Action start, Action exit, FrameworkElement footer)
     {
         SetBackdrop(this);
         var title = new StackPanel { Spacing = 24, HorizontalAlignment = HorizontalAlignment.Stretch,
@@ -36,7 +36,7 @@ internal sealed class TitleScreen : Grid
         title.Children.Add(cards);
         title.SizeChanged += (_, e) => cards.Orientation = e.NewSize.Width < 2 * CardWidth + 19
             ? Orientation.Vertical : Orientation.Horizontal;
-        Children.Add(ScrollPage(Cover(Page(title), width: 560, height: double.PositiveInfinity)));
+        Children.Add(new PageViewport(Cover(Page(title), width: 560, height: double.PositiveInfinity), footer, scroll: true));
     }
 
     internal static bool HasPicture(string name) =>

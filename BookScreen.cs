@@ -18,7 +18,8 @@ internal sealed class BookScreen : Grid
     private readonly Button _new = Button("新規登録");
     private bool _busy;
 
-    public BookScreen(InnView inn, long? selectedId, Action back, Action<long?> create, Func<AdventurerView, Task> enlist, string? confirmation)
+    public BookScreen(InnView inn, long? selectedId, Action back, Action<long?> create, Func<AdventurerView, Task> enlist,
+        string? confirmation, FrameworkElement statusBar)
     {
         SetBackdrop(this);
         StyleList(_roster);
@@ -55,7 +56,8 @@ internal sealed class BookScreen : Grid
         var bookFooter = Footer(footer);
         book.Children.Add(bookFooter);
         Grid.SetRow(bookFooter, 1);
-        Children.Add(hasEntries ? Cover(book, height: 690) : ScrollPage(Cover(book, width: 750, height: double.PositiveInfinity)));
+        var cover = hasEntries ? Cover(book, height: 690) : Cover(book, width: 750, height: double.PositiveInfinity);
+        Children.Add(new PageViewport(cover, statusBar, scroll: !hasEntries));
         if (!hasEntries) book.RowDefinitions[0].Height = GridLength.Auto;
 
         double indexWeight = Math.Max(1, Math.Max(UiFonts.Size(FontRole.Heading, 1),

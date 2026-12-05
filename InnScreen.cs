@@ -98,16 +98,16 @@ internal sealed class InnScreen : Grid
 
         page.SizeChanged += (_, args) => Arrange(args.NewSize.Width);
         Arrange(0);
-        Children.Add(ScrollPage(Cover(Page(page), width: party ? PartyCoverWidth : 820, height: double.PositiveInfinity)));
         void ShowMode(bool showCamp)
         {
             commands.Visibility = showCamp ? Visibility.Collapsed : Visibility.Visible;
             campCommands.Visibility = showCamp ? Visibility.Visible : Visibility.Collapsed;
         }
         ShowMode(camping);
+        Border? status = null;
         if (inn is not null)
         {
-            var status = StatusBar.ForInn(inn, camping, showCamp =>
+            status = StatusBar.ForInn(inn, camping, showCamp =>
             {
                 ShowMode(showCamp);
                 changeMode(showCamp);
@@ -115,6 +115,8 @@ internal sealed class InnScreen : Grid
             SetRow(status, 1);
             Children.Add(status);
         }
+        Children.Add(new PageViewport(
+            Cover(Page(page), width: party ? PartyCoverWidth : 820, height: double.PositiveInfinity), status, scroll: true));
     }
 
     private static Grid CardGrid() => new()

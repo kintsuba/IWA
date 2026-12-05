@@ -74,6 +74,9 @@ public static class IwaWindowCapture
     private static extern bool ScreenToClient(IntPtr window, ref Point point);
 
     [DllImport("user32.dll")]
+    private static extern uint GetDpiForWindow(IntPtr window);
+
+    [DllImport("user32.dll")]
     private static extern IntPtr WindowFromPoint(Point point);
 
     [DllImport("user32.dll")]
@@ -176,6 +179,10 @@ public static class IwaWindowCapture
         {
             Rect rect;
             if (!GetWindowRect(window, out rect)) throw new Win32Exception();
+            Rect client;
+            var origin = new Point { X = rect.Left, Y = rect.Top };
+            if (!GetClientRect(window, out client) || !ScreenToClient(window, ref origin))
+                throw new Win32Exception();
             using (var image = new Bitmap(rect.Right - rect.Left, rect.Bottom - rect.Top))
             {
                 using (var graphics = Graphics.FromImage(image))
@@ -190,7 +197,8 @@ public static class IwaWindowCapture
                     finally { graphics.ReleaseHdc(target); }
                 }
                 image.Save(path, ImageFormat.Png);
-                return new[] { image.Width, image.Height };
+                return new[] { image.Width, image.Height, -origin.Y, client.Bottom - origin.Y,
+                    (int)GetDpiForWindow(window), -origin.X };
             }
         }
         finally
@@ -315,7 +323,8 @@ try {
                     }
                     $path = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($request.path)
                     $size = [IwaWindowCapture]::Save($windowHandle, $path)
-                    @{ path = $path; width = $size[0]; height = $size[1] }
+                    @{ path = $path; width = $size[0]; height = $size[1]; clientTop = $size[2];
+                        clientBottom = $size[3]; dpi = $size[4]; clientLeft = $size[5] }
                 }
                 'resize' {
                     foreach ($dimension in 'width', 'height') {

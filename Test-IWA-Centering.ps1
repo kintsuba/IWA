@@ -15,7 +15,7 @@ using System.Drawing;
 
 public static class IwaCoverBounds
 {
-    public static int[] Read(string path)
+    public static int[] Read(string path, int clientLeft, int clientTop, int clientBottom)
     {
         using (var image = new Bitmap(path))
         {
@@ -25,7 +25,7 @@ public static class IwaCoverBounds
             for (int x = 0; x < image.Width; x++)
             {
                 int samples = 0;
-                for (int y = 0; y < image.Height; y += 4)
+                for (int y = clientTop; y < clientBottom; y += 4)
                 {
                     if (image.GetPixel(x, y).ToArgb() != binding) continue;
                     samples++;
@@ -36,7 +36,26 @@ public static class IwaCoverBounds
                 }
             }
             if (right - left < 100) throw new InvalidOperationException("Could not find both edges of the cover in " + path);
-            return new[] { left, right };
+            // The status bar is solid along the edge, outside the book and controls.
+            int footerTop = clientBottom - 4;
+            int footerSampleX = clientLeft + 4;
+            int footer = image.GetPixel(footerSampleX, footerTop).ToArgb();
+            while (footerTop > clientTop && image.GetPixel(footerSampleX, footerTop - 1).ToArgb() == footer)
+                footerTop--;
+            if (clientBottom - footerTop < 24 || footerTop < (clientTop + clientBottom) / 2)
+                throw new InvalidOperationException("Could not find the status bar in " + path);
+
+            int top = -1, bottom = -1;
+            for (int y = clientTop; y < footerTop; y++)
+            {
+                int samples = 0;
+                for (int x = left + 28; x < right - 28; x += 4)
+                    if (image.GetPixel(x, y).ToArgb() == binding) samples++;
+                if (samples * 8 < right - left - 56) continue;
+                if (top == -1) top = y;
+                bottom = y;
+            }
+            return new[] { left, right, top, bottom, footerTop };
         }
     }
 }
@@ -129,7 +148,7 @@ function Assert-CardRatios($screen, $width, $cardNames) {
     }
 }
 
-function Assert-Centered($screen, $cardNames, $wideCardNames, $narrowHeight = 730, $wideHeight = 730) {
+function Assert-Centered($screen, $cardNames, $wideCardNames, $narrowHeight = 730, $wideHeight = 1000) {
     $script:screen = $screen
     foreach ($width in 560, 1600) {
         $height = if ($width -eq 560) { $narrowHeight } else { $wideHeight }
@@ -140,10 +159,21 @@ function Assert-Centered($screen, $cardNames, $wideCardNames, $narrowHeight = 73
         if ($shot.width -ne $width -or $shot.height -ne $height) {
             throw "Requested ${width}x$height, captured $($shot.width)x$($shot.height). See $path"
         }
-        $left, $right = [IwaCoverBounds]::Read($path)
+        $left, $right, $top, $bottom, $footerTop = [IwaCoverBounds]::Read($path, $shot.clientLeft, $shot.clientTop, $shot.clientBottom)
         $offset = ($left + $right + 1 - $shot.width) / 2
-        $check = "$screen at ${width}px (offset ${offset}px)"
+        $check = "$screen at $($width)x$height (horizontal offset $($offset)px)"
         if ([Math]::Abs($offset) -gt 4) { $failures.Add("$check exceeded 4px") }
+        if ($top -ge $shot.clientTop -and $bottom - $top -gt 100) {
+            $coverCenter = ($top + $bottom + 1) / 2
+            $clientCenter = ($shot.clientTop + $shot.clientBottom) / 2
+            $coverHalfHeight = ($bottom + 1 - $top) / 2
+            $centerAboveBar = $footerTop - 14 * $shot.dpi / 96 - $coverHalfHeight
+            $verticalOffset = $coverCenter - [Math]::Min($clientCenter, $centerAboveBar)
+            $check += " (vertical offset $($verticalOffset)px)"
+            if ([Math]::Abs($verticalOffset) -gt 4) { $failures.Add("$check exceeded 4px") }
+        } elseif ($width -eq 1600) {
+            $failures.Add("Could not find both horizontal cover edges for $check")
+        }
         $cards = @($cardNames | Where-Object { $_ })
         if ($width -eq 1600 -and $wideCardNames) { $cards += $wideCardNames }
         if ($cards.Count) { Assert-CardRatios $screen $width $cards }
@@ -217,6 +247,7 @@ try {
     if (Test-Path (Join-Path (Split-Path $app) 'ClassicTitle/Face')) {
         Click '前の顔画像'
         Click '顔画像を解除'
+        Start-Sleep -Milliseconds 150
         Click '次の顔画像'
     }
     Click '次へ'
@@ -241,7 +272,7 @@ try {
     Wait-Control '新規登録'
     Click '戻る'
     Wait-Control 'パーティ情報'
-    Assert-Centered 'inn-party' @('宿帳を開く', 'リサ') @('パーティ情報') -narrowHeight 1260 -wideHeight 850
+    Assert-Centered 'inn-party' @('宿帳を開く', 'リサ') @('パーティ情報') -narrowHeight 1260
     $firstCard = Get-CardBounds (Send-Request @{ command = 'state'; bounds = $true }) 'リサ'
     Click '宿帳を開く'
     Click '新規登録'
@@ -254,7 +285,7 @@ try {
     Wait-Control '新規登録'
     Click '戻る'
     Wait-Control 'レオン'
-    Assert-Centered 'inn-party-two' @('宿帳を開く', 'リサ', 'レオン') -narrowHeight 1260 -wideHeight 850
+    Assert-Centered 'inn-party-two' @('宿帳を開く', 'リサ', 'レオン') -narrowHeight 1260
     $state = Send-Request @{ command = 'state'; bounds = $true }
     $leftCard = Get-CardBounds $state 'リサ'
     $rightCard = Get-CardBounds $state 'レオン'

@@ -504,7 +504,7 @@ internal sealed class AdventureScreen : Grid
         var close = Button("キャンプへ戻る", ClosePanel);
         close.HorizontalAlignment = HorizontalAlignment.Left;
         detail.Children.Add(close);
-        ShowPanel(ScrollPage(Cover(Page(detail), width: 580, height: double.PositiveInfinity)));
+        ShowPanel(new PageViewport(Cover(Page(detail), width: 580, height: double.PositiveInfinity), _footer, scroll: true));
         close.Focus(FocusState.Programmatic);
     }
 

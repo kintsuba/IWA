@@ -82,7 +82,7 @@ internal sealed class RegistrationScreen : Grid
     private string? _portrait;
     private bool _saving;
 
-    internal RegistrationScreen(Action cancel, Func<AdventurerDraft, Task> register)
+    internal RegistrationScreen(Action cancel, Func<AdventurerDraft, Task> register, FrameworkElement statusBar)
     {
         _register = register;
         SetBackdrop(this);
@@ -173,7 +173,7 @@ internal sealed class RegistrationScreen : Grid
             Grid.SetColumn(cardPage, showSpread ? 1 : 0);
             Grid.SetRow(cardPage, showSpread ? 0 : 1);
         };
-        Children.Add(Cover(spread));
+        Children.Add(new PageViewport(Cover(spread), statusBar));
         ReloadPortraits();
         SetPortrait(_portraits.FirstOrDefault());
         ShowStep(0);

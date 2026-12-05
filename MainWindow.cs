@@ -134,8 +134,6 @@ internal sealed class MainWindow : WindowEx
         var partyPage = new StackPanel();
         partyPage.Children.Add(Page(partyBody));
         partyPage.Children.Add(Footer(partyActions));
-        var scroll = ScrollPage(Cover(partyPage, width: 750, height: double.PositiveInfinity));
-
         var status = Stack(_progress, _notice);
         status.Margin = new Thickness(24, 0, 24, 12);
         status.MaxWidth = 1120;
@@ -143,6 +141,8 @@ internal sealed class MainWindow : WindowEx
         _notice.RegisterPropertyChangedCallback(InfoBar.IsOpenProperty, (_, _) => UpdateStatusVisibility());
         _progress.RegisterPropertyChangedCallback(UIElement.OpacityProperty, (_, _) => UpdateStatusVisibility());
         UpdateStatusVisibility();
+        var scroll = new PageViewport(Cover(partyPage, width: 750, height: double.PositiveInfinity),
+            _statusHost, scroll: true, notice: status);
         var root = new Grid();
         var backdrop = new Grid();
         SetBackdrop(backdrop);
@@ -266,7 +266,7 @@ internal sealed class MainWindow : WindowEx
         var pageContent = new Border { Child = selection };
         var paper = Cover(Page(pageContent), width: 750, height: double.PositiveInfinity);
         var pickerScroll = ScrollPage(paper);
-        picker.Children.Add(pickerScroll);
+        picker.Children.Add(new PageViewport(paper, _statusHost, pickerScroll, status));
         spread.SizeChanged += (_, args) =>
         {
             bool wide = args.NewSize.Width >= 590;
@@ -321,7 +321,7 @@ internal sealed class MainWindow : WindowEx
                 }
                 ReplaceInn(inn, view, view.Members.Length - 1);
                 OpenBook(confirmation: $"「{adventurer.Name}」を隊列に編入しました。");
-            }, confirmation), inn.View);
+            }, confirmation, _statusHost), inn.View);
         }
         void OpenRegistration(long? selectedId)
         {
@@ -333,7 +333,7 @@ internal sealed class MainWindow : WindowEx
                     current => EngineClient.RegisterAsync(current.Path, draft, current.View.Revision));
                 ReplaceInn(inn, view, -1);
                 OpenBook(view.Adventurers.LastOrDefault()?.Id);
-            }), inn.View);
+            }, _statusHost), inn.View);
         }
         async void OpenBookFromInn()
         {
@@ -363,7 +363,7 @@ internal sealed class MainWindow : WindowEx
             string? startProblem = inn.View.HasCheckpoint ? "この宿には中断中の冒険があります。"
                 : inn.View.Members.Length == 0 ? "宿帳から冒険者を隊列に編入してください。" : null;
             ShowScreen(new ScenarioBoard(OpenInn, (work, cancellation) => OpenAdventureAsync(inn, work, cancellation),
-                startProblem), inn.View);
+                startProblem, _statusHost), inn.View);
         }
 
         async Task OpenAdventureAsync(InnEntry inn, ScenarioView? work, CancellationToken cancellation)
@@ -468,7 +468,7 @@ internal sealed class MainWindow : WindowEx
         {
             _audio.PlaySystemMusic("DefOpen");
             Title = "CardWirth REIWA";
-            ShowScreen(new TitleScreen(WithCardSound(OpenPicker), Close));
+            ShowScreen(new TitleScreen(WithCardSound(OpenPicker), Close, _statusHost));
         }
 
         async void ApplyStartupSettings()

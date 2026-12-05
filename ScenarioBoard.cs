@@ -43,7 +43,7 @@ internal sealed class ScenarioBoard : Grid
     private bool _starting;
     private readonly string? _startProblem;
 
-    internal ScenarioBoard(Action back, Func<ScenarioView, CancellationToken, Task> start, string? startProblem)
+    internal ScenarioBoard(Action back, Func<ScenarioView, CancellationToken, Task> start, string? startProblem, FrameworkElement statusBar)
     {
         _startProblem = startProblem;
         SetBackdrop(this);
@@ -236,7 +236,7 @@ internal sealed class ScenarioBoard : Grid
         board.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         Put(board, spread, 0);
         Put(board, footer, 1);
-        Children.Add(Cover(board, height: 760));
+        Children.Add(new PageViewport(Cover(board, height: 760), statusBar));
 
         var escape = new Microsoft.UI.Xaml.Input.KeyboardAccelerator { Key = Windows.System.VirtualKey.Escape };
         escape.Invoked += (_, args) =>
