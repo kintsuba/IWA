@@ -11,15 +11,21 @@ namespace IWA;
 internal sealed class BattlePanel : Grid
 {
     private const double MinimumCardWidth = 64;
-    private const double MaximumFighterWidth = 176;
-    private const double MaximumHandWidth = 152;
     private const double IntentHeight = 46;
     private const double CardRowPadding = 3;
     private const double TableWidth = 1320;
+    private static readonly SolidColorBrush CardEdge = Brush(0x5C4136);
+    private static readonly SolidColorBrush SelectionEdge = Brush(0xCABCFF);
+    private static readonly SolidColorBrush CandidateEdge = Brush(0xFFD566);
+    private static readonly SolidColorBrush TargetEdge = Brush(0xBCE1AF);
 
     private readonly InnView _inn;
     private readonly Action<JsonObject> _send;
     private readonly Dictionary<int, ImageSource?> _enemyArt = [];
+    private readonly Dictionary<int, CardView> _enemyCards = [];
+    private readonly Dictionary<int, CardView> _memberCards = [];
+    private readonly Dictionary<int, CardView> _handCards = [];
+    private readonly Dictionary<int, IntentView> _intents = [];
     private readonly StackPanel _enemies = CardRow();
     private readonly StackPanel _allies = CardRow();
     private readonly StackPanel _hand = CardRow();
@@ -41,6 +47,7 @@ internal sealed class BattlePanel : Grid
     private int _member;
     private int? _pendingCard;
     private bool _confirmEscape;
+    internal bool SelectionLocked { get; set; }
 
     internal BattlePanel(InnView inn, Action<JsonObject> send)
     {
@@ -176,7 +183,25 @@ internal sealed class BattlePanel : Grid
         }
         _shelf.Visibility = Ready ? Visibility.Visible : Visibility.Collapsed;
         IsHitTestVisible = Ready;
-        Render();
+        RebuildFighters();
+        RebuildHand();
+        RefreshSelection();
+    }
+
+    internal bool ApplyOrders(JsonNode result)
+    {
+        if (!Ready || result["phase"]?.GetValue<string>() != "battle" ||
+            result["finished"]?.GetValue<bool>() == true ||
+            !JsonNode.DeepEquals(_view?["battle_round"], result["battle_round"]) ||
+            !JsonNode.DeepEquals(_view?["battle"], result["battle"]) ||
+            !JsonNode.DeepEquals(_view?["skill_members"], result["skill_members"]) ||
+            !JsonNode.DeepEquals(_view?["battle_hands"], result["battle_hands"])) return false;
+
+        _view = result;
+        _pendingCard = null;
+        _confirmEscape = false;
+        RefreshSelection();
+        return true;
     }
 
     internal IEnumerable<string> ActionLines(JsonNode result)
@@ -204,47 +229,53 @@ internal sealed class BattlePanel : Grid
         else _round.Focus(FocusState.Programmatic);
     }
 
-    private void Render()
+    private void RebuildFighters()
     {
-        var hand = Hand(_member);
-        var pending = _pendingCard is int index ? hand.ElementAtOrDefault(index) : null;
-        string? target = pending?["target"]?.GetValue<string>();
-        var order = Element(_view?["battle_orders"], _member);
-        int? orderedIndex = order?["hand_index"]?.GetValue<int>();
         _enemies.Children.Clear();
+        _allies.Children.Clear();
+        _enemyCards.Clear();
+        _memberCards.Clear();
+        _intents.Clear();
         foreach (var enemy in Enemies.OfType<JsonObject>())
         {
             int id = enemy["id"]!.GetValue<int>();
-            bool allowed = target is "enemy" or "either" && enemy["reversed"]?.GetValue<bool>() != true &&
-                (pending?["kind"]?.GetValue<string>() != "action" || enemy["targetable"]?.GetValue<bool>() == true);
-            bool aimed = Ready && pending is null && order?["enemy_id"]?.GetValue<int>() == id;
             _enemyArt.TryGetValue(enemy["cast_id"]?.GetValue<int>() ?? -1, out var art);
             var enemyArt = enemy["portrait_slot"]?.GetValue<int>() is int portrait ? Portrait(portrait) :
                 art is null ? Icon(Symbol.Flag) : new Image { Source = art, Stretch = Stretch.Uniform };
-            _enemies.Children.Add(Fighter(enemy, BattleEnemyName(id), enemyArt,
-                $"BattleEnemy{id}", allowed ? () => Choose(_pendingCard!.Value, "enemy_id", id) : null,
-                allowed, false, aimed));
+            var card = Fighter(enemy, BattleEnemyName(id), enemyArt, $"BattleEnemy{id}", () => ChooseTarget("enemy_id", id));
+            card.Update(false, false, false, false);
+            _enemyCards.Add(id, card);
+            _enemies.Children.Add(card.Element);
         }
-        _allies.Children.Clear();
         foreach (var (member, slot) in Members.Select((member, slot) => (member, slot)))
         {
             if (member is null || member["vanished"]?.GetValue<bool>() == true) continue;
-            bool allowed = target is "ally" or "either" && member["reversed"]?.GetValue<bool>() != true;
-            bool inspect = Ready && pending is null;
-            bool aimed = Ready && pending is null && order?["target_member_slot"]?.GetValue<int>() == slot;
-            var fighter = Fighter(member, BattleMemberName(slot), Portrait(slot), $"BattleMember{slot}",
-                allowed ? () => Choose(_pendingCard!.Value, "target_member_slot", slot) :
-                inspect ? () => OpenHand(slot) : null, allowed, Ready && slot == _member, aimed);
-            var unit = new StackPanel { Width = _fighterWidth, Children = { fighter } };
-            if (Ready) unit.Children.Add(ActionIntent(slot, member, slot == _member ? pending : null));
+            var card = Fighter(member, BattleMemberName(slot), Portrait(slot), $"BattleMember{slot}",
+                () =>
+                {
+                    if (_pendingCard is null) OpenHand(slot);
+                    else ChooseTarget("target_member_slot", slot);
+                });
+            card.Update(Ready, false, false, false);
+            _memberCards.Add(slot, card);
+            var unit = new StackPanel { Width = _fighterWidth, Children = { card.Element } };
+            if (Ready)
+            {
+                var intent = CreateIntent(slot);
+                _intents.Add(slot, intent);
+                unit.Children.Add(intent.Container);
+            }
             _allies.Children.Add(unit);
         }
+        FitFighterCards();
+    }
+
+    private void RebuildHand()
+    {
         _hand.Children.Clear();
-        if (!Ready)
-        {
-            FitFighterCards();
-            return;
-        }
+        _handCards.Clear();
+        if (!Ready) return;
+        var hand = Hand(_member);
         foreach (var (card, handIndex) in hand.Select((card, index) => (card, index)))
         {
             if (card is not JsonObject entry) continue;
@@ -261,17 +292,46 @@ internal sealed class BattlePanel : Grid
                 _ => ""
             };
             string? cardTarget = entry["target"]?.GetValue<string>();
-            bool current = (_pendingCard ?? orderedIndex) == handIndex;
             string caption = cardTarget is null ? "選択不可" : uses is int count ? $"残り{count}回" :
                 kind switch { "skill" => "技能", "item" => "道具", _ => "" };
             var icon = kind == "skill" ? Symbol.Favorite : kind == "item" ? Symbol.Library : Symbol.Play;
             FrameworkElement art = TitleScreen.HasPicture(picture)
                 ? TitleScreen.Picture(picture, Microsoft.UI.Composition.CompositionStretch.Uniform) : Icon(icon);
-            _hand.Children.Add(BattleCard(name, caption, art, $"BattleCard{handIndex}",
-                cardTarget is not null ? () => SelectCard(handIndex, cardTarget) : null, false, current, _handWidth));
+            var view = BattleCard(name, caption, art, $"BattleCard{handIndex}",
+                cardTarget is not null ? () => SelectCard(handIndex, cardTarget) : null, _handWidth);
+            _handCards.Add(handIndex, view);
+            _hand.Children.Add(view.Element);
         }
         FitHand();
-        FitFighterCards();
+    }
+
+    private void RefreshSelection()
+    {
+        if (!Ready) return;
+        var hand = Hand(_member);
+        var pending = _pendingCard is int index ? hand.ElementAtOrDefault(index) : null;
+        string? target = pending?["target"]?.GetValue<string>();
+        var order = Element(_view?["battle_orders"], _member);
+        int? orderedIndex = order?["hand_index"]?.GetValue<int>();
+        foreach (var enemy in Enemies.OfType<JsonObject>())
+        {
+            int id = enemy["id"]!.GetValue<int>();
+            bool allowed = target is "enemy" or "either" && enemy["reversed"]?.GetValue<bool>() != true &&
+                (pending?["kind"]?.GetValue<string>() != "action" || enemy["targetable"]?.GetValue<bool>() == true);
+            bool aimed = pending is null && order?["enemy_id"]?.GetValue<int>() == id;
+            _enemyCards[id].Update(allowed, allowed, false, aimed);
+        }
+        var members = Members;
+        foreach (var (slot, card) in _memberCards)
+        {
+            var member = members[slot]!;
+            bool allowed = target is "ally" or "either" && member["reversed"]?.GetValue<bool>() != true;
+            bool aimed = pending is null && order?["target_member_slot"]?.GetValue<int>() == slot;
+            card.Update(pending is null || allowed, allowed, slot == _member, aimed);
+            UpdateIntent(_intents[slot], slot, member, slot == _member ? pending : null);
+        }
+        foreach (var (indexInHand, card) in _handCards)
+            card.Update(true, false, (_pendingCard ?? orderedIndex) == indexInHand, false);
 
         _cancel.Visibility = pending is not null ? Visibility.Visible : Visibility.Collapsed;
         _round.IsEnabled = pending is null && !_confirmEscape;
@@ -286,7 +346,31 @@ internal sealed class BattlePanel : Grid
             : $"{actor}の手札";
     }
 
-    private FrameworkElement ActionIntent(int slot, JsonNode member, JsonNode? pending)
+    private sealed record IntentView(Border Container, TextBlock Action, TextBlock Target);
+
+    private static IntentView CreateIntent(int slot)
+    {
+        var label = IntentLine("", Ivory, 14);
+        var target = IntentLine("", Brush(0xD8E8CF), 12);
+        var intent = new Border
+        {
+            Height = IntentHeight - 4, Margin = new Thickness(0, 4, 0, 0), Padding = new Thickness(3, 0, 3, 0),
+            Background = Brush(0x2D263A), BorderThickness = new Thickness(0, 0, 0, 2),
+            BorderBrush = Brush(0xAF8C61),
+            Child = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children = { label, target } }
+        };
+        intent.SizeChanged += (_, args) =>
+        {
+            double width = args.NewSize.Width;
+            label.FontSize = UiFonts.Size(FontRole.Status, Math.Clamp(width / 6, 10, 16));
+            target.FontSize = UiFonts.Size(FontRole.Status, Math.Clamp(width / 7, 10, 14));
+        };
+        AutomationProperties.SetAutomationId(label, $"BattleIntent{slot}");
+        AutomationProperties.SetAccessibilityView(target, AccessibilityView.Raw);
+        return new IntentView(intent, label, target);
+    }
+
+    private void UpdateIntent(IntentView view, int slot, JsonNode member, JsonNode? pending)
     {
         var order = Element(_view?["battle_orders"], slot);
         var hand = Hand(slot);
@@ -297,27 +381,14 @@ internal sealed class BattlePanel : Grid
             order?["enemy_id"]?.GetValue<int>() is int enemy ? $"→ {BattleEnemyName(enemy)}" :
             order?["target_member_slot"]?.GetValue<int>() is int ally ? $"→ {(ally == slot ? "自分" : BattleMemberName(ally))}" :
             "";
-        var label = IntentLine(action, Ivory, 14);
-        var target = IntentLine(targetName, Brush(pending is null ? 0xD8E8CFu : 0xF1CF7Du), 12);
-        var intent = new Border
-        {
-            Height = IntentHeight - 4, Margin = new Thickness(0, 4, 0, 0), Padding = new Thickness(3, 0, 3, 0),
-            Background = Brush(0x2D263A), BorderThickness = new Thickness(0, 0, 0, 2),
-            BorderBrush = Brush(slot == _member ? 0xA799D6u : 0xAF8C61u),
-            Child = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children = { label, target } }
-        };
-        intent.SizeChanged += (_, args) =>
-        {
-            double width = args.NewSize.Width;
-            label.FontSize = UiFonts.Size(FontRole.Status, Math.Clamp(width / 6, 10, 16));
-            target.FontSize = UiFonts.Size(FontRole.Status, Math.Clamp(width / 7, 10, 14));
-        };
-        string description = string.Join(" ", new[] { action, targetName }.Where(line => line.Length > 0));
-        AutomationProperties.SetAutomationId(label, $"BattleIntent{slot}");
-        AutomationProperties.SetName(label, $"{BattleMemberName(slot)}　{description}");
-        AutomationProperties.SetAccessibilityView(target, AccessibilityView.Raw);
-        ToolTipService.SetToolTip(intent, description);
-        return intent;
+        view.Action.Text = action;
+        view.Target.Text = targetName;
+        view.Target.Visibility = targetName.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+        view.Target.Foreground = Brush(pending is null ? 0xD8E8CFu : 0xF1CF7Du);
+        view.Container.BorderBrush = Brush(slot == _member ? 0xA799D6u : 0xAF8C61u);
+        string description = targetName.Length == 0 ? action : $"{action} {targetName}";
+        AutomationProperties.SetName(view.Action, $"{BattleMemberName(slot)}　{description}");
+        ToolTipService.SetToolTip(view.Container, description);
     }
 
     private static TextBlock IntentLine(string value, SolidColorBrush foreground, double size)
@@ -326,7 +397,6 @@ internal sealed class BattlePanel : Grid
         label.TextWrapping = TextWrapping.NoWrap;
         label.TextTrimming = TextTrimming.CharacterEllipsis;
         label.TextAlignment = TextAlignment.Center;
-        if (value.Length == 0) label.Visibility = Visibility.Collapsed;
         return label;
     }
 
@@ -335,7 +405,7 @@ internal sealed class BattlePanel : Grid
         if (ActualWidth <= 0 || ActualHeight <= 0) return;
         double available = _tableScroll.ActualWidth - _shelf.Padding.Left - _shelf.Padding.Right;
         double rowWidth = WidthForRow(available, _hand, Math.Min(_hand.Children.Count, 5));
-        _handWidth = CardWidth(Math.Min(rowWidth, ActualHeight * 0.165), MaximumHandWidth);
+        _handWidth = CardWidth(Math.Min(rowWidth, ActualHeight * 0.165));
         foreach (var card in _hand.Children.OfType<FrameworkElement>()) ResizeCard(card, _handWidth);
         double scale = Math.Clamp(_handWidth / 96, 0.9, 1.35);
         _heading.FontSize = UiFonts.Size(FontRole.Heading, 18 * scale);
@@ -362,7 +432,7 @@ internal sealed class BattlePanel : Grid
         _board.Height = Math.Max(height, 2 * TitleScreen.CardHeight(MinimumCardWidth) + overhead);
         _board.RowDefinitions[0].Height = new GridLength((_board.Height - overhead) / 2 + enemyPadding);
         double cardHeight = (_board.Height - overhead) / 2;
-        _fighterWidth = CardWidth(Math.Min(Math.Min(enemyWidth, allyWidth), cardHeight * 8 / 11), MaximumFighterWidth);
+        _fighterWidth = CardWidth(Math.Min(Math.Min(enemyWidth, allyWidth), cardHeight * 8 / 11));
         foreach (var card in _enemies.Children.OfType<FrameworkElement>()) ResizeCard(card, _fighterWidth);
         foreach (var unit in _allies.Children.OfType<StackPanel>())
         {
@@ -378,8 +448,9 @@ internal sealed class BattlePanel : Grid
         2 * CardRowPadding + (WidthForRow(available, row, row.Children.Count) < MinimumCardWidth ||
             row.Children.Count > 6 ? 16 : 0);
 
-    private static double CardWidth(double desired, double maximum) =>
-        Math.Clamp(Math.Floor(desired / 8) * 8, MinimumCardWidth, maximum);
+    private static double CardWidth(double desired) => desired >= TitleScreen.CardWidth
+        ? TitleScreen.CardWidth
+        : Math.Max(MinimumCardWidth, Math.Floor(desired / 8) * 8);
 
     private static void ResizeCard(FrameworkElement card, double width)
     {
@@ -389,15 +460,21 @@ internal sealed class BattlePanel : Grid
 
     private void OpenHand(int slot)
     {
-        _member = slot;
+        if (SelectionLocked) return;
+        if (_member != slot)
+        {
+            _member = slot;
+            RebuildHand();
+        }
         _confirmEscape = false;
-        Render();
+        RefreshSelection();
         if (FindCard(_hand.Children.OfType<Button>(), "BattleCard0") is { } card) card.Focus(FocusState.Programmatic);
         else FocusCurrentAction();
     }
 
     private void SelectCard(int index, string target)
     {
+        if (SelectionLocked) return;
         _confirmEscape = false;
         if (target == "none")
         {
@@ -405,29 +482,36 @@ internal sealed class BattlePanel : Grid
             return;
         }
         _pendingCard = index;
-        Render();
+        RefreshSelection();
         FocusTarget();
     }
 
     private void FocusTarget()
     {
-        var first = _enemies.Children.OfType<Button>().FirstOrDefault() ?? AllyButtons().FirstOrDefault();
+        var first = _enemies.Children.OfType<Button>().Concat(AllyButtons()).FirstOrDefault(button => button.IsEnabled);
         (first ?? _cancel).Focus(FocusState.Programmatic);
     }
 
     private void CancelTarget()
     {
+        if (SelectionLocked) return;
         int? previous = _pendingCard;
         _pendingCard = null;
         _confirmEscape = false;
-        Render();
+        RefreshSelection();
         if (previous is int index && FindCard(_hand.Children.OfType<Button>(), $"BattleCard{index}") is { } card)
             card.Focus(FocusState.Programmatic);
         else _escape.Focus(FocusState.Programmatic);
     }
 
+    private void ChooseTarget(string key, int id)
+    {
+        if (_pendingCard is int index) Choose(index, key, id);
+    }
+
     private void Choose(int index, string? targetKey = null, int target = 0)
     {
+        if (SelectionLocked) return;
         var request = new JsonObject { ["command"] = "set_battle_action", ["member_slot"] = _member, ["hand_index"] = index };
         if (targetKey is not null) request[targetKey] = target;
         _send(request);
@@ -437,13 +521,14 @@ internal sealed class BattlePanel : Grid
 
     private void Escape()
     {
+        if (SelectionLocked) return;
         if (_confirmEscape)
         {
             _send(new JsonObject { ["command"] = "escape_battle" });
             return;
         }
         _confirmEscape = true;
-        Render();
+        RefreshSelection();
         _cancel.Focus(FocusState.Programmatic);
     }
 
@@ -479,28 +564,27 @@ internal sealed class BattlePanel : Grid
         _ => "対象を選んでください"
     };
 
-    private FrameworkElement Fighter(JsonNode fighter, string name, FrameworkElement art, string id, Action? click,
-        bool target, bool selected, bool aimed)
+    private CardView Fighter(JsonNode fighter, string name, FrameworkElement art, string id, Action? click)
     {
         int? hp = fighter["hp"]?.GetValue<int>();
         int? max = fighter["max_hp"]?.GetValue<int>();
         string condition = hp == 0 ? "戦闘不能" : fighter["reversed"]?.GetValue<bool>() == true ? "反転" :
             fighter["active"]?.GetValue<bool>() == false ? "行動不可" : "";
         string caption = hp is int life && max is int total ? $"HP {life}/{total}" : condition;
-        return BattleCard(name, caption, art, id, click, target, selected, _fighterWidth,
+        return BattleCard(name, caption, art, id, click, _fighterWidth,
             vitality: hp is int current && max > 0 ? (double)current / max.Value : null,
-            detail: caption != condition ? condition : "", aimed: aimed);
+            detail: caption != condition ? condition : "");
     }
 
-    private static FrameworkElement BattleCard(string name, string caption, FrameworkElement art, string id, Action? click,
-        bool target, bool selected, double width, double? vitality = null, string detail = "", bool aimed = false)
+    private static CardView BattleCard(string name, string caption, FrameworkElement art, string id, Action? click,
+        double width, double? vitality = null, string detail = "")
     {
         var face = TitleScreen.CardFace(3);
         face.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         face.RowDefinitions.Add(new RowDefinition());
         face.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        face.BorderThickness = new Thickness(2);
-        if (target || selected || aimed) face.BorderBrush = Brush(target ? 0xE9BF51u : aimed ? 0xBCE1AFu : 0xA799D6u);
+        // Reserve the same border space in every state so a highlight cannot cover the HP gauge or move the art.
+        face.BorderThickness = new Thickness(5);
 
         var label = Text(name, 13, Ink, role: FontRole.CardCaption);
         label.FontWeight = Microsoft.UI.Text.FontWeights.SemiBold;
@@ -538,37 +622,58 @@ internal sealed class BattlePanel : Grid
             SetRow(footer, 2);
             face.Children.Add(footer);
         }
-        string description = string.Join("　", new[] { name, caption, detail }.Where(text => text.Length > 0));
-        string tooltip = description + (target ? "　対象に指定" : aimed ? "　行動対象" : selected ? "　選択中" : "");
-        double height = TitleScreen.CardHeight(width);
-        if (click is null)
+        var arrow = new Border
         {
-            face.Width = width;
-            face.Height = height;
-            AutomationProperties.SetName(face, name);
-            AutomationProperties.SetHelpText(face, tooltip);
-            AutomationProperties.SetAutomationId(face, id);
-            ToolTipService.SetToolTip(face, tooltip);
-            return face;
-        }
-        var button = new Button
-        {
-            Width = width, Height = height, Padding = new Thickness(0), BorderThickness = new Thickness(0),
-            CornerRadius = new CornerRadius(0), Content = face, HorizontalContentAlignment = HorizontalAlignment.Stretch,
-            VerticalContentAlignment = VerticalAlignment.Stretch, UseSystemFocusVisuals = true
+            Background = TargetEdge, BorderBrush = Brush(0x283C26), BorderThickness = new Thickness(1),
+            Padding = new Thickness(4, 1, 4, 1), Margin = new Thickness(0, 2, 2, 0),
+            HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top,
+            IsHitTestVisible = false,
+            Child = new TextBlock { Text = "▼", FontSize = 16, Foreground = Ink }
         };
-        if (!target && !selected && !aimed)
+        AutomationProperties.SetName(arrow.Child, $"{name}　行動対象");
+        AutomationProperties.SetAutomationId(arrow.Child, $"{id}Target");
+        SetRow(arrow, 1);
+        face.Children.Add(arrow);
+        var candidateEdge = new Border
         {
-            var restingEdge = face.BorderBrush;
-            button.PointerEntered += (_, _) => face.BorderBrush = Brush(0xE7CF94);
-            button.PointerExited += (_, _) => face.BorderBrush = restingEdge;
+            BorderBrush = CandidateEdge, BorderThickness = new Thickness(0, 2, 0, 0), IsHitTestVisible = false
+        };
+        face.Children.Add(candidateEdge);
+
+        FrameworkElement element = face;
+        if (click is not null)
+        {
+            var button = new Button
+            {
+                Padding = new Thickness(0), BorderThickness = new Thickness(0), Background = CardEdge,
+                CornerRadius = new CornerRadius(0), Content = face, HorizontalContentAlignment = HorizontalAlignment.Stretch,
+                VerticalContentAlignment = VerticalAlignment.Stretch, UseSystemFocusVisuals = true
+            };
+            button.Click += (_, _) => click();
+            element = button;
         }
-        AutomationProperties.SetName(button, name);
-        AutomationProperties.SetHelpText(button, tooltip);
-        AutomationProperties.SetAutomationId(button, id);
-        ToolTipService.SetToolTip(button, tooltip);
-        button.Click += (_, _) => click();
-        return button;
+        ResizeCard(element, width);
+        AutomationProperties.SetName(element, name);
+        AutomationProperties.SetAutomationId(element, id);
+        string description = string.Join("　", new[] { name, caption, detail }.Where(text => text.Length > 0));
+        var view = new CardView(element, face, candidateEdge, arrow, description);
+        view.Update(click is not null, false, false, false);
+        return view;
+    }
+
+    private sealed record CardView(FrameworkElement Element, Grid Face, Border Candidate, Border Arrow, string Description)
+    {
+        internal void Update(bool enabled, bool candidate, bool selected, bool aimed)
+        {
+            if (Element is Button button && button.IsEnabled != enabled) button.IsEnabled = enabled;
+            Face.BorderBrush = selected ? SelectionEdge : candidate ? CandidateEdge : aimed ? TargetEdge : CardEdge;
+            Candidate.Visibility = selected && candidate ? Visibility.Visible : Visibility.Collapsed;
+            Arrow.Visibility = aimed ? Visibility.Visible : Visibility.Collapsed;
+            string tooltip = Description + (selected ? "　選択中" : "") +
+                (candidate ? "　対象に指定" : aimed ? "　行動対象" : "");
+            AutomationProperties.SetHelpText(Element, tooltip);
+            ToolTipService.SetToolTip(Element, tooltip);
+        }
     }
 
     private static Button BattleButton(string label, string id, Action action, bool primary = false)

@@ -358,14 +358,16 @@ internal sealed class AdventureScreen : Grid
     private async void RunInput(JsonObject input, string? reply = null)
     {
         if (_busy || _disconnected || _closing is not null) return;
+        bool selectingOrder = input["command"]?.GetValue<string>() == "set_battle_action";
         _audio.PlaySystemEffect("Click");
         _busy = true;
         _leave.IsEnabled = false;
         _area.IsEnabled = false;
-        _battle.SetInputEnabled(false);
+        if (selectingOrder) _battle.SelectionLocked = true;
+        else _battle.SetInputEnabled(false);
         RefreshCamp();
         foreach (var choice in _choices.Children.OfType<Button>()) choice.IsEnabled = false;
-        var request = AdvanceAsync(input, reply, _lifetime.Token);
+        var request = AdvanceAsync(input, reply, selectingOrder, _lifetime.Token);
         _pending = request;
         bool returnToInn = await request;
         if (_closing is not null) return;
@@ -379,20 +381,22 @@ internal sealed class AdventureScreen : Grid
         _leave.IsEnabled = true;
         _area.IsEnabled = !_disconnected;
         _battle.SetInputEnabled(!_disconnected);
+        _battle.SelectionLocked = false;
         RefreshCamp();
         foreach (var choice in _choices.Children.OfType<Button>()) choice.IsEnabled = !_disconnected;
         if (_disconnected) _leave.Focus(FocusState.Programmatic);
         else FocusCurrentAction();
     }
 
-    private async Task<bool> AdvanceAsync(JsonObject input, string? choice, CancellationToken cancellation)
+    private async Task<bool> AdvanceAsync(JsonObject input, string? choice, bool selectingOrder, CancellationToken cancellation)
     {
-        SetStatus("");
+        if (!selectingOrder) SetStatus("");
         try
         {
             var result = await _engine.RequestAsync(input, cancellation);
             cancellation.ThrowIfCancellationRequested();
             _audio.PlayEffects(result, AssetPath);
+            if (selectingOrder && _battle.ApplyOrders(result)) return false;
             foreach (string action in _battle.ActionLines(result)) _log.Add(action);
             _log.Add(result["message"]?.GetValue<string>(), choice);
             if (result["finished"]?.GetValue<bool>() == true &&
