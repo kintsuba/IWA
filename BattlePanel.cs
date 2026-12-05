@@ -653,11 +653,7 @@ internal sealed class BattlePanel : Grid
         // Reserve the same border space in every state so a highlight cannot cover the HP gauge or move the art.
         face.BorderThickness = new Thickness(5);
 
-        var label = Text(name, 13, Ink, role: FontRole.CardCaption);
-        label.FontWeight = Microsoft.UI.Text.FontWeights.SemiBold;
-        label.TextAlignment = TextAlignment.Center;
-        label.TextTrimming = TextTrimming.CharacterEllipsis;
-        label.MaxLines = 2;
+        var label = new BattleCardName(name);
         face.Children.Add(new Border { Child = label, Background = CaptionPaper, BorderBrush = Edge,
             BorderThickness = new Thickness(0, 0, 0, 1), Padding = new Thickness(2, 1, 2, 1) });
         art.IsHitTestVisible = false;
@@ -673,7 +669,7 @@ internal sealed class BattlePanel : Grid
         face.SizeChanged += (_, args) =>
         {
             double scale = Math.Clamp(args.NewSize.Width / 88, 0.8, 1.65);
-            label.FontSize = UiFonts.Size(FontRole.CardCaption, 13 * scale);
+            label.SetScale(args.NewSize.Width / 88);
             foreach (var line in footer.Children.OfType<TextBlock>()) line.FontSize = 11 * scale;
             if (art is Viewbox fallback) fallback.MaxWidth = fallback.MaxHeight = 31 * scale;
         };
@@ -707,6 +703,7 @@ internal sealed class BattlePanel : Grid
             button.Click += (_, _) => click();
             element = button;
         }
+        label.Track(element);
         ResizeCard(element, width);
         AutomationProperties.SetName(element, name);
         AutomationProperties.SetAutomationId(element, id);
