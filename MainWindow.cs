@@ -37,18 +37,30 @@ internal sealed class MainWindow : WindowEx
     private bool _busy;
     private bool _openingBook;
     private readonly KeyboardAccelerator _fullScreen = new() { Key = Windows.System.VirtualKey.F11 };
+    private readonly Grid _layout = new();
+    private readonly Border _screenHost = new();
+    private readonly Border _statusHost = new();
     private readonly GameAudio _audio;
     private ClientSettings _settings = ClientSettings.Load();
     private bool _settingsOpen;
     private Windows.Graphics.RectInt32? _windowedBounds;
     private bool _wasMaximized;
 
-    private void ShowScreen(FrameworkElement screen)
+    private void ShowScreen(FrameworkElement screen, InnView? inn = null, bool showStatusBar = true)
     {
-        if (Content is FrameworkElement previous) previous.KeyboardAccelerators.Remove(_fullScreen);
-        screen.RequestedTheme = DisplayTheme;
-        Content = screen;
-        screen.KeyboardAccelerators.Add(_fullScreen);
+        _screenHost.Child = screen;
+        _statusHost.Child = showStatusBar
+            ? StatusBar.Create(null, inn is null ? null : StatusBar.InnBalances(inn),
+                StatusBar.SettingsButton(ShowSettingsAsync))
+            : null;
+    }
+
+    private async Task ShowSettingsAsync()
+    {
+        if (_settingsOpen || _layout.XamlRoot is null) return;
+        _settingsOpen = true;
+        try { _settings = await SettingsDialog.ShowAsync(_layout, _settings, _audio); }
+        finally { _settingsOpen = false; }
     }
 
     private void ToggleFullScreen()
@@ -76,6 +88,14 @@ internal sealed class MainWindow : WindowEx
         this.CenterOnScreen();
         ConfigureTitleBar();
         _fullScreen.Invoked += (_, args) => { ToggleFullScreen(); args.Handled = true; };
+        _layout.RequestedTheme = DisplayTheme;
+        _layout.RowDefinitions.Add(new RowDefinition());
+        _layout.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        _layout.Children.Add(_screenHost);
+        _layout.Children.Add(_statusHost);
+        Grid.SetRow(_statusHost, 1);
+        _layout.KeyboardAccelerators.Add(_fullScreen);
+        Content = _layout;
 
         AutomationProperties.SetName(_innList, "宿を選択");
         AutomationProperties.SetName(_innName, "宿の名前");
@@ -126,7 +146,6 @@ internal sealed class MainWindow : WindowEx
         var root = new Grid();
         var backdrop = new Grid();
         SetBackdrop(backdrop);
-        root.RequestedTheme = DisplayTheme;
         root.Children.Add(backdrop);
         Grid.SetRowSpan(backdrop, 2);
         root.RowDefinitions.Add(new RowDefinition());
@@ -280,7 +299,7 @@ internal sealed class MainWindow : WindowEx
             Title = "CardWirth REIWA · 隊列";
             picker.Visibility = Visibility.Collapsed;
             scroll.Visibility = Visibility.Visible;
-            ShowScreen(root);
+            ShowScreen(root, SelectedInn?.View);
             if (slot >= 0) _partyList.SelectedIndex = slot;
         }
         void OpenBook(long? selectedId = null, string? confirmation = null)
@@ -302,7 +321,7 @@ internal sealed class MainWindow : WindowEx
                 }
                 ReplaceInn(inn, view, view.Members.Length - 1);
                 OpenBook(confirmation: $"「{adventurer.Name}」を隊列に編入しました。");
-            }, confirmation));
+            }, confirmation), inn.View);
         }
         void OpenRegistration(long? selectedId)
         {
@@ -314,18 +333,18 @@ internal sealed class MainWindow : WindowEx
                     current => EngineClient.RegisterAsync(current.Path, draft, current.View.Revision));
                 ReplaceInn(inn, view, -1);
                 OpenBook(view.Adventurers.LastOrDefault()?.Id);
-            }));
+            }), inn.View);
         }
         async void OpenBookFromInn()
         {
             if (_openingBook || SelectedInn is not { } inn) return;
-            var previousScreen = Content;
+            var previousScreen = _screenHost.Child;
             _openingBook = true;
             string? errorMessage = null;
             try
             {
                 InnView view = await EngineClient.GetAsync(inn.Path);
-                if (Content == previousScreen) ReplaceInn(inn, view, -1);
+                if (_screenHost.Child == previousScreen) ReplaceInn(inn, view, -1);
             }
             catch (Exception error)
             {
@@ -335,7 +354,7 @@ internal sealed class MainWindow : WindowEx
             {
                 _openingBook = false;
             }
-            if (Content == previousScreen) OpenBook(confirmation: errorMessage);
+            if (_screenHost.Child == previousScreen) OpenBook(confirmation: errorMessage);
         }
         void OpenScenarioBoard()
         {
@@ -344,12 +363,12 @@ internal sealed class MainWindow : WindowEx
             string? startProblem = inn.View.HasCheckpoint ? "この宿には中断中の冒険があります。"
                 : inn.View.Members.Length == 0 ? "宿帳から冒険者を隊列に編入してください。" : null;
             ShowScreen(new ScenarioBoard(OpenInn, (work, cancellation) => OpenAdventureAsync(inn, work, cancellation),
-                startProblem));
+                startProblem), inn.View);
         }
 
         async Task OpenAdventureAsync(InnEntry inn, ScenarioView? work, CancellationToken cancellation)
         {
-            var previous = Content;
+            var previous = _screenHost.Child;
             var engine = new EngineConnection();
             try
             {
@@ -360,7 +379,7 @@ internal sealed class MainWindow : WindowEx
                 if (work is not null) request["path"] = work.Path;
                 var arrival = await engine.RequestAsync(request, cancellation);
                 cancellation.ThrowIfCancellationRequested();
-                if (Content != previous)
+                if (_screenHost.Child != previous)
                 {
                     await engine.DisposeAsync();
                     return;
@@ -373,7 +392,7 @@ internal sealed class MainWindow : WindowEx
                     ShowSettingsAsync, () => _settings,
                     disconnected => ReloadAndOpenInnAsync(inn, disconnected));
                 Title = "CardWirth REIWA · " + work.Name;
-                ShowScreen(adventure);
+                ShowScreen(adventure, showStatusBar: false);
                 if (request["command"]?.GetValue<string>() == "start")
                 {
                     try { ScenarioLibrary.RecordPlay(work); }
@@ -394,12 +413,12 @@ internal sealed class MainWindow : WindowEx
         async void ResumeAdventure()
         {
             if (resuming || SelectedInn is not { } inn) return;
-            var screen = (FrameworkElement)Content;
+            var screen = _screenHost.Child;
             resuming = true;
             try { await OpenAdventureAsync(inn, null, CancellationToken.None); }
             catch (Exception error)
             {
-                if (Content == screen)
+                if (_screenHost.Child == screen)
                     await new ContentDialog { XamlRoot = screen.XamlRoot, Title = "冒険を再開できませんでした",
                         Content = error.Message, CloseButtonText = "閉じる" }.ShowAsync();
             }
@@ -409,12 +428,12 @@ internal sealed class MainWindow : WindowEx
         {
             if (SelectedInn is not { } inn) return;
             Title = "CardWirth REIWA · 荷物袋";
-            ShowScreen(new InventoryScreen(inn.Path, inn.View, () => ReloadAndOpenInnAsync(inn)));
+            ShowScreen(new InventoryScreen(inn.Path, inn.View, () => ReloadAndOpenInnAsync(inn)), showStatusBar: false);
         }
 
         async Task ReloadAndOpenInnAsync(InnEntry inn, bool reportCheckpoint = false)
         {
-            var root = (Content as FrameworkElement)?.XamlRoot;
+            var root = _layout.XamlRoot;
             string? notice = null;
             try
             {
@@ -438,21 +457,13 @@ internal sealed class MainWindow : WindowEx
             ShowScreen(new InnScreen(SelectedInn?.View, innCamp, showCamp => innCamp = showCamp,
                 WithCardSound(OpenBookFromInn), slot => { _audio.PlaySystemEffect("Click"); OpenParty(slot); },
                 WithCardSound(OpenScenarioBoard), WithCardSound(OpenInventory),
-                WithCardSound(ResumeAdventure), WithCardSound(OpenPicker), ShowSettingsAsync));
+                WithCardSound(ResumeAdventure), WithCardSound(OpenPicker), ShowSettingsAsync), showStatusBar: false);
         }
         void OpenTitle()
         {
             _audio.PlaySystemMusic("DefOpen");
             Title = "CardWirth REIWA";
-            ShowScreen(new TitleScreen(WithCardSound(OpenPicker), Close, ShowSettingsAsync));
-        }
-
-        async Task ShowSettingsAsync()
-        {
-            if (_settingsOpen || Content is not FrameworkElement { XamlRoot: not null } screen) return;
-            _settingsOpen = true;
-            try { _settings = await SettingsDialog.ShowAsync(screen, _settings, _audio); }
-            finally { _settingsOpen = false; }
+            ShowScreen(new TitleScreen(WithCardSound(OpenPicker), Close));
         }
 
         async void ApplyStartupSettings()
@@ -461,11 +472,11 @@ internal sealed class MainWindow : WindowEx
                 ToggleFullScreen();
             if (!_settings.OpenLastInn || ReadLastInnPath() is not { } path || !File.Exists(path)) return;
 
-            var title = Content;
+            var title = _screenHost.Child;
             try
             {
                 var view = await EngineClient.GetAsync(path);
-                if (Content != title || _settingsOpen || !_settings.OpenLastInn) return;
+                if (_screenHost.Child != title || _settingsOpen || !_settings.OpenLastInn) return;
                 SetInns(new[] { new InnEntry(path, view) }, path);
                 OpenInn();
             }
@@ -532,7 +543,7 @@ internal sealed class MainWindow : WindowEx
         Closed += async (_, _) =>
         {
             _audio.Dispose();
-            if (Content is AdventureScreen adventure) await adventure.CloseAsync();
+            if (_screenHost.Child is AdventureScreen adventure) await adventure.CloseAsync();
         };
         OpenTitle();
         ShowParty();

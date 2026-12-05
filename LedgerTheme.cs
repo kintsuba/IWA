@@ -28,6 +28,7 @@ internal static class LedgerTheme
     internal static readonly SolidColorBrush SelectionHover = Brush(0xE7C7BF);
     internal static readonly SolidColorBrush SelectionPressed = Brush(0xDDB8AE);
     internal static readonly SolidColorBrush Binding = Brush(0x34212A);
+    internal static readonly SolidColorBrush StatusBackground = Brush(0x3D2932);
     internal static readonly SolidColorBrush PopupPaper = Brush(0xF8ECD6);
     internal static readonly SolidColorBrush CardPaper = Brush(0xE8D7BB);
     internal static readonly SolidColorBrush CaptionPaper = Brush(0xF2E7D1);
@@ -65,6 +66,7 @@ internal static class LedgerTheme
         Seal.Color = ColorFromRgb(palette.Accent);
         AccentText.Color = ColorFromRgb(dark ? Mix(0xFFFFFF, color, .37) : palette.Accent);
         Binding.Color = ColorFromRgb(palette.Cover);
+        StatusBackground.Color = ColorFromRgb(Mix(palette.Cover, 0x59424B, .25));
         PrimaryEdge.Color = ColorFromRgb(palette.Outline);
         Selection.Color = ColorFromRgb(dark ? Mix(0x29262C, color, .20) : palette.Selected);
         SelectionHover.Color = ColorFromRgb(dark ? Mix(0x302C33, color, .25) : palette.Hover);

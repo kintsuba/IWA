@@ -107,7 +107,7 @@ internal sealed class InnScreen : Grid
         ShowMode(camping);
         if (inn is not null)
         {
-            var status = InnStatusBar.Create(inn, camping, showCamp =>
+            var status = StatusBar.ForInn(inn, camping, showCamp =>
             {
                 ShowMode(showCamp);
                 changeMode(showCamp);

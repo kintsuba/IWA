@@ -28,7 +28,7 @@ internal sealed class AdventureScreen : Grid
     private readonly CancellationTokenSource _lifetime = new();
     private readonly GameAudio _audio;
     private readonly Func<ClientSettings> _settings;
-    private readonly Border _footer;
+    private readonly StackPanel _footer;
     private readonly AdventureLog _log = new();
     private readonly Canvas _background = new() { Width = SceneWidth, Height = SceneHeight };
     private readonly Canvas _foreground = new() { Width = SceneWidth, Height = SceneHeight, IsHitTestVisible = false };
@@ -50,12 +50,12 @@ internal sealed class AdventureScreen : Grid
     };
     private readonly Grid _campCards = new() { ColumnSpacing = CardGap, Visibility = Visibility.Collapsed };
     private readonly Grid _panel = new() { Visibility = Visibility.Collapsed };
-    private readonly ToggleButton _camp = InnStatusBar.ModeButton("キャンプ");
-    private readonly ToggleButton _table = InnStatusBar.ModeButton("テーブル");
+    private readonly ToggleButton _camp = StatusBar.ModeButton("キャンプ");
+    private readonly ToggleButton _table = StatusBar.ModeButton("テーブル");
     private readonly StackPanel _areaModes = new() { Orientation = Orientation.Horizontal, Spacing = 8,
         Visibility = Visibility.Collapsed };
     private readonly TextBlock _status = Text("", 16, Ivory, role: FontRole.Status);
-    private readonly TextBlock _money = Text("", 18, Ivory, role: FontRole.Status);
+    private readonly TextBlock _money = StatusBar.BalanceValue("AdventurePartyMoney");
     private readonly Button _leave = Button("宿へ戻る");
     private Task _pending = Task.CompletedTask;
     private Task? _closing;
@@ -179,23 +179,14 @@ internal sealed class AdventureScreen : Grid
         _dialog.Visibility = Visibility.Collapsed;
         _party.Visibility = Visibility.Collapsed;
 
-        var bar = new Grid { ColumnSpacing = 12, Padding = new Thickness(12, 6, 12, 6) };
-        bar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        bar.ColumnDefinitions.Add(new ColumnDefinition());
-        bar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        bar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        bar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         AutomationProperties.SetAutomationId(_camp, "AdventureCamp");
         AutomationProperties.SetAutomationId(_table, "AdventureTable");
-        AutomationProperties.SetAutomationId(_money, "AdventurePartyMoney");
         _areaModes.Children.Add(_camp);
         _areaModes.Children.Add(_table);
         _camp.Click += (_, _) => RunCamp(true);
         _table.Click += (_, _) => RunCamp(false);
-        bar.Children.Add(_areaModes);
-        bar.Children.Add(_leave);
-        bar.Children.Add(_status);
-        bar.Children.Add(_money);
+        var left = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8,
+            Children = { _areaModes, _leave } };
         var documents = new MenuFlyout();
         var attachments = new MenuFlyoutItem { Text = "添付文書" };
         attachments.Click += async (_, _) => await ReadAttachmentsAsync(work);
@@ -213,24 +204,24 @@ internal sealed class AdventureScreen : Grid
         fullScreen.Click += (_, _) => toggleFullScreen();
         documents.Items.Add(screenshot);
         documents.Items.Add(fullScreen);
-        var settings = new MenuFlyoutItem { Text = "設定" };
-        settings.Click += async (_, _) =>
+        var settings = StatusBar.SettingsButton(async () =>
         {
             if (_closing is null) await showSettings();
-        };
-        documents.Items.Add(settings);
+        });
         var reading = IconButton(Symbol.More, "冒険のメニュー");
         reading.Flyout = documents;
-        bar.Children.Add(reading);
-        Grid.SetColumn(_status, 1);
-        Grid.SetColumn(_money, 3);
-        Grid.SetColumn(reading, 4);
+        var right = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4,
+            Children = { reading, settings } };
+        var bar = StatusBar.Create(left, StatusBar.Balances(inn.SharedMoney, "AdventureSharedMoney", _money), right);
+        _status.Visibility = Visibility.Collapsed;
+        _status.Margin = new Thickness(12, 4, 12, 4);
+        _status.RegisterPropertyChangedCallback(TextBlock.TextProperty, (_, _) =>
+            _status.Visibility = _status.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed);
         AutomationProperties.SetLiveSetting(_status, AutomationLiveSetting.Polite);
-        _footer = new Border { Child = bar, Background = Brush(0x34242D),
-            BorderBrush = Brush(0x997952), BorderThickness = new Thickness(0, 1, 0, 0) };
+        _footer = new StackPanel { Background = StatusBackground, Children = { _status, bar } };
         Grid.SetRow(_footer, 2);
         Children.Add(_footer);
-        Grid.SetRowSpan(_panel, 3);
+        Grid.SetRowSpan(_panel, 2);
         Children.Add(_panel);
         SizeChanged += (_, args) =>
         {
@@ -464,10 +455,8 @@ internal sealed class AdventureScreen : Grid
         _area.Visibility = _inArea && !showCamp ? Visibility.Visible : Visibility.Collapsed;
         _campShade.Visibility = _campCards.Visibility = showCamp ? Visibility.Visible : Visibility.Collapsed;
         _campCards.IsHitTestVisible = !_busy;
-        _leave.Opacity = showCamp ? 0 : 1;
+        _leave.Visibility = showCamp ? Visibility.Collapsed : Visibility.Visible;
         _leave.IsEnabled = !showCamp && !_busy;
-        _leave.IsHitTestVisible = !showCamp;
-        AutomationProperties.SetAccessibilityView(_leave, showCamp ? AccessibilityView.Raw : AccessibilityView.Control);
     }
 
     private void FillCampCards()
@@ -501,7 +490,7 @@ internal sealed class AdventureScreen : Grid
             inventory = EngineClient.ReadInventory(result);
         });
         if (inventory is not null && _closing is null)
-            ShowPanel(new InventoryScreen(_inn, ClosePanel, inventory));
+            ShowPanel(new InventoryScreen(_inn, ClosePanel, inventory), showStatusBar: false);
     }
 
     private void OpenPartyInfo()
@@ -519,13 +508,14 @@ internal sealed class AdventureScreen : Grid
         close.Focus(FocusState.Programmatic);
     }
 
-    private void ShowPanel(FrameworkElement content)
+    private void ShowPanel(FrameworkElement content, bool showStatusBar = true)
     {
         _panel.Background = Brush(0x211A22);
         _panel.Children.Add(content);
         _panel.Visibility = Visibility.Visible;
         _scene.Visibility = Visibility.Collapsed;
         _areaModes.Visibility = Visibility.Collapsed;
+        _footer.Visibility = showStatusBar ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void ClosePanel()
@@ -533,6 +523,7 @@ internal sealed class AdventureScreen : Grid
         _panel.Children.Clear();
         _panel.Visibility = Visibility.Collapsed;
         _scene.Visibility = Visibility.Visible;
+        _footer.Visibility = Visibility.Visible;
         RefreshCamp();
         _camp.Focus(FocusState.Programmatic);
     }
@@ -587,7 +578,7 @@ internal sealed class AdventureScreen : Grid
         await LoadLayersAsync(scenes, cancellation);
 
         _party.Visibility = result["party_visible"]?.GetValue<bool>() == false ? Visibility.Collapsed : Visibility.Visible;
-        _money.Text = result["money"]?.GetValue<int>() is int money ? $"{money:N0} SP" : "";
+        _money.Text = result["money"]?.GetValue<int>() is int money ? StatusBar.FormatMoney(money) : "";
         string? phase = result["phase"]?.GetValue<string>();
         bool finished = result["finished"]?.GetValue<bool>() == true;
         _inArea = !finished && phase == "area";
