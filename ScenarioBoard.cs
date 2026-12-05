@@ -496,7 +496,6 @@ internal sealed class ScenarioBoard : Grid
             Padding = new Thickness(6),
             Visibility = Visibility.Collapsed
         };
-        if (work.HasImage) _ = LoadImageAsync(work, illustration, cancellation);
         var description = Text(work.Missing ? "保存されている場所にシナリオがありません。" :
             work.Unreadable ? "このシナリオの貼り紙を読み込めませんでした。" :
             string.IsNullOrWhiteSpace(work.Description) ? "概要はありません。" : work.Description, 19);
@@ -512,6 +511,14 @@ internal sealed class ScenarioBoard : Grid
         var body = new Grid();
         body.Children.Add(reader);
         Put(details, body, 2);
+        if (work.HasImage && !work.Missing && !work.Unreadable)
+        {
+            var loading = Text("概要を読み込んでいます…", 17, Muted, role: FontRole.Status);
+            loading.TextAlignment = TextAlignment.Center;
+            AutomationProperties.SetLiveSetting(loading, AutomationLiveSetting.Polite);
+            reader.Content = loading;
+            _ = LoadOverviewAsync(work, reader, overview, illustration, cancellation);
+        }
         _ = LoadAttachmentsAsync(work, details, body, reader, cancellation);
         return details;
     }
@@ -603,19 +610,23 @@ internal sealed class ScenarioBoard : Grid
         return Stack(5, Row(earlier, favorite, later), Row(new Grid(), tags, saveTags), notice);
     }
 
-    private static async Task LoadImageAsync(ScenarioView work, Border illustration, CancellationToken cancellation)
+    private static async Task LoadOverviewAsync(ScenarioView work, ScrollViewer reader, StackPanel overview,
+        Border illustration, CancellationToken cancellation)
     {
         try
         {
             var bytes = await EngineClient.GetScenarioImageAsync(work.Path, cancellation);
+            cancellation.ThrowIfCancellationRequested();
             using var stream = new MemoryStream(bytes);
             var bitmap = await ScenarioImages.ReadCardArtAsync(stream, 328);
             if (cancellation.IsCancellationRequested) return;
             illustration.Child = new Image { Source = bitmap, MaxHeight = 116, MaxWidth = 164, Stretch = Stretch.Uniform };
             illustration.Visibility = Visibility.Visible;
         }
-        catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
+        catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { return; }
         catch (Exception error) { System.Diagnostics.Trace.TraceWarning("Could not show scenario image: {0}", error.Message); }
+
+        if (!cancellation.IsCancellationRequested) reader.Content = overview;
     }
 
     private static ComboBox Menu(string accessibleName)
