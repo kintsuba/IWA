@@ -82,7 +82,8 @@ internal static class StatusBar
         return balances;
     }
 
-    internal static Border Create(FrameworkElement? left, FrameworkElement? balances, FrameworkElement right)
+    internal static Border Create(FrameworkElement? left, FrameworkElement? balances, FrameworkElement right,
+        FrameworkElement? hideNarrowBalancesWhenHidden = null)
     {
         const double gap = 10;
         var (controls, funds) = MeasureFullBar();
@@ -115,11 +116,13 @@ internal static class StatusBar
         void Arrange(double width)
         {
             bool narrow = width < minimum;
-            int actionsRow = narrow ? 1 : 0;
+            bool compact = narrow && hideNarrowBalancesWhenHidden?.Visibility == Visibility.Collapsed;
+            bool twoRows = narrow && !compact;
+            int actionsRow = twoRows ? 1 : 0;
 
-            // Reserve the same rows on every screen, including those without visible balances.
-            row.RowDefinitions[0].MinHeight = narrow ? funds.Height : Math.Max(controls.Height, funds.Height);
-            row.RowDefinitions[1].MinHeight = narrow ? controls.Height : 0;
+            row.RowDefinitions[0].MinHeight = compact ? controls.Height :
+                twoRows ? funds.Height : Math.Max(controls.Height, funds.Height);
+            row.RowDefinitions[1].MinHeight = twoRows ? controls.Height : 0;
             if (left is not null)
             {
                 Grid.SetRow(left, actionsRow);
@@ -127,15 +130,18 @@ internal static class StatusBar
             }
             if (balances is not null)
             {
+                balances.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
                 Grid.SetColumn(balances, narrow ? 0 : 1);
                 Grid.SetColumnSpan(balances, narrow ? 3 : 1);
             }
             Grid.SetRow(right, actionsRow);
             Grid.SetColumn(right, narrow ? 0 : 2);
             Grid.SetColumnSpan(right, narrow ? 3 : 1);
-            row.RowSpacing = narrow ? 6 : 0;
+            row.RowSpacing = twoRows ? 6 : 0;
         }
         row.SizeChanged += (_, args) => Arrange(args.NewSize.Width);
+        hideNarrowBalancesWhenHidden?.RegisterPropertyChangedCallback(UIElement.VisibilityProperty,
+            (_, _) => Arrange(row.ActualWidth));
 
         var bar = new Border
         {

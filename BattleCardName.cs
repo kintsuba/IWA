@@ -41,7 +41,7 @@ internal sealed class BattleCardName : Panel
     internal void SetScale(double scale) =>
         _text.FontSize = UiFonts.Size(FontRole.CardCaption, 10.5 * Math.Clamp(scale, 0.86, 1.3));
 
-    internal void Track(FrameworkElement card)
+    internal void Track(FrameworkElement card, Control? focusable)
     {
         card.PointerEntered += (_, _) =>
         {
@@ -53,7 +53,7 @@ internal sealed class BattleCardName : Panel
             _hovered = false;
             UpdateMotion();
         };
-        if (card is not Control focusable) return;
+        if (focusable is null) return;
         focusable.GotFocus += (_, _) =>
         {
             _keyboardFocused = focusable.FocusState == FocusState.Keyboard;

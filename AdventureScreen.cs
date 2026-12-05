@@ -215,7 +215,7 @@ internal sealed class AdventureScreen : Grid
         reading.Flyout = documents;
         var right = StatusBar.AdventureActions(_leave, reading, settings);
         var balances = StatusBar.Balances(inn.SharedMoney, "AdventureSharedMoney", _money, out _sharedBalance);
-        var bar = StatusBar.Create(_areaModes, balances, right);
+        var bar = StatusBar.Create(_areaModes, balances, right, hideNarrowBalancesWhenHidden: _sharedBalance);
         _status.Visibility = Visibility.Collapsed;
         _status.Margin = new Thickness(12, 4, 12, 4);
         _status.RegisterPropertyChangedCallback(TextBlock.TextProperty, (_, _) =>
