@@ -137,7 +137,8 @@ internal sealed class MainWindow : WindowEx
         var status = Stack(_progress, _notice);
         status.Margin = new Thickness(24, 0, 24, 12);
         status.MaxWidth = 1120;
-        void UpdateStatusVisibility() => status.Visibility = _busy || _notice.IsOpen ? Visibility.Visible : Visibility.Collapsed;
+        void UpdateStatusVisibility() => status.Visibility = (_busy && _progress.Visibility == Visibility.Visible) || _notice.IsOpen
+            ? Visibility.Visible : Visibility.Collapsed;
         _notice.RegisterPropertyChangedCallback(InfoBar.IsOpenProperty, (_, _) => UpdateStatusVisibility());
         _progress.RegisterPropertyChangedCallback(UIElement.OpacityProperty, (_, _) => UpdateStatusVisibility());
         UpdateStatusVisibility();
@@ -258,7 +259,8 @@ internal sealed class MainWindow : WindowEx
         spread.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         spread.Children.Add(choices);
         spread.Children.Add(details);
-        var selection = Stack(header, spread);
+        var pickerLoading = new LoadingIndicator { Margin = new Thickness(0, 16, 0, 16) };
+        var selection = Stack(header, pickerLoading, spread);
         var createBack = Button("戻る", accessibleName: "宿の選択に戻る");
         var createHeading = Stack(createBack, Heading("宿の作成"));
         createHeading.Orientation = Orientation.Horizontal;
@@ -271,6 +273,8 @@ internal sealed class MainWindow : WindowEx
         {
             bool wide = args.NewSize.Width >= 590;
             spread.ColumnSpacing = wide ? 24 : 0;
+            spread.RowSpacing = wide ? 16 : 8;
+            details.Spacing = wide ? 10 : 8;
             spread.ColumnDefinitions[1].Width = wide ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
             Grid.SetColumn(details, wide ? 1 : 0);
             Grid.SetRow(details, wide ? 0 : 1);
@@ -289,6 +293,7 @@ internal sealed class MainWindow : WindowEx
         Grid.SetRow(status, 1);
         Title = "CardWirth REIWA";
         bool innCamp = false;
+        bool closing = false;
         Action WithCardSound(Action action) => () =>
         {
             _audio.PlaySystemEffect("Click");
@@ -475,15 +480,14 @@ internal sealed class MainWindow : WindowEx
         {
             if (_settings.StartFullScreen && AppWindow.Presenter.Kind != AppWindowPresenterKind.FullScreen)
                 ToggleFullScreen();
-            if (!_settings.OpenLastInn) return;
-
-            var title = _screenHost.Child;
+            if (!_settings.OpenLastInn || _screenHost.Child is not TitleScreen title) return;
+            title.LastInnLoading.SetMessage("前回の宿を読み込んでいます…");
             try
             {
                 var path = await Task.Run(ReadLastInnPath);
-                if (path is null || _screenHost.Child != title) return;
+                if (path is null || closing || _screenHost.Child != title) return;
                 var view = await EngineClient.GetAsync(path);
-                if (_screenHost.Child != title || _settingsOpen || !_settings.OpenLastInn) return;
+                if (closing || _screenHost.Child != title || _settingsOpen || !_settings.OpenLastInn) return;
                 SetInns(new[] { new InnEntry(path, view) }, path);
                 OpenInn();
             }
@@ -491,22 +495,35 @@ internal sealed class MainWindow : WindowEx
             {
                 System.Diagnostics.Trace.TraceWarning("Could not reopen the last inn: {0}", error);
             }
+            finally { title.LastInnLoading.SetMessage(null); }
+        }
+        async Task WithPickerLoadingAsync(string message, Func<Task> work)
+        {
+            if (_busy) return;
+            pickerScroll.IsEnabled = false;
+            spread.Visibility = Visibility.Collapsed;
+            _progress.Visibility = Visibility.Collapsed;
+            pickerLoading.SetMessage(message);
+            try { await RunAsync(work); }
+            finally
+            {
+                pickerLoading.SetMessage(null);
+                _progress.Visibility = Visibility.Visible;
+                Preview();
+                spread.Visibility = Visibility.Visible;
+                pickerScroll.IsEnabled = true;
+            }
+            if (!closing && _screenHost.Child == root && picker.Visibility == Visibility.Visible) ShowSelection();
         }
         async void OpenPicker()
         {
             _audio.PlaySystemMusic("DefOpen");
             Title = "CardWirth REIWA · 宿の選択";
+            pageContent.Child = selection;
             scroll.Visibility = Visibility.Collapsed;
             picker.Visibility = Visibility.Visible;
-            pickerScroll.IsEnabled = false;
-            _innEmpty.Text = "宿を読み込んでいます…";
             ShowScreen(root);
-            await RunAsync(LoadInnsAsync);
-            _innEmpty.Text = "宿はまだありません。";
-            Preview();
-            pickerScroll.IsEnabled = true;
-            if (SelectedInn is not null) enter.Focus(FocusState.Programmatic);
-            else newInn.Focus(FocusState.Programmatic);
+            await WithPickerLoadingAsync("宿を読み込んでいます…", LoadInnsAsync);
         }
         void ShowSelection()
         {
@@ -537,20 +554,26 @@ internal sealed class MainWindow : WindowEx
         var escape = new Microsoft.UI.Xaml.Input.KeyboardAccelerator { Key = Windows.System.VirtualKey.Escape };
         escape.Invoked += (_, args) => { args.Handled = true; if (_busy) return; if (pageContent.Child == creation) ShowSelection(); else OpenTitle(); };
         picker.KeyboardAccelerators.Add(escape);
-        enter.Click += (_, _) =>
+        enter.Click += async (_, _) =>
         {
             if (_busy || SelectedInn is not { } inn) return;
             _audio.PlaySystemEffect("Click");
             innCamp = false;
-            try { File.WriteAllText(LastInnFile, Path.GetFileName(inn.Path)); }
-            catch (IOException) { }
-            catch (UnauthorizedAccessException) { }
-            OpenInn();
+            await WithPickerLoadingAsync($"「{inn.View.Name}」を開いています…", async () =>
+            {
+                try
+                {
+                    await Task.Run(() => File.WriteAllText(LastInnFile, Path.GetFileName(inn.Path)));
+                }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
+                if (!closing) OpenInn();
+            });
         };
         returnToInn.Click += (_, _) => { if (!_busy) OpenInn(); };
 
         Closed += async (_, _) =>
         {
+            closing = true;
             _audio.Dispose();
             if (_screenHost.Child is AdventureScreen adventure) await adventure.CloseAsync();
         };

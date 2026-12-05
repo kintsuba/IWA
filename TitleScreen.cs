@@ -13,6 +13,8 @@ namespace IWA;
 
 internal sealed class TitleScreen : Grid
 {
+    internal LoadingIndicator LastInnLoading { get; } = new();
+
     public TitleScreen(Action start, Action exit, FrameworkElement footer)
     {
         SetBackdrop(this);
@@ -34,6 +36,7 @@ internal sealed class TitleScreen : Grid
         cards.Children.Add(Card("スタート", "COMMAND0", start));
         cards.Children.Add(Card("終了", "COMMAND1", exit));
         title.Children.Add(cards);
+        title.Children.Add(LastInnLoading);
         title.SizeChanged += (_, e) => cards.Orientation = e.NewSize.Width < 2 * CardWidth + 19
             ? Orientation.Vertical : Orientation.Horizontal;
         Children.Add(new PageViewport(Cover(Page(title), width: 560, height: double.PositiveInfinity), footer, scroll: true));

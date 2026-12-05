@@ -439,6 +439,31 @@ internal static class LedgerTheme
         return panel;
     }
 
+    internal sealed class LoadingIndicator : StackPanel
+    {
+        private readonly TextBlock _message = Text("", 18, Muted, role: FontRole.Status);
+        private readonly ProgressRing _ring = new() { Width = 28, Height = 28, Foreground = AccentText };
+
+        internal LoadingIndicator()
+        {
+            Spacing = 10;
+            Visibility = Visibility.Collapsed;
+            _ring.HorizontalAlignment = HorizontalAlignment.Center;
+            _message.TextAlignment = TextAlignment.Center;
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetLiveSetting(_message,
+                Microsoft.UI.Xaml.Automation.Peers.AutomationLiveSetting.Polite);
+            Children.Add(_ring);
+            Children.Add(_message);
+        }
+
+        internal void SetMessage(string? message)
+        {
+            _message.Text = message ?? "";
+            _ring.IsActive = message is not null;
+            Visibility = message is null ? Visibility.Collapsed : Visibility.Visible;
+        }
+    }
+
     internal static Border FieldLabel(string label) => new()
     {
         Child = Text(label, 17, Muted, role: FontRole.FieldLabel),

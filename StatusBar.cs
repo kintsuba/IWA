@@ -70,12 +70,13 @@ internal static class StatusBar
     internal static Border Create(FrameworkElement? left, FrameworkElement? balances, FrameworkElement right)
     {
         const double gap = 10;
+        var (controls, funds) = MeasureFullBar();
         var row = new Grid { ColumnSpacing = gap, Padding = new Thickness(12, 6, 12, 6) };
         // Equal side columns keep the balances centered even when the side controls differ in width.
         row.ColumnDefinitions.Add(new ColumnDefinition());
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         row.ColumnDefinitions.Add(new ColumnDefinition());
-        row.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        row.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto, MinHeight = Math.Max(controls.Height, funds.Height) });
         row.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         if (left is not null)
         {
@@ -95,36 +96,26 @@ internal static class StatusBar
         row.Children.Add(right);
         Grid.SetColumn(right, 2);
 
+        double minimum = Math.Ceiling(row.Padding.Left + row.Padding.Right + 2 * (controls.Width + gap) + funds.Width);
         void Arrange(double width)
         {
-            if (balances is null) return;
-            var unconstrained = new Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity);
-            left?.Measure(unconstrained);
-            balances.Measure(unconstrained);
-            right.Measure(unconstrained);
-            double sideWidth = Math.Max(left?.DesiredSize.Width ?? 0, right.DesiredSize.Width);
-            double minimum = row.Padding.Left + row.Padding.Right + 2 * (sideWidth + gap) + balances.DesiredSize.Width;
-            bool narrow = width < Math.Ceiling(minimum);
+            bool narrow = width < minimum;
 
+            // Reserve the same rows on every screen, including those without visible balances.
+            row.RowDefinitions[0].MinHeight = narrow ? controls.Height : Math.Max(controls.Height, funds.Height);
+            row.RowDefinitions[1].MinHeight = narrow ? funds.Height : 0;
             if (left is not null) Grid.SetColumnSpan(left, narrow ? 3 : 1);
-            Grid.SetColumn(balances, narrow ? 0 : 1);
-            Grid.SetColumnSpan(balances, narrow ? 3 : 1);
-            Grid.SetRow(balances, narrow ? 1 : 0);
+            if (balances is not null)
+            {
+                Grid.SetColumn(balances, narrow ? 0 : 1);
+                Grid.SetColumnSpan(balances, narrow ? 3 : 1);
+                Grid.SetRow(balances, narrow ? 1 : 0);
+            }
             Grid.SetColumn(right, narrow ? 0 : 2);
             Grid.SetColumnSpan(right, narrow ? 3 : 1);
             row.RowSpacing = narrow ? 6 : 0;
         }
         row.SizeChanged += (_, args) => Arrange(args.NewSize.Width);
-        if (balances is not null)
-            balances.SizeChanged += (_, args) =>
-            {
-                if (args.NewSize.Width != args.PreviousSize.Width) Arrange(row.ActualWidth);
-            };
-        if (left is not null)
-            left.SizeChanged += (_, args) =>
-            {
-                if (args.NewSize.Width != args.PreviousSize.Width) Arrange(row.ActualWidth);
-            };
 
         var bar = new Border
         {
@@ -133,6 +124,21 @@ internal static class StatusBar
         };
         AutomationProperties.SetAutomationId(bar, "StatusBar");
         return bar;
+    }
+
+    private static (Windows.Foundation.Size Controls, Windows.Foundation.Size Funds) MeasureFullBar()
+    {
+        var navigation = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children =
+            { ModeButton("キャンプ"), ModeButton("テーブル"), Button("宿へ戻る") } };
+        var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, Children =
+            { IconButton(Symbol.More, "冒険のメニュー"), IconButton(Symbol.Setting, "設定") } };
+        var funds = Balances(int.MinValue, "", BalanceValue("", FormatMoney(int.MinValue)));
+        var unconstrained = new Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity);
+        navigation.Measure(unconstrained);
+        actions.Measure(unconstrained);
+        funds.Measure(unconstrained);
+        return (new Windows.Foundation.Size(Math.Max(navigation.DesiredSize.Width, actions.DesiredSize.Width),
+            Math.Max(navigation.DesiredSize.Height, actions.DesiredSize.Height)), funds.DesiredSize);
     }
 
     internal static ToggleButton ModeButton(string label)
