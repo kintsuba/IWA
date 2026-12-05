@@ -121,4 +121,4 @@ Windowsのデスクトップセッションで実行し、撮影時は IWA を�
 
 [CardWirthRE](https://github.com/kintsuba/CardWirthRE) · [宿と編成の完了条件](https://github.com/kintsuba/CardWirthRE/issues/2)
 
-エンジンの `references/CardWirthPy/Data/Skin/Classic` があれば、セット版の `ClassicTitle` に画像、`ClassicAudio` に音声を取り込みます。別の Classic 素材を使う場合は、`Build-REIWA.ps1` の `-ClassicSkinRoot` で `Data/Skin/Classic` を指定します。画像素材がない場合、宿やタイトルの操作札にはアイコンが表示されます。シナリオに同梱された音声は Classic 素材の有無にかかわらず再生できます。
+エンジンの `references/CardWirthPy/Data/Skin/Classic` があれば、セット版の `ClassicTitle` に画面や札の素材、`ClassicTable` に背景画像、`ClassicAudio` に音声を取り込みます。冒険中に指定された背景画像がシナリオ内にない場合は、`ClassicTable` から同名の画像を `.png`、`.bmp`、`.gif`、`.jpg` の順に探します。別の Classic 素材を使う場合は、`Build-REIWA.ps1` の `-ClassicSkinRoot` で `Data/Skin/Classic` を指定します。画像素材がない場合、宿やタイトルの操作札にはアイコンが表示されます。シナリオに同梱された音声は Classic 素材の有無にかかわらず再生できます。

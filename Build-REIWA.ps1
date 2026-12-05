@@ -33,6 +33,11 @@ Copy-Item -LiteralPath (Join-Path $target 'release/cardwirth-engine.exe') -Desti
 if (Test-Path -LiteralPath $skin -PathType Container) {
     powershell.exe -NoProfile -File (Join-Path $PSScriptRoot 'Import-ClassicTitle.ps1') -SkinRoot $skin -AppDirectory $output
     if ($LASTEXITCODE) { throw 'Classic の画像素材を取り込めませんでした。' }
+    $tableOutput = Join-Path $output 'ClassicTable'
+    New-Item -ItemType Directory -Path $tableOutput | Out-Null
+    Get-ChildItem -LiteralPath (Join-Path $skin 'Table') -File |
+        Where-Object { $_.Extension -in '.png', '.bmp', '.gif', '.jpg' } |
+        Copy-Item -Destination $tableOutput
 }
 if ($testScenarios -or (Test-Path -LiteralPath $askScenarios -PathType Container)) {
     $scenarioOutput = Join-Path $output 'Scenario'

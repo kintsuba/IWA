@@ -730,10 +730,10 @@ internal sealed class AdventureScreen : Grid
         {
             if (layer is null) continue;
             string? asset = layer["image_path"]?.GetValue<string>();
-            string? path = AssetPath(asset);
             double width = layer["width"]?.GetValue<double>() ?? SceneWidth;
             double height = layer["height"]?.GetValue<double>() ?? SceneHeight;
             if (width <= 0 || height <= 0 || string.IsNullOrWhiteSpace(asset)) continue;
+            string? path = AssetPath(asset, useClassicTable: true);
             if (path is null)
             {
                 SetStatus("背景画像のファイルが見つかりません。");
@@ -764,12 +764,25 @@ internal sealed class AdventureScreen : Grid
             (foreground ? _foreground : _background).Children.Add(image);
     }
 
-    private string? AssetPath(string? relativePath)
+    private string? AssetPath(string? relativePath) => AssetPath(relativePath, useClassicTable: false);
+
+    private string? AssetPath(string? relativePath, bool useClassicTable)
     {
         if (string.IsNullOrWhiteSpace(relativePath) || Path.IsPathRooted(relativePath)) return null;
         string path = Path.GetFullPath(relativePath, _assetDirectory);
         if (Path.GetRelativePath(_assetDirectory, path).Split(Path.DirectorySeparatorChar)[0] == "..") return null;
-        return File.Exists(path) ? path : null;
+        if (File.Exists(path)) return path;
+        if (!useClassicTable) return null;
+
+        string extension = Path.GetExtension(path).ToLowerInvariant();
+        if (extension is ".jpy1" or ".jptx" or ".jpdc") return null;
+        string name = Path.GetFileNameWithoutExtension(path);
+        foreach (string imageExtension in new[] { ".png", ".bmp", ".gif", ".jpg" })
+        {
+            string skinPath = Path.Combine(AppContext.BaseDirectory, "ClassicTable", name + imageExtension);
+            if (File.Exists(skinPath)) return skinPath;
+        }
+        return null;
     }
 
     private void SetStatus(string text)
