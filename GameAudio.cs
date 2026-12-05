@@ -23,7 +23,8 @@ internal sealed class GameAudio(DispatcherQueue dispatcher, AudioVolumes initial
 
     internal void ApplyMusic(JsonNode result, Func<string?, string?> assetPath, Action<string> status)
     {
-        if (result["phase"]?.GetValue<string>() == "game_over" && SystemAudioPath("DefOver.mid") is { } gameOver)
+        if (result["phase"]?.GetValue<string>() is ("game_over" or "battle_defeat") &&
+            SystemAudioPath("DefOver.mid") is { } gameOver)
         {
             PlayMusic(gameOver, status);
             return;

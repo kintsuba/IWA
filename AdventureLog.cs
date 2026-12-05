@@ -19,12 +19,12 @@ internal sealed class AdventureLog
     internal async Task ShowAsync(XamlRoot root, string scenario)
     {
         string content = string.Join(Environment.NewLine + Environment.NewLine, _entries);
-        var text = Text(content.Length > 0 ? content : "このプレイ中の会話はまだありません。", 18);
+        var text = Text(content.Length > 0 ? content : "このプレイ中の会話や戦闘の記録はまだありません。", 18);
         text.IsTextSelectionEnabled = true;
         AutomationProperties.SetAutomationId(text, "AdventureLogText");
         var scroll = new ScrollViewer { Content = text, Height = Math.Clamp(root.Size.Height * 0.45, 90, 390),
             HorizontalScrollMode = ScrollMode.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
-        var note = Text("冒険を開始・再開してから表示された会話と、選んだ返答です。", 14, Muted);
+        var note = Text("冒険を開始・再開してからの会話、選んだ返答、戦闘で使われた札です。", 14, Muted);
         note.TextWrapping = TextWrapping.Wrap;
         var dialog = new ContentDialog
         {

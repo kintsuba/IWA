@@ -33,6 +33,7 @@ internal sealed class AdventureScreen : Grid
     private readonly Canvas _background = new() { Width = SceneWidth, Height = SceneHeight };
     private readonly Canvas _foreground = new() { Width = SceneWidth, Height = SceneHeight, IsHitTestVisible = false };
     private readonly PartyRow _party;
+    private readonly BattlePanel _battle;
     private readonly StackPanel _dialog = new() { Spacing = 8, MaxWidth = 600, VerticalAlignment = VerticalAlignment.Center,
         Margin = new Thickness(16, 10, 16, 6) };
     private readonly TextBlock _message = Text("", 24, Ivory, role: FontRole.Dialog);
@@ -126,6 +127,9 @@ internal sealed class AdventureScreen : Grid
         _campCards.MaxWidth = 4 * TitleScreen.CardWidth + 3 * CardGap;
         _campCards.VerticalAlignment = VerticalAlignment.Top;
         _scene.Children.Add(_campCards);
+        _battle = new BattlePanel(inn, request => RunInput(request));
+        Grid.SetRowSpan(_battle, 2);
+        _scene.Children.Add(_battle);
         _scene.RightTapped += (_, args) =>
         {
             if (!CanSwitchCamp(!_camping)) return;
@@ -349,16 +353,20 @@ internal sealed class AdventureScreen : Grid
         finally { _leave.IsEnabled = true; }
     }
 
-    private async void RunInput(string command, int id, string? reply = null)
+    private void RunInput(string command, int id, string? reply = null) =>
+        RunInput(new JsonObject { ["command"] = command, ["id"] = id }, reply);
+
+    private async void RunInput(JsonObject input, string? reply = null)
     {
         if (_busy || _disconnected || _closing is not null) return;
         _audio.PlaySystemEffect("Click");
         _busy = true;
         _leave.IsEnabled = false;
         _area.IsEnabled = false;
+        _battle.SetInputEnabled(false);
         RefreshCamp();
         foreach (var choice in _choices.Children.OfType<Button>()) choice.IsEnabled = false;
-        var request = AdvanceAsync(command, id, reply, _lifetime.Token);
+        var request = AdvanceAsync(input, reply, _lifetime.Token);
         _pending = request;
         bool returnToInn = await request;
         if (_closing is not null) return;
@@ -371,22 +379,25 @@ internal sealed class AdventureScreen : Grid
         _busy = false;
         _leave.IsEnabled = true;
         _area.IsEnabled = !_disconnected;
+        _battle.SetInputEnabled(!_disconnected);
         RefreshCamp();
         foreach (var choice in _choices.Children.OfType<Button>()) choice.IsEnabled = !_disconnected;
         if (_disconnected) _leave.Focus(FocusState.Programmatic);
         else FocusCurrentAction();
     }
 
-    private async Task<bool> AdvanceAsync(string command, int id, string? choice, CancellationToken cancellation)
+    private async Task<bool> AdvanceAsync(JsonObject input, string? choice, CancellationToken cancellation)
     {
         SetStatus("");
         try
         {
-            var result = await _engine.RequestAsync(new() { ["command"] = command, ["id"] = id }, cancellation);
+            var result = await _engine.RequestAsync(input, cancellation);
             cancellation.ThrowIfCancellationRequested();
             _audio.PlayEffects(result, AssetPath);
+            foreach (string action in _battle.ActionLines(result)) _log.Add(action);
             _log.Add(result["message"]?.GetValue<string>(), choice);
-            if (result["finished"]?.GetValue<bool>() == true && result["phase"]?.GetValue<string>() != "game_over")
+            if (result["finished"]?.GetValue<bool>() == true &&
+                result["phase"]?.GetValue<string>() is not ("game_over" or "battle_defeat"))
                 return true;
             await DisplayAsync(result, cancellation);
         }
@@ -440,6 +451,7 @@ internal sealed class AdventureScreen : Grid
     {
         _disconnected = true;
         _area.IsEnabled = false;
+        _battle.SetInputEnabled(false);
         _leave.Content = "宿へ戻る";
         _status.Text = $"{error.Message} 宿へ戻ると、保存した地点から再開できるか確認できます。";
     }
@@ -577,7 +589,8 @@ internal sealed class AdventureScreen : Grid
             ? layers.ToArray() : [result["background"]];
         await LoadLayersAsync(scenes, cancellation);
 
-        _party.Visibility = result["party_visible"]?.GetValue<bool>() == false ? Visibility.Collapsed : Visibility.Visible;
+        bool inBattle = result["battle"] is JsonObject;
+        _party.Visibility = inBattle || result["party_visible"]?.GetValue<bool>() == false ? Visibility.Collapsed : Visibility.Visible;
         _money.Text = result["money"]?.GetValue<int>() is int money ? StatusBar.FormatMoney(money) : "";
         string? phase = result["phase"]?.GetValue<string>();
         bool finished = result["finished"]?.GetValue<bool>() == true;
@@ -589,9 +602,10 @@ internal sealed class AdventureScreen : Grid
         await DisplayAreaAsync(_inArea ? result["cards"] as JsonArray : null, cancellation);
         if (_inArea) FillCampCards();
         RefreshCamp();
-        _leave.Content = _inArea ? "冒険を中止" : "宿へ戻る";
+        _leave.Content = _inArea || inBattle ? "冒険を中止" : "宿へ戻る";
         Grid.SetColumn(_leave, _inArea ? 2 : 0);
         _message.Text = (result["message"]?.GetValue<string>() ?? "").Trim();
+        if (phase == "battle") _message.Text = "";
         _choices.Children.Clear();
         if (!finished && result["choices"] is JsonArray choices)
         {
@@ -608,8 +622,11 @@ internal sealed class AdventureScreen : Grid
         }
         _dialog.Visibility = _message.Text.Length > 0 || _choices.Children.Count > 0
             ? Visibility.Visible : Visibility.Collapsed;
+        await _battle.DisplayAsync(result, ReadCardImageAsync, cancellation);
         if (finished) SetStatus("冒険が終了しました。");
-        else if (!_inArea && phase is not ("message" or "member_selection" or "skill_learning"))
+        else if (result["battle_result"]?.GetValue<string>() == "victory") SetStatus("戦闘に勝利しました。");
+        else if (result["battle_escape"]?.GetValue<string>() == "success") SetStatus("戦闘から逃れました。");
+        else if (!_inArea && phase is not ("battle" or "message" or "member_selection" or "skill_learning"))
             SetStatus("この場面の操作は準備中です。");
         if (!_busy) FocusCurrentAction();
         _audio.ApplyMusic(result, AssetPath, SetStatus);
@@ -618,6 +635,7 @@ internal sealed class AdventureScreen : Grid
     private void FocusCurrentAction()
     {
         if (_choices.Children.FirstOrDefault() is Button choice) choice.Focus(FocusState.Programmatic);
+        else if (_battle.Visibility == Visibility.Visible) _battle.FocusCurrentAction();
         else if (_camping) _camp.Focus(FocusState.Programmatic);
         else if (_area.Visibility == Visibility.Visible && FocusManager.FindFirstFocusableElement(_areaRows) is Control card)
             card.Focus(FocusState.Programmatic);
@@ -679,14 +697,19 @@ internal sealed class AdventureScreen : Grid
 
     private async Task<FrameworkElement?> ReadAreaArtAsync(JsonObject card)
     {
+        ImageSource? source = await ReadCardImageAsync(card);
+        return source is null ? null : new Image { Source = source, Stretch = Stretch.Uniform, Margin = new Thickness(4) };
+    }
+
+    private async Task<ImageSource?> ReadCardImageAsync(JsonObject card)
+    {
         try
         {
             using Stream? stream = card["image"] is JsonArray { Count: > 0 } image
                 ? new MemoryStream(image.Select(value => value!.GetValue<byte>()).ToArray())
                 : AssetPath(card["image_path"]?.GetValue<string>()) is string path ? File.OpenRead(path) : null;
             if (stream is null) return null;
-            return new Image { Source = await ScenarioImages.ReadCardArtAsync(stream, 264),
-                Stretch = Stretch.Uniform, Margin = new Thickness(4) };
+            return await ScenarioImages.ReadCardArtAsync(stream, 264);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Runtime.InteropServices.COMException
             or ArgumentException or InvalidOperationException or FormatException)

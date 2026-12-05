@@ -58,6 +58,9 @@ internal static class StatusBar
         if (partyMoney is not null)
         {
             var purse = Balance("パーティ所持金", partyMoney, 0x2E3042);
+            void UpdatePurse() => purse.Visibility = partyMoney.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+            UpdatePurse();
+            partyMoney.RegisterPropertyChangedCallback(TextBlock.TextProperty, (_, _) => UpdatePurse());
             purse.Margin = new Thickness(8, 0, 0, 0);
             balances.Children.Add(purse);
         }
