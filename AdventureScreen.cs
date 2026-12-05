@@ -61,6 +61,7 @@ internal sealed class AdventureScreen : Grid
     private readonly Button _leave = Button("宿へ戻る");
     private Task _pending = Task.CompletedTask;
     private Task? _closing;
+    private Action? _advanceMessage;
     private bool _busy;
     private bool _disconnected;
     private bool _inArea;
@@ -131,6 +132,17 @@ internal sealed class AdventureScreen : Grid
         _battle = new BattlePanel(inn, request => RunInput(request));
         Grid.SetRowSpan(_battle, 2);
         _scene.Children.Add(_battle);
+        _scene.Tapped += (_, args) =>
+        {
+            if (_advanceMessage is not { } advance || _busy || _disconnected || _closing is not null) return;
+            for (var source = args.OriginalSource as DependencyObject; source is not null && source != _scene;
+                source = VisualTreeHelper.GetParent(source))
+            {
+                if (source is ButtonBase or ScrollBar) return;
+            }
+            args.Handled = true;
+            advance();
+        };
         _scene.RightTapped += (_, args) =>
         {
             if (!CanSwitchCamp(!_camping)) return;
@@ -588,6 +600,7 @@ internal sealed class AdventureScreen : Grid
     private async Task DisplayAsync(JsonNode result, CancellationToken cancellation)
     {
         cancellation.ThrowIfCancellationRequested();
+        _advanceMessage = null;
         var scenes = result["background_layers"] is JsonArray layers
             ? layers.ToArray() : [result["background"]];
         await LoadLayersAsync(scenes, cancellation);
@@ -611,6 +624,7 @@ internal sealed class AdventureScreen : Grid
         _message.Text = (result["message"]?.GetValue<string>() ?? "").Trim();
         if (phase == "battle") _message.Text = "";
         _choices.Children.Clear();
+        Action? advanceMessage = null;
         if (!finished && result["choices"] is JsonArray choices)
         {
             foreach (var item in choices)
@@ -620,13 +634,16 @@ internal sealed class AdventureScreen : Grid
                 string label = item["label"]!.GetValue<string>();
                 var button = Button(label is "ＯＫ" ? "OK" : label, primary: true);
                 button.MinWidth = 104;
-                button.Click += (_, _) => RunInput("choose", id, label);
+                void Choose() => RunInput("choose", id, label);
+                button.Click += (_, _) => Choose();
                 _choices.Children.Add(button);
+                if (phase == "message" && choices.Count == 1) advanceMessage = Choose;
             }
         }
         _dialog.Visibility = _message.Text.Length > 0 || _choices.Children.Count > 0
             ? Visibility.Visible : Visibility.Collapsed;
         await _battle.DisplayAsync(result, ReadCardImageAsync, cancellation);
+        _advanceMessage = advanceMessage;
         if (finished) SetStatus("冒険が終了しました。");
         else if (result["battle_result"]?.GetValue<string>() == "victory") SetStatus("戦闘に勝利しました。");
         else if (result["battle_escape"]?.GetValue<string>() == "success") SetStatus("戦闘から逃れました。");
