@@ -246,6 +246,19 @@ internal static class LedgerTheme
         entry.Resources["TextControlBorderBrushFocused"] = Seal;
     }
 
+    internal sealed class CenteredEntry : TextBox
+    {
+        protected override void OnApplyTemplate()
+        {
+            base.OnApplyTemplate();
+            // The WinUI TextBox template doesn't bind these parts to VerticalContentAlignment.
+            if (GetTemplateChild("ContentElement") is FrameworkElement content)
+                content.VerticalAlignment = VerticalAlignment.Center;
+            if (GetTemplateChild("PlaceholderTextContentPresenter") is FrameworkElement placeholder)
+                placeholder.VerticalAlignment = VerticalAlignment.Center;
+        }
+    }
+
     internal static void StylePaperComboBox(ComboBox combo)
     {
         combo.Background = PaperButton;
@@ -279,6 +292,10 @@ internal static class LedgerTheme
         private readonly Border _inset;
         private readonly Border? _gutter;
         private readonly LinearGradientBrush? _gutterShade;
+
+        internal double VerticalInsets => BorderThickness.Top + BorderThickness.Bottom +
+            _inset.BorderThickness.Top + _inset.BorderThickness.Bottom +
+            _inset.Margin.Top + _inset.Margin.Bottom + _inset.Padding.Top + _inset.Padding.Bottom;
 
         internal LedgerPage(UIElement child, bool right)
         {
@@ -378,7 +395,7 @@ internal static class LedgerTheme
     }
 
     internal static Grid ProfileCard(TextBlock name, FrameworkElement portrait, TextBlock profile,
-        TextBlock aptitude, TextBlock traits)
+        TextBlock aptitude, FrameworkElement traits)
     {
         profile.TextAlignment = TextAlignment.Center;
         return ProfileCard(name, PortraitFrame(portrait), Stack(4, profile, ProfileDetails(aptitude, traits)));
@@ -391,7 +408,7 @@ internal static class LedgerTheme
         HorizontalAlignment = HorizontalAlignment.Center
     };
 
-    internal static StackPanel ProfileDetails(TextBlock aptitude, TextBlock traits) =>
+    internal static StackPanel ProfileDetails(TextBlock aptitude, FrameworkElement traits) =>
         Stack(6, Stack(0, FieldLabel("素質"), aptitude), Stack(0, FieldLabel("特性"), traits));
 
     internal static Grid ProfileCard(TextBlock name, FrameworkElement portrait, FrameworkElement details)

@@ -18,11 +18,13 @@ internal sealed class PartyFormationScreen : Grid
     private readonly TextBlock _message = Text("", 17, Muted, role: FontRole.Status);
     private readonly Button _back = Button("戻る");
     private readonly Button _new = Button("新規登録");
+    private ScrollViewer? _traits;
+    private double _minimumTraitHeight;
     private bool _busy;
 
     public PartyFormationScreen(InnView inn, long? selectedId, int selectedSlot, string? confirmation,
         Action back, Action<long?, int> create, Func<AdventurerView, Task> enlist,
-        Func<int, int, Task> move, Func<int, Task> dismiss, FrameworkElement statusBar)
+        Func<int, int, Task<bool>> move, Func<int, Task> dismiss, FrameworkElement statusBar)
     {
         SetBackdrop(this);
         StyleList(_roster);
@@ -77,7 +79,13 @@ internal sealed class PartyFormationScreen : Grid
         Task Enlist(AdventurerView adventurer) =>
             ChangeAsync("編入でき", () => enlist(adventurer), UpdateControls);
         Task Move(int from, int to) =>
-            ChangeAsync("パーティを並べ替えられ", () => move(from, to), UpdateControls);
+            ChangeAsync("パーティを並べ替えられ", async () =>
+            {
+                if (!await move(from, to)) return;
+                row.MoveMember(from, to);
+                slot = to;
+                row.SelectSlot(slot);
+            }, UpdateControls, rosterChanges: false);
         Task Dismiss(int memberSlot) =>
             ChangeAsync("パーティから外せ", () => dismiss(memberSlot), UpdateControls);
 
@@ -94,23 +102,42 @@ internal sealed class PartyFormationScreen : Grid
             remove.Click += async (_, _) => await Dismiss(slot);
         }
         var partyPage = Page(party);
-        var book = new StackPanel { Children = { partyPage, spread, Footer(_back) } };
+        var footer = Footer(_back);
+        var book = new StackPanel { Children = { partyPage, spread, footer } };
         var cover = Cover(book, width: PartyCoverWidth, height: double.PositiveInfinity);
         var scroll = ScrollPage(cover);
+        AutomationProperties.SetAutomationId(scroll, "FormationPage");
         Children.Add(new PageViewport(cover, statusBar, scroll, notice: null));
-        var gestures = new PartyFormationGestures(this, scroll, partyPage, rosterPage, row.MemberButtons.ToArray(),
+        var gestures = new PartyFormationGestures(this, scroll, partyPage, rosterPage, row,
             canEnlist ? Enlist : null, canEdit && inn.Members.Length > 1 ? Move : null, canDismiss ? Dismiss : null);
         _roster.MaxHeight = 225;
+        bool stacked = false;
+        void LimitTraits()
+        {
+            if (_traits is null || _detail.Content is not FrameworkElement { ActualHeight: > 0 } profileCard ||
+                scroll.ActualHeight <= 0) return;
+            double fixedHeight = 2 * (CoverMargin + CoverContentInset) + partyPage.ActualHeight +
+                footer.ActualHeight + detailPage.VerticalInsets + profileCard.ActualHeight - _traits.ActualHeight;
+            if (stacked) fixedHeight += rosterPage.ActualHeight;
+            double minimum = stacked ? 2 * _minimumTraitHeight : _minimumTraitHeight;
+            _traits.MaxHeight = Math.Max(minimum, Math.Floor(scroll.ActualHeight - fixedHeight));
+        }
         void ArrangeDetails(double width)
         {
-            bool stacked = hasEntries && width < 660;
+            stacked = hasEntries && width < 660;
             detailPage.SetGutter(stacked);
             spread.ColumnDefinitions[1].Width = stacked || !hasEntries ? new GridLength(0) : new GridLength(1, GridUnitType.Star);
             spread.RowDefinitions[1].Height = stacked ? GridLength.Auto : new GridLength(0);
             Grid.SetColumn(detailPage, stacked ? 0 : 1);
             Grid.SetRow(detailPage, stacked ? 1 : 0);
+            LimitTraits();
         }
         spread.SizeChanged += (_, e) => ArrangeDetails(e.NewSize.Width);
+        scroll.SizeChanged += (_, _) => LimitTraits();
+        partyPage.SizeChanged += (_, _) => LimitTraits();
+        rosterPage.SizeChanged += (_, _) => LimitTraits();
+        footer.SizeChanged += (_, _) => LimitTraits();
+        _detail.SizeChanged += (_, _) => LimitTraits();
 
         _back.Click += (_, _) => back();
         _new.Click += (_, _) => create(Selected?.Id, slot);
@@ -142,7 +169,7 @@ internal sealed class PartyFormationScreen : Grid
             index.Children.Add(result);
             Grid.SetRow(result, 2);
 
-            var search = new TextBox { PlaceholderText = "冒険者名で検索", MinWidth = 0 };
+            var search = new CenteredEntry { PlaceholderText = "冒険者名で検索", MinWidth = 0 };
             StyleEntry(search, 16);
             AutomationProperties.SetName(search, "冒険者名で検索");
             var levelOptions = inn.Adventurers.Select(adventurer => adventurer.Level).Distinct().Order().ToArray();
@@ -224,6 +251,8 @@ internal sealed class PartyFormationScreen : Grid
             {
                 UpdateControls();
                 ShowDetail();
+                if (_traits is { } traits)
+                    traits.Loaded += (_, _) => LimitTraits();
             };
             search.TextChanged += (_, _) => RefreshRoster(Selected?.Id);
             levelFilter.SelectionChanged += (_, _) => RefreshRoster(Selected?.Id);
@@ -264,6 +293,7 @@ internal sealed class PartyFormationScreen : Grid
 
     private void ShowDetail()
     {
+        _traits = null;
         if (Selected is not { } adventurer)
         {
             _detail.Content = null;
@@ -272,26 +302,42 @@ internal sealed class PartyFormationScreen : Grid
 
         var name = Text(adventurer.Name, 28, display: true, role: FontRole.ProfileName);
         var portrait = RegistrationScreen.PortraitPicture(adventurer.Profile?.Portrait);
-        portrait.Width = 98;
-        portrait.Height = 110;
+        portrait.Width = 78;
+        portrait.Height = 88;
         if (adventurer.Profile is not { } profile)
         {
             _detail.Content = ProfileCard(name, portrait,
                 Text($"レベル {adventurer.Level}", 17, Muted, role: FontRole.ProfileDetail));
             return;
         }
+        var traits = Text(profile.Traits.Length == 0 ? "なし" : string.Join("、", profile.Traits), 18,
+            role: FontRole.ProfileDetail);
+        _minimumTraitHeight = Math.Ceiling(traits.FontSize * 1.6);
+        traits.LineHeight = _minimumTraitHeight;
+        traits.LineStackingStrategy = LineStackingStrategy.BlockLineHeight;
+        _traits = new ScrollViewer
+        {
+            Content = traits, MaxHeight = _minimumTraitHeight,
+            HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            HorizontalScrollMode = ScrollMode.Disabled,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto
+        };
+        ScrollViewer.SetIsVerticalScrollChainingEnabled(_traits, false);
+        AutomationProperties.SetName(_traits, "特性の本文");
+        AutomationProperties.SetAutomationId(_traits, "FormationTraits");
         _detail.Content = ProfileCard(name, portrait,
             Text($"レベル {adventurer.Level}　・　{profile.Sex}　・　{profile.Age}", 17, Muted, role: FontRole.ProfileDetail),
             Text(profile.Aptitude, 21, AccentText, display: true, role: FontRole.ProfileAptitude),
-            Text(profile.Traits.Length == 0 ? "なし" : string.Join("、", profile.Traits), 18, role: FontRole.ProfileDetail));
+            _traits);
     }
 
-    private async Task ChangeAsync(string errorPrefix, Func<Task> change, Action updateControls)
+    private async Task ChangeAsync(string errorPrefix, Func<Task> change, Action updateControls, bool rosterChanges = true)
     {
         if (_busy) return;
 
         _busy = true;
-        _roster.IsEnabled = false;
+        if (rosterChanges) _roster.IsEnabled = false;
         updateControls();
         try
         {
@@ -305,7 +351,7 @@ internal sealed class PartyFormationScreen : Grid
         finally
         {
             _busy = false;
-            _roster.IsEnabled = true;
+            if (rosterChanges) _roster.IsEnabled = true;
             updateControls();
         }
     }

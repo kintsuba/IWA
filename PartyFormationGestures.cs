@@ -11,7 +11,7 @@ internal sealed class PartyFormationGestures
     private readonly ScrollViewer _scroll;
     private readonly FrameworkElement _party;
     private readonly FrameworkElement _roster;
-    private readonly Button[] _members;
+    private readonly PartyRow _members;
     private readonly Func<AdventurerView, Task>? _enlist;
     private readonly Func<int, int, Task>? _move;
     private readonly Func<int, Task>? _dismiss;
@@ -21,7 +21,7 @@ internal sealed class PartyFormationGestures
     private Point _position;
 
     internal PartyFormationGestures(FrameworkElement screen, ScrollViewer scroll,
-        FrameworkElement party, FrameworkElement roster, Button[] members,
+        FrameworkElement party, FrameworkElement roster, PartyRow members,
         Func<AdventurerView, Task>? enlist, Func<int, int, Task>? move, Func<int, Task>? dismiss)
     {
         _screen = screen;
@@ -37,14 +37,14 @@ internal sealed class PartyFormationGestures
         _screen.AddHandler(UIElement.PointerMovedEvent, new PointerEventHandler((_, args) => Track(args)), true);
         _screen.AddHandler(UIElement.PointerReleasedEvent, new PointerEventHandler(async (_, args) => await DropAsync(args)), true);
         if (_move is null && _dismiss is null) return;
-        foreach (var (button, slot) in members.Select((button, slot) => (button, slot)))
-            Attach(new Source(button, slot, null), _dismiss is null ? null : () => _dismiss(slot));
+        foreach (var button in members.MemberButtons)
+            Attach(new Source(button, null), _dismiss is null ? null : () => _dismiss(_members.SlotOf(button)));
     }
 
     internal void AttachWaiting(ListViewItem item, AdventurerView adventurer)
     {
         if (_enlist is not null)
-            Attach(new Source(item, -1, adventurer), () => _enlist(adventurer));
+            Attach(new Source(item, adventurer), () => _enlist(adventurer));
     }
 
     private void Attach(Source source, Func<Task>? doubleClick)
@@ -101,10 +101,14 @@ internal sealed class PartyFormationGestures
         if (target is null) return;
         if (target == _party && press.Source.Adventurer is { } adventurer)
             await _enlist!(adventurer);
-        else if (target == _roster)
-            await _dismiss!(press.Source.Slot);
-        else if (target is Button member)
-            await _move!(press.Source.Slot, Array.IndexOf(_members, member));
+        else if (press.Source.Element is Button source)
+        {
+            int slot = _members.SlotOf(source);
+            if (target == _roster)
+                await _dismiss!(slot);
+            else if (target is Button member)
+                await _move!(slot, _members.SlotOf(member));
+        }
     }
 
     private FrameworkElement? TargetAt(Source source)
@@ -112,7 +116,7 @@ internal sealed class PartyFormationGestures
         if (!Bounds(_scroll).Contains(_position)) return null;
         if (source.Adventurer is not null) return Bounds(_party).Contains(_position) ? _party : null;
         if (_dismiss is not null && Bounds(_roster).Contains(_position)) return _roster;
-        return _move is null ? null : _members.FirstOrDefault(member =>
+        return _move is null ? null : _members.MemberButtons.FirstOrDefault(member =>
             member != source.Element && Bounds(member).Contains(_position));
     }
 
@@ -149,7 +153,7 @@ internal sealed class PartyFormationGestures
         _press = null;
     }
 
-    private sealed record Source(FrameworkElement Element, int Slot, AdventurerView? Adventurer);
+    private sealed record Source(FrameworkElement Element, AdventurerView? Adventurer);
 
     private sealed record Press(Source Source, uint PointerId, Point Start)
     {

@@ -84,6 +84,15 @@ Windowsのデスクトップセッションで実行し、撮影時は IWA を�
 
 下部バーのあるページでは `PageViewport` が外枠の上下位置を調整します。高さが足りないときは、外枠を下部バーより上に収め、スクロールするページでは表示領域を確保します。スクロールする画面の外枠は `LedgerTheme.ScrollPage` 内の全幅の `Grid` に置くと、最大幅に達した後も左右中央に並びます。
 
+### パーティ編成の画面テスト
+
+Windows デスクトップでセット版の実行ファイルを指定します。検索欄の文字位置を通常幅と狭い幅で測り、長い特性が欄の中でスクロールすることと、並べ替えで待機欄の検索・表示が維持されることを確認します。検証用の宿と全幅の画像は `out/formation-test` に保存されます。
+
+```powershell
+$iwa = .\Build-REIWA.ps1 -EngineRoot ..\CardWirthRE
+powershell.exe -NoProfile -File .\Test-IWA-Formation.ps1 -Executable $iwa
+```
+
 ## 画面のフォントを変更する
 
 通常起動では `%LOCALAPPDATA%\CardWirth REIWA\fonts.json` を読み込みます。UTF-8 の JSON に、変更したい箇所と PC に入っているフォントのファミリー名を書いてください。たとえば、手元に Zen Antique がある場合に絵札の文字だけを試す設定です。

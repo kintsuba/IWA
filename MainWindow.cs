@@ -336,14 +336,31 @@ internal sealed class MainWindow : WindowEx
                 OpenFormation(selectAdventurer(view), slot, message);
             }
 
+            async Task<bool> ReorderFormation(int slot, int target)
+            {
+                int[] order = MoveOrder(inn.View.Members.Length, slot, target);
+                InnView view;
+                try
+                {
+                    view = await UpdateInnAsync(inn.Path,
+                        _ => EngineClient.ReorderAsync(inn.Path, order, inn.View.Revision));
+                }
+                catch (InnConflictException error)
+                {
+                    OpenFormation(selectedId, slot, error.Message);
+                    return false;
+                }
+                ReplaceInn(inn, view, target);
+                inn = new InnEntry(inn.Path, view);
+                return true;
+            }
+
             ShowScreen(new PartyFormationScreen(inn.View, selectedId, selectedSlot, confirmation,
                 OpenInn, OpenRegistration,
                 adventurer => UpdateFormation(
                     () => EngineClient.EnlistAsync(inn.Path, adventurer.Id, inn.View.Revision),
                     inn.View.Members.Length, _ => null, $"「{adventurer.Name}」をパーティに編入しました。"),
-                (slot, target) => UpdateFormation(
-                    () => EngineClient.ReorderAsync(inn.Path, MoveOrder(inn.View.Members.Length, slot, target), inn.View.Revision),
-                    target, _ => null, null, slot),
+                ReorderFormation,
                 slot => UpdateFormation(
                     () => EngineClient.DismissAsync(inn.Path, slot, inn.View.Revision),
                     slot, view => view.Adventurers.FirstOrDefault(adventurer =>
