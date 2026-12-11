@@ -38,8 +38,8 @@ internal sealed class AdventureScreen : Grid
         Margin = new Thickness(16, 10, 16, 6) };
     private readonly TextBlock _message = Text("", 24, Ivory, role: FontRole.Dialog);
     private readonly ScrollViewer _messageScroll = new() { VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
-    private readonly StackPanel _choices = new() { Orientation = Orientation.Horizontal, Spacing = 8,
-        HorizontalAlignment = HorizontalAlignment.Center };
+    private readonly Grid _choices = new() { ColumnSpacing = 8, RowSpacing = 8 };
+    private readonly ScrollViewer _choiceScroll = new() { VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
     private readonly StackPanel _areaRows = new() { Spacing = CardGap };
     private readonly List<Viewbox> _areaCards = [];
     private readonly ScrollViewer _area;
@@ -176,7 +176,8 @@ internal sealed class AdventureScreen : Grid
             BorderBrush = Brush(0xB39063), BorderThickness = new Thickness(1, 1, 1, 2)
         };
         _dialog.Children.Add(WithShadow(narration, blur: 16, depth: 5));
-        _dialog.Children.Add(_choices);
+        _choiceScroll.Content = _choices;
+        _dialog.Children.Add(_choiceScroll);
         var dialogueArea = new Grid { IsHitTestVisible = false };
         dialogueArea.Children.Add(_dialog);
         _scene.Children.Add(dialogueArea);
@@ -187,12 +188,13 @@ internal sealed class AdventureScreen : Grid
             double top = Math.Clamp(args.NewSize.Height * .14, 12, 100);
             _area.Margin = new Thickness(CardInset, top, CardInset, 10);
             _campCards.Margin = new Thickness(CardInset, top, CardInset, 0);
+            _choiceScroll.MaxHeight = Math.Max(48, args.NewSize.Height - 112);
         };
         _area.SizeChanged += (_, args) => ArrangeAreaCards(args.NewSize.Width);
         void FitMessage() => _messageScroll.MaxHeight =
-            Math.Max(32, dialogueArea.ActualHeight - _choices.ActualHeight - 60);
+            Math.Max(32, dialogueArea.ActualHeight - _choiceScroll.ActualHeight - 60);
         dialogueArea.SizeChanged += (_, _) => FitMessage();
-        _choices.SizeChanged += (_, _) => FitMessage();
+        _choiceScroll.SizeChanged += (_, _) => FitMessage();
         _dialog.Visibility = Visibility.Collapsed;
         _party.Visibility = Visibility.Collapsed;
 
@@ -621,18 +623,42 @@ internal sealed class AdventureScreen : Grid
         _message.Text = (result["message"]?.GetValue<string>() ?? "").Trim();
         if (phase == "battle") _message.Text = "";
         _choices.Children.Clear();
+        _choices.ColumnDefinitions.Clear();
+        _choices.RowDefinitions.Clear();
+        _choiceScroll.ChangeView(null, 0, null, disableAnimation: true);
         Action? advanceMessage = null;
-        if (!finished && result["choices"] is JsonArray choices)
+        if (!finished && result["choices"] is JsonArray { Count: > 0 } choices)
         {
+            uint? requestedColumns = result["selection_columns"]?.GetValue<uint>();
+            int columns = (int)Math.Clamp(requestedColumns ?? (uint)choices.Count, 1, (uint)choices.Count);
+            bool useGrid = requestedColumns.HasValue && choices.Count > 1;
+            _choices.HorizontalAlignment = useGrid ? HorizontalAlignment.Stretch : HorizontalAlignment.Center;
+            for (int column = 0; column < columns; column++)
+                _choices.ColumnDefinitions.Add(new() { Width = useGrid ? new GridLength(1, GridUnitType.Star) : GridLength.Auto });
+
             foreach (var item in choices)
             {
                 if (item is null) continue;
                 int id = item["id"]!.GetValue<int>();
                 string label = item["label"]!.GetValue<string>();
-                var button = Button(label is "ＯＫ" ? "OK" : label, primary: true);
-                button.MinWidth = 104;
+                string caption = label is "ＯＫ" ? "OK" : label;
+                var button = Button(caption, primary: true, accessibleName: caption);
+                if (useGrid)
+                {
+                    button.HorizontalAlignment = HorizontalAlignment.Stretch;
+                    button.VerticalAlignment = VerticalAlignment.Stretch;
+                    button.Content = new TextBlock
+                    {
+                        Text = caption, TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center
+                    };
+                }
+                else button.MinWidth = 104;
                 void Choose() => RunInput("choose", id, label);
                 button.Click += (_, _) => Choose();
+                int index = _choices.Children.Count;
+                if (index % columns == 0) _choices.RowDefinitions.Add(new() { Height = GridLength.Auto });
+                SetColumn(button, index % columns);
+                SetRow(button, index / columns);
                 _choices.Children.Add(button);
                 if (phase == "message" && choices.Count == 1) advanceMessage = Choose;
             }
