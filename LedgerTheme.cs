@@ -1,6 +1,5 @@
 using System.Runtime.InteropServices.WindowsRuntime;
 using System.Numerics;
-using Microsoft.UI.Composition;
 using Microsoft.UI.Input;
 using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
@@ -125,15 +124,6 @@ internal static class LedgerTheme
     private const double PageInnerMargin = 6, PageHorizontalPadding = 19, FrameRule = 1;
     internal const double CoverContentInset = CoverEdge + CoverPadding + CoverInnerMargin + FrameRule;
     internal const double PageContentInset = 2 * FrameRule + PageInnerMargin + PageHorizontalPadding;
-
-    internal static void SetBackdrop(Grid screen)
-    {
-        screen.Background = Brush(0x241D1B);
-        screen.Children.Add(TitleScreen.Picture("MapOfWirth", CompositionStretch.UniformToFill));
-        screen.Children.Add(new Border { IsHitTestVisible = false,
-            Background = new SolidColorBrush(Color.FromArgb(183, 28, 22, 21)) });
-        screen.RequestedTheme = DisplayTheme;
-    }
 
     internal static Border Cover(UIElement child, double width = 1140, double height = 650)
     {

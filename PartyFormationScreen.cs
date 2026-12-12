@@ -26,7 +26,6 @@ internal sealed class PartyFormationScreen : Grid
         Action back, Action<long?, int> create, Func<AdventurerView, Task> enlist,
         Func<int, int, Task<bool>> move, Func<int, Task> dismiss, FrameworkElement statusBar)
     {
-        SetBackdrop(this);
         StyleList(_roster);
 
         bool hasEntries = inn.SupportsRoster && inn.Adventurers.Length > 0;

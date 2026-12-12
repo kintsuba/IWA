@@ -85,8 +85,6 @@ internal sealed class RegistrationScreen : Grid
     internal RegistrationScreen(Action cancel, Func<AdventurerDraft, Task> register, FrameworkElement statusBar)
     {
         _register = register;
-        SetBackdrop(this);
-
         _previousPortrait = IconButton(Symbol.Back, "前の顔画像", () => ChangePortrait(-1));
         _nextPortrait = IconButton(Symbol.Forward, "次の顔画像", () => ChangePortrait(1));
         _clearPortrait = IconButton(new Viewbox { Child = Icon(Symbol.Cancel), Width = 10, Height = 10 },

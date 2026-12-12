@@ -46,7 +46,6 @@ internal sealed class ScenarioBoard : Grid
     internal ScenarioBoard(Action back, Func<ScenarioView, CancellationToken, Task> start, string? startProblem, FrameworkElement statusBar)
     {
         _startProblem = startProblem;
-        SetBackdrop(this);
         StyleEntry(_search, 19);
         _search.Padding = new Thickness(36, 4, 4, 3);
         StyleList(_entries);

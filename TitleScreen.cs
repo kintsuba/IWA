@@ -17,7 +17,6 @@ internal sealed class TitleScreen : Grid
 
     public TitleScreen(Action start, Action exit, FrameworkElement footer)
     {
-        SetBackdrop(this);
         var title = new StackPanel { Spacing = 24, HorizontalAlignment = HorizontalAlignment.Stretch,
             Margin = new Thickness(0, 16, 0, 16) };
         var logo = Picture("TITLE", CompositionStretch.Uniform);

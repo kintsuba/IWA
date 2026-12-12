@@ -14,10 +14,8 @@ internal sealed class InnScreen : Grid
         Action openFormation, Action<int> openParty, Action openBoard, Action openInventory, Action resume, Action leave,
         Func<Task> showSettings)
     {
-        SetBackdrop(this);
         RowDefinitions.Add(new RowDefinition());
         RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        foreach (var backdrop in Children.OfType<FrameworkElement>()) SetRowSpan(backdrop, 2);
         bool party = inn?.Members.Length > 0;
         camping &= party;
         var heading = Heading(inn?.Name ?? "冒険者の宿");

@@ -102,6 +102,7 @@ internal sealed class MainWindow : WindowEx
         _layout.KeyboardAcceleratorPlacementMode = KeyboardAcceleratorPlacementMode.Hidden;
         _layout.KeyboardAccelerators.Add(_fullScreen);
         Content = _layout;
+        SystemBackdrop = new Microsoft.UI.Xaml.Media.MicaBackdrop();
 
         AutomationProperties.SetName(_innList, "宿を選択");
         AutomationProperties.SetName(_innName, "宿の名前");
@@ -151,10 +152,6 @@ internal sealed class MainWindow : WindowEx
         var scroll = new PageViewport(Cover(partyPage, width: 750, height: double.PositiveInfinity),
             _statusHost, scroll: true, notice: status);
         var root = new Grid();
-        var backdrop = new Grid();
-        SetBackdrop(backdrop);
-        root.Children.Add(backdrop);
-        Grid.SetRowSpan(backdrop, 2);
         root.RowDefinitions.Add(new RowDefinition());
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         var picker = new Grid();

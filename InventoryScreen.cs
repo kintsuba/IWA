@@ -68,7 +68,6 @@ internal sealed class InventoryScreen : Grid
         _read = read;
         _move = move;
         _inn = inn;
-        SetBackdrop(this);
         _bag = new Pane("荷物袋", shared: true, () => DrawCards(_bag!, null));
         _pocket = new Pane("持ち札", shared: false, () => DrawCards(_pocket!, _member));
         _back = Button(backLabel);
