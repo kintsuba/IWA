@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text.Json.Nodes;
 using Microsoft.UI.Dispatching;
@@ -6,31 +7,90 @@ using Windows.Media.Playback;
 
 namespace IWA;
 
-internal sealed class GameAudio(DispatcherQueue dispatcher, AudioVolumes initialVolumes) : IDisposable
+internal sealed class GameAudio : IDisposable
 {
-    private readonly Dictionary<MediaPlayer, Playback> _effects = [];
-    private Playback? _music;
-    private string? _musicPath;
+    private const int ChannelCount = 2;
+    private readonly DispatcherQueue _dispatcher;
+    private readonly DispatcherQueueTimer _fadeTimer;
+    private readonly Dictionary<MediaPlayer, Playback> _playing = [];
+    private readonly Playback?[] _music = new Playback?[ChannelCount];
+    private readonly Playback?[] _scenarioEffects = new Playback?[ChannelCount];
+    private AudioVolumes _volumes;
 
-    private AudioVolumes Volumes { get; set; } = initialVolumes;
+    internal GameAudio(DispatcherQueue dispatcher, AudioVolumes initialVolumes)
+    {
+        _dispatcher = dispatcher;
+        _volumes = initialVolumes;
+        _fadeTimer = dispatcher.CreateTimer();
+        _fadeTimer.Interval = TimeSpan.FromMilliseconds(15);
+        _fadeTimer.Tick += (_, _) =>
+        {
+            bool fading = false;
+            foreach (var playback in _playing.Values.ToArray())
+            {
+                if (playback.Fade is not { } fade) continue;
+                double progress = Math.Min(1, Stopwatch.GetElapsedTime(fade.Start).TotalMilliseconds / fade.Duration);
+                playback.Level = fade.From + (fade.To - fade.From) * progress;
+                UpdateVolume(playback);
+                if (progress < 1) fading = true;
+                else if (fade.Stop) Remove(playback.Player);
+                else playback.Fade = null;
+            }
+            if (!fading) _fadeTimer.Stop();
+        };
+    }
 
     internal void SetVolumes(AudioVolumes volumes)
     {
-        Volumes = volumes;
-        if (_music is { } music) music.Player.Volume = volumes.Music / 100.0;
-        foreach (var effect in _effects.Values) effect.Player.Volume = volumes.Effects / 100.0;
+        _volumes = volumes;
+        foreach (var playback in _playing.Values) UpdateVolume(playback);
     }
 
-    internal void ApplyMusic(JsonNode result, Func<string?, string?> assetPath, Action<string> status)
+    internal void ApplyResponse(JsonNode result, Func<string?, string?> assetPath, Action<string> status)
     {
+        if (result["audio"] is JsonArray audio)
+        {
+            foreach (var item in audio)
+            {
+                int channel = item?["channel"]?.GetValue<int>() ?? 0;
+                if (item is null || channel < 0 || channel >= ChannelCount) continue;
+                string? name = item["path"]?.GetValue<string>();
+                double level = Math.Clamp(item["volume"]?.GetValue<int>() ?? 100, 0, 100) / 100.0;
+                int fade = Math.Max(0, item["fadein"]?.GetValue<int>() ?? 0);
+                switch (item["kind"]?.GetValue<string>())
+                {
+                    case "bgm":
+                        ApplyMusic(name, assetPath, status, channel, level,
+                            item["loopcount"]?.GetValue<int>() ?? 0, fade);
+                        break;
+                    case "sound":
+                        if (assetPath(name) is { } path)
+                            PlayFile(path, _scenarioEffects, channel, level,
+                                item["loopcount"]?.GetValue<int>() ?? 1, fade);
+                        break;
+                }
+            }
+            PlayLegacyEffects(result, assetPath, includePaths: false);
+        }
+        else
+        {
+            PlayLegacyEffects(result, assetPath, includePaths: true);
+        }
+
         if (result["phase"]?.GetValue<string>() is ("game_over" or "battle_defeat") &&
             SystemAudioPath("DefOver.mid") is { } gameOver)
         {
-            PlayMusic(gameOver, status);
-            return;
+            PlaySystemMusicPath(gameOver);
         }
-        if (result["bgm"] is not JsonArray { Count: > 0 } music) return;
-        var name = music.Last()?.GetValue<string>();
+        else if (result["audio"] is not JsonArray && result["bgm"] is JsonArray { Count: > 0 } music)
+        {
+            ApplyMusic(music.Last()?.GetValue<string>(), assetPath, status);
+        }
+    }
+
+    private void ApplyMusic(string? name, Func<string?, string?> assetPath, Action<string> status,
+        int channel = 0, double level = 1, int loops = 0, int fade = 0)
+    {
         var file = name?.Replace('\\', '/');
         var defaultTrack = file?.StartsWith("Bgm/", StringComparison.OrdinalIgnoreCase) == true ? file[4..] : file;
         var path = assetPath(name) ?? (defaultTrack?.ToUpperInvariant() switch
@@ -44,15 +104,22 @@ internal sealed class GameAudio(DispatcherQueue dispatcher, AudioVolumes initial
         if (path is null && !string.IsNullOrWhiteSpace(name) &&
             !string.Equals(Path.GetFileNameWithoutExtension(name), "DefReset", StringComparison.OrdinalIgnoreCase))
             status("BGMのファイルが見つかりません。");
-        PlayMusic(path, status);
+        PlayFile(path, _music, channel, level, loops, fade, status);
     }
 
-    internal void PlaySystemMusic(string track) => PlayMusic(SystemAudioPath(track + ".mid"), null);
+    internal void PlaySystemMusic(string track) => PlaySystemMusicPath(SystemAudioPath(track + ".mid"));
+
+    private void PlaySystemMusicPath(string? path)
+    {
+        foreach (var playback in _playing.Values.Where(p => p.Music && p != _music[0]).ToArray())
+            Remove(playback.Player);
+        PlayFile(path, _music, 0, 1, 0, 0);
+    }
 
     internal void PlaySystemEffect(string effect)
     {
         if (SystemAudioPath(effect + ".ogg") is { } path)
-            PlayEffect(() => OpenFile(path, false, Volumes.Effects, RemoveEffect));
+            PlayFile(path);
     }
 
     private static string? SystemAudioPath(string file)
@@ -61,33 +128,9 @@ internal sealed class GameAudio(DispatcherQueue dispatcher, AudioVolumes initial
         return File.Exists(path) ? path : null;
     }
 
-    private void PlayMusic(string? path, Action<string>? status)
+    private void PlayLegacyEffects(JsonNode result, Func<string?, string?> assetPath, bool includePaths)
     {
-        if (string.Equals(path, _musicPath, StringComparison.OrdinalIgnoreCase)) return;
-        StopMusic();
-        if (path is null) return;
-        try
-        {
-            _music = OpenFile(path, true, Volumes.Music, sender =>
-            {
-                if (_music?.Player != sender) return;
-                StopMusic();
-                status?.Invoke("BGMを再生できませんでした。");
-            });
-            _music?.Player.Play();
-            _musicPath = _music is null ? null : path;
-        }
-        catch (Exception error) when (IsMediaError(error))
-        {
-            StopMusic();
-            System.Diagnostics.Trace.TraceWarning("BGM playback failed for {0}: {1}", path, error);
-            status?.Invoke("BGMを再生できませんでした。");
-        }
-    }
-
-    internal void PlayEffects(JsonNode result, Func<string?, string?> assetPath)
-    {
-        var sounds = result["sounds"] as JsonArray;
+        var sounds = includePaths ? result["sounds"] as JsonArray : null;
         int count = sounds?.Count ?? 0;
         var embedded = (result["embedded_sounds"] as JsonArray ?? [])
             .ToLookup(effect => Math.Clamp(effect?["before_sound_index"]?.GetValue<int>() ?? count, 0, count));
@@ -96,58 +139,140 @@ internal sealed class GameAudio(DispatcherQueue dispatcher, AudioVolumes initial
             foreach (var effect in embedded[i])
             {
                 if (effect?["sound_bytes"] is not JsonArray bytes || bytes.Count == 0) continue;
-                PlayEffect(() => OpenEmbedded(bytes, Volumes.Effects));
+                if (_volumes.Effects > 0) Start(() => OpenEmbedded(bytes), false, 1, 0, 1, null);
             }
-            if (i == count) break;
-            if (assetPath(sounds![i]?.GetValue<string>()) is { } path)
-                PlayEffect(() => OpenFile(path, false, Volumes.Effects, RemoveEffect));
+            if (i < count && assetPath(sounds![i]?.GetValue<string>()) is { } path)
+                PlayFile(path);
         }
     }
 
-    private void PlayEffect(Func<Playback?> open)
+    private void PlayFile(string? path, Playback?[]? channels = null, int channel = 0,
+        double level = 1, int loops = 1, int fade = 0, Action<string>? status = null)
     {
-        if (Volumes.Effects == 0) return;
-        Playback? effect = null;
+        bool music = channels == _music;
+        loops = Math.Max(0, loops);
+        if (channels?[channel] is { } previous)
+        {
+            if (music && previous.LoopCount == loops &&
+                string.Equals(path, previous.Path, StringComparison.OrdinalIgnoreCase))
+            {
+                if ((previous.Fade?.To ?? previous.Level) != level)
+                    SetLevel(previous, level, fade);
+                return;
+            }
+            channels[channel] = null;
+            SetLevel(previous, 0, fade, stop: true);
+        }
+        if (path is null || (channels is null && _volumes.Effects == 0)) return;
+
+        var playback = Start(() => OpenFile(path, loops), music, level, fade, loops, status);
+        if (channels is not null) channels[channel] = playback;
+    }
+
+    private Playback? Start(Func<Playback?> open, bool music, double level, int fade, int loops, Action<string>? status)
+    {
+        Playback? playback = null;
+        void Failed(MediaPlayer player)
+        {
+            if (!_playing.ContainsKey(player)) return;
+            Remove(player);
+            status?.Invoke("BGMを再生できませんでした。");
+        }
         try
         {
-            effect = open();
-            if (effect is null) return;
-            var player = effect.Player;
-            _effects.Add(player, effect);
-            player.MediaEnded += (sender, _) => dispatcher.TryEnqueue(() => RemoveEffect(sender));
+            playback = open();
+            if (playback is null) return null;
+            var player = playback.Player;
+            playback.Music = music;
+            playback.LoopCount = loops;
+            playback.Level = fade > 0 ? 0 : level;
+            _playing.Add(player, playback);
+            player.MediaEnded += (sender, _) => _dispatcher.TryEnqueue(() => Ended(sender));
+            player.MediaFailed += (sender, args) =>
+            {
+                Trace.TraceWarning("Media playback failed: {0}", args.ErrorMessage);
+                _dispatcher.TryEnqueue(() => Failed(sender));
+            };
+            UpdateVolume(playback);
+            player.Source = playback.Source;
+            player.Play();
+            if (fade > 0) SetLevel(playback, level, fade);
+            return playback;
+        }
+        catch (Exception error) when (IsMediaError(error))
+        {
+            if (playback is not null) Remove(playback.Player);
+            Trace.TraceWarning("Audio playback failed: {0}", error);
+            status?.Invoke("BGMを再生できませんでした。");
+            return null;
+        }
+    }
+
+    private void UpdateVolume(Playback playback) =>
+        playback.Player.Volume = playback.Level * (playback.Music ? _volumes.Music : _volumes.Effects) / 100.0;
+
+    private void SetLevel(Playback playback, double target, int duration, bool stop = false)
+    {
+        if (duration == 0)
+        {
+            if (stop) Remove(playback.Player);
+            else
+            {
+                playback.Fade = null;
+                playback.Level = target;
+                UpdateVolume(playback);
+            }
+            return;
+        }
+        playback.Fade = new(playback.Level, target, Stopwatch.GetTimestamp(), duration, stop);
+        if (!_fadeTimer.IsRunning) _fadeTimer.Start();
+    }
+
+    private void Ended(MediaPlayer player)
+    {
+        if (!_playing.TryGetValue(player, out var playback)) return;
+        if (playback.Fade?.Stop == true || playback.RemainingPlays <= 1)
+        {
+            Remove(player);
+            return;
+        }
+        try
+        {
+            playback.RemainingPlays--;
+            player.PlaybackSession.Position = TimeSpan.Zero;
             player.Play();
         }
         catch (Exception error) when (IsMediaError(error))
         {
-            if (effect is not null) RemoveEffect(effect.Player);
-            System.Diagnostics.Trace.TraceWarning("Sound effect playback failed: {0}", error);
+            Trace.TraceWarning("Audio repeat failed: {0}", error);
+            Remove(player);
         }
     }
 
-    private Playback? OpenFile(string path, bool loop, int volume, Action<MediaPlayer> failed)
+    private static Playback? OpenFile(string path, int loops)
     {
         string extension = Path.GetExtension(path).ToLowerInvariant();
         if (extension is ".mid" or ".midi" or ".rmi")
         {
             using var file = File.OpenRead(path);
-            return MidiPlayback.Open(file, loop) is { } midi ? Open(midi, false, volume, failed) : null;
+            return MidiPlayback.Open(file, loops) is { } midi ? Open(midi, path: path) : null;
         }
-        return Open(MediaSource.CreateFromUri(new Uri(path)), loop, volume, failed);
+        return Open(MediaSource.CreateFromUri(new Uri(path)), loops, path);
     }
 
-    private Playback? OpenEmbedded(JsonArray bytes, int volume)
+    private static Playback? OpenEmbedded(JsonArray bytes)
     {
         byte[] data = bytes.Select(value => value?.GetValue<byte>() ?? 0).ToArray();
         if (data.AsSpan().StartsWith("MThd"u8) ||
             (data.AsSpan().StartsWith("RIFF"u8) && data.Length >= 12 && data.AsSpan(8, 4).SequenceEqual("RMID"u8)))
         {
             using var file = new MemoryStream(data, writable: false);
-            return MidiPlayback.Open(file, false) is { } midi ? Open(midi, false, volume, RemoveEffect) : null;
+            return MidiPlayback.Open(file, 1) is { } midi ? Open(midi) : null;
         }
         var stream = new MemoryStream(data, writable: false).AsRandomAccessStream();
         try
         {
-            return Open(MediaSource.CreateFromStream(stream, ""), false, volume, RemoveEffect, stream);
+            return Open(MediaSource.CreateFromStream(stream, ""), stream: stream);
         }
         catch
         {
@@ -156,21 +281,14 @@ internal sealed class GameAudio(DispatcherQueue dispatcher, AudioVolumes initial
         }
     }
 
-    private Playback Open(MediaSource source, bool loop, int volume, Action<MediaPlayer> failed, IDisposable? stream = null)
+    private static Playback Open(MediaSource source, int loops = 1, string? path = null, IDisposable? stream = null)
     {
         var player = new MediaPlayer();
-        var playback = new Playback(player, source, stream);
+        var playback = new Playback(player, source, stream, path) { RemainingPlays = loops };
         try
         {
-            player.Volume = volume / 100.0;
-            player.IsLoopingEnabled = loop;
+            player.IsLoopingEnabled = loops == 0;
             player.CommandManager.IsEnabled = false;
-            player.MediaFailed += (sender, args) =>
-            {
-                System.Diagnostics.Trace.TraceWarning("Media playback failed: {0}", args.ErrorMessage);
-                dispatcher.TryEnqueue(() => failed(sender));
-            };
-            player.Source = source;
             return playback;
         }
         catch
@@ -184,38 +302,46 @@ internal sealed class GameAudio(DispatcherQueue dispatcher, AudioVolumes initial
         error is IOException or InvalidDataException or UnauthorizedAccessException or COMException or
         ArgumentException or FormatException or OverflowException or NotSupportedException;
 
-    private void RemoveEffect(MediaPlayer player)
+    private void Remove(MediaPlayer player)
     {
-        if (_effects.Remove(player, out var effect)) effect.Dispose();
-    }
-
-    private void StopMusic()
-    {
-        var music = _music;
-        _music = null;
-        _musicPath = null;
-        music?.Dispose();
+        if (!_playing.Remove(player, out var playback)) return;
+        int music = Array.IndexOf(_music, playback);
+        if (music >= 0) _music[music] = null;
+        int effect = Array.IndexOf(_scenarioEffects, playback);
+        if (effect >= 0) _scenarioEffects[effect] = null;
+        playback.Dispose();
     }
 
     internal void StopEffects()
     {
-        foreach (var effect in _effects.Values) effect.Dispose();
-        _effects.Clear();
+        foreach (var playback in _playing.Values.Where(p => !p.Music).ToArray())
+            Remove(playback.Player);
     }
 
     public void Dispose()
     {
-        StopMusic();
-        StopEffects();
+        _fadeTimer.Stop();
+        foreach (var player in _playing.Keys.ToArray()) Remove(player);
     }
 
-    private sealed record Playback(MediaPlayer Player, MediaSource Source, IDisposable? Stream) : IDisposable
+    private sealed record VolumeFade(double From, double To, long Start, int Duration, bool Stop);
+
+    private sealed class Playback(MediaPlayer player, MediaSource source, IDisposable? stream, string? path) : IDisposable
     {
+        internal MediaPlayer Player { get; } = player;
+        internal MediaSource Source { get; } = source;
+        internal string? Path { get; } = path;
+        internal bool Music { get; set; }
+        internal int LoopCount { get; set; }
+        internal int RemainingPlays { get; set; }
+        internal double Level { get; set; }
+        internal VolumeFade? Fade { get; set; }
+
         public void Dispose()
         {
             Player.Dispose();
             Source.Dispose();
-            Stream?.Dispose();
+            stream?.Dispose();
         }
     }
 }

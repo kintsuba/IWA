@@ -357,7 +357,7 @@ internal sealed class AdventureScreen : Grid
         try
         {
             cancellation.ThrowIfCancellationRequested();
-            _audio.PlayEffects(result, AssetPath);
+            _audio.ApplyResponse(result, AssetPath, SetStatus);
             _log.Add(result["message"]?.GetValue<string>());
             await DisplayAsync(result, cancellation);
         }
@@ -409,7 +409,7 @@ internal sealed class AdventureScreen : Grid
         {
             var result = await _engine.RequestAsync(input, cancellation);
             cancellation.ThrowIfCancellationRequested();
-            _audio.PlayEffects(result, AssetPath);
+            _audio.ApplyResponse(result, AssetPath, SetStatus);
             if (selectingOrder && _battle.ApplyOrders(result)) return false;
             foreach (string action in _battle.ActionLines(result)) _log.Add(action);
             _log.Add(result["message"]?.GetValue<string>(), choice);
@@ -673,7 +673,6 @@ internal sealed class AdventureScreen : Grid
         else if (!_inArea && phase is not ("battle" or "message" or "member_selection" or "skill_learning"))
             SetStatus("この場面の操作は準備中です。");
         if (!_busy) FocusCurrentAction();
-        _audio.ApplyMusic(result, AssetPath, SetStatus);
     }
 
     private void FocusCurrentAction()

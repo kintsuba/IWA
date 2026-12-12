@@ -12,13 +12,14 @@ internal static class MidiPlayback
     private const int BlockSize = 882;
     private static SoundFont? _soundFont;
 
-    internal static MediaSource? Open(Stream input, bool loop)
+    internal static MediaSource? Open(Stream input, int loopCount)
     {
         // MCI also accepted RIFF-wrapped standard MIDI files.
         var midi = ReadMidi(input);
         if (midi.Length <= TimeSpan.Zero) return null;
         _soundFont ??= new SoundFont(Path.Combine(AppContext.BaseDirectory, "Audio", "Aspirin.sf2"));
         var sequencer = new MidiFileSequencer(new Synthesizer(_soundFont, SampleRate));
+        bool loop = loopCount == 0;
         sequencer.Play(midi, loop);
 
         var format = AudioEncodingProperties.CreatePcm(SampleRate, 2, 16);
@@ -27,12 +28,22 @@ internal static class MidiPlayback
             BufferTime = TimeSpan.FromMilliseconds(100)
         };
         long frames = 0;
-        long duration = (long)Math.Ceiling((midi.Length + TimeSpan.FromMilliseconds(200)).TotalSeconds * SampleRate);
+        long sequenceFrames = (long)Math.Ceiling(midi.Length.TotalSeconds * SampleRate);
+        long nextRepeat = sequenceFrames;
+        int repeats = loopCount - 1;
+        long duration = sequenceFrames * loopCount + SampleRate / 5;
         var left = new float[BlockSize];
         var right = new float[BlockSize];
         source.SampleRequested += (sender, args) =>
         {
-            int count = loop ? BlockSize : (int)Math.Min(BlockSize, duration - frames);
+            if (!loop && repeats > 0 && frames == nextRepeat)
+            {
+                sequencer.Play(midi, false);
+                repeats--;
+                nextRepeat += sequenceFrames;
+            }
+            long end = repeats > 0 ? nextRepeat : duration;
+            int count = loop ? BlockSize : (int)Math.Min(BlockSize, end - frames);
             if (count == 0) return;
             try
             {
