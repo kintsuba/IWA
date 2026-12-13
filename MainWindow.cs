@@ -363,8 +363,8 @@ internal sealed class MainWindow : WindowEx
                     () => EngineClient.DismissAsync(inn.Path, slot, inn.View.Revision),
                     slot, view => view.Adventurers.FirstOrDefault(adventurer =>
                         !inn.View.Adventurers.Any(previous => previous.Id == adventurer.Id))?.Id,
-                    $"「{inn.View.Members[slot]}」が待機中の冒険者に戻りました。", slot),
-                _statusHost), inn.View);
+                    $"「{inn.View.Members[slot]}」が待機中の冒険者に戻りました。", slot)),
+                inn.View);
         }
         void OpenRegistration(long? selectedId, int selectedSlot)
         {

@@ -113,9 +113,8 @@ internal sealed class PartyFormationGestures
 
     private FrameworkElement? TargetAt(Source source)
     {
-        if (!Bounds(_scroll).Contains(_position)) return null;
         if (source.Adventurer is not null) return Bounds(_party).Contains(_position) ? _party : null;
-        if (_dismiss is not null && Bounds(_roster).Contains(_position)) return _roster;
+        if (_dismiss is not null && Bounds(_scroll).Contains(_position) && Bounds(_roster).Contains(_position)) return _roster;
         return _move is null ? null : _members.MemberButtons.FirstOrDefault(member =>
             member != source.Element && Bounds(member).Contains(_position));
     }
