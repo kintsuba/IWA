@@ -769,6 +769,7 @@ internal sealed class InventoryScreen : Grid
                 VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollMode = ScrollMode.Disabled, Padding = new Thickness(0, 2, 12, 4) };
             SetRow(_scroll, 2);
             Root.Children.Add(_scroll);
+            Empty.HorizontalAlignment = HorizontalAlignment.Center;
             SetRow(Empty, 2);
             Root.Children.Add(Empty);
             _scroll.SizeChanged += (_, _) => ArrangeCards();
