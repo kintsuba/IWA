@@ -165,7 +165,8 @@ internal sealed class AdventureScreen : Grid
             args.Handled = true;
             RunCamp(!_camping);
         };
-        _message.TextAlignment = TextAlignment.Center;
+        _message.TextAlignment = TextAlignment.Left;
+        _message.VerticalAlignment = VerticalAlignment.Top;
         AutomationProperties.SetAutomationId(_message, "AdventureMessage");
         _messageScroll.Content = _message;
         var narration = new Border
@@ -624,8 +625,7 @@ internal sealed class AdventureScreen : Grid
         if (_inArea) FillCampCards();
         RefreshCamp();
         _leave.Content = _inArea || inBattle ? "冒険を中止" : "宿へ戻る";
-        _message.Text = (result["message"]?.GetValue<string>() ?? "").Trim();
-        if (phase == "battle") _message.Text = "";
+        _message.Text = phase == "battle" ? "" : result["message"]?.GetValue<string>() ?? "";
         _choices.Children.Clear();
         _choices.ColumnDefinitions.Clear();
         _choices.RowDefinitions.Clear();
