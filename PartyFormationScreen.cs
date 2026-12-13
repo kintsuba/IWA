@@ -322,14 +322,14 @@ internal sealed class PartyFormationScreen : Grid
             return;
         }
 
-        var name = Text(adventurer.Name, 28, display: true, role: FontRole.ProfileName);
+        var name = Text(adventurer.Name, 22, display: true, role: FontRole.ProfileName);
         var portrait = RegistrationScreen.PortraitPicture(adventurer.Profile?.Portrait);
-        portrait.Width = 78;
-        portrait.Height = 88;
+        portrait.Width = 66;
+        portrait.Height = 74;
         if (adventurer.Profile is not { } profile)
         {
             _detail.Content = ProfileCard(name, portrait,
-                Text($"レベル {adventurer.Level}", 17, Muted, role: FontRole.ProfileDetail));
+                Text($"レベル {adventurer.Level}", 17, Muted, role: FontRole.ProfileDetail), compact: true);
             return;
         }
         var traits = Text(profile.Traits.Length == 0 ? "なし" : string.Join("、", profile.Traits), 18,
@@ -350,7 +350,7 @@ internal sealed class PartyFormationScreen : Grid
         AutomationProperties.SetAutomationId(_traits, "FormationTraits");
         _detail.Content = ProfileCard(name, portrait,
             Text($"レベル {adventurer.Level} ・ {profile.Sex} ・ {profile.Age}", 17, Muted, role: FontRole.ProfileDetail),
-            Text(profile.Aptitude, 21, AccentText, display: true, role: FontRole.ProfileAptitude),
+            Text(profile.Aptitude, 17, AccentText, display: true, role: FontRole.ProfileAptitude),
             _traits);
     }
 

@@ -389,7 +389,9 @@ internal static class LedgerTheme
         TextBlock aptitude, FrameworkElement traits)
     {
         profile.TextAlignment = TextAlignment.Center;
-        return ProfileCard(name, PortraitFrame(portrait), Stack(4, profile, ProfileDetails(aptitude, traits)));
+        var framedPortrait = PortraitFrame(portrait);
+        framedPortrait.Padding = new Thickness(3);
+        return ProfileCard(name, framedPortrait, Stack(2, profile, ProfileDetails(aptitude, traits)), compact: true);
     }
 
     internal static Border PortraitFrame(FrameworkElement portrait) => new()
@@ -402,22 +404,22 @@ internal static class LedgerTheme
     internal static StackPanel ProfileDetails(TextBlock aptitude, FrameworkElement traits) =>
         Stack(6, Stack(0, FieldLabel("素質"), aptitude), Stack(0, FieldLabel("特性"), traits));
 
-    internal static Grid ProfileCard(TextBlock name, FrameworkElement portrait, FrameworkElement details)
+    internal static Grid ProfileCard(TextBlock name, FrameworkElement portrait, FrameworkElement details, bool compact = false)
     {
         name.TextAlignment = TextAlignment.Center;
-        var card = Stack(4, name, portrait, details);
+        var card = Stack(compact ? 2 : 4, name, portrait, details);
         var face = new Grid { Background = Brush(0xF0E5D0), BorderBrush = Brush(0x47312C), BorderThickness = new Thickness(2) };
         AddPaper(face);
         face.Children.Add(new Border
         {
             Child = card, BorderBrush = Brass, BorderThickness = new Thickness(1),
-            Padding = new Thickness(13, 12, 13, 14), Margin = new Thickness(4)
+            Padding = new Thickness(13, compact ? 6 : 12, 13, compact ? 8 : 14), Margin = new Thickness(4)
         });
         var raised = WithShadow(face, blur: 14, depth: 6);
         raised.MinWidth = 220;
         raised.MaxWidth = 300;
         raised.VerticalAlignment = VerticalAlignment.Top;
-        return new Grid { Padding = new Thickness(10, 4, 10, 15), Children = { raised } };
+        return new Grid { Padding = new Thickness(10, 4, 10, compact ? 8 : 15), Children = { raised } };
     }
 
     internal static Grid WithShadow(FrameworkElement face, float blur, float depth)
