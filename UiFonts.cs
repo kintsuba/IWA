@@ -29,8 +29,25 @@ internal static class UiFonts
 {
     private static readonly Lazy<Dictionary<FontRole, FontSetting>> Overrides = new(Load);
     private static readonly FontFamily Mincho = new("Yu Mincho");
+    private const string BizUdMincho = "BIZ UDMincho Medium";
+    internal const string MsMincho = "MS Mincho";
+    internal const string MsGothic = "MS Gothic";
 
     internal static FontFamily For(FontRole role) => Overrides.Value.GetValueOrDefault(role).Family ?? Mincho;
+
+    internal static FontFamily ForDialogue(ClientSettings settings, bool monospace)
+    {
+        var normal = For(FontRole.Dialog);
+        if (!monospace)
+            return string.IsNullOrWhiteSpace(settings.DialogueFont)
+                ? normal
+                : new FontFamily($"{settings.DialogueFont}, {normal.Source}");
+
+        const string fallback = $"{BizUdMincho}, {MsMincho}, {MsGothic}";
+        return new FontFamily(string.IsNullOrWhiteSpace(settings.DialogueMonospaceFont)
+            ? fallback
+            : $"{settings.DialogueMonospaceFont}, {fallback}");
+    }
 
     internal static double Size(FontRole role, double defaultSize) =>
         defaultSize * (Overrides.Value.TryGetValue(role, out var setting) ? setting.Scale : 1);

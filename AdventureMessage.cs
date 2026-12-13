@@ -43,9 +43,11 @@ internal sealed class AdventureMessage
         _centerX = layout?["centering_x"]?.GetValue<bool>() == true;
         _centerY = layout?["centering_y"]?.GetValue<bool>() == true;
         _boundaryCheck = layout?["boundary_check"]?.GetValue<bool>() == true;
+        Monospace = layout?["monospace"]?.GetValue<bool>() == true;
     }
 
     internal string Text { get; }
+    internal bool Monospace { get; }
 
     internal void Display(TextBlock target, bool useWsnLayout)
     {

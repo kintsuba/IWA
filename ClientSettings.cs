@@ -10,10 +10,13 @@ namespace IWA;
 
 internal readonly record struct AudioVolumes(int Music, int Effects);
 
+internal enum DialogueFontMode { Author, AlwaysMonospace, AlwaysNormal }
+
 internal sealed record ClientSettings(int Music = 30, int Effects = 30, bool PlayMusic = true,
     bool PlayEffects = true, bool StartFullScreen = false, bool OpenLastInn = false, bool CaptureStatusBar = true,
     string? ScreenshotFolder = null, uint ThemeColor = DefaultThemeColor, bool DarkMode = false,
-    bool ShareDiscordActivity = false)
+    bool ShareDiscordActivity = false, DialogueFontMode DialogueFontMode = DialogueFontMode.Author,
+    string? DialogueFont = null, string? DialogueMonospaceFont = null)
 {
     private static string DirectoryPath
     {
@@ -39,6 +42,7 @@ internal sealed record ClientSettings(int Music = 30, int Effects = 30, bool Pla
                 {
                     Music = Math.Clamp(saved.Music, 0, 100),
                     Effects = Math.Clamp(saved.Effects, 0, 100),
+                    DialogueFontMode = Enum.IsDefined(saved.DialogueFontMode) ? saved.DialogueFontMode : DialogueFontMode.Author,
                     ScreenshotFolder = saved.ScreenshotFolder is { } folder && Path.IsPathFullyQualified(folder) ? folder : null,
                     ThemeColor = saved.ThemeColor switch
                     {
@@ -179,12 +183,31 @@ internal static class SettingsDialog
         Grid.SetRow(folderPath, 1);
         Grid.SetColumnSpan(folderPath, 3);
         var status = new TextBlock { TextWrapping = TextWrapping.Wrap, Visibility = Visibility.Collapsed };
+        var dialogueMode = new ComboBox
+        {
+            ItemsSource = new[] { "作者の指定に従う", "常に等幅", "常に通常" },
+            SelectedIndex = (int)original.DialogueFontMode
+        };
+        StylePaperComboBox(dialogueMode);
+        AutomationProperties.SetName(dialogueMode, "会話の表示方針");
+        var dialogueFont = FontPicker("通常フォント", original.DialogueFont,
+            new(null, "従来の会話フォント"), new("Yu Mincho", "游明朝"), new("Yu Gothic UI", "游ゴシック UI"),
+            new("BIZ UDPMincho Medium", "BIZ UDP明朝"), new("BIZ UDPGothic", "BIZ UDPゴシック"),
+            new("Meiryo", "メイリオ"));
+        var monospaceFont = FontPicker("等幅フォント", original.DialogueMonospaceFont,
+            new(null, "BIZ UD明朝（Medium・既定）"), new("BIZ UDGothic", "BIZ UDゴシック"),
+            new(UiFonts.MsMincho, "MS 明朝"), new(UiFonts.MsGothic, "MS ゴシック"),
+            new("UD Digi Kyokasho N", "UD デジタル 教科書体 N"));
         var tabs = new Pivot
         {
             Items =
             {
                 Tab("一般", lastInn, discordActivity, statusBar, folderSettings),
                 Tab("画面", fullScreen, displaySettings),
+                Tab("会話",
+                    Text("会話の表示方針", 16, role: FontRole.FieldLabel), dialogueMode,
+                    Text("通常フォント", 16, role: FontRole.FieldLabel), dialogueFont,
+                    Text("等幅フォント", 16, role: FontRole.FieldLabel), monospaceFont),
                 Tab("サウンド", musicRow, effectsRow)
             }
         };
@@ -247,7 +270,9 @@ internal static class SettingsDialog
         ClientSettings Read() => new((int)music.Value, (int)effects.Value,
             playMusic.IsChecked == true, playEffects.IsChecked == true,
             fullScreen.IsChecked == true, lastInn.IsChecked == true, statusBar.IsChecked == true, screenshotFolder,
-            SelectedColor(), mode.SelectedIndex == 1, discordActivity.IsChecked == true);
+            SelectedColor(), mode.SelectedIndex == 1, discordActivity.IsChecked == true,
+            (DialogueFontMode)dialogueMode.SelectedIndex,
+            (dialogueFont.SelectedItem as FontOption)?.Family, (monospaceFont.SelectedItem as FontOption)?.Family);
 
         void SetScreenshotFolder(string? folder)
         {
@@ -322,6 +347,26 @@ internal static class SettingsDialog
             screen.RequestedTheme = DisplayTheme;
         }
         return saved;
+    }
+
+    private sealed record FontOption(string? Family, string Label)
+    {
+        public override string ToString() => Label;
+    }
+
+    private static ComboBox FontPicker(string label, string? saved, params FontOption[] choices)
+    {
+        var options = choices.ToList();
+        var selected = options.Find(option => option.Family == saved);
+        if (selected is null && !string.IsNullOrWhiteSpace(saved))
+        {
+            selected = new(saved, saved);
+            options.Add(selected);
+        }
+        var picker = new ComboBox { ItemsSource = options, SelectedItem = selected ?? options[0] };
+        StylePaperComboBox(picker);
+        AutomationProperties.SetName(picker, label);
+        return picker;
     }
 
     private static PivotItem Tab(string title, params UIElement[] controls)

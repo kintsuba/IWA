@@ -83,6 +83,8 @@ internal sealed class AdventureScreen : Grid
     private bool _hasSavedAdventure;
     private bool _backpackAllowed;
     private bool _useWsnMessageLayout;
+    private bool _authorMonospace;
+    private bool _temporaryMonospace;
     private int _areaColumns;
 
     internal AdventureScreen(ScenarioView work, InnView inn, EngineConnection engine, JsonNode arrival,
@@ -234,6 +236,13 @@ internal sealed class AdventureScreen : Grid
         };
         documents.Items.Add(attachments);
         documents.Items.Add(history);
+        var temporaryFont = new ToggleMenuFlyoutItem { Text = "一時的に等幅フォントを使う" };
+        temporaryFont.Click += (_, _) =>
+        {
+            _temporaryMonospace = temporaryFont.IsChecked;
+            ApplyMessageFont();
+        };
+        documents.Items.Add(temporaryFont);
         documents.Items.Add(new MenuFlyoutSeparator());
         var screenshot = new MenuFlyoutItem { Text = "スクリーンショットを保存…" };
         screenshot.Click += async (_, _) => await SaveScreenshotAsync();
@@ -243,7 +252,9 @@ internal sealed class AdventureScreen : Grid
         documents.Items.Add(fullScreen);
         var settings = StatusBar.SettingsButton(async () =>
         {
-            if (_closing is null) await showSettings();
+            if (_closing is not null) return;
+            await showSettings();
+            ApplyMessageFont();
         });
         var reading = IconButton(Symbol.More, "冒険のメニュー");
         reading.Flyout = documents;
@@ -623,6 +634,18 @@ internal sealed class AdventureScreen : Grid
         await _returnToInn(false);
     }
 
+    private void ApplyMessageFont()
+    {
+        var settings = _settings();
+        bool monospace = _temporaryMonospace || (settings.DialogueFontMode switch
+        {
+            DialogueFontMode.AlwaysMonospace => true,
+            DialogueFontMode.AlwaysNormal => false,
+            _ => _authorMonospace
+        });
+        _message.FontFamily = UiFonts.ForDialogue(settings, monospace);
+    }
+
     private async Task DisplayAsync(JsonNode result, AdventureMessage message, CancellationToken cancellation)
     {
         cancellation.ThrowIfCancellationRequested();
@@ -652,6 +675,8 @@ internal sealed class AdventureScreen : Grid
         _speakerPortrait.Source = portrait;
         _speakerPortrait.Visibility = portrait is null ? Visibility.Collapsed : Visibility.Visible;
         _useWsnMessageLayout = _wsn || result["message_layout"] is JsonObject;
+        _authorMonospace = message.Monospace;
+        ApplyMessageFont();
         FitMessageBody();
         if (phase == "battle")
         {
