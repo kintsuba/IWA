@@ -23,6 +23,7 @@ internal sealed class AdventureScreen : Grid
     private readonly InnView _inn;
     private readonly string _scenarioName;
     private readonly bool _next;
+    private readonly bool _wsn;
     private readonly Func<bool, Task> _returnToInn;
     private readonly string _assetDirectory;
     private readonly CancellationTokenSource _lifetime = new();
@@ -38,7 +39,17 @@ internal sealed class AdventureScreen : Grid
     private readonly StackPanel _dialog = new() { Spacing = 8, MaxWidth = 600, VerticalAlignment = VerticalAlignment.Center,
         Margin = new Thickness(16, 10, 16, 6) };
     private readonly TextBlock _message = Text("", 24, Ivory, role: FontRole.Dialog);
-    private readonly ScrollViewer _messageScroll = new() { VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+    private readonly Grid _messageBody = new();
+    private readonly Image _speakerPortrait = new()
+    {
+        Width = 88, Height = 96, Stretch = Stretch.Uniform, VerticalAlignment = VerticalAlignment.Top,
+        Margin = new Thickness(0, 0, 14, 0), Visibility = Visibility.Collapsed
+    };
+    private readonly ScrollViewer _messageScroll = new()
+    {
+        VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollMode = ScrollMode.Disabled,
+        HorizontalContentAlignment = HorizontalAlignment.Stretch
+    };
     private readonly Grid _choices = new() { ColumnSpacing = 8, RowSpacing = 8 };
     private readonly ScrollViewer _choiceScroll = new() { VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
     private readonly StackPanel _areaRows = new() { Spacing = CardGap };
@@ -71,6 +82,7 @@ internal sealed class AdventureScreen : Grid
     private bool _canSave;
     private bool _hasSavedAdventure;
     private bool _backpackAllowed;
+    private bool _useWsnMessageLayout;
     private int _areaColumns;
 
     internal AdventureScreen(ScenarioView work, InnView inn, EngineConnection engine, JsonNode arrival,
@@ -82,6 +94,7 @@ internal sealed class AdventureScreen : Grid
         _scenarioName = work.Name;
         _hasSavedAdventure = inn.HasCheckpoint;
         _next = work.Format == "NEXT";
+        _wsn = work.Format == "WSN";
         _returnToInn = returnToInn;
         _assetDirectory = Path.GetDirectoryName(work.Path)!;
         _audio = audio;
@@ -165,10 +178,14 @@ internal sealed class AdventureScreen : Grid
             args.Handled = true;
             RunCamp(!_camping);
         };
-        _message.TextAlignment = TextAlignment.Left;
-        _message.VerticalAlignment = VerticalAlignment.Top;
         AutomationProperties.SetAutomationId(_message, "AdventureMessage");
-        _messageScroll.Content = _message;
+        AutomationProperties.SetAutomationId(_speakerPortrait, "AdventureSpeakerPortrait");
+        _messageBody.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
+        _messageBody.ColumnDefinitions.Add(new());
+        SetColumn(_message, 1);
+        _messageBody.Children.Add(_speakerPortrait);
+        _messageBody.Children.Add(_message);
+        _messageScroll.Content = _messageBody;
         var narration = new Border
         {
             Child = _messageScroll, Padding = new Thickness(20, 15, 20, 15),
@@ -191,8 +208,11 @@ internal sealed class AdventureScreen : Grid
             _choiceScroll.MaxHeight = Math.Max(48, args.NewSize.Height - 112);
         };
         _area.SizeChanged += (_, args) => ArrangeAreaCards(args.NewSize.Width);
-        void FitMessage() => _messageScroll.MaxHeight =
-            Math.Max(32, dialogueArea.ActualHeight - _choiceScroll.ActualHeight - 60);
+        void FitMessage()
+        {
+            _messageScroll.MaxHeight = Math.Max(32, dialogueArea.ActualHeight - _choiceScroll.ActualHeight - 60);
+            FitMessageBody();
+        }
         dialogueArea.SizeChanged += (_, _) => FitMessage();
         _choiceScroll.SizeChanged += (_, _) => FitMessage();
         _dialog.Visibility = Visibility.Collapsed;
@@ -363,8 +383,9 @@ internal sealed class AdventureScreen : Grid
         {
             cancellation.ThrowIfCancellationRequested();
             _audio.ApplyResponse(result, AssetPath, SetStatus);
-            _log.Add(result["message"]?.GetValue<string>());
-            await DisplayAsync(result, cancellation);
+            var message = new AdventureMessage(result);
+            _log.Add(message.Text);
+            await DisplayAsync(result, message, cancellation);
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
         catch (Exception error) { SetStatus($"冒険の画面を表示できませんでした。{error.Message}"); }
@@ -417,11 +438,12 @@ internal sealed class AdventureScreen : Grid
             _audio.ApplyResponse(result, AssetPath, SetStatus);
             if (selectingOrder && _battle.ApplyOrders(result)) return false;
             foreach (string action in _battle.ActionLines(result)) _log.Add(action);
-            _log.Add(result["message"]?.GetValue<string>(), choice);
+            var message = new AdventureMessage(result);
+            _log.Add(message.Text, choice);
             if (result["finished"]?.GetValue<bool>() == true &&
                 result["phase"]?.GetValue<string>() is not ("game_over" or "battle_defeat"))
                 return true;
-            await DisplayAsync(result, cancellation);
+            await DisplayAsync(result, message, cancellation);
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
         catch (EngineDisconnectedException error) { HandleDisconnect(error); }
@@ -601,7 +623,7 @@ internal sealed class AdventureScreen : Grid
         await _returnToInn(false);
     }
 
-    private async Task DisplayAsync(JsonNode result, CancellationToken cancellation)
+    private async Task DisplayAsync(JsonNode result, AdventureMessage message, CancellationToken cancellation)
     {
         cancellation.ThrowIfCancellationRequested();
         _advanceMessage = null;
@@ -625,7 +647,19 @@ internal sealed class AdventureScreen : Grid
         if (_inArea) FillCampCards();
         RefreshCamp();
         _leave.Content = _inArea || inBattle ? "冒険を中止" : "宿へ戻る";
-        _message.Text = phase == "battle" ? "" : result["message"]?.GetValue<string>() ?? "";
+        var portrait = phase == "message" ? await ReadSpeakerPortraitAsync(result) : null;
+        cancellation.ThrowIfCancellationRequested();
+        _speakerPortrait.Source = portrait;
+        _speakerPortrait.Visibility = portrait is null ? Visibility.Collapsed : Visibility.Visible;
+        _useWsnMessageLayout = _wsn || result["message_layout"] is JsonObject;
+        FitMessageBody();
+        if (phase == "battle")
+        {
+            _message.Inlines.Clear();
+            AutomationProperties.SetName(_message, "");
+        }
+        else message.Display(_message, _useWsnMessageLayout);
+        _messageScroll.ChangeView(null, 0, null, disableAnimation: true);
         _choices.Children.Clear();
         _choices.ColumnDefinitions.Clear();
         _choices.RowDefinitions.Clear();
@@ -667,7 +701,7 @@ internal sealed class AdventureScreen : Grid
                 if (phase == "message" && choices.Count == 1) advanceMessage = Choose;
             }
         }
-        _dialog.Visibility = _message.Text.Length > 0 || _choices.Children.Count > 0
+        _dialog.Visibility = portrait is not null || (phase != "battle" && message.Text.Length > 0) || _choices.Children.Count > 0
             ? Visibility.Visible : Visibility.Collapsed;
         await _battle.DisplayAsync(result, ReadCardImageAsync, cancellation);
         _advanceMessage = advanceMessage;
@@ -687,6 +721,9 @@ internal sealed class AdventureScreen : Grid
         else if (_area.Visibility == Visibility.Visible && FocusManager.FindFirstFocusableElement(_areaRows) is Control card)
             card.Focus(FocusState.Programmatic);
     }
+
+    private void FitMessageBody() =>
+        _messageBody.MinHeight = _useWsnMessageLayout ? Math.Min(96, _messageScroll.MaxHeight) : 0;
 
     private async Task DisplayAreaAsync(JsonArray? cards, CancellationToken cancellation)
     {
@@ -760,6 +797,32 @@ internal sealed class AdventureScreen : Grid
             or ArgumentException or InvalidOperationException or FormatException)
         {
             System.Diagnostics.Trace.TraceWarning("Could not load adventure card art: {0}", error.Message);
+            return null;
+        }
+    }
+
+    private async Task<ImageSource?> ReadSpeakerPortraitAsync(JsonNode result)
+    {
+        try
+        {
+            if (result["portrait_image"] is JsonArray { Count: > 0 } image)
+            {
+                using var stream = new MemoryStream(image.Select(value => value!.GetValue<byte>()).ToArray());
+                return await ScenarioImages.ReadCardArtAsync(stream, 264);
+            }
+
+            string? path = result["speaker_slot"]?.GetValue<int>() is int slot &&
+                _inn.MemberPortraits.ElementAtOrDefault(slot) is { Length: > 0 } memberPortrait
+                ? RegistrationScreen.PortraitFile(memberPortrait)
+                : AssetPath(result["portrait"]?.GetValue<string>());
+            if (path is null) return null;
+            using var file = File.OpenRead(path);
+            return await ScenarioImages.ReadCardArtAsync(file, 264);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Runtime.InteropServices.COMException
+            or ArgumentException or InvalidOperationException or FormatException)
+        {
+            System.Diagnostics.Trace.TraceWarning("Could not load adventure speaker portrait: {0}", error.Message);
             return null;
         }
     }

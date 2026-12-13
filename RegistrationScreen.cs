@@ -501,11 +501,7 @@ internal sealed class RegistrationScreen : Grid
         {
             try
             {
-                string[] parts = portrait.Split('/');
-                string path = parts is ["classic", var folder, var file] && Path.GetFileName(folder) == folder && folder != ".."
-                    ? Path.Combine(ClassicPortraitDirectory, folder, Path.GetFileName(file))
-                    : Path.IsPathFullyQualified(portrait) ? portrait : Path.Combine(PortraitDirectory, Path.GetFileName(portrait));
-                var source = await LoadPortraitAsync(path);
+                var source = await LoadPortraitAsync(PortraitFile(portrait));
                 picture.Children.Clear();
                 picture.Children.Add(new Image { Source = source, Stretch = stretch });
             }
@@ -515,6 +511,14 @@ internal sealed class RegistrationScreen : Grid
             }
         };
         return picture;
+    }
+
+    internal static string PortraitFile(string portrait)
+    {
+        string[] parts = portrait.Split('/');
+        return parts is ["classic", var folder, var file] && Path.GetFileName(folder) == folder && folder != ".."
+            ? Path.Combine(ClassicPortraitDirectory, folder, Path.GetFileName(file))
+            : Path.IsPathFullyQualified(portrait) ? portrait : Path.Combine(PortraitDirectory, Path.GetFileName(portrait));
     }
 
     private static async Task<BitmapImage> LoadPortraitAsync(string path)
