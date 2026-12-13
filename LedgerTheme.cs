@@ -275,7 +275,7 @@ internal static class LedgerTheme
         resources["OverlayCornerRadius"] = new CornerRadius(2);
     }
 
-    internal static LedgerPage Page(UIElement child, bool right = false) => new(child, right);
+    internal static LedgerPage Page(UIElement child, bool right = false, bool compact = false) => new(child, right, compact);
 
     internal sealed class LedgerPage : Grid
     {
@@ -287,14 +287,15 @@ internal static class LedgerTheme
             _inset.BorderThickness.Top + _inset.BorderThickness.Bottom +
             _inset.Margin.Top + _inset.Margin.Bottom + _inset.Padding.Top + _inset.Padding.Bottom;
 
-        internal LedgerPage(UIElement child, bool right)
+        internal LedgerPage(UIElement child, bool right, bool compact)
         {
             Background = Brush(0xF0E5D0);
             BorderBrush = Edge;
             BorderThickness = new Thickness(FrameRule);
             AddPaper(this);
             _inset = new Border { Child = child, BorderBrush = Edge, BorderThickness = new Thickness(FrameRule),
-                Padding = new Thickness(PageHorizontalPadding, 14, PageHorizontalPadding, 12), Margin = new Thickness(PageInnerMargin) };
+                Padding = new Thickness(PageHorizontalPadding, compact ? 6 : 14, PageHorizontalPadding, compact ? 6 : 12),
+                Margin = new Thickness(PageInnerMargin) };
             if (right)
             {
                 _gutterShade = new LinearGradientBrush

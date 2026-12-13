@@ -29,33 +29,35 @@ internal sealed class PartyFormationScreen : Grid
         StyleList(_roster);
 
         bool hasEntries = inn.SupportsRoster && inn.Adventurers.Length > 0;
-        var index = new Grid { RowSpacing = 14 };
+        var index = new Grid { RowSpacing = 6 };
         index.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        index.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        index.Children.Add(Heading("待機中の冒険者"));
 
         var spread = new Grid();
         spread.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.24, GridUnitType.Star) });
         spread.ColumnDefinitions.Add(new ColumnDefinition());
         spread.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         spread.RowDefinitions.Add(new RowDefinition { Height = new GridLength(0) });
-        var rosterPage = Page(index);
+        var rosterPage = Page(index, compact: true);
         spread.Children.Add(rosterPage);
         var detailPage = Page(_detail, right: true);
         if (hasEntries) spread.Children.Add(detailPage);
         Grid.SetColumn(detailPage, 1);
 
-        var rosterActions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
         _back.HorizontalAlignment = HorizontalAlignment.Left;
-        var party = new StackPanel { Spacing = 12 };
-        party.Children.Add(Heading("パーティ編成"));
-        party.Children.Add(_message);
-        party.Children.Add(Text($"現在のパーティ　{inn.Members.Length} / 6人", 19, display: true));
+        var party = new StackPanel { Spacing = 6 };
+        var heading = Heading($"パーティ編成　{inn.Members.Length} / 6人", 23);
 
         var up = Button("前へ");
         var down = Button("後ろへ");
-        var remove = Button("パーティから外す");
+        var remove = Button("外す", accessibleName: "パーティから外す");
         var join = Button("編入", primary: true);
+        var partyActions = ActionButtons(up, down, remove);
+        partyActions.Visibility = inn.Members.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        var partyHeader = Header(heading, partyActions);
+        partyHeader.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        partyHeader.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        party.Children.Add(partyHeader);
+        party.Children.Add(_message);
         bool canEdit = !inn.HasCheckpoint;
         bool canEnlist = canEdit && inn.SupportsRoster && inn.Members.Length < 6;
         bool canDismiss = canEdit && inn.SupportsDismissAdventurer;
@@ -88,19 +90,23 @@ internal sealed class PartyFormationScreen : Grid
         Task Dismiss(int memberSlot) =>
             ChangeAsync("パーティから外せ", () => dismiss(memberSlot), UpdateControls);
 
-        if (inn.Members.Length == 0)
-            party.Children.Add(Text("待機中の冒険者を選んでパーティに加えられます。", 17, Muted, role: FontRole.Status));
-        else
+        if (inn.Members.Length > 0)
         {
             party.Children.Add(row);
-            var partyActions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8,
-                Children = { up, down, remove } };
-            party.Children.Add(partyActions);
+            void ArrangePartyActions(double width)
+            {
+                bool stacked = width < 500;
+                Grid.SetColumn(partyActions, stacked ? 0 : 1);
+                Grid.SetRow(partyActions, stacked ? 1 : 0);
+                partyActions.Margin = new Thickness(0, stacked ? 4 : 0, 0, 0);
+            }
+            ArrangePartyActions(0);
+            partyHeader.SizeChanged += (_, e) => ArrangePartyActions(e.NewSize.Width);
             up.Click += async (_, _) => await Move(slot, slot - 1);
             down.Click += async (_, _) => await Move(slot, slot + 1);
             remove.Click += async (_, _) => await Dismiss(slot);
         }
-        var partyPage = Page(party);
+        var partyPage = Page(party, compact: true);
         var footer = Footer(_back);
         var book = new StackPanel { Children = { partyPage, spread, footer } };
         var cover = Cover(book, width: PartyCoverWidth, height: double.PositiveInfinity);
@@ -150,21 +156,20 @@ internal sealed class PartyFormationScreen : Grid
         _message.Visibility = _message.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
         if (!hasEntries)
         {
-            var empty = Text("待機中の冒険者はいません。", 18, Muted, role: FontRole.Status);
-            empty.Margin = new Thickness(0, 0, 0, 18);
-            empty.VerticalAlignment = VerticalAlignment.Top;
-            index.Children.Add(empty);
-            Grid.SetRow(empty, 1);
+            var empty = Text("待機中の冒険者はいません。", 17, Muted, role: FontRole.Status);
+            index.Children.Add(inn.SupportsRoster ? Header(empty, _new) : empty);
         }
         else
         {
+            index.Children.Add(Header(Heading("待機中の冒険者", 20), ActionButtons(join, _new)));
             AutomationProperties.SetName(_roster, "待機中の冒険者");
             var result = new Grid();
             result.Children.Add(_roster);
             var noMatches = Text("一致する冒険者がいません。", 17, Muted, role: FontRole.Status);
             AutomationProperties.SetLiveSetting(noMatches, AutomationLiveSetting.Polite);
             result.Children.Add(noMatches);
-            index.RowDefinitions.Insert(1, new RowDefinition { Height = GridLength.Auto });
+            index.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            index.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             index.Children.Add(result);
             Grid.SetRow(result, 2);
 
@@ -189,7 +194,6 @@ internal sealed class PartyFormationScreen : Grid
                 if (Selected is not { } adventurer) return;
                 await Enlist(adventurer);
             };
-            rosterActions.Children.Add(join);
 
             var entries = inn.Adventurers.ToDictionary(adventurer => adventurer.Id, adventurer =>
             {
@@ -259,13 +263,6 @@ internal sealed class PartyFormationScreen : Grid
             RefreshRoster(selectedId);
             if (selectedId is not null)
                 _roster.Loaded += (_, _) => _roster.Focus(FocusState.Programmatic);
-        }
-        if (inn.SupportsRoster)
-        {
-            rosterActions.Children.Add(_new);
-            Grid.SetRow(rosterActions, index.RowDefinitions.Count);
-            index.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            index.Children.Add(rosterActions);
         }
         UpdateControls();
 
@@ -364,5 +361,20 @@ internal sealed class PartyFormationScreen : Grid
         grid.Children.Add(body);
         Grid.SetColumn(body, 1);
         return grid;
+    }
+
+    private static StackPanel ActionButtons(params Button[] buttons)
+    {
+        var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+        foreach (var button in buttons) actions.Children.Add(button);
+        return actions;
+    }
+
+    private static Grid Header(FrameworkElement label, FrameworkElement actions)
+    {
+        var header = Columns(label, actions);
+        header.ColumnDefinitions[0].Width = new GridLength(1, GridUnitType.Star);
+        header.ColumnDefinitions[1].Width = GridLength.Auto;
+        return header;
     }
 }

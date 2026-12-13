@@ -13,7 +13,7 @@ internal sealed class PartyRow : Grid
 
     internal PartyRow(InnView inn, Action<int>? openMember = null, bool selectMember = false)
     {
-        ColumnSpacing = RowSpacing = 14;
+        ColumnSpacing = selectMember ? 8 : 14;
         AutomationProperties.SetName(this, "パーティ");
         foreach (var (name, slot) in inn.Members.Select((name, slot) => (name, slot)))
         {
@@ -25,7 +25,7 @@ internal sealed class PartyRow : Grid
                 openMember(currentSlot);
             },
                 RegistrationScreen.PortraitPicture(portrait, Stretch.UniformToFill), displayOnly: openMember is null,
-                cardWidth: selectMember ? 102 : TitleScreen.CardWidth);
+                cardWidth: selectMember ? 82 : TitleScreen.CardWidth);
             Border? frame = null;
             if (selectMember)
             {
@@ -41,9 +41,8 @@ internal sealed class PartyRow : Grid
             Children.Add(card);
             _cards.Add(new MemberCard(slot, card, face.Children.OfType<Button>().SingleOrDefault(), frame));
         }
-        ArrangeCards(Columns);
-        if (selectMember)
-            SizeChanged += (_, args) => ArrangeCards(args.NewSize.Width < 540 ? 3 : Columns);
+        for (int column = 0; column < Columns; column++) ColumnDefinitions.Add(new ColumnDefinition());
+        PositionCards();
     }
 
     internal IEnumerable<Button> MemberButtons => _cards.Select(card => card.Button).OfType<Button>();
@@ -55,7 +54,7 @@ internal sealed class PartyRow : Grid
         var card = _cards[from];
         _cards.RemoveAt(from);
         _cards.Insert(to, card);
-        PositionCards(ColumnDefinitions.Count);
+        PositionCards();
     }
 
     internal void SelectSlot(int slot)
@@ -65,24 +64,12 @@ internal sealed class PartyRow : Grid
                 frame.BorderBrush = i == slot ? AccentText : null;
     }
 
-    private void ArrangeCards(int columns)
-    {
-        if (ColumnDefinitions.Count == columns) return;
-        ColumnDefinitions.Clear();
-        RowDefinitions.Clear();
-        for (int column = 0; column < columns; column++) ColumnDefinitions.Add(new ColumnDefinition());
-        for (int slot = 0; slot < _cards.Count; slot += columns)
-            RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        PositionCards(columns);
-    }
-
-    private void PositionCards(int columns)
+    private void PositionCards()
     {
         for (int slot = 0; slot < _cards.Count; slot++)
         {
             var view = _cards[slot].View;
-            SetColumn(view, slot % columns);
-            SetRow(view, slot / columns);
+            SetColumn(view, slot);
             if (_cards[slot] is { Frame: not null, Button: { } button }) button.TabIndex = slot;
         }
     }
