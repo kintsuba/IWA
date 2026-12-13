@@ -4,6 +4,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Windows.Foundation;
 using static IWA.LedgerTheme;
@@ -30,6 +31,7 @@ internal sealed class CardFace : Grid
     private bool _target;
     private bool _hovered;
     private bool _focused;
+    private CardNamePreview? _preview;
 
     internal CardFace(string name, FrameworkElement art, bool portrait = false, string status = "", string count = "")
     {
@@ -46,11 +48,7 @@ internal sealed class CardFace : Grid
         SetRowSpan(texture, 3);
         Children.Add(texture);
 
-        _caption = Text(name, 17, role: FontRole.CardCaption);
-        _caption.FontWeight = Microsoft.UI.Text.FontWeights.SemiBold;
-        _caption.TextAlignment = TextAlignment.Center;
-        _caption.TextWrapping = TextWrapping.NoWrap;
-        _caption.TextTrimming = TextTrimming.CharacterEllipsis;
+        _caption = Caption(name.Replace("\r\n", " ").Replace('\r', ' ').Replace('\n', ' '));
         _nameBand = new Border
         {
             Child = _caption, Background = CaptionPaper, BorderBrush = Edge,
@@ -135,16 +133,74 @@ internal sealed class CardFace : Grid
         Resize(frame, width);
         AutomationProperties.SetName(element, _name);
         if (button is not null) AutomationProperties.SetAccessibilityView(_caption, AccessibilityView.Raw);
-        ToolTipService.SetToolTip(button is { IsEnabled: true } ? button : frame, _name);
-        frame.PointerEntered += (_, _) => { _hovered = true; UpdateAppearance(); };
-        frame.PointerExited += (_, _) => { _hovered = false; UpdateAppearance(); };
-        frame.Unloaded += (_, _) => { _hovered = _focused = false; UpdateAppearance(); };
+        frame.PointerEntered += (_, args) => TrackHover(args);
+        frame.AddHandler(PointerMovedEvent, new PointerEventHandler((_, args) => TrackHover(args)), true);
+        frame.PointerExited += (_, _) => SetHover(false);
+        frame.AddHandler(PointerReleasedEvent, new PointerEventHandler((_, args) => TrackHover(args)), true);
+        frame.PointerCanceled += (_, _) => SetHover(false);
+        frame.Unloaded += (_, _) =>
+        {
+            SetHover(false);
+            SetFocus(false);
+            _preview = null;
+        };
         if (button is not null)
         {
-            button.GotFocus += (_, _) => { _focused = button.FocusState == FocusState.Keyboard; UpdateAppearance(); };
-            button.LostFocus += (_, _) => { _focused = false; UpdateAppearance(); };
+            button.GotFocus += (_, _) => SetFocus(button.FocusState == FocusState.Keyboard);
+            button.LostFocus += (_, _) => SetFocus(false);
         }
         return frame;
+
+        void TrackHover(PointerRoutedEventArgs args)
+        {
+            var preview = Preview;
+            if (preview is null) return;
+            var point = args.GetCurrentPoint(preview);
+            var local = args.GetCurrentPoint(frame).Position;
+            bool over = (args.Pointer.PointerDeviceType is PointerDeviceType.Mouse or PointerDeviceType.Pen) &&
+                !point.IsInContact && new Rect(0, 0, frame.ActualWidth, frame.ActualHeight).Contains(local);
+            SetHover(over, point.Position);
+        }
+    }
+
+    private CardNamePreview? Preview => _preview ??= CardNamePreview.Find(this);
+
+    internal string FullName => _name;
+    internal string CaptionText => _caption.Text;
+    internal Border NameBand => _nameBand;
+    internal double CaptionSize { get; private set; }
+    internal bool NameNeedsExpansion { get; private set; }
+    internal SolidColorBrush CaptionInk => _unavailable ? Muted : Ink;
+    internal void ShowInlineCaption(bool visible) => _caption.Opacity = visible ? 1 : 0;
+
+    internal static TextBlock Caption(string name)
+    {
+        var caption = Text(name, 17, role: FontRole.CardCaption);
+        caption.FontWeight = Microsoft.UI.Text.FontWeights.SemiBold;
+        caption.TextAlignment = TextAlignment.Center;
+        caption.TextWrapping = TextWrapping.NoWrap;
+        caption.TextTrimming = TextTrimming.CharacterEllipsis;
+        return caption;
+    }
+
+    internal void SetHover(bool over, Point position = default)
+    {
+        if (_hovered != over)
+        {
+            _hovered = over;
+            UpdateAppearance();
+        }
+        if (over) Preview?.Hover(this, position);
+        else _preview?.Leave(this);
+    }
+
+    internal void SetFocus(bool focused)
+    {
+        if (_focused == focused) return;
+        _focused = focused;
+        UpdateAppearance();
+        if (focused) Preview?.Focus(this);
+        else _preview?.Blur(this);
     }
 
     // Classic's NORMAL.png card face is 80 × 110.
@@ -169,8 +225,8 @@ internal sealed class CardFace : Grid
         BorderBrush = _selected ? SelectedEdge : _target ? TargetEdge :
             _focused ? FocusEdge : _hovered && !_unavailable ? HoverEdge : NormalEdge;
         _targetMark.Visibility = _selected && _target ? Visibility.Visible : Visibility.Collapsed;
-        _nameBand.Background = _focused ? Selection : _hovered && !_unavailable ? PaperHover : CaptionPaper;
-        _caption.Foreground = _unavailable ? Muted : Ink;
+        _nameBand.Background = _focused ? Selection : _hovered ? PaperHover : CaptionPaper;
+        _caption.Foreground = CaptionInk;
         _art.Opacity = _unavailable ? 0.52 : 1;
     }
 
@@ -178,14 +234,34 @@ internal sealed class CardFace : Grid
     {
         if (width <= 0) return;
         double size = UiFonts.Size(FontRole.CardCaption, Math.Clamp(width * 0.13, 10, 17));
+        CaptionSize = size;
         _nameBand.Height = Math.Ceiling(size * 1.5) + 4;
-        _caption.FontSize = size;
-        _caption.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
         double available = Math.Max(0, width - BorderThickness.Left - BorderThickness.Right -
             _nameBand.Padding.Left - _nameBand.Padding.Right);
-        if (_caption.DesiredSize.Width > available)
-            _caption.FontSize = Math.Max(size * 0.82, size * available / _caption.DesiredSize.Width);
+        NameNeedsExpansion = MeasureCaption(size) > available;
+        if (NameNeedsExpansion)
+        {
+            double lower = size * 0.82;
+            if (MeasureCaption(lower) <= available)
+            {
+                double upper = size;
+                while (upper - lower > 0.25)
+                {
+                    double middle = (upper + lower) / 2;
+                    if (MeasureCaption(middle) <= available) lower = middle;
+                    else upper = middle;
+                }
+            }
+            _caption.FontSize = lower;
+        }
         if (_art is Viewbox fallback) fallback.MaxWidth = fallback.MaxHeight = Math.Clamp(width * 0.36, 20, 48);
+    }
+
+    private double MeasureCaption(double size)
+    {
+        _caption.FontSize = size;
+        _caption.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+        return _caption.DesiredSize.Width;
     }
 
     private static Border Badge(string value, HorizontalAlignment alignment)

@@ -38,7 +38,7 @@ internal sealed class MainWindow : WindowEx
     private bool _busy;
     private bool _openingFormation;
     private readonly KeyboardAccelerator _fullScreen = new() { Key = Windows.System.VirtualKey.F11 };
-    private readonly Grid _layout = new();
+    private readonly CardScreenLayout _layout = new();
     private readonly Border _screenHost = new();
     private readonly Border _statusHost = new();
     private readonly GameAudio _audio;
@@ -50,6 +50,7 @@ internal sealed class MainWindow : WindowEx
 
     private void ShowScreen(FrameworkElement screen, InnView? inn = null, bool showStatusBar = true, Border? bottomBar = null)
     {
+        _layout.CardNames.Clear();
         _screenHost.Child = screen;
         _statusHost.Child = showStatusBar
             ? bottomBar ?? StatusBar.Create(null, inn is null ? null : StatusBar.InnBalances(inn),
@@ -99,9 +100,14 @@ internal sealed class MainWindow : WindowEx
         _layout.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         _layout.Children.Add(_screenHost);
         _layout.Children.Add(_statusHost);
+        _layout.Children.Add(_layout.CardNames);
+        _layout.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((_, _) => _layout.CardNames.Clear()), true);
         Grid.SetRow(_statusHost, 1);
         _layout.KeyboardAcceleratorPlacementMode = KeyboardAcceleratorPlacementMode.Hidden;
         _layout.KeyboardAccelerators.Add(_fullScreen);
+        var fullCardName = new KeyboardAccelerator { Key = Windows.System.VirtualKey.F2 };
+        fullCardName.Invoked += (_, args) => _layout.CardNames.ShowFullName(args);
+        _layout.KeyboardAccelerators.Add(fullCardName);
         Content = new HeightFitViewport(_layout, minimumHeight: MinimumLayoutHeight);
         SystemBackdrop = new Microsoft.UI.Xaml.Media.MicaBackdrop();
 
