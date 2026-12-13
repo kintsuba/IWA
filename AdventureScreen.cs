@@ -70,7 +70,7 @@ internal sealed class AdventureScreen : Grid
     private readonly TextBlock _status = Text("", 16, Ivory, role: FontRole.Status);
     private readonly TextBlock _money = StatusBar.BalanceValue("AdventurePartyMoney");
     private readonly Border _sharedBalance;
-    private readonly Button _leave = Button("宿へ戻る");
+    private readonly Button _leave = Button("宿へ戻る", ButtonRole.Subtle);
     private Task _pending = Task.CompletedTask;
     private Task? _closing;
     private Action? _advanceMessage;
@@ -256,7 +256,8 @@ internal sealed class AdventureScreen : Grid
             await showSettings();
             ApplyMessageFont();
         });
-        var reading = IconButton(Symbol.More, "冒険のメニュー");
+        _leave.Foreground = Ivory;
+        var reading = StatusBar.BarIconButton(Symbol.More, "冒険のメニュー");
         reading.Flyout = documents;
         var right = StatusBar.AdventureActions(_leave, reading, settings);
         var balances = StatusBar.Balances(inn.SharedMoney, "AdventureSharedMoney", _money, out _sharedBalance);

@@ -2,6 +2,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
+using Microsoft.UI.Xaml.Media;
 using Windows.Foundation;
 using static IWA.LedgerTheme;
 
@@ -44,9 +45,16 @@ internal static class StatusBar
 
     internal static Button SettingsButton(Func<Task> showSettings)
     {
-        var settings = IconButton(Symbol.Setting, "設定");
+        var settings = BarIconButton(Symbol.Setting, "設定");
         settings.Click += async (_, _) => await showSettings();
         return settings;
+    }
+
+    internal static Button BarIconButton(Symbol symbol, string label)
+    {
+        var button = CompactIconButton(symbol, label);
+        button.Foreground = Ivory;
+        return button;
     }
 
     internal static StackPanel AdventureActions(Button leave, Button menu, Button settings)
@@ -94,103 +102,94 @@ internal static class StatusBar
         return bar;
     }
 
-    private sealed class BarLayout : Grid
+    private sealed class BarLayout : Panel
     {
+        private const double SidePadding = 12;
+        private const double VerticalPadding = 4;
+        private const double ColumnGap = 8;
+        private const double RowGap = 4;
+        private static readonly Size Unconstrained = new(double.PositiveInfinity, double.PositiveInfinity);
+
         private readonly FrameworkElement? _left;
-        private readonly FrameworkElement? _balances;
+        private readonly Viewbox? _balances;
         private readonly FrameworkElement _right;
-        private readonly double _minimumSingleRowWidth;
-        private readonly double _controlsHeight;
-        private readonly double _fundsHeight;
-        private bool? _twoRows;
+        private bool _twoRows;
 
         internal BarLayout(FrameworkElement? left, FrameworkElement? balances, FrameworkElement right)
         {
             _left = left;
-            _balances = balances;
             _right = right;
-            ColumnSpacing = 10;
-            Padding = new Thickness(12, 6, 12, 6);
-            // Equal side columns keep the balances centered.
-            ColumnDefinitions.Add(new ColumnDefinition());
-            ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            ColumnDefinitions.Add(new ColumnDefinition());
-            RowDefinitions.Add(new RowDefinition());
-            RowDefinitions.Add(new RowDefinition());
-            if (left is not null) Add(left, HorizontalAlignment.Left);
-            if (balances is not null) Add(balances, HorizontalAlignment.Center);
-            Add(right, HorizontalAlignment.Right);
-
-            var (controls, funds) = MeasureFullBar();
-            _minimumSingleRowWidth = Math.Ceiling(Padding.Left + Padding.Right +
-                2 * (controls.Width + ColumnSpacing) + funds.Width);
-            _controlsHeight = Math.Ceiling(controls.Height);
-            _fundsHeight = Math.Ceiling(funds.Height);
-        }
-
-        private void Add(FrameworkElement element, HorizontalAlignment alignment)
-        {
-            element.HorizontalAlignment = alignment;
-            element.VerticalAlignment = VerticalAlignment.Center;
-            Children.Add(element);
+            if (left is not null) Children.Add(left);
+            if (balances is not null)
+            {
+                _balances = new Viewbox { Child = balances, StretchDirection = StretchDirection.DownOnly };
+                Children.Add(_balances);
+            }
+            Children.Add(right);
         }
 
         protected override Size MeasureOverride(Size available)
         {
-            bool twoRows = available.Width < _minimumSingleRowWidth;
-            if (_twoRows != twoRows)
-            {
-                _twoRows = twoRows;
-                RowDefinitions[0].Height = new GridLength(twoRows ? _fundsHeight : Math.Max(_controlsHeight, _fundsHeight));
-                RowDefinitions[1].Height = new GridLength(twoRows ? _controlsHeight : 0);
-                RowSpacing = twoRows ? 6 : 0;
-                int actionsRow = twoRows ? 1 : 0;
-                int span = twoRows ? 3 : 1;
-                if (_left is not null) Place(_left, actionsRow, 0, span);
-                if (_balances is not null) Place(_balances, 0, twoRows ? 0 : 1, span);
-                Place(_right, actionsRow, twoRows ? 0 : 2, span);
-            }
-            return base.MeasureOverride(available);
+            _left?.Measure(Unconstrained);
+            _right.Measure(Unconstrained);
+            double width = Math.Max(0, available.Width - 2 * SidePadding);
+            _balances?.Measure(new Size(width, double.PositiveInfinity));
+
+            var left = _left?.DesiredSize ?? default;
+            var right = _right.DesiredSize;
+            var funds = _balances?.DesiredSize ?? default;
+            double controlsWidth = left.Width + right.Width + (left.Width > 0 ? ColumnGap : 0);
+            double controlsHeight = Math.Max(left.Height, right.Height);
+            // Reserve the wider side on both ends so the funds sit at the window center.
+            double singleRowWidth = funds.Width > 0
+                ? funds.Width + 2 * (Math.Max(left.Width, right.Width) + ColumnGap)
+                : controlsWidth;
+            _twoRows = funds.Width > 0 && singleRowWidth > width;
+            double desiredWidth = _twoRows ? Math.Max(funds.Width, controlsWidth) : singleRowWidth;
+            double height = _twoRows
+                ? funds.Height + RowGap + controlsHeight
+                : Math.Max(funds.Height, controlsHeight);
+            return new Size(Math.Min(available.Width, desiredWidth + 2 * SidePadding), height + 2 * VerticalPadding);
         }
 
-        private static void Place(FrameworkElement element, int row, int column, int span)
+        protected override Size ArrangeOverride(Size finalSize)
         {
-            SetRow(element, row);
-            SetColumn(element, column);
-            SetColumnSpan(element, span);
+            var right = _right.DesiredSize;
+            var funds = _balances?.DesiredSize ?? default;
+            double fundsRowHeight = _twoRows ? funds.Height : finalSize.Height - 2 * VerticalPadding;
+            double controlsTop = VerticalPadding + (_twoRows ? funds.Height + RowGap : 0);
+            double controlsHeight = finalSize.Height - controlsTop - VerticalPadding;
+            Arrange(_balances, (finalSize.Width - funds.Width) / 2, VerticalPadding, fundsRowHeight);
+            Arrange(_left, SidePadding, controlsTop, controlsHeight);
+            Arrange(_right, finalSize.Width - SidePadding - right.Width, controlsTop, controlsHeight);
+            return finalSize;
         }
-    }
 
-    private static (Size Controls, Size Funds) MeasureFullBar()
-    {
-        var navigation = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children =
-            { ModeButton("キャンプ"), ModeButton("テーブル") } };
-        var actions = AdventureActions(Button("冒険を中止"), IconButton(Symbol.More, "冒険のメニュー"),
-            IconButton(Symbol.Setting, "設定"));
-        var funds = Balances(int.MinValue, "", BalanceValue("", FormatMoney(int.MinValue)));
-        var unconstrained = new Size(double.PositiveInfinity, double.PositiveInfinity);
-        navigation.Measure(unconstrained);
-        actions.Measure(unconstrained);
-        funds.Measure(unconstrained);
-        return (new Size(Math.Max(navigation.DesiredSize.Width, actions.DesiredSize.Width),
-            Math.Max(navigation.DesiredSize.Height, actions.DesiredSize.Height)), funds.DesiredSize);
+        private static void Arrange(FrameworkElement? element, double x, double top, double rowHeight)
+        {
+            if (element is null) return;
+            var size = element.DesiredSize;
+            element.Arrange(new Rect(x, top + (rowHeight - size.Height) / 2, size.Width, size.Height));
+        }
     }
 
     internal static ToggleButton ModeButton(string label)
     {
         var button = new ToggleButton
         {
-            Content = label, FontFamily = UiFonts.For(FontRole.Tab), FontSize = UiFonts.Size(FontRole.Tab, 17),
-            MinHeight = 38, Padding = new Thickness(12, 6, 12, 4), CornerRadius = new CornerRadius(2),
+            Content = label, FontFamily = UiFonts.For(FontRole.Tab), FontSize = UiFonts.Size(FontRole.Tab, 15),
+            MinHeight = 36, Padding = new Thickness(9, 5, 9, 3), CornerRadius = new CornerRadius(2),
             Background = Brush(0x423139), Foreground = Ivory,
-            BorderBrush = Edge, BorderThickness = new Thickness(1),
+            BorderBrush = Edge, BorderThickness = new Thickness(1), UseSystemFocusVisuals = true,
         };
         button.Resources["ToggleButtonBackgroundPointerOver"] = Brush(0x584047);
         button.Resources["ToggleButtonForegroundPointerOver"] = Ivory;
         button.Resources["ToggleButtonBackgroundChecked"] = Selection;
         button.Resources["ToggleButtonBackgroundCheckedPointerOver"] = SelectionHover;
+        button.Resources["ToggleButtonBackgroundCheckedPressed"] = SelectionPressed;
         button.Resources["ToggleButtonForegroundChecked"] = Ink;
         button.Resources["ToggleButtonForegroundCheckedPointerOver"] = Ink;
+        button.Resources["ToggleButtonForegroundCheckedPressed"] = Ink;
         return button;
     }
 
