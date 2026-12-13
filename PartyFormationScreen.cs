@@ -16,8 +16,8 @@ internal sealed class PartyFormationScreen : Grid
         VerticalContentAlignment = VerticalAlignment.Center
     };
     private readonly TextBlock _message = Text("", 17, Muted, role: FontRole.Status);
-    private readonly Button _back = Button("戻る", ButtonRole.Subtle);
-    private readonly Button _new = Button("新規登録", ButtonRole.Subtle);
+    private readonly Button _back = CompactIconButton(Symbol.Back, "戻る");
+    private readonly Button _new;
     private ScrollViewer? _traits;
     private double _minimumTraitHeight;
     private bool _busy;
@@ -29,6 +29,8 @@ internal sealed class PartyFormationScreen : Grid
         StyleList(_roster);
 
         bool hasEntries = inn.SupportsRoster && inn.Adventurers.Length > 0;
+        _new = hasEntries ? Button("＋ 登録", ButtonRole.Subtle, accessibleName: "新規登録")
+            : Button("新規登録", ButtonRole.Primary);
         var index = new Grid { RowSpacing = 6 };
         index.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
 
@@ -46,19 +48,14 @@ internal sealed class PartyFormationScreen : Grid
         var party = new StackPanel { Spacing = 6 };
         var heading = Heading($"パーティ編成　{inn.Members.Length} / 6人", 23);
 
-        var up = Button("前へ", ButtonRole.Standard);
-        var down = Button("後ろへ", ButtonRole.Standard);
-        var remove = Button("外す", ButtonRole.Subtle, accessibleName: "パーティから外す");
+        heading.TextWrapping = TextWrapping.NoWrap;
+        var up = MemberAction("◀", "前へ", HorizontalAlignment.Left, 4);
+        var down = MemberAction("▶", "後ろへ", HorizontalAlignment.Right, 4);
+        var remove = MemberAction("×", "パーティから外す", HorizontalAlignment.Right, 33);
+        remove.Resources["ButtonForegroundPointerOver"] = Brush(0xE13B38);
         var join = Button("編入", ButtonRole.Primary);
-        var partyActions = ActionButtons(up, down, remove);
-        partyActions.Visibility = inn.Members.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         var partyHeader = Columns(_back, heading);
-        partyHeader.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        partyHeader.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        partyHeader.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        partyHeader.Children.Add(partyActions);
         party.Children.Add(partyHeader);
-        party.Children.Add(_message);
         bool canEdit = !inn.HasCheckpoint;
         bool canEnlist = canEdit && inn.SupportsRoster && inn.Members.Length < 6;
         bool canDismiss = canEdit && inn.SupportsDismissAdventurer;
@@ -71,6 +68,8 @@ internal sealed class PartyFormationScreen : Grid
         row.SelectSlot(slot);
         void UpdateControls()
         {
+            up.Visibility = slot > 0 ? Visibility.Visible : Visibility.Collapsed;
+            down.Visibility = slot >= 0 && slot + 1 < inn.Members.Length ? Visibility.Visible : Visibility.Collapsed;
             up.IsEnabled = !_busy && canEdit && slot > 0;
             down.IsEnabled = !_busy && canEdit && slot >= 0 && slot < inn.Members.Length - 1;
             remove.IsEnabled = !_busy && canDismiss && slot >= 0;
@@ -80,34 +79,37 @@ internal sealed class PartyFormationScreen : Grid
         }
         Task Enlist(AdventurerView adventurer) =>
             ChangeAsync("編入でき", () => enlist(adventurer), UpdateControls);
-        Task Move(int from, int to) =>
-            ChangeAsync("パーティを並べ替えられ", async () =>
+        async Task Move(int from, int to)
+        {
+            var focused = up.FocusState == FocusState.Keyboard ? up :
+                down.FocusState == FocusState.Keyboard ? down : null;
+            await ChangeAsync("パーティを並べ替えられ", async () =>
             {
                 if (!await move(from, to)) return;
                 row.MoveMember(from, to);
                 slot = to;
                 row.SelectSlot(slot);
             }, UpdateControls, rosterChanges: false);
+            if (focused is not null && slot >= 0)
+            {
+                var target = focused.IsEnabled ? focused : row.MemberButtons.Single(button => row.SlotOf(button) == slot);
+                target.Focus(FocusState.Keyboard);
+            }
+        }
         Task Dismiss(int memberSlot) =>
             ChangeAsync("パーティから外せ", () => dismiss(memberSlot), UpdateControls);
 
         if (inn.Members.Length > 0)
         {
             party.Children.Add(row);
-            void ArrangePartyActions(double width)
-            {
-                bool stacked = width < 580;
-                Grid.SetColumn(partyActions, stacked ? 0 : 2);
-                Grid.SetColumnSpan(partyActions, stacked ? 3 : 1);
-                Grid.SetRow(partyActions, stacked ? 1 : 0);
-                partyActions.Margin = new Thickness(0, stacked ? 4 : 0, 0, 0);
-            }
-            ArrangePartyActions(0);
-            partyHeader.SizeChanged += (_, e) => ArrangePartyActions(e.NewSize.Width);
+            row.Actions.Children.Add(up);
+            row.Actions.Children.Add(down);
+            row.Actions.Children.Add(remove);
             up.Click += async (_, _) => await Move(slot, slot - 1);
             down.Click += async (_, _) => await Move(slot, slot + 1);
             remove.Click += async (_, _) => await Dismiss(slot);
         }
+        party.Children.Add(_message);
         var partyPage = Page(party, compact: true);
         var scroll = new ScrollViewer
         {
@@ -125,7 +127,7 @@ internal sealed class PartyFormationScreen : Grid
         book.Children.Add(scroll);
         Grid.SetRow(scroll, 1);
         var cover = Cover(book, width: PartyCoverWidth, height: double.PositiveInfinity);
-        cover.VerticalAlignment = VerticalAlignment.Center;
+        cover.Margin = new Thickness(4);
         Children.Add(cover);
         var gestures = new PartyFormationGestures(this, scroll, partyPage, rosterPage, row,
             canEnlist ? Enlist : null, canEdit && inn.Members.Length > 1 ? Move : null, canDismiss ? Dismiss : null);
@@ -142,7 +144,7 @@ internal sealed class PartyFormationScreen : Grid
         }
         void ArrangeDetails(double width)
         {
-            stacked = hasEntries && width < 660;
+            stacked = hasEntries && width < 630;
             detailPage.SetGutter(stacked);
             spread.ColumnDefinitions[1].Width = stacked || !hasEntries ? new GridLength(0) : new GridLength(1, GridUnitType.Star);
             spread.RowDefinitions[1].Height = stacked ? GridLength.Auto : new GridLength(0);
@@ -239,7 +241,7 @@ internal sealed class PartyFormationScreen : Grid
                 {
                     Tag = adventurer,
                     Content = row,
-                    MinHeight = 64,
+                    MinHeight = 54,
                     HorizontalContentAlignment = HorizontalAlignment.Stretch,
                 };
                 AutomationProperties.SetName(item, adventurer.Name);
@@ -304,6 +306,20 @@ internal sealed class PartyFormationScreen : Grid
 
     private AdventurerView? Selected => (_roster.SelectedItem as ListViewItem)?.Tag as AdventurerView;
 
+    private static Button MemberAction(string glyph, string name, HorizontalAlignment side, double bottom)
+    {
+        var button = Button(glyph, ButtonRole.Standard, accessibleName: name);
+        button.MinWidth = button.MinHeight = button.Width = button.Height = 26;
+        button.Padding = new Thickness(0);
+        button.Background = FooterPaper;
+        button.HorizontalAlignment = side;
+        button.VerticalAlignment = VerticalAlignment.Bottom;
+        button.Margin = new Thickness(3, 0, 3, bottom);
+        button.UseSystemFocusVisuals = true;
+        button.FocusVisualMargin = new Thickness(-2);
+        return button;
+    }
+
     private static ComboBox Menu(string name, string[] options)
     {
         var menu = new ComboBox { ItemsSource = options, SelectedIndex = 0, MinWidth = 0,
@@ -324,8 +340,8 @@ internal sealed class PartyFormationScreen : Grid
 
         var name = Text(adventurer.Name, 22, display: true, role: FontRole.ProfileName);
         var portrait = RegistrationScreen.PortraitPicture(adventurer.Profile?.Portrait);
-        portrait.Width = 66;
-        portrait.Height = 74;
+        portrait.Width = 50;
+        portrait.Height = 56;
         if (adventurer.Profile is not { } profile)
         {
             _detail.Content = ProfileCard(name, portrait,
@@ -349,7 +365,7 @@ internal sealed class PartyFormationScreen : Grid
         AutomationProperties.SetName(_traits, "特性の本文");
         AutomationProperties.SetAutomationId(_traits, "FormationTraits");
         _detail.Content = ProfileCard(name, portrait,
-            Text($"レベル {adventurer.Level} ・ {profile.Sex} ・ {profile.Age}", 17, Muted, role: FontRole.ProfileDetail),
+            Text($"レベル {adventurer.Level}　{profile.Sex}　{profile.Age}", 15, Muted, role: FontRole.ProfileDetail),
             Text(profile.Aptitude, 17, AccentText, display: true, role: FontRole.ProfileAptitude),
             _traits);
     }

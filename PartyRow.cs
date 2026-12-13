@@ -31,6 +31,9 @@ internal sealed class PartyRow : Grid
             {
                 frame = new Border { BorderThickness = new Thickness(3), IsHitTestVisible = false };
                 face.Children.Add(frame);
+                var member = face.Children.OfType<Button>().Single();
+                face.PointerEntered += (_, _) => { if (SlotOf(member) != _selected) frame.BorderBrush = Brush(0xCB963E); };
+                face.PointerExited += (_, _) => { if (SlotOf(member) != _selected) frame.BorderBrush = null; };
             }
             var card = new Viewbox
             {
@@ -44,6 +47,9 @@ internal sealed class PartyRow : Grid
         for (int column = 0; column < Columns; column++) ColumnDefinitions.Add(new ColumnDefinition());
         PositionCards();
     }
+
+    internal Grid Actions { get; } = new();
+    private int _selected = -1;
 
     internal IEnumerable<Button> MemberButtons => _cards.Select(card => card.Button).OfType<Button>();
 
@@ -59,6 +65,10 @@ internal sealed class PartyRow : Grid
 
     internal void SelectSlot(int slot)
     {
+        if (_selected == slot && (slot < 0 || Actions.Parent == _cards[slot].View.Child)) return;
+        if (Actions.Parent is Grid previous) previous.Children.Remove(Actions);
+        _selected = slot;
+        if (slot >= 0) ((Grid)_cards[slot].View.Child).Children.Add(Actions);
         for (int i = 0; i < _cards.Count; i++)
             if (_cards[i].Frame is { } frame)
                 frame.BorderBrush = i == slot ? AccentText : null;

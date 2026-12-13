@@ -102,6 +102,12 @@ try {
     Push-Button '入る'
     Push-Button 'パーティ編成'
     $null = Request wait @{ name = '冒険者名で検索'; type = 'Edit' }
+    foreach ($w in 955, 760, 500, 1600) {
+        $h = if ($w -eq 500) { 600 } else { 700 }
+        $null = Request resize @{width = $w; height = $h}
+        Start-Sleep -Milliseconds 450
+        $null = Request screenshot @{path = (Join-Path $run "$w.png")}
+    }
     $window = [System.Windows.Automation.AutomationElement]::FromHandle(
         [Diagnostics.Process]::GetProcessById($ready.pid).MainWindowHandle)
     $automationId = [System.Windows.Automation.AutomationElement]::AutomationIdProperty
