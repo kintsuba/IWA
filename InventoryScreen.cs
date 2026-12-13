@@ -18,7 +18,7 @@ internal sealed record InventoryView(string Revision, bool HasCheckpoint, Invent
 
 internal sealed class InventoryScreen : Grid
 {
-    private const double Gap = 10;
+    private const double Gap = 8;
     private const int MemberColumns = 6;
     private static readonly string[] Kinds = ["skill", "item", "beast"];
     private static readonly string[] KindNames = ["技能", "アイテム", "召喚獣"];
@@ -42,6 +42,7 @@ internal sealed class InventoryScreen : Grid
     private readonly Button _bagView;
     private readonly Button _pocketView;
     private bool _showPocket;
+    private double _cardSize = CardSizes[0];
     private readonly TextBlock _bagCount = Text("", 17, Muted);
     private InventoryView? _inventory;
     private int _member;
@@ -68,9 +69,11 @@ internal sealed class InventoryScreen : Grid
         _read = read;
         _move = move;
         _inn = inn;
-        _bag = new Pane("荷物袋", shared: true, () => DrawCards(_bag!, null));
-        _pocket = new Pane("持ち札", shared: false, () => DrawCards(_pocket!, _member));
+        _bag = new Pane("荷物袋", shared: true, _cardSize, () => DrawCards(_bag!, null));
+        _pocket = new Pane("持ち札", shared: false, _cardSize, () => DrawCards(_pocket!, _member));
         _back = Button(backLabel);
+        _back.MinHeight = 38;
+        _back.Padding = new Thickness(12, 5, 12, 3);
         _back.Click += async (_, _) =>
         {
             _back.IsEnabled = false;
@@ -97,14 +100,29 @@ internal sealed class InventoryScreen : Grid
         var panes = new Grid { ColumnSpacing = 20, RowSpacing = 12 };
         panes.Children.Add(_bag.Root);
         panes.Children.Add(_pocket.Root);
-        var body = new Grid { RowSpacing = 9 };
+        var body = new Grid { RowSpacing = 6 };
         body.RowDefinitions.Add(new() { Height = GridLength.Auto });
         body.RowDefinitions.Add(new() { Height = GridLength.Auto });
         body.RowDefinitions.Add(new());
         body.RowDefinitions.Add(new() { Height = GridLength.Auto });
-        body.Children.Add(Heading("荷物袋"));
-        _bagView = Button("共有の荷物袋", () => { _showPocket = false; ArrangePanes(body.ActualWidth); });
-        _pocketView = Button("仲間の持ち札", () => { _showPocket = true; ArrangePanes(body.ActualWidth); });
+        var heading = new Grid { ColumnSpacing = 8 };
+        heading.ColumnDefinitions.Add(new());
+        heading.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
+        heading.Children.Add(Heading("荷物袋", 28));
+        var size = Pane.Selector("札の大きさ", ["札 小", "札 中", "札 大"]);
+        size.SelectionChanged += (_, _) =>
+        {
+            _cardSize = CardSizes[size.SelectedIndex];
+            _bag.SetCardSize(_cardSize);
+            _pocket.SetCardSize(_cardSize);
+            DrawCards(_bag, null);
+            DrawCards(_pocket, _member);
+        };
+        SetColumn(size, 1);
+        heading.Children.Add(size);
+        body.Children.Add(heading);
+        _bagView = CompactButton("共有の荷物袋", () => SelectPane(showPocket: false));
+        _pocketView = CompactButton("仲間の持ち札", () => SelectPane(showPocket: true));
         _narrowOwner.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
         _narrowOwner.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
         _narrowOwner.Children.Add(_bagView);
@@ -126,6 +144,14 @@ internal sealed class InventoryScreen : Grid
         SetRow(footer, 3);
         body.Children.Add(footer);
 
+        void SelectPane(bool showPocket)
+        {
+            CancelClick();
+            DismissDetail();
+            _showPocket = showPocket;
+            ArrangePanes(body.ActualWidth);
+        }
+
         void ArrangePanes(double width)
         {
             bool sideBySide = width >= 790;
@@ -137,15 +163,12 @@ internal sealed class InventoryScreen : Grid
                 SetColumn(_pocket.Root, sideBySide ? 1 : 0);
             }
             _narrowOwner.Visibility = sideBySide ? Visibility.Collapsed : Visibility.Visible;
-            _bag.Header.MinHeight = sideBySide ? _pocket.Header.ActualHeight : 0;
             _bag.Root.Visibility = sideBySide || !_showPocket ? Visibility.Visible : Visibility.Collapsed;
             _pocket.Root.Visibility = sideBySide || _showPocket ? Visibility.Visible : Visibility.Collapsed;
+            UpdatePaneButtons();
         }
         body.SizeChanged += (_, args) => ArrangePanes(args.NewSize.Width);
-        _pocket.Header.SizeChanged += (_, args) =>
-        {
-            if (_narrowOwner.Visibility == Visibility.Collapsed) _bag.Header.MinHeight = args.NewSize.Height;
-        };
+        ArrangePanes(0);
         Children.Add(Cover(Page(body), width: 1420, height: double.PositiveInfinity));
         Loaded += async (_, _) =>
         {
@@ -156,6 +179,14 @@ internal sealed class InventoryScreen : Grid
         AddHandler(PointerMovedEvent, new PointerEventHandler((_, args) => TrackDrag(args)), true);
         AddHandler(PointerReleasedEvent, new PointerEventHandler(async (_, args) => await EndDragAsync(args)), true);
         Unloaded += (_, _) => { CancelClick(); DismissDetail(); FinishPress(); };
+    }
+
+    private void UpdatePaneButtons()
+    {
+        _bagView.Background = _showPocket ? CaptionPaper : Selection;
+        _pocketView.Background = _showPocket ? Selection : CaptionPaper;
+        AutomationProperties.SetItemStatus(_bagView, _showPocket ? "" : "表示中");
+        AutomationProperties.SetItemStatus(_pocketView, _showPocket ? "表示中" : "");
     }
 
     private async Task ReloadAsync(string? notice = null)
@@ -202,11 +233,12 @@ internal sealed class InventoryScreen : Grid
         CancelClick();
         _dropTargets.Clear();
         _members.Children.Clear();
+        _members.Visibility = _kinds.Visibility = _inn.Members.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         for (int slot = 0; slot < _inn.Members.Length; slot++)
         {
             int target = slot;
             var portrait = RegistrationScreen.PortraitPicture(_inn.MemberPortraits[slot]);
-            portrait.Width = portrait.Height = 32;
+            portrait.Width = portrait.Height = 26;
             portrait.HorizontalAlignment = HorizontalAlignment.Center;
             portrait.IsHitTestVisible = false;
             var caption = Text(_inn.Members[slot], 13, slot == _member ? Ivory : Ink, role: FontRole.CardCaption);
@@ -246,6 +278,7 @@ internal sealed class InventoryScreen : Grid
                 DismissDetail();
                 _kind = kind;
                 DrawKindTabs();
+                _pocket.ResetScroll();
                 DrawCards(_pocket, _member);
             }, primary: _kind == i, accessibleName: KindNames[i]);
             button.FontSize = UiFonts.Size(FontRole.Button, 14);
@@ -264,6 +297,7 @@ internal sealed class InventoryScreen : Grid
         DismissDetail();
         _member = slot;
         DrawSelectors();
+        _pocket.ResetScroll();
         DrawCards(_pocket, slot);
     }
 
@@ -273,7 +307,6 @@ internal sealed class InventoryScreen : Grid
         int count = _inn.Members.Length;
         if (_inventory is null || count < 2 || delta == 0 || _press is not null) return;
         args.Handled = true;
-        _pocket.ResetScroll();
         SelectMember((_member + (delta < 0 ? 1 : count - 1)) % count);
     }
 
@@ -283,19 +316,16 @@ internal sealed class InventoryScreen : Grid
         DismissDetail();
         pane.Cards.Children.Clear();
         if (_inventory is null) return;
-        IEnumerable<InventoryCard> cards = owner is int slot
-            ? (_inventory.Pockets.ElementAtOrDefault(slot) ?? []).Where(card => card.Kind == Kinds[_kind]) : _inventory.Backpack;
+        var sourceCards = owner is int slot
+            ? (_inventory.Pockets.ElementAtOrDefault(slot) ?? []).Where(card => card.Kind == Kinds[_kind]).ToArray()
+            : _inventory.Backpack;
+        pane.SetEmptySource(sourceCards.Length == 0);
+        IEnumerable<InventoryCard> cards = sourceCards;
         string query = pane.Search.Text.Trim();
         if (query.Length > 0)
             cards = cards.Where(card => card.Name.Contains(query, StringComparison.CurrentCultureIgnoreCase));
         if (pane.Kind?.SelectedIndex > 0)
             cards = cards.Where(card => card.Kind == Kinds[pane.Kind.SelectedIndex - 1]);
-        cards = pane.Uses.SelectedIndex switch
-        {
-            1 => cards.Where(card => card.Remaining.HasValue),
-            2 => cards.Where(card => !card.Remaining.HasValue),
-            _ => cards
-        };
         if (pane.Rarity.SelectedIndex is > 0 and <= 3)
             cards = cards.Where(card => card.Rarity == Rarities[pane.Rarity.SelectedIndex - 1]);
         else if (pane.Rarity.SelectedIndex > 3)
@@ -304,29 +334,38 @@ internal sealed class InventoryScreen : Grid
         {
             "名前順" => cards.OrderBy(card => card.Name, StringComparer.CurrentCulture),
             "種類順" => cards.OrderBy(card => Array.IndexOf(Kinds, card.Kind)),
-            "残り回数が少ない順" => cards.OrderBy(card => !card.Remaining.HasValue).ThenBy(card => card.Remaining),
-            "残り回数が多い順" => cards.OrderByDescending(card => card.Remaining),
             "技能レベル順" => cards.OrderBy(card => !card.SkillLevel.HasValue).ThenBy(card => card.SkillLevel),
             "レア度順" => cards.OrderByDescending(RarityRank),
             _ => cards
         };
         string revision = _inventory.Revision;
         foreach (var card in cards)
-            pane.Cards.Children.Add(CreateCard(card, owner, revision, pane.CardSize, pane.NameList));
-        bool filtered = query.Length > 0 || pane.Uses.SelectedIndex > 0 || pane.Kind?.SelectedIndex > 0 || pane.Rarity.SelectedIndex > 0;
-        pane.Empty.Text = pane.Cards.Children.Count == 0 ? (filtered ? "一致するカードがありません。" : "カードがありません。") : "";
+            pane.Cards.Children.Add(CreateCard(card, owner, revision, _cardSize));
+        pane.Empty.Text = sourceCards.Length == 0 ? "カードがありません。"
+            : pane.Cards.Children.Count == 0 ? "一致するカードがありません。" : "";
         pane.ArrangeCards();
     }
 
     private static int RarityRank(InventoryCard card) => Array.IndexOf(Rarities, card.Rarity);
 
-    private Button CreateCard(InventoryCard card, int? owner, string revision, double size, bool nameList)
+    private static bool IsDepleted(InventoryCard card, int? owner) =>
+        card.Remaining == 0 && (card.Kind == "item" || (card.Kind == "skill" && owner is not null));
+
+    private static Button CompactButton(string label, Action action)
     {
-        var button = nameList
-            ? Button(card.Name, accessibleName: card.Name)
-            : CreateCardFace(card, size);
-        if (nameList) button.HorizontalAlignment = HorizontalAlignment.Stretch;
+        var button = Button(label, action);
+        button.MinHeight = 32;
+        button.Padding = new Thickness(7, 3, 7, 2);
+        button.FontSize = UiFonts.Size(FontRole.Button, 14);
+        return button;
+    }
+
+    private Button CreateCard(InventoryCard card, int? owner, string revision, double size)
+    {
+        bool depleted = IsDepleted(card, owner);
+        var button = CreateCardFace(card, size, depleted);
         AutomationProperties.SetName(button, card.Name);
+        if (depleted) AutomationProperties.SetItemStatus(button, "使用不可");
         AutomationProperties.SetAutomationId(button, $"inventory-{(owner is null ? "bag" : $"member-{owner}")}-{card.Kind}-{card.Index}");
         var source = new DraggedCard(card, owner, revision);
         var menu = CreateCardMenu(button, source);
@@ -418,7 +457,7 @@ internal sealed class InventoryScreen : Grid
         return menu;
     }
 
-    private static Button CreateCardFace(InventoryCard card, double size)
+    private static Button CreateCardFace(InventoryCard card, double size, bool depleted)
     {
         var art = new Grid();
         var symbol = Icon(card.Kind switch { "skill" => Symbol.Tag, "beast" => Symbol.Favorite, _ => Symbol.ShowBcc });
@@ -446,6 +485,14 @@ internal sealed class InventoryScreen : Grid
                 HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom };
             art.Children.Add(count);
         }
+        if (depleted)
+        {
+            art.Children.Add(new Border
+            {
+                Child = Text("使用不可", 12, Ivory), Background = Seal, Padding = new Thickness(3, 1, 3, 1),
+                HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top
+            });
+        }
         var face = TitleScreen.Card(card.Name, "", null, art, displayOnly: true, cardWidth: size);
         face.IsHitTestVisible = false;
         return new Button { Content = face, Padding = new Thickness(0), BorderThickness = new Thickness(0),
@@ -465,7 +512,7 @@ internal sealed class InventoryScreen : Grid
         if (card.Kind == "skill" && card.HasRarity)
             labels.Add(card.SkillLevel is int level ? $"Lv. {level}" : "レベル不明");
         if (card.HasRarity) labels.Add(RarityRank(card) is int rank && rank >= 0 ? RarityNames[rank] : "レア度不明");
-        if (card.Remaining is uint uses) labels.Add($"残り {uses} 回");
+        if (IsDepleted(card, source.Owner)) labels.Add("使用不可");
         var caption = Text(string.Join("　", labels), 15, Muted);
         var description = Text(card.Description.Trim(), 16, Ink);
         description.TextWrapping = TextWrapping.Wrap;
@@ -576,6 +623,8 @@ internal sealed class InventoryScreen : Grid
                 continue;
             if ((target.Element == _bagView || target.Element == _pocketView) && _narrowOwner.Visibility == Visibility.Collapsed)
                 continue;
+            if (target.Member is not null && target.Element != _pocketView && _pocket.Root.Visibility == Visibility.Collapsed)
+                continue;
             var bounds = target.Element.TransformToVisual(this).TransformBounds(new Rect(0, 0,
                 target.Element.ActualWidth, target.Element.ActualHeight));
             if (bounds.Contains(position)) return target;
@@ -660,16 +709,18 @@ internal sealed class InventoryScreen : Grid
         internal TextBox Search { get; }
         internal ComboBox Sort { get; }
         internal ComboBox? Kind { get; }
-        internal ComboBox Uses { get; }
         internal ComboBox Rarity { get; }
-        internal bool NameList => _view.SelectedIndex == CardSizes.Length;
-        internal double CardSize => NameList ? 0 : CardSizes[_view.SelectedIndex];
-        private readonly ComboBox _view;
+        private double _cardSize;
         private readonly string[] _sortOptions;
         private readonly ScrollViewer _scroll;
+        private readonly StackPanel _toolbar = new() { Spacing = 5, Visibility = Visibility.Collapsed };
+        private readonly Grid _details = new() { ColumnSpacing = 5, Visibility = Visibility.Collapsed };
+        private readonly Button _toggleDetails;
+        private readonly Button _clearFilters;
 
-        internal Pane(string name, bool shared, Action redraw)
+        internal Pane(string name, bool shared, double cardSize, Action redraw)
         {
+            _cardSize = cardSize;
             Root.RowDefinitions.Add(new() { Height = GridLength.Auto });
             Root.RowDefinitions.Add(new() { Height = GridLength.Auto });
             Root.RowDefinitions.Add(new());
@@ -677,33 +728,45 @@ internal sealed class InventoryScreen : Grid
             Search = new TextBox { PlaceholderText = "カード名で検索", FontFamily = UiFonts.For(FontRole.Body),
                 FontSize = UiFonts.Size(FontRole.Body, 15), MinWidth = 0 };
             AutomationProperties.SetName(Search, $"{name}を検索");
-            _view = Selector($"{name}の表示形式", ["絵札 小", "絵札 中", "絵札 大", "名前だけ"]);
-            _sortOptions = shared
-                ? ["入手順", "名前順", "種類順", "残り回数が少ない順", "残り回数が多い順"]
-                : ["入手順", "名前順", "残り回数が少ない順", "残り回数が多い順"];
+            _sortOptions = shared ? ["入手順", "名前順", "種類順"] : ["入手順", "名前順"];
             Sort = Selector($"{name}の並べ替え", _sortOptions);
-            Uses = Selector($"{name}の回数表示", ["回数表示を問わない", "回数表示あり", "回数表示なし"]);
             Rarity = Selector($"{name}のレア度", ["すべてのレア度", .. RarityNames, "レア度不明"]);
             Rarity.Visibility = Visibility.Collapsed;
             if (shared) Kind = Selector($"{name}の種類", ["すべての種類", .. KindNames]);
-            var toolbar = new Grid { ColumnSpacing = 5, RowSpacing = 5 };
-            toolbar.ColumnDefinitions.Add(new());
-            toolbar.ColumnDefinitions.Add(new());
-            toolbar.RowDefinitions.Add(new() { Height = GridLength.Auto });
-            toolbar.RowDefinitions.Add(new() { Height = GridLength.Auto });
-            toolbar.RowDefinitions.Add(new() { Height = GridLength.Auto });
-            toolbar.RowDefinitions.Add(new() { Height = GridLength.Auto });
-            toolbar.Children.Add(Search);
-            SetColumnSpan(Search, 2);
-            AddOption(_view, 1, 0);
-            AddOption(Sort, 1, 1);
-            AddOption(Uses, 2, 0);
-            if (Kind is not null) AddOption(Kind, 2, 1);
-            AddOption(Rarity, 3, 0);
-            SetRow(toolbar, 1);
-            Root.Children.Add(toolbar);
+            var basic = new Grid { ColumnSpacing = 5 };
+            basic.ColumnDefinitions.Add(new());
+            basic.ColumnDefinitions.Add(new() { Width = new GridLength(128) });
+            basic.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
+            basic.Children.Add(Search);
+            AddOption(basic, Sort, 1);
+            _toggleDetails = CompactButton("絞り込み", () =>
+            {
+                _details.Visibility = _details.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
+                UpdateFilterControls();
+            });
+            AutomationProperties.SetName(_toggleDetails, $"{name}の絞り込み");
+            SetColumn(_toggleDetails, 2);
+            basic.Children.Add(_toggleDetails);
+            _toolbar.Children.Add(basic);
+            _details.ColumnDefinitions.Add(new() { Width = shared ? new GridLength(1, GridUnitType.Star) : new GridLength(0) });
+            _details.ColumnDefinitions.Add(new());
+            _details.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
+            if (Kind is not null) AddOption(_details, Kind, 0);
+            AddOption(_details, Rarity, 1);
+            _clearFilters = CompactButton("条件を解除", () =>
+            {
+                Search.Text = "";
+                if (Kind is not null) Kind.SelectedIndex = 0;
+                Rarity.SelectedIndex = 0;
+            });
+            AutomationProperties.SetName(_clearFilters, $"{name}の条件を解除");
+            SetColumn(_clearFilters, 2);
+            _details.Children.Add(_clearFilters);
+            _toolbar.Children.Add(_details);
+            SetRow(_toolbar, 1);
+            Root.Children.Add(_toolbar);
             _scroll = new ScrollViewer { Content = Cards, HorizontalContentAlignment = HorizontalAlignment.Stretch,
-                VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollMode = ScrollMode.Disabled, Padding = new Thickness(0, 2, 14, 4) };
+                VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollMode = ScrollMode.Disabled, Padding = new Thickness(0, 2, 12, 4) };
             SetRow(_scroll, 2);
             Root.Children.Add(_scroll);
             SetRow(Empty, 2);
@@ -717,14 +780,32 @@ internal sealed class InventoryScreen : Grid
                 redraw();
             }
 
-            void AddOption(ComboBox option, int row, int column)
+            void AddOption(Grid row, ComboBox option, int column)
             {
                 option.HorizontalAlignment = HorizontalAlignment.Stretch;
-                SetRow(option, row);
                 SetColumn(option, column);
-                toolbar.Children.Add(option);
+                row.Children.Add(option);
                 option.SelectionChanged += (_, _) => Refresh();
             }
+        }
+
+        private bool HasFilters => Search.Text.Trim().Length > 0 || Kind?.SelectedIndex > 0 || Rarity.SelectedIndex > 0;
+
+        private void UpdateFilterControls()
+        {
+            bool expanded = _details.Visibility == Visibility.Visible;
+            _toggleDetails.Content = expanded ? "閉じる" : HasFilters ? "絞り込み中" : "絞り込み";
+            AutomationProperties.SetItemStatus(_toggleDetails, expanded ? "展開" : "折り畳み");
+            _clearFilters.IsEnabled = HasFilters;
+        }
+
+        internal void SetEmptySource(bool empty)
+        {
+            _toolbar.Visibility = !empty || HasFilters ? Visibility.Visible : Visibility.Collapsed;
+            _toggleDetails.Visibility = Kind is not null || Rarity.Visibility == Visibility.Visible || HasFilters
+                ? Visibility.Visible : Visibility.Collapsed;
+            if (_toggleDetails.Visibility == Visibility.Collapsed) _details.Visibility = Visibility.Collapsed;
+            UpdateFilterControls();
         }
 
         internal void SetMetadataAvailable(bool available)
@@ -738,7 +819,7 @@ internal sealed class InventoryScreen : Grid
             if (!available) Rarity.SelectedIndex = 0;
         }
 
-        private static ComboBox Selector(string name, string[] options)
+        internal static ComboBox Selector(string name, string[] options)
         {
             var selector = new ComboBox { ItemsSource = options, SelectedIndex = 0, MinWidth = 0,
                 FontFamily = UiFonts.For(FontRole.Button), FontSize = UiFonts.Size(FontRole.Button, 14),
@@ -749,18 +830,23 @@ internal sealed class InventoryScreen : Grid
 
         internal void ArrangeCards()
         {
-            int columns = NameList ? 1 : Math.Max(1, (int)((_scroll.ActualWidth - 14 + Gap) / (CardSize + Gap)));
-            Cards.HorizontalAlignment = NameList ? HorizontalAlignment.Stretch : HorizontalAlignment.Left;
+            int columns = Math.Max(1, (int)((_scroll.ActualWidth - _scroll.Padding.Right + Gap) / (_cardSize + Gap)));
             Cards.ColumnDefinitions.Clear();
             Cards.RowDefinitions.Clear();
             for (int column = 0; column < columns; column++)
-                Cards.ColumnDefinitions.Add(new() { Width = NameList ? new GridLength(1, GridUnitType.Star) : GridLength.Auto });
+                Cards.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
             for (int i = 0; i < Cards.Children.Count; i++)
             {
                 if (i % columns == 0) Cards.RowDefinitions.Add(new() { Height = GridLength.Auto });
                 SetColumn((FrameworkElement)Cards.Children[i], i % columns);
                 SetRow((FrameworkElement)Cards.Children[i], i / columns);
             }
+        }
+
+        internal void SetCardSize(double size)
+        {
+            _cardSize = size;
+            ResetScroll();
         }
 
         internal void ResetScroll() => _scroll.ChangeView(null, 0, null, disableAnimation: true);
