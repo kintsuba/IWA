@@ -1,6 +1,7 @@
 using Microsoft.UI.Composition;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Windows.Foundation;
 using static IWA.LedgerTheme;
 
 namespace IWA;
@@ -9,6 +10,9 @@ internal sealed class InnScreen : Grid
 {
     private const double CardGap = 14;
     private const double ArtWidth = 248;
+    private const double ArtGap = 24;
+    private const double PageInset = CoverMargin + CoverContentInset + PageContentInset;
+    private readonly Action<double> _arrangeCards;
 
     public InnScreen(InnView? inn, bool camping, Action<bool> changeMode,
         Action openFormation, Action<int> openParty, Action openBoard, Action openInventory, Action resume, Action leave,
@@ -42,7 +46,7 @@ internal sealed class InnScreen : Grid
         }
         commands.Children.Add(TitleScreen.Card("宿を出る", "COMMAND1", leave));
 
-        var room = new Grid { ColumnSpacing = 24, RowSpacing = 18 };
+        var room = new Grid { RowSpacing = 18 };
         room.ColumnDefinitions.Add(new ColumnDefinition());
         room.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(0) });
         room.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
@@ -71,13 +75,19 @@ internal sealed class InnScreen : Grid
             page.Children.Add(new PartyRow(inn, openParty));
         }
 
-        void Arrange(double width)
+        int preferredColumns = Math.Max(2, (commands.Children.Count + 1) / 2);
+        double commandsWidth = preferredColumns * TitleScreen.CardWidth + (preferredColumns - 1) * CardGap;
+        double roomWidth = commandsWidth + (hasIllustration ? ArtWidth + ArtGap : 0);
+        double coverWidth = party ? PartyCoverWidth : 820;
+        CompactWidth = Math.Min(roomWidth + 2 * PageInset, coverWidth + 2 * CoverMargin);
+        _arrangeCards = viewportWidth =>
         {
-            int preferredColumns = Math.Max(2, (commands.Children.Count + 1) / 2);
-            double commandsWidth = preferredColumns * (TitleScreen.CardWidth + CardGap) - CardGap;
-            bool beside = hasIllustration && width >= ArtWidth + 24 + commandsWidth;
+            double width = Math.Max(0, Math.Min(viewportWidth, coverWidth + 2 * CoverMargin) - 2 * PageInset);
+            double besideWidth = campCommands.Visibility == Visibility.Visible
+                ? ArtWidth + ArtGap + 2 * TitleScreen.CardWidth + CardGap : roomWidth;
+            bool beside = hasIllustration && width >= besideWidth;
             // A zero-width column still contributes ColumnSpacing.
-            room.ColumnSpacing = beside ? 24 : 0;
+            room.ColumnSpacing = beside ? ArtGap : 0;
             room.ColumnDefinitions[0].Width = beside ? new GridLength(ArtWidth) : new GridLength(1, GridUnitType.Star);
             room.ColumnDefinitions[1].Width = beside ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
             double availableWidth = beside ? width - ArtWidth - room.ColumnSpacing : width;
@@ -88,10 +98,8 @@ internal sealed class InnScreen : Grid
             }
             ArrangeCards(commands, availableWidth, preferredColumns);
             ArrangeCards(campCommands, availableWidth, 2);
-        }
+        };
 
-        page.SizeChanged += (_, args) => Arrange(args.NewSize.Width);
-        Arrange(0);
         void ShowMode(bool showCamp)
         {
             commands.Visibility = showCamp ? Visibility.Collapsed : Visibility.Visible;
@@ -109,8 +117,17 @@ internal sealed class InnScreen : Grid
             SetRow(status, 1);
             Children.Add(status);
         }
-        Children.Add(new PageViewport(
-            Cover(Page(page), width: party ? PartyCoverWidth : 820, height: double.PositiveInfinity), status, scroll: true));
+        var cover = Cover(Page(page), width: coverWidth, height: double.PositiveInfinity);
+        cover.VerticalAlignment = VerticalAlignment.Center;
+        Children.Add(cover);
+    }
+
+    internal double CompactWidth { get; }
+
+    protected override Size MeasureOverride(Size availableSize)
+    {
+        _arrangeCards(availableSize.Width);
+        return base.MeasureOverride(availableSize);
     }
 
     private static Grid CardGrid() => new()

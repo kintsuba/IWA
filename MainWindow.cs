@@ -19,6 +19,7 @@ namespace IWA;
 internal sealed class MainWindow : WindowEx
 {
     private const int MaxPartySize = 6;
+    private const double MinimumLayoutHeight = 640;
 
     private readonly ListView _innList = new() { MaxHeight = 240 };
     private readonly ListView _partyList = new() { MaxHeight = 296 };
@@ -89,7 +90,7 @@ internal sealed class MainWindow : WindowEx
         ApplyTheme(_settings.ThemeColor, _settings.DarkMode);
         _audio = new GameAudio(DispatcherQueue, _settings.PlaybackVolumes);
         MinWidth = 480;
-        MinHeight = 400;
+        MinHeight = 320;
         this.CenterOnScreen();
         ConfigureTitleBar();
         _fullScreen.Invoked += (_, args) => { ToggleFullScreen(); args.Handled = true; };
@@ -101,7 +102,7 @@ internal sealed class MainWindow : WindowEx
         Grid.SetRow(_statusHost, 1);
         _layout.KeyboardAcceleratorPlacementMode = KeyboardAcceleratorPlacementMode.Hidden;
         _layout.KeyboardAccelerators.Add(_fullScreen);
-        Content = _layout;
+        Content = new HeightFitViewport(_layout, minimumHeight: MinimumLayoutHeight);
         SystemBackdrop = new Microsoft.UI.Xaml.Media.MicaBackdrop();
 
         AutomationProperties.SetName(_innList, "宿を選択");
@@ -501,10 +502,11 @@ internal sealed class MainWindow : WindowEx
         {
             _audio.PlaySystemMusic("DefInn");
             Title = "CardWirth REIWA · " + (SelectedInn?.View.Name ?? "冒険者の宿");
-            ShowScreen(new InnScreen(SelectedInn?.View, innCamp, showCamp => innCamp = showCamp,
+            var screen = new InnScreen(SelectedInn?.View, innCamp, showCamp => innCamp = showCamp,
                 WithCardSound(OpenFormationFromInn), slot => { _audio.PlaySystemEffect("Click"); OpenParty(slot); },
                 WithCardSound(OpenScenarioBoard), WithCardSound(OpenInventory),
-                WithCardSound(ResumeAdventure), WithCardSound(OpenPicker), ShowSettingsAsync), showStatusBar: false);
+                WithCardSound(ResumeAdventure), WithCardSound(OpenPicker), ShowSettingsAsync);
+            ShowScreen(new HeightFitViewport(screen, compactWidth: screen.CompactWidth), showStatusBar: false);
         }
         void OpenTitle()
         {
