@@ -37,6 +37,10 @@ internal static class LedgerTheme
     internal static readonly SolidColorBrush ErrorText = Brush(0x852E26);
     internal static ElementTheme DisplayTheme { get; private set; } = ElementTheme.Light;
     private static readonly SolidColorBrush PrimaryEdge = Brush(0x45202A);
+    private static readonly SolidColorBrush Clear = new(Microsoft.UI.Colors.Transparent);
+    private static readonly SolidColorBrush ActionHover = Brush(0x904353);
+    private static readonly SolidColorBrush ActionPressed = Brush(0x542936);
+    private static readonly SolidColorBrush DisabledInk = Brush(0x837665);
     private static readonly LinearGradientBrush Primary = Bevel(0x65323E, 0xC69283, 0x3A1823);
     private static readonly LinearGradientBrush PrimaryHover = Bevel(0x7C3C4D, 0xD4A095, 0x4C2330);
     private static readonly LinearGradientBrush PrimaryPressed = Bevel(0x542936, 0x391A24, 0xA56964);
@@ -63,6 +67,9 @@ internal static class LedgerTheme
         };
         DisplayTheme = dark ? ElementTheme.Dark : ElementTheme.Light;
         Seal.Color = ColorFromRgb(palette.Accent);
+        ActionHover.Color = ColorFromRgb(Mix(palette.Accent, 0xFFFFFF, .10));
+        ActionPressed.Color = ColorFromRgb(Mix(palette.Accent, 0x000000, .24));
+        Set(DisabledInk, 0x837665, 0x998C80);
         AccentText.Color = ColorFromRgb(dark ? Mix(0xFFFFFF, color, .37) : palette.Accent);
         Binding.Color = ColorFromRgb(palette.Cover);
         StatusBackground.Color = ColorFromRgb(Mix(palette.Cover, 0x59424B, .25));
@@ -191,7 +198,27 @@ internal static class LedgerTheme
         button.Content = icon;
         button.MinWidth = 44;
         button.Padding = new Thickness(8);
+        ToolTipService.SetToolTip(button, label);
         return button;
+    }
+
+    internal static Button CompactIconButton(Symbol symbol, string label, Action? action = null)
+    {
+        var button = Button(label, ButtonRole.Subtle, action);
+        button.Padding = new Thickness(8);
+        SetIconState(button, symbol, label, false, "");
+        return button;
+    }
+
+    // Keep the button and its automation identity when a toggle changes its glyph.
+    internal static void SetIconState(Button button, Symbol symbol, string label, bool selected, string status)
+    {
+        button.Content = new Viewbox { Width = 18, Height = 18, Child = Icon(symbol) };
+        button.Background = selected ? Selection : Clear;
+        button.Foreground = selected ? AccentText : Ink;
+        AutomationProperties.SetName(button, label);
+        AutomationProperties.SetItemStatus(button, status);
+        ToolTipService.SetToolTip(button, label);
     }
 
     internal static void StyleList(ListView list)
@@ -511,22 +538,46 @@ internal static class LedgerTheme
         ]
     };
 
+    internal enum ButtonRole { Primary, Standard, Subtle }
+
+    internal static Button Button(string label, ButtonRole role, Action? action = null, string? accessibleName = null)
+    {
+        var button = CreateButton(label, action, accessibleName);
+        bool primary = role == ButtonRole.Primary;
+        bool subtle = role == ButtonRole.Subtle;
+        button.MinHeight = primary ? 38 : 36;
+        button.MinWidth = 36;
+        button.Padding = new Thickness(primary ? 14 : 9, 5, primary ? 14 : 9, 3);
+        button.FontSize = UiFonts.Size(FontRole.Button, primary ? 16 : 15);
+        button.FontWeight = primary ? FontWeights.SemiBold : FontWeights.Normal;
+        button.Background = primary ? Seal : Clear;
+        button.Foreground = primary ? Ivory : Ink;
+        button.BorderBrush = primary ? PrimaryEdge : subtle ? Clear : Edge;
+        button.Resources["ButtonBackgroundPointerOver"] = primary ? ActionHover : PaperHover;
+        button.Resources["ButtonBackgroundPressed"] = primary ? ActionPressed : PaperPressed;
+        button.Resources["ButtonBorderBrushPointerOver"] = primary ? PrimaryEdge : Edge;
+        button.Resources["ButtonBorderBrushPressed"] = primary ? PrimaryEdge : AccentText;
+        button.Resources["ButtonForegroundPointerOver"] = primary ? Ivory : Ink;
+        button.Resources["ButtonForegroundPressed"] = primary ? Ivory : Ink;
+        button.Resources["ButtonBackgroundDisabled"] = primary ? ButtonDisabled : Clear;
+        button.Resources["ButtonForegroundDisabled"] = DisabledInk;
+        button.Resources["ButtonBorderBrushDisabled"] = subtle ? Clear : Edge;
+        if (accessibleName is not null) ToolTipService.SetToolTip(button, accessibleName);
+        return button;
+    }
+
+    // Existing screens retain the raised paper style until they opt into a role.
     internal static Button Button(string label, Action? action = null, bool primary = false, string? accessibleName = null)
     {
-        var button = new BookButton
-        {
-            Content = label,
-            Background = primary ? Primary : PaperButton,
-            Foreground = primary ? Ivory : Ink,
-            BorderBrush = primary ? PrimaryEdge : Brass, BorderThickness = new Thickness(1),
-            Padding = new Thickness(14, 9, 14, 5), MinHeight = 44, CornerRadius = new CornerRadius(2),
-            FontSize = UiFonts.Size(FontRole.Button, 18),
-            FontFamily = UiFonts.For(FontRole.Button), FontWeight = FontWeights.SemiBold, CharacterSpacing = 30,
-            UseSystemFocusVisuals = true,
-            VerticalAlignment = VerticalAlignment.Center,
-            HorizontalContentAlignment = HorizontalAlignment.Center,
-            VerticalContentAlignment = VerticalAlignment.Center
-        };
+        var button = CreateButton(label, action, accessibleName);
+        button.Background = primary ? Primary : PaperButton;
+        button.Foreground = primary ? Ivory : Ink;
+        button.BorderBrush = primary ? PrimaryEdge : Brass;
+        button.Padding = new Thickness(14, 9, 14, 5);
+        button.MinHeight = 44;
+        button.FontSize = UiFonts.Size(FontRole.Button, 18);
+        button.FontWeight = FontWeights.SemiBold;
+        button.CharacterSpacing = 30;
         button.Resources["ButtonBackgroundPointerOver"] = primary ? PrimaryHover : PaperButtonHover;
         button.Resources["ButtonBackgroundPressed"] = primary ? PrimaryPressed : PaperButtonPressed;
         button.Resources["ButtonBorderBrushPointerOver"] = primary ? BrassLight : Brass;
@@ -536,6 +587,19 @@ internal static class LedgerTheme
         button.Resources["ButtonBackgroundDisabled"] = ButtonDisabled;
         button.Resources["ButtonForegroundDisabled"] = Muted;
         button.Resources["ButtonBorderBrushDisabled"] = Edge;
+        return button;
+    }
+
+    private static Button CreateButton(string label, Action? action, string? accessibleName)
+    {
+        var button = new BookButton
+        {
+            Content = label, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(2),
+            FontFamily = UiFonts.For(FontRole.Button), UseSystemFocusVisuals = true,
+            VerticalAlignment = VerticalAlignment.Center,
+            HorizontalContentAlignment = HorizontalAlignment.Center,
+            VerticalContentAlignment = VerticalAlignment.Center
+        };
         if (accessibleName is not null) AutomationProperties.SetName(button, accessibleName);
         if (action is not null) button.Click += (_, _) => action();
         return button;

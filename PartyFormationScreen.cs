@@ -16,8 +16,8 @@ internal sealed class PartyFormationScreen : Grid
         VerticalContentAlignment = VerticalAlignment.Center
     };
     private readonly TextBlock _message = Text("", 17, Muted, role: FontRole.Status);
-    private readonly Button _back = Button("戻る");
-    private readonly Button _new = Button("新規登録");
+    private readonly Button _back = Button("戻る", ButtonRole.Subtle);
+    private readonly Button _new = Button("新規登録", ButtonRole.Subtle);
     private ScrollViewer? _traits;
     private double _minimumTraitHeight;
     private bool _busy;
@@ -46,10 +46,10 @@ internal sealed class PartyFormationScreen : Grid
         var party = new StackPanel { Spacing = 6 };
         var heading = Heading($"パーティ編成　{inn.Members.Length} / 6人", 23);
 
-        var up = Button("前へ");
-        var down = Button("後ろへ");
-        var remove = Button("外す", accessibleName: "パーティから外す");
-        var join = Button("編入", primary: true);
+        var up = Button("前へ", ButtonRole.Standard);
+        var down = Button("後ろへ", ButtonRole.Standard);
+        var remove = Button("外す", ButtonRole.Subtle, accessibleName: "パーティから外す");
+        var join = Button("編入", ButtonRole.Primary);
         var partyActions = ActionButtons(up, down, remove);
         partyActions.Visibility = inn.Members.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         var partyHeader = Columns(_back, heading);
