@@ -26,35 +26,35 @@ internal sealed class InnScreen : Grid
 
         var commands = CardGrid();
         var campCommands = CardGrid();
-        commands.Children.Add(TitleScreen.Card("パーティ編成", "COMMAND2", openFormation));
+        commands.Children.Add(CardFace.Command("パーティ編成", "COMMAND2", openFormation));
         if (inn is not null)
         {
-            commands.Children.Add(TitleScreen.Card("アルバム", "COMMAND3", null));
-            commands.Children.Add(TitleScreen.Card("冒険の再開", "COMMAND4", inn.HasCheckpoint ? resume : null));
-            commands.Children.Add(TitleScreen.Card("貼紙を見る", "COMMAND6", openBoard));
-            commands.Children.Add(TitleScreen.Card("カード置場", "COMMAND5", null));
+            commands.Children.Add(CardFace.Command("アルバム", "COMMAND3", null));
+            commands.Children.Add(CardFace.Command("冒険の再開", "COMMAND4", inn.HasCheckpoint ? resume : null));
+            commands.Children.Add(CardFace.Command("貼紙を見る", "COMMAND6", openBoard));
+            commands.Children.Add(CardFace.Command("カード置場", "COMMAND5", null));
             if (party)
             {
-                commands.Children.Add(TitleScreen.Card("荷物袋", "COMMAND7", openInventory));
-                campCommands.Children.Add(TitleScreen.Card("荷物袋", "COMMAND7", openInventory));
-                campCommands.Children.Add(TitleScreen.Card("パーティ情報", "FATHER", () => openParty(-1),
-                    TitleScreen.HasPicture("FATHER") ? null : Icon(Symbol.People)));
+                commands.Children.Add(CardFace.Command("荷物袋", "COMMAND7", openInventory));
+                campCommands.Children.Add(CardFace.Command("荷物袋", "COMMAND7", openInventory));
+                campCommands.Children.Add(CardFace.Command("パーティ情報", "FATHER", () => openParty(-1),
+                    ClassicPictures.HasPicture("FATHER") ? null : Icon(Symbol.People)));
             }
-            commands.Children.Add(TitleScreen.Card("セーブ", "COMMAND11", null));
+            commands.Children.Add(CardFace.Command("セーブ", "COMMAND11", null));
         }
-        commands.Children.Add(TitleScreen.Card("宿を出る", "COMMAND1", leave));
+        commands.Children.Add(CardFace.Command("宿を出る", "COMMAND1", leave));
 
         var room = new Grid { RowSpacing = 18 };
         room.ColumnDefinitions.Add(new ColumnDefinition());
         room.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(0) });
         room.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         room.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        bool hasIllustration = TitleScreen.HasPicture("AdventurersInn");
+        bool hasIllustration = ClassicPictures.HasPicture("AdventurersInn");
         if (hasIllustration)
         {
             var art = new Border
             {
-                Child = TitleScreen.Picture("AdventurersInn", CompositionStretch.Uniform),
+                Child = ClassicPictures.Picture("AdventurersInn", CompositionStretch.Uniform),
                 Background = Brush(0x3E2B2E), BorderBrush = Edge, BorderThickness = new Thickness(2),
                 Padding = new Thickness(4), MaxWidth = ArtWidth, Height = 164
             };
@@ -74,7 +74,7 @@ internal sealed class InnScreen : Grid
         }
 
         int preferredColumns = Math.Max(2, (commands.Children.Count + 1) / 2);
-        double commandsWidth = preferredColumns * TitleScreen.CardWidth + (preferredColumns - 1) * CardGap;
+        double commandsWidth = preferredColumns * CardFace.DefaultWidth + (preferredColumns - 1) * CardGap;
         double roomWidth = commandsWidth + (hasIllustration ? ArtWidth + ArtGap : 0);
         double coverWidth = party ? PartyCoverWidth : 820;
         CompactWidth = Math.Min(roomWidth + 2 * PageInset, coverWidth + 2 * CoverMargin);
@@ -82,7 +82,7 @@ internal sealed class InnScreen : Grid
         {
             double width = Math.Max(0, Math.Min(viewportWidth, coverWidth + 2 * CoverMargin) - 2 * PageInset);
             double besideWidth = campCommands.Visibility == Visibility.Visible
-                ? ArtWidth + ArtGap + 2 * TitleScreen.CardWidth + CardGap : roomWidth;
+                ? ArtWidth + ArtGap + 2 * CardFace.DefaultWidth + CardGap : roomWidth;
             bool beside = hasIllustration && width >= besideWidth;
             // A zero-width column still contributes ColumnSpacing.
             room.ColumnSpacing = beside ? ArtGap : 0;
@@ -133,7 +133,7 @@ internal sealed class InnScreen : Grid
 
     private static void ArrangeCards(Grid cards, double width, int maxColumns)
     {
-        int columns = Math.Clamp((int)((width + CardGap) / (TitleScreen.CardWidth + CardGap)), 1, maxColumns);
+        int columns = Math.Clamp((int)((width + CardGap) / (CardFace.DefaultWidth + CardGap)), 1, maxColumns);
         if (cards.ColumnDefinitions.Count == columns) return;
         cards.ColumnDefinitions.Clear();
         cards.RowDefinitions.Clear();

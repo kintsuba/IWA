@@ -159,8 +159,8 @@ internal sealed class MainWindow : WindowEx
         var pickBack = Button("戻る");
         var enter = Button("入る", primary: true);
         enter.HorizontalAlignment = HorizontalAlignment.Stretch;
-        var sign = TitleScreen.HasPicture("COMMAND0")
-            ? TitleScreen.Picture("COMMAND0", Microsoft.UI.Composition.CompositionStretch.Uniform) : Icon(Symbol.Home);
+        var sign = ClassicPictures.HasPicture("COMMAND0")
+            ? ClassicPictures.Picture("COMMAND0", Microsoft.UI.Composition.CompositionStretch.Uniform) : Icon(Symbol.Home);
         sign.Width = 86;
         sign.Height = 104;
         sign.HorizontalAlignment = HorizontalAlignment.Center;

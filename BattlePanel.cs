@@ -16,10 +16,6 @@ internal sealed class BattlePanel : Grid
     private const double IntentHeight = 46;
     private const double CardRowPadding = 3;
     private const double TableWidth = 1320;
-    private static readonly SolidColorBrush CardEdge = Brush(0x5C4136);
-    private static readonly SolidColorBrush SelectionEdge = Brush(0xCABCFF);
-    private static readonly SolidColorBrush CandidateEdge = Brush(0xFFD566);
-
     private readonly InnView _inn;
     private readonly Action<JsonObject> _send;
     private readonly Dictionary<int, ImageSource?> _enemyArt = [];
@@ -281,7 +277,7 @@ internal sealed class BattlePanel : Grid
             int id = enemy["id"]!.GetValue<int>();
             _enemyArt.TryGetValue(enemy["cast_id"]?.GetValue<int>() ?? -1, out var art);
             var enemyArt = enemy["portrait_slot"]?.GetValue<int>() is int portrait ? Portrait(portrait) :
-                art is null ? Icon(Symbol.Flag) : new Image { Source = art, Stretch = Stretch.Uniform };
+                art is null ? Icon(Symbol.Flag) : new Image { Source = art, Stretch = Stretch.UniformToFill };
             var card = Fighter(enemy, BattleEnemyName(id), "敵", enemyArt, $"BattleEnemy{id}", () => ChooseTarget("enemy_id", id));
             card.Update(Ready, false, false);
             _enemyCards.Add(id, card);
@@ -324,9 +320,6 @@ internal sealed class BattlePanel : Grid
             if (card is not JsonObject entry) continue;
             string name = entry["name"]?.GetValue<string>() ?? "";
             string? kind = entry["kind"]?.GetValue<string>();
-            int? uses = entry["remaining_uses"]?.GetValue<int>();
-            if (kind == "skill" && entry["slot"]?.GetValue<int>() is int skill)
-                uses = Element(Members.ElementAtOrDefault(_member)?["skills"], skill)?["remaining_uses"]?.GetValue<int>();
             string picture = (kind == "action" ? entry["id"]?.GetValue<int>() : null) switch
             {
                 -1 => "ACTION7",
@@ -344,12 +337,13 @@ internal sealed class BattlePanel : Grid
                 "none" => "対象の指定なし",
                 _ => "選択不可"
             };
-            string details = uses is int count ? $"{category}　残り{count}回\n{targetDetail}" : $"{category}\n{targetDetail}";
+            string status = cardTarget is null ? "使用不可" : "";
+            string details = $"{category}\n{targetDetail}";
             var icon = kind == "skill" ? Symbol.Favorite : kind == "item" ? Symbol.Library : Symbol.Play;
-            FrameworkElement art = TitleScreen.HasPicture(picture)
-                ? TitleScreen.Picture(picture, Microsoft.UI.Composition.CompositionStretch.Uniform) : Icon(icon);
+            FrameworkElement art = ClassicPictures.HasPicture(picture)
+                ? ClassicPictures.Picture(picture, Microsoft.UI.Composition.CompositionStretch.Uniform) : Icon(icon);
             var view = BattleCard(name, details, art, $"BattleCard{handIndex}",
-                cardTarget is not null ? () => SelectCard(handIndex, cardTarget) : null, _handWidth);
+                cardTarget is not null ? () => SelectCard(handIndex, cardTarget) : null, _handWidth, status: status);
             _handCards.Add(handIndex, view);
             _hand.Children.Add(view.Host);
         }
@@ -530,7 +524,7 @@ internal sealed class BattlePanel : Grid
         double available = _tableScroll.ActualWidth - _shelf.Padding.Left - _shelf.Padding.Right;
         double rowWidth = WidthForRow(available, _hand, Math.Min(_hand.Children.Count, 5));
         _handWidth = CardWidth(Math.Min(rowWidth, ActualHeight * 0.165));
-        foreach (var card in _handCards.Values) ResizeCard(card.Element, _handWidth);
+        foreach (var card in _handCards.Values) CardFace.Resize(card.Host, _handWidth);
         double scale = Math.Clamp(_handWidth / 96, 0.9, 1.35);
         _heading.FontSize = UiFonts.Size(FontRole.Heading, 18 * scale);
         _handLabel.FontSize = UiFonts.Size(FontRole.Status, 16 * scale);
@@ -555,12 +549,12 @@ internal sealed class BattlePanel : Grid
         double enemyPadding = FighterRowPadding(width, _enemies);
         double allyPadding = FighterRowPadding(width, _allies) + (Ready ? IntentHeight + _allyRouteGap : 0);
         double overhead = enemyPadding + allyPadding + _board.RowSpacing;
-        _board.Height = Math.Max(height, 2 * TitleScreen.CardHeight(MinimumCardWidth) + overhead);
+        _board.Height = Math.Max(height, 2 * CardFace.HeightFor(MinimumCardWidth) + overhead);
         _board.RowDefinitions[0].Height = new GridLength((_board.Height - overhead) / 2 + enemyPadding);
         double cardHeight = (_board.Height - overhead) / 2;
         _fighterWidth = CardWidth(Math.Min(Math.Min(enemyWidth, allyWidth), cardHeight * 8 / 11));
-        foreach (var card in _enemyCards.Values) ResizeCard(card.Element, _fighterWidth);
-        foreach (var card in _memberCards.Values) ResizeCard(card.Element, _fighterWidth);
+        foreach (var card in _enemyCards.Values) CardFace.Resize(card.Host, _fighterWidth);
+        foreach (var card in _memberCards.Values) CardFace.Resize(card.Host, _fighterWidth);
         foreach (var unit in _allies.Children.OfType<StackPanel>())
             unit.Width = _fighterWidth;
     }
@@ -572,15 +566,9 @@ internal sealed class BattlePanel : Grid
         2 * CardRowPadding + (WidthForRow(available, row, row.Children.Count) < MinimumCardWidth ||
             row.Children.Count > 6 ? 16 : 0);
 
-    private static double CardWidth(double desired) => desired >= TitleScreen.CardWidth
-        ? TitleScreen.CardWidth
+    private static double CardWidth(double desired) => desired >= CardFace.DefaultWidth
+        ? CardFace.DefaultWidth
         : Math.Max(MinimumCardWidth, Math.Floor(desired / 8) * 8);
-
-    private static void ResizeCard(FrameworkElement card, double width)
-    {
-        card.Width = width;
-        card.Height = TitleScreen.CardHeight(width);
-    }
 
     private void OpenHand(int slot)
     {
@@ -676,7 +664,7 @@ internal sealed class BattlePanel : Grid
     private static string DistinguishName(string name, int index, IEnumerable<string> names) =>
         names.Where(other => other == name).Take(2).Count() > 1 ? $"{index + 1}. {name}" : name;
 
-    private FrameworkElement Portrait(int slot) => RegistrationScreen.PortraitPicture(_inn.MemberPortraits.ElementAtOrDefault(slot));
+    private FrameworkElement Portrait(int slot) => RegistrationScreen.PortraitPicture(_inn.MemberPortraits.ElementAtOrDefault(slot), Stretch.UniformToFill);
 
     private static string? EnemyName(JsonNode? result, int id) => Values(result?["battle"]?["enemies"])
         .FirstOrDefault(enemy => enemy?["id"]?.GetValue<int>() == id)?["name"]?.GetValue<string>();
@@ -692,76 +680,31 @@ internal sealed class BattlePanel : Grid
     {
         int? hp = fighter["hp"]?.GetValue<int>();
         int? max = fighter["max_hp"]?.GetValue<int>();
-        string condition = hp == 0 ? "戦闘不能" : fighter["reversed"]?.GetValue<bool>() == true ? "反転" :
-            fighter["active"]?.GetValue<bool>() == false ? "行動不可" : "";
-        string life = hp is int current && max is int total ? $"HP {current}/{total}" : "";
-        string details = string.Join("\n", new[] { category, life, condition }.Where(line => line.Length > 0));
-        return BattleCard(name, details, art, id, click, _fighterWidth,
-            vitality: hp is int value && max > 0 ? (double)value / max.Value : null);
+        string injury = hp == 0 ? "意識不明" :
+            hp is int current && max is int total && current < total
+                ? current <= total / 5 ? "重傷" : "負傷" : "";
+        string condition = fighter["reversed"]?.GetValue<bool>() == true ? "反転" :
+            fighter["active"]?.GetValue<bool>() == false && hp != 0 ? "行動不可" : "";
+        string details = string.Join("\n", new[] { category, injury, condition }.Where(line => line.Length > 0));
+        return BattleCard(name, details, art, id, click, _fighterWidth, portrait: true,
+            status: injury.Length > 0 ? injury : condition);
     }
 
     private static CardView BattleCard(string name, string details, FrameworkElement art, string id, Action? click,
-        double width, double? vitality = null)
+        double width, bool portrait = false, string status = "")
     {
-        var face = TitleScreen.CardFace(3);
-        face.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        face.RowDefinitions.Add(new RowDefinition());
-        face.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        // Reserve the same border space in every state so a highlight cannot cover the HP gauge or move the art.
-        face.BorderThickness = new Thickness(5);
-
-        var label = new BattleCardName(name);
-        face.Children.Add(new Border { Child = label, Background = CaptionPaper, BorderBrush = Edge,
-            BorderThickness = new Thickness(0, 0, 0, 1), Padding = new Thickness(2, 1, 2, 1) });
-        art.IsHitTestVisible = false;
-        if (art is SymbolIcon icon)
-            art = new Viewbox { Child = icon };
-        art.Margin = new Thickness(2);
-        SetRow(art, 1);
-        face.Children.Add(art);
-        face.SizeChanged += (_, args) =>
-        {
-            double scale = Math.Clamp(args.NewSize.Width / 88, 0.8, 1.65);
-            label.SetScale(args.NewSize.Width / 88);
-            if (art is Viewbox fallback) fallback.MaxWidth = fallback.MaxHeight = 31 * scale;
-        };
-        if (vitality is double ratio)
-        {
-            var gauge = new ProgressBar { Value = Math.Clamp(ratio, 0, 1) * 100, Height = 4,
-                Margin = new Thickness(3, 0, 3, 2), Foreground = Brush(0xAA5351), Background = Brush(0xC6AC95) };
-            AutomationProperties.SetAccessibilityView(gauge, AccessibilityView.Raw);
-            SetRow(gauge, 2);
-            face.Children.Add(gauge);
-        }
-        var candidateEdge = new Border
-        {
-            BorderBrush = CandidateEdge, BorderThickness = new Thickness(0, 2, 0, 0), IsHitTestVisible = false
-        };
-        face.Children.Add(candidateEdge);
-
-        FrameworkElement element = face;
+        var face = new CardFace(name, art, portrait, status);
+        Button? button = null;
         if (click is not null)
         {
-            var button = new Button
-            {
-                Padding = new Thickness(0), BorderThickness = new Thickness(0), Background = CardEdge,
-                CornerRadius = new CornerRadius(0), Content = face, HorizontalContentAlignment = HorizontalAlignment.Stretch,
-                VerticalContentAlignment = VerticalAlignment.Stretch, UseSystemFocusVisuals = true
-            };
+            button = face.CreateButton();
             button.Click += (_, _) => click();
-            element = button;
         }
-        else
-        {
-            face.Opacity = 0.65;
-        }
-        var host = new Grid { Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent), Children = { element } };
-        label.Track(host, element as Control);
-        ResizeCard(element, width);
-        AutomationProperties.SetName(element, name);
+        var host = face.Frame(button, width);
+        FrameworkElement element = button is null ? face : button;
         AutomationProperties.SetAutomationId(element, id);
         AttachCardDetails(host, name, details);
-        var view = new CardView(host, element, face, candidateEdge, details.Replace('\n', '　'));
+        var view = new CardView(host, element, face, details.Replace('\n', '　'));
         view.Update(click is not null, false, false);
         return view;
     }
@@ -787,13 +730,13 @@ internal sealed class BattlePanel : Grid
         }), true);
     }
 
-    private sealed record CardView(Grid Host, FrameworkElement Element, Grid Face, Border Candidate, string Description)
+    private sealed record CardView(Grid Host, FrameworkElement Element, CardFace Face, string Description)
     {
         internal void Update(bool enabled, bool candidate, bool selected)
         {
-            if (Element is Button button && button.IsEnabled != enabled) button.IsEnabled = enabled;
-            Face.BorderBrush = selected ? SelectionEdge : candidate ? CandidateEdge : CardEdge;
-            Candidate.Visibility = selected && candidate ? Visibility.Visible : Visibility.Collapsed;
+            var button = Element as Button;
+            if (button is not null && button.IsEnabled != enabled) button.IsEnabled = enabled;
+            Face.SetState(unavailable: !enabled || button is null, selected: selected, target: candidate);
             string helpText = Description + (selected ? "　選択中" : "") +
                 (candidate ? "　対象に指定" : "");
             AutomationProperties.SetHelpText(Element, helpText);

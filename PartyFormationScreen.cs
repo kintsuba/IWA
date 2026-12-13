@@ -49,9 +49,9 @@ internal sealed class PartyFormationScreen : Grid
         var heading = Heading($"パーティ編成　{inn.Members.Length} / 6人", 23);
 
         heading.TextWrapping = TextWrapping.NoWrap;
-        var up = MemberAction("◀", "前へ", HorizontalAlignment.Left, 4);
-        var down = MemberAction("▶", "後ろへ", HorizontalAlignment.Right, 4);
-        var remove = MemberAction("×", "パーティから外す", HorizontalAlignment.Right, 33);
+        var up = MemberAction("◀", "前へ");
+        var down = MemberAction("▶", "後ろへ");
+        var remove = MemberAction("×", "パーティから外す");
         remove.Resources["ButtonForegroundPointerOver"] = Brush(0xE13B38);
         var join = Button("編入", ButtonRole.Primary);
         var partyHeader = Columns(_back, heading);
@@ -306,15 +306,12 @@ internal sealed class PartyFormationScreen : Grid
 
     private AdventurerView? Selected => (_roster.SelectedItem as ListViewItem)?.Tag as AdventurerView;
 
-    private static Button MemberAction(string glyph, string name, HorizontalAlignment side, double bottom)
+    private static Button MemberAction(string glyph, string name)
     {
         var button = Button(glyph, ButtonRole.Standard, accessibleName: name);
         button.MinWidth = button.MinHeight = button.Width = button.Height = 26;
         button.Padding = new Thickness(0);
         button.Background = FooterPaper;
-        button.HorizontalAlignment = side;
-        button.VerticalAlignment = VerticalAlignment.Bottom;
-        button.Margin = new Thickness(3, 0, 3, bottom);
         button.UseSystemFocusVisuals = true;
         button.FocusVisualMargin = new Thickness(-2);
         return button;

@@ -368,11 +368,13 @@ internal sealed class InventoryScreen : Grid
         return button;
     }
 
-    private Button CreateCard(InventoryCard card, int? owner, string revision, double size)
+    private Grid CreateCard(InventoryCard card, int? owner, string revision, double size)
     {
         bool depleted = IsDepleted(card, owner);
-        var button = CreateCardFace(card, size, depleted);
-        AutomationProperties.SetName(button, card.Name);
+        var face = new CardFace(card.Name, CreateCardArt(card), status: depleted ? "使用不可" : "",
+            count: card.Quantity > 1 ? $"×{card.Quantity}" : "");
+        face.SetState(unavailable: depleted);
+        var button = face.CreateButton();
         if (depleted) AutomationProperties.SetItemStatus(button, "使用不可");
         AutomationProperties.SetAutomationId(button, $"inventory-{(owner is null ? "bag" : $"member-{owner}")}-{card.Kind}-{card.Index}");
         var source = new DraggedCard(card, owner, revision);
@@ -406,7 +408,7 @@ internal sealed class InventoryScreen : Grid
                 if (ReferenceEquals(_press, press)) FinishPress();
             });
         };
-        return button;
+        return face.Frame(button, size);
     }
 
     private MenuFlyout CreateCardMenu(Button button, DraggedCard source)
@@ -465,7 +467,7 @@ internal sealed class InventoryScreen : Grid
         return menu;
     }
 
-    private static Button CreateCardFace(InventoryCard card, double size, bool depleted)
+    private static FrameworkElement CreateCardArt(InventoryCard card)
     {
         var art = new Grid();
         var symbol = Icon(card.Kind switch { "skill" => Symbol.Tag, "beast" => Symbol.Favorite, _ => Symbol.ShowBcc });
@@ -487,25 +489,7 @@ internal sealed class InventoryScreen : Grid
                 catch (Exception error) { System.Diagnostics.Trace.TraceWarning("Card artwork: {0}", error.Message); }
             };
         }
-        if (card.Quantity > 1)
-        {
-            var count = new Border { Child = Text($"×{card.Quantity}", 13, Ivory), Background = Seal, Padding = new Thickness(3),
-                HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom };
-            art.Children.Add(count);
-        }
-        if (depleted)
-        {
-            art.Children.Add(new Border
-            {
-                Child = Text("使用不可", 12, Ivory), Background = Seal, Padding = new Thickness(3, 1, 3, 1),
-                HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top
-            });
-        }
-        var face = TitleScreen.Card(card.Name, "", null, art, displayOnly: true, cardWidth: size);
-        face.IsHitTestVisible = false;
-        return new Button { Content = face, Padding = new Thickness(0), BorderThickness = new Thickness(0),
-            Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent), UseSystemFocusVisuals = true,
-            Width = size, Height = size * 11 / 8 };
+        return art;
     }
 
     private void ShowDetail(Button button, DraggedCard source)

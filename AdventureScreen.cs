@@ -140,7 +140,7 @@ internal sealed class AdventureScreen : Grid
         };
         AutomationProperties.SetName(_area, "施設と行き先");
         _scene.Children.Add(_area);
-        _campCards.MaxWidth = 4 * TitleScreen.CardWidth + 3 * CardGap;
+        _campCards.MaxWidth = 4 * CardFace.DefaultWidth + 3 * CardGap;
         _campCards.VerticalAlignment = VerticalAlignment.Top;
         _scene.Children.Add(_campCards);
         _battle = new BattlePanel(inn, request => RunInput(request));
@@ -537,7 +537,7 @@ internal sealed class AdventureScreen : Grid
 
         void AddCard(string label, string image, Action? action)
         {
-            var card = TitleScreen.Card(label, image, action);
+            var card = CardFace.Command(label, image, action);
             var frame = new Viewbox { Child = card, StretchDirection = StretchDirection.DownOnly };
             Grid.SetColumn(frame, _campCards.ColumnDefinitions.Count);
             _campCards.ColumnDefinitions.Add(new ColumnDefinition());
@@ -761,7 +761,7 @@ internal sealed class AdventureScreen : Grid
                 string label = item["label"]!.GetValue<string>();
                 var art = await ReadAreaArtAsync(item);
                 cancellation.ThrowIfCancellationRequested();
-                var card = TitleScreen.Card(label, "", () => RunInput("click", id), art ?? Icon(Symbol.MapPin));
+                var card = CardFace.Command(label, "", () => RunInput("click", id), art ?? Icon(Symbol.MapPin));
                 display.Add(new Viewbox { Child = card, StretchDirection = StretchDirection.DownOnly });
             }
         }
@@ -798,7 +798,7 @@ internal sealed class AdventureScreen : Grid
         }
         int usedColumns = Math.Min(columns, _areaCards.Count);
         if (usedColumns == 0) return;
-        double cardWidth = Math.Clamp((width - (usedColumns - 1) * CardGap) / usedColumns, 1, TitleScreen.CardWidth);
+        double cardWidth = Math.Clamp((width - (usedColumns - 1) * CardGap) / usedColumns, 1, CardFace.DefaultWidth);
         foreach (var card in _areaCards) card.Width = cardWidth;
     }
 
