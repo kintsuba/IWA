@@ -2,6 +2,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
+using Windows.Foundation;
 using static IWA.LedgerTheme;
 
 namespace IWA;
@@ -82,88 +83,96 @@ internal static class StatusBar
         return balances;
     }
 
-    internal static Border Create(FrameworkElement? left, FrameworkElement? balances, FrameworkElement right,
-        FrameworkElement? hideNarrowBalancesWhenHidden = null)
+    internal static Border Create(FrameworkElement? left, FrameworkElement? balances, FrameworkElement right)
     {
-        const double gap = 10;
-        var (controls, funds) = MeasureFullBar();
-        var row = new Grid { ColumnSpacing = gap, Padding = new Thickness(12, 6, 12, 6) };
-        // Equal side columns keep the balances centered even when the side controls differ in width.
-        row.ColumnDefinitions.Add(new ColumnDefinition());
-        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        row.ColumnDefinitions.Add(new ColumnDefinition());
-        row.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto, MinHeight = Math.Max(controls.Height, funds.Height) });
-        row.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        if (left is not null)
-        {
-            left.HorizontalAlignment = HorizontalAlignment.Left;
-            left.VerticalAlignment = VerticalAlignment.Center;
-            row.Children.Add(left);
-        }
-        if (balances is not null)
-        {
-            balances.HorizontalAlignment = HorizontalAlignment.Center;
-            balances.VerticalAlignment = VerticalAlignment.Center;
-            row.Children.Add(balances);
-            Grid.SetColumn(balances, 1);
-        }
-        right.HorizontalAlignment = HorizontalAlignment.Right;
-        right.VerticalAlignment = VerticalAlignment.Center;
-        row.Children.Add(right);
-        Grid.SetColumn(right, 2);
-
-        double minimum = Math.Ceiling(row.Padding.Left + row.Padding.Right + 2 * (controls.Width + gap) + funds.Width);
-        void Arrange(double width)
-        {
-            bool narrow = width < minimum;
-            bool compact = narrow && hideNarrowBalancesWhenHidden?.Visibility == Visibility.Collapsed;
-            bool twoRows = narrow && !compact;
-            int actionsRow = twoRows ? 1 : 0;
-
-            row.RowDefinitions[0].MinHeight = compact ? controls.Height :
-                twoRows ? funds.Height : Math.Max(controls.Height, funds.Height);
-            row.RowDefinitions[1].MinHeight = twoRows ? controls.Height : 0;
-            if (left is not null)
-            {
-                Grid.SetRow(left, actionsRow);
-                Grid.SetColumnSpan(left, narrow ? 3 : 1);
-            }
-            if (balances is not null)
-            {
-                balances.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
-                Grid.SetColumn(balances, narrow ? 0 : 1);
-                Grid.SetColumnSpan(balances, narrow ? 3 : 1);
-            }
-            Grid.SetRow(right, actionsRow);
-            Grid.SetColumn(right, narrow ? 0 : 2);
-            Grid.SetColumnSpan(right, narrow ? 3 : 1);
-            row.RowSpacing = twoRows ? 6 : 0;
-        }
-        row.SizeChanged += (_, args) => Arrange(args.NewSize.Width);
-        hideNarrowBalancesWhenHidden?.RegisterPropertyChangedCallback(UIElement.VisibilityProperty,
-            (_, _) => Arrange(row.ActualWidth));
-
         var bar = new Border
         {
-            Child = row, Background = StatusBackground,
+            Child = new BarLayout(left, balances, right), Background = StatusBackground,
             BorderBrush = Edge, BorderThickness = new Thickness(0, 1, 0, 0)
         };
         AutomationProperties.SetAutomationId(bar, "StatusBar");
         return bar;
     }
 
-    private static (Windows.Foundation.Size Controls, Windows.Foundation.Size Funds) MeasureFullBar()
+    private sealed class BarLayout : Grid
+    {
+        private readonly FrameworkElement? _left;
+        private readonly FrameworkElement? _balances;
+        private readonly FrameworkElement _right;
+        private readonly double _minimumSingleRowWidth;
+        private readonly double _controlsHeight;
+        private readonly double _fundsHeight;
+        private bool? _twoRows;
+
+        internal BarLayout(FrameworkElement? left, FrameworkElement? balances, FrameworkElement right)
+        {
+            _left = left;
+            _balances = balances;
+            _right = right;
+            ColumnSpacing = 10;
+            Padding = new Thickness(12, 6, 12, 6);
+            // Equal side columns keep the balances centered.
+            ColumnDefinitions.Add(new ColumnDefinition());
+            ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            ColumnDefinitions.Add(new ColumnDefinition());
+            RowDefinitions.Add(new RowDefinition());
+            RowDefinitions.Add(new RowDefinition());
+            if (left is not null) Add(left, HorizontalAlignment.Left);
+            if (balances is not null) Add(balances, HorizontalAlignment.Center);
+            Add(right, HorizontalAlignment.Right);
+
+            var (controls, funds) = MeasureFullBar();
+            _minimumSingleRowWidth = Math.Ceiling(Padding.Left + Padding.Right +
+                2 * (controls.Width + ColumnSpacing) + funds.Width);
+            _controlsHeight = Math.Ceiling(controls.Height);
+            _fundsHeight = Math.Ceiling(funds.Height);
+        }
+
+        private void Add(FrameworkElement element, HorizontalAlignment alignment)
+        {
+            element.HorizontalAlignment = alignment;
+            element.VerticalAlignment = VerticalAlignment.Center;
+            Children.Add(element);
+        }
+
+        protected override Size MeasureOverride(Size available)
+        {
+            bool twoRows = available.Width < _minimumSingleRowWidth;
+            if (_twoRows != twoRows)
+            {
+                _twoRows = twoRows;
+                RowDefinitions[0].Height = new GridLength(twoRows ? _fundsHeight : Math.Max(_controlsHeight, _fundsHeight));
+                RowDefinitions[1].Height = new GridLength(twoRows ? _controlsHeight : 0);
+                RowSpacing = twoRows ? 6 : 0;
+                int actionsRow = twoRows ? 1 : 0;
+                int span = twoRows ? 3 : 1;
+                if (_left is not null) Place(_left, actionsRow, 0, span);
+                if (_balances is not null) Place(_balances, 0, twoRows ? 0 : 1, span);
+                Place(_right, actionsRow, twoRows ? 0 : 2, span);
+            }
+            return base.MeasureOverride(available);
+        }
+
+        private static void Place(FrameworkElement element, int row, int column, int span)
+        {
+            SetRow(element, row);
+            SetColumn(element, column);
+            SetColumnSpan(element, span);
+        }
+    }
+
+    private static (Size Controls, Size Funds) MeasureFullBar()
     {
         var navigation = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children =
             { ModeButton("キャンプ"), ModeButton("テーブル") } };
         var actions = AdventureActions(Button("冒険を中止"), IconButton(Symbol.More, "冒険のメニュー"),
             IconButton(Symbol.Setting, "設定"));
         var funds = Balances(int.MinValue, "", BalanceValue("", FormatMoney(int.MinValue)));
-        var unconstrained = new Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity);
+        var unconstrained = new Size(double.PositiveInfinity, double.PositiveInfinity);
         navigation.Measure(unconstrained);
         actions.Measure(unconstrained);
         funds.Measure(unconstrained);
-        return (new Windows.Foundation.Size(Math.Max(navigation.DesiredSize.Width, actions.DesiredSize.Width),
+        return (new Size(Math.Max(navigation.DesiredSize.Width, actions.DesiredSize.Width),
             Math.Max(navigation.DesiredSize.Height, actions.DesiredSize.Height)), funds.DesiredSize);
     }
 

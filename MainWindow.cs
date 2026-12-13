@@ -48,11 +48,11 @@ internal sealed class MainWindow : WindowEx
     private Windows.Graphics.RectInt32? _windowedBounds;
     private bool _wasMaximized;
 
-    private void ShowScreen(FrameworkElement screen, InnView? inn = null, bool showStatusBar = true)
+    private void ShowScreen(FrameworkElement screen, InnView? inn = null, bool showStatusBar = true, Border? bottomBar = null)
     {
         _screenHost.Child = screen;
         _statusHost.Child = showStatusBar
-            ? StatusBar.Create(null, inn is null ? null : StatusBar.InnBalances(inn),
+            ? bottomBar ?? StatusBar.Create(null, inn is null ? null : StatusBar.InnBalances(inn),
                 StatusBar.SettingsButton(ShowSettingsAsync))
             : null;
     }
@@ -506,7 +506,7 @@ internal sealed class MainWindow : WindowEx
                 WithCardSound(OpenFormationFromInn), slot => { _audio.PlaySystemEffect("Click"); OpenParty(slot); },
                 WithCardSound(OpenScenarioBoard), WithCardSound(OpenInventory),
                 WithCardSound(ResumeAdventure), WithCardSound(OpenPicker), ShowSettingsAsync);
-            ShowScreen(new HeightFitViewport(screen, compactWidth: screen.CompactWidth), showStatusBar: false);
+            ShowScreen(new HeightFitViewport(screen, compactWidth: screen.CompactWidth), bottomBar: screen.BottomBar);
         }
         void OpenTitle()
         {

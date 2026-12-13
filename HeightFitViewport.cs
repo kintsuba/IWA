@@ -51,7 +51,7 @@ internal sealed class HeightFitViewport : Panel
                     _host.Measure(natural);
             }
 
-            // Keep the status bar spread across the available width after scaling.
+            // Give the cover room to use the available width after scaling.
             double fillWidth = available.Width / _scale;
             if (fillWidth > _layoutWidth)
             {

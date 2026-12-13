@@ -18,8 +18,6 @@ internal sealed class InnScreen : Grid
         Action openFormation, Action<int> openParty, Action openBoard, Action openInventory, Action resume, Action leave,
         Func<Task> showSettings)
     {
-        RowDefinitions.Add(new RowDefinition());
-        RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         bool party = inn?.Members.Length > 0;
         camping &= party;
         var heading = Heading(inn?.Name ?? "冒険者の宿");
@@ -106,16 +104,13 @@ internal sealed class InnScreen : Grid
             campCommands.Visibility = showCamp ? Visibility.Visible : Visibility.Collapsed;
         }
         ShowMode(camping);
-        Border? status = null;
         if (inn is not null)
         {
-            status = StatusBar.ForInn(inn, camping, showCamp =>
+            BottomBar = StatusBar.ForInn(inn, camping, showCamp =>
             {
                 ShowMode(showCamp);
                 changeMode(showCamp);
             }, showSettings);
-            SetRow(status, 1);
-            Children.Add(status);
         }
         var cover = Cover(Page(page), width: coverWidth, height: double.PositiveInfinity);
         cover.VerticalAlignment = VerticalAlignment.Center;
@@ -123,6 +118,7 @@ internal sealed class InnScreen : Grid
     }
 
     internal double CompactWidth { get; }
+    internal Border? BottomBar { get; }
 
     protected override Size MeasureOverride(Size availableSize)
     {

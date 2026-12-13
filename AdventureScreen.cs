@@ -28,7 +28,8 @@ internal sealed class AdventureScreen : Grid
     private readonly CancellationTokenSource _lifetime = new();
     private readonly GameAudio _audio;
     private readonly Func<ClientSettings> _settings;
-    private readonly StackPanel _footer;
+    private readonly Border _footer;
+    private readonly Border _notice;
     private readonly AdventureLog _log = new();
     private readonly Canvas _background = new() { Width = SceneWidth, Height = SceneHeight };
     private readonly Canvas _foreground = new() { Width = SceneWidth, Height = SceneHeight, IsHitTestVisible = false };
@@ -108,13 +109,11 @@ internal sealed class AdventureScreen : Grid
             Margin = new Thickness(CardInset, 0, CardInset, 10)
         };
         Grid.SetRow(_party, 1);
-        Grid.SetRowSpan(_campShade, 2);
         Children.Add(_campShade);
         _scene.RowDefinitions.Add(new RowDefinition());
         _scene.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         _scene.Children.Add(_party);
         AddLayers(_scene, _foreground, 2);
-        Grid.SetRowSpan(_scene, 2);
         Children.Add(_scene);
 
         _area = new ScrollViewer
@@ -229,16 +228,21 @@ internal sealed class AdventureScreen : Grid
         reading.Flyout = documents;
         var right = StatusBar.AdventureActions(_leave, reading, settings);
         var balances = StatusBar.Balances(inn.SharedMoney, "AdventureSharedMoney", _money, out _sharedBalance);
-        var bar = StatusBar.Create(_areaModes, balances, right, hideNarrowBalancesWhenHidden: _sharedBalance);
-        _status.Visibility = Visibility.Collapsed;
-        _status.Margin = new Thickness(12, 4, 12, 4);
-        _status.RegisterPropertyChangedCallback(TextBlock.TextProperty, (_, _) =>
-            _status.Visibility = _status.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed);
+        _footer = StatusBar.Create(_areaModes, balances, right);
+        _notice = new Border
+        {
+            Child = _status, Background = Brush(0x211A22), Padding = new Thickness(12, 4, 12, 4),
+            Visibility = Visibility.Collapsed
+        };
+        void UpdateNotice() => _notice.Visibility =
+            _footer.Visibility == Visibility.Visible && _status.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        _status.RegisterPropertyChangedCallback(TextBlock.TextProperty, (_, _) => UpdateNotice());
+        _footer.RegisterPropertyChangedCallback(VisibilityProperty, (_, _) => UpdateNotice());
         AutomationProperties.SetLiveSetting(_status, AutomationLiveSetting.Polite);
-        _footer = new StackPanel { Background = StatusBackground, Children = { _status, bar } };
+        Grid.SetRow(_notice, 1);
+        Children.Add(_notice);
         Grid.SetRow(_footer, 2);
         Children.Add(_footer);
-        Grid.SetRowSpan(_panel, 2);
         Children.Add(_panel);
         SizeChanged += (_, args) =>
         {
@@ -280,7 +284,7 @@ internal sealed class AdventureScreen : Grid
         {
             var bitmap = new RenderTargetBitmap();
             var settings = _settings();
-            double contentRatio = (ActualHeight - _footer.ActualHeight) / ActualHeight;
+            double contentRatio = (ActualHeight - _footer.ActualHeight - _notice.ActualHeight) / ActualHeight;
             var caption = new Border
             {
                 Background = Brush(0x34242D), CornerRadius = new CornerRadius(4), Padding = new Thickness(12, 4, 12, 4),
