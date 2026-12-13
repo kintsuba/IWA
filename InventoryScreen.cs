@@ -44,6 +44,7 @@ internal sealed class InventoryScreen : Grid
     private bool _showPocket;
     private double _cardSize = CardSizes[0];
     private readonly TextBlock _bagCount = Text("", 17, Muted);
+    private readonly TextBlock _narrowBagCount = Text("", 17, Muted);
     private InventoryView? _inventory;
     private int _member;
     private int _kind;
@@ -87,7 +88,8 @@ internal sealed class InventoryScreen : Grid
         bagTitle.Children.Add(_bagCount);
         SetColumn(_bagCount, 1);
         _bag.Header.Children.Add(bagTitle);
-        _pocket.Header.Children.Add(Text("仲間の持ち札", 22, Ink, role: FontRole.Heading));
+        var pocketTitle = Text("仲間の持ち札", 22, Ink, role: FontRole.Heading);
+        _pocket.Header.Children.Add(pocketTitle);
         for (int column = 0; column < MemberColumns; column++) _members.ColumnDefinitions.Add(new());
         _pocket.Header.Children.Add(_members);
         _pocket.Header.Children.Add(_kinds);
@@ -125,9 +127,13 @@ internal sealed class InventoryScreen : Grid
         _pocketView = CompactButton("仲間の持ち札", () => SelectPane(showPocket: true));
         _narrowOwner.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
         _narrowOwner.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
+        _narrowOwner.ColumnDefinitions.Add(new());
         _narrowOwner.Children.Add(_bagView);
         _narrowOwner.Children.Add(_pocketView);
+        _narrowBagCount.TextAlignment = TextAlignment.Right;
+        _narrowOwner.Children.Add(_narrowBagCount);
         SetColumn(_pocketView, 1);
+        SetColumn(_narrowBagCount, 2);
         SetRow(_narrowOwner, 1);
         body.Children.Add(_narrowOwner);
         SetRow(panes, 2);
@@ -163,6 +169,8 @@ internal sealed class InventoryScreen : Grid
                 SetColumn(_pocket.Root, sideBySide ? 1 : 0);
             }
             _narrowOwner.Visibility = sideBySide ? Visibility.Collapsed : Visibility.Visible;
+            bagTitle.Visibility = pocketTitle.Visibility = sideBySide ? Visibility.Visible : Visibility.Collapsed;
+            _narrowBagCount.Visibility = _showPocket ? Visibility.Collapsed : Visibility.Visible;
             _bag.Root.Visibility = sideBySide || !_showPocket ? Visibility.Visible : Visibility.Collapsed;
             _pocket.Root.Visibility = sideBySide || _showPocket ? Visibility.Visible : Visibility.Collapsed;
             UpdatePaneButtons();
@@ -222,7 +230,7 @@ internal sealed class InventoryScreen : Grid
         bool canShowMetadata = inventory.Backpack.Concat(inventory.Pockets.SelectMany(cards => cards)).Any(card => card.HasRarity);
         _bag.SetMetadataAvailable(canShowMetadata);
         _pocket.SetMetadataAvailable(canShowMetadata);
-        _bagCount.Text = $"{inventory.Backpack.Sum(card => (long)card.Quantity)}枚";
+        _bagCount.Text = _narrowBagCount.Text = $"{inventory.Backpack.Sum(card => (long)card.Quantity)}枚";
         DrawSelectors();
         DrawCards(_bag, null);
         DrawCards(_pocket, _member);
@@ -790,13 +798,15 @@ internal sealed class InventoryScreen : Grid
             }
         }
 
-        private bool HasFilters => Search.Text.Trim().Length > 0 || Kind?.SelectedIndex > 0 || Rarity.SelectedIndex > 0;
+        private bool HasDetailsFilters => Kind?.SelectedIndex > 0 || Rarity.SelectedIndex > 0;
+        private bool HasFilters => Search.Text.Trim().Length > 0 || HasDetailsFilters;
 
         private void UpdateFilterControls()
         {
             bool expanded = _details.Visibility == Visibility.Visible;
-            _toggleDetails.Content = expanded ? "閉じる" : HasFilters ? "絞り込み中" : "絞り込み";
-            AutomationProperties.SetItemStatus(_toggleDetails, expanded ? "展開" : "折り畳み");
+            _toggleDetails.Content = expanded ? "閉じる" : HasDetailsFilters ? "絞り込み中" : "絞り込み";
+            string state = expanded ? "展開" : "折り畳み";
+            AutomationProperties.SetItemStatus(_toggleDetails, HasDetailsFilters ? $"{state}、詳細条件あり" : state);
             _clearFilters.IsEnabled = HasFilters;
         }
 
