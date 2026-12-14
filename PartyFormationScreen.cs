@@ -34,22 +34,37 @@ internal sealed class PartyFormationScreen : Grid
             : Button("新規登録", ButtonRole.Primary);
         var index = new Grid { RowSpacing = 6 };
         index.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        var scroll = new ScrollViewer
+        {
+            HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            HorizontalScrollMode = ScrollMode.Disabled,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto
+        };
+        AutomationProperties.SetAutomationId(scroll, "FormationPage");
 
         var spread = new Grid();
         spread.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.24, GridUnitType.Star) });
         spread.ColumnDefinitions.Add(new ColumnDefinition());
         spread.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         spread.RowDefinitions.Add(new RowDefinition { Height = new GridLength(0) });
-        var rosterPage = Page(index, compact: true);
-        spread.Children.Add(rosterPage);
+        var rosterPage = Page(hasEntries ? index : scroll, compact: true);
         var detailPage = Page(_detail, right: true);
-        if (hasEntries) spread.Children.Add(detailPage);
         Grid.SetColumn(detailPage, 1);
+        if (hasEntries)
+        {
+            spread.Children.Add(rosterPage);
+            spread.Children.Add(detailPage);
+            scroll.Content = spread;
+        }
+        else
+        {
+            scroll.Content = index;
+        }
 
         var party = new StackPanel { Spacing = 6 };
         var heading = Heading($"パーティ編成　{inn.Members.Length} / 6人", PageTitleSize);
 
-        heading.TextWrapping = TextWrapping.NoWrap;
         var up = MemberAction("←", "前へ");
         var down = MemberAction("→", "後ろへ");
         var remove = MemberAction("×", "待機に戻す");
@@ -108,25 +123,17 @@ internal sealed class PartyFormationScreen : Grid
         }
         party.Children.Add(_message);
         var partyPage = Page(party, compact: true);
-        var scroll = new ScrollViewer
-        {
-            Content = spread,
-            HorizontalContentAlignment = HorizontalAlignment.Stretch,
-            HorizontalScrollMode = ScrollMode.Disabled,
-            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
-            VerticalScrollBarVisibility = ScrollBarVisibility.Auto
-        };
-        AutomationProperties.SetAutomationId(scroll, "FormationPage");
         var book = new Grid();
         book.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         book.RowDefinitions.Add(new RowDefinition());
         book.Children.Add(partyPage);
-        book.Children.Add(scroll);
-        Grid.SetRow(scroll, 1);
+        FrameworkElement waitingArea = hasEntries ? scroll : rosterPage;
+        book.Children.Add(waitingArea);
+        Grid.SetRow(waitingArea, 1);
         var cover = Cover(book, width: PartyCoverWidth, height: double.PositiveInfinity);
         cover.Margin = new Thickness(4);
         Children.Add(cover);
-        var gestures = new PartyFormationGestures(this, scroll, partyPage, rosterPage, row,
+        var gestures = new PartyFormationGestures(this, scroll, partyPage, hasEntries ? rosterPage : index, row,
             canEnlist ? Enlist : null, canEdit && inn.Members.Length > 1 ? Move : null, canDismiss ? Dismiss : null);
         _roster.MaxHeight = 225;
         bool stacked = false;

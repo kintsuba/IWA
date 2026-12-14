@@ -232,7 +232,7 @@ function Test-Formation {
     Assert-SearchTextCentered 'narrow-placeholder'
 }
 
-function Test-Appearance($page) {
+function Test-Appearance($page, $beforeSelection) {
     $shot = Request screenshot @{ path = (Join-Path $run "$page-$Width.png") }
     $controls = (Request state @{ bounds = $true }).controls
     $scale = $shot.dpi / 96
@@ -241,6 +241,16 @@ function Test-Appearance($page) {
         if (!$card.height -or [Math]::Abs($card.width / $card.height - 8/11) -gt 0.025) {
             throw 'Unexpected party card aspect ratio.'
         }
+        foreach ($name in 'リサ', 'ロアン', 'ミナ', '戻る') {
+            $before = ($beforeSelection | Where-Object name -EQ $name).bounds
+            $after = ($controls | Where-Object name -EQ $name).bounds
+            if (!$before -or !$after -or $before.x -ne $after.x -or $before.y -ne $after.y -or
+                $before.width -ne $after.width -or $before.height -ne $after.height) {
+                throw "Selecting a member moved or resized $name."
+            }
+        }
+        $below = $Width -in 500, 760
+        $cards = ($controls | Where-Object name -In @('リサ', 'ロアン', 'ミナ')).bounds
         $sizes = @{ '前へ' = 36; '後ろへ' = 36; '待機に戻す' = 36 }
     } else {
         $sizes = @{ '保存' = 40; 'キャンセル' = 40; '保存先のフォルダーを選択' = 36; '既定に戻す' = 32 }
@@ -251,8 +261,18 @@ function Test-Appearance($page) {
         if (!$bounds -or [Math]::Abs($bounds.height - $expected) -gt 1) {
             throw "$name height $($bounds.height) px, expected $expected px."
         }
-        if ($page -eq 'Formation' -and ([Math]::Abs($bounds.width - $expected) -gt 1 -or
-            $bounds.y -lt $card.y + $card.height)) { throw "Unexpected placement or width of $name." }
+        if ($page -eq 'Formation') {
+            if ([Math]::Abs($bounds.width - $expected) -gt 1 -or
+                ($bounds.y -ge $card.y + $card.height) -ne $below) {
+                throw "Unexpected placement or width of $name."
+            }
+            foreach ($other in $cards) {
+                if ($bounds.x -lt $other.x + $other.width -and $bounds.x + $bounds.width -gt $other.x -and
+                    $bounds.y -lt $other.y + $other.height -and $bounds.y + $bounds.height -gt $other.y) {
+                    throw "$name overlapped a party card."
+                }
+            }
+        }
     }
 }
 
@@ -296,9 +316,10 @@ try {
         }
         Appearance {
             if ($Screen -ne 'Settings') {
+                $beforeSelection = (Request state @{ bounds = $true }).controls
                 Push-Button 'ロアン'
                 $null = Request wait @{ name = '前へ' }
-                Test-Appearance Formation
+                Test-Appearance Formation $beforeSelection
                 if ($Screen -eq 'Both') { Push-Button '戻る' }
             }
             if ($Screen -ne 'Formation') {

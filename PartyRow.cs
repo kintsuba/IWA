@@ -8,10 +8,12 @@ namespace IWA;
 internal sealed class PartyRow : Grid
 {
     private const int Columns = 6;
-    private const double SelectionCardWidth = 82;
+    private const double CompactCardWidth = 100;
+    private const double WideCardWidth = 112;
     private const double ActionSize = LedgerTheme.IconSize;
     private const double ActionGap = 4;
     private const double SideSpace = ActionSize + ActionGap;
+    private const double SideGutter = SideSpace + 2;
     private const double CompactColumnGap = 8;
     private const int TabStopsPerMember = 4;
     private readonly List<MemberCard> _cards = [];
@@ -25,7 +27,7 @@ internal sealed class PartyRow : Grid
         _actions = actions;
         bool selectMember = actions.HasValue;
         _selectMember = selectMember;
-        ColumnSpacing = selectMember ? CompactColumnGap : 14;
+        ColumnSpacing = selectMember ? 0 : 14;
         AutomationProperties.SetName(this, "パーティ");
         foreach (var (name, slot) in inn.Members.Select((name, slot) => (name, slot)))
         {
@@ -49,7 +51,7 @@ internal sealed class PartyRow : Grid
                         if (button.FocusState == FocusState.Keyboard) Open();
                     };
             }
-            var frame = face.Frame(button, selectMember ? SelectionCardWidth : CardFace.DefaultWidth);
+            var frame = face.Frame(button, selectMember ? CompactCardWidth : CardFace.DefaultWidth);
             var card = new Viewbox
             {
                 Child = frame,
@@ -57,7 +59,7 @@ internal sealed class PartyRow : Grid
                 HorizontalAlignment = selectMember ? HorizontalAlignment.Center : HorizontalAlignment.Left
             };
             Children.Add(card);
-            _cards.Add(new MemberCard(slot, card, button, face));
+            _cards.Add(new MemberCard(slot, card, frame, button, face));
         }
         for (int column = 0; column < Columns; column++) ColumnDefinitions.Add(new ColumnDefinition());
         if (actions is { } controls && _cards.Count > 0)
@@ -111,17 +113,23 @@ internal sealed class PartyRow : Grid
     private void PositionActions(double width)
     {
         if (_actions is not { } actions || _cards.Count == 0 || width <= 0) return;
-        // Wide columns include the space for the buttons. Narrow columns keep a gap between scaled cards.
-        bool placeAtSides = width >= Columns * (SelectionCardWidth + 2 * SideSpace);
-        ColumnSpacing = placeAtSides ? 0 : CompactColumnGap;
-        double column = Math.Max(0, (width - (Columns - 1) * ColumnSpacing) / Columns);
+        // Only the selected card uses the gutters, so adjacent cards can share one gutter.
+        double column = width / Columns;
+        bool placeAtSides = column >= CompactCardWidth + SideGutter;
+        double cardWidth = placeAtSides
+            ? Math.Min(WideCardWidth, column - SideGutter)
+            : Math.Clamp(column - CompactColumnGap, 0, CompactCardWidth);
+        foreach (var card in _cards)
+        {
+            CardFace.Resize(card.Frame, cardWidth);
+            card.View.Margin = placeAtSides ? new Thickness(0, 0, SideGutter, 0) : new Thickness(0);
+        }
         var reservedHeight = new GridLength(placeAtSides ? 0 : SideSpace);
         if (RowDefinitions[1].Height != reservedHeight) RowDefinitions[1].Height = reservedHeight;
         if (_selected < 0) return;
 
-        double cardWidth = Math.Min(SelectionCardWidth, column);
         double cardHeight = CardFace.HeightFor(cardWidth);
-        double center = _selected * (column + ColumnSpacing) + column / 2;
+        double center = _selected * column + (column - (placeAtSides ? SideGutter : 0)) / 2;
         if (placeAtSides)
         {
             // An expanded name extends across this gutter. Keep the remove button below the name band.
@@ -155,5 +163,5 @@ internal sealed class PartyRow : Grid
         }
     }
 
-    private sealed record MemberCard(int InitialSlot, Viewbox View, Button? Button, CardFace Face);
+    private sealed record MemberCard(int InitialSlot, Viewbox View, Grid Frame, Button? Button, CardFace Face);
 }
