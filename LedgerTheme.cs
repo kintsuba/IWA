@@ -576,6 +576,13 @@ internal static class LedgerTheme
     internal static Button Button(string label, ButtonRole role, Action? action = null, string? accessibleName = null)
     {
         var button = CreateButton(label, action, accessibleName);
+        StyleButton(button, role);
+        if (accessibleName is not null) ToolTipService.SetToolTip(button, accessibleName);
+        return button;
+    }
+
+    internal static void StyleButton(Button button, ButtonRole role)
+    {
         bool primary = role == ButtonRole.Primary;
         bool subtle = role == ButtonRole.Subtle;
         button.MinHeight = ButtonHeight(role);
@@ -595,8 +602,6 @@ internal static class LedgerTheme
         button.Resources["ButtonBackgroundDisabled"] = primary ? ButtonDisabled : Clear;
         button.Resources["ButtonForegroundDisabled"] = DisabledInk;
         button.Resources["ButtonBorderBrushDisabled"] = subtle ? Clear : Edge;
-        if (accessibleName is not null) ToolTipService.SetToolTip(button, accessibleName);
-        return button;
     }
 
     // Existing screens retain the raised paper style until they opt into a role.

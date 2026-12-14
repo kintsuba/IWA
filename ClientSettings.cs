@@ -138,21 +138,32 @@ internal static class SettingsDialog
         var statusBar = Check("スクリーンショットにステータスバーを含める", original.CaptureStatusBar);
         string? screenshotFolder = original.ScreenshotFolder;
         const string folderLabel = "スクリーンショットの保存先";
-        var folderPath = new CenteredEntry { IsReadOnly = true, Text = original.ScreenshotDirectory };
-        StyleEntry(folderPath, BodySize, FieldHeight);
+        var folderPath = new CenteredEntry
+        {
+            IsReadOnly = true, Text = original.ScreenshotDirectory, TextWrapping = TextWrapping.Wrap
+        };
+        StyleEntry(folderPath, NoteSize, FieldHeight);
         ToolTipService.SetToolTip(folderPath, folderPath.Text);
         AutomationProperties.SetName(folderPath, folderLabel);
         var chooseFolder = Button("変更…", ButtonRole.Standard, accessibleName: "保存先のフォルダーを選択");
         var resetFolder = Button("既定に戻す", ButtonRole.Subtle);
         resetFolder.IsEnabled = screenshotFolder is not null;
-        var folderSettings = new StackPanel
+        var folderSettings = new Border
         {
-            Spacing = 4,
-            Children =
+            Margin = new Thickness(0, 6, 0, 0),
+            Padding = new Thickness(10, 8, 10, 8),
+            BorderBrush = Edge,
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(2),
+            Child = new StackPanel
             {
-                Text(folderLabel, BodySize, role: FontRole.FieldLabel),
-                folderPath,
-                SettingsRow(chooseFolder, resetFolder)
+                Spacing = 4,
+                Children =
+                {
+                    Text(folderLabel, BodySize, role: FontRole.FieldLabel),
+                    folderPath,
+                    SettingsRow(chooseFolder, resetFolder)
+                }
             }
         };
         var status = Text("", NoteSize, role: FontRole.Status);
@@ -185,7 +196,7 @@ internal static class SettingsDialog
                 Tab("サウンド", musicRow, effectsRow)
             }
         };
-        var title = Heading("設定", PageTitleSize);
+        var title = Heading("設定", 22);
         var dialog = new SettingsContentDialog
         {
             XamlRoot = screen.XamlRoot, Title = title, PrimaryButtonText = "保存", CloseButtonText = "キャンセル",
@@ -210,8 +221,8 @@ internal static class SettingsDialog
         dialog.Resources["AccentButtonForeground"] = Ivory;
         dialog.Resources["AccentButtonForegroundPointerOver"] = Ivory;
         dialog.Resources["AccentButtonForegroundPressed"] = Ivory;
-        tabs.Resources["PivotHeaderItemFontSize"] = UiFonts.Size(FontRole.Heading, BodySize);
-        tabs.Resources["PivotHeaderItemFontFamily"] = UiFonts.For(FontRole.Heading);
+        tabs.Resources["PivotHeaderItemFontSize"] = UiFonts.Size(FontRole.Body, 17);
+        tabs.Resources["PivotHeaderItemFontFamily"] = UiFonts.For(FontRole.Body);
         tabs.Resources["PivotHeaderItemForegroundSelected"] = AccentText;
         tabs.Resources["PivotHeaderItemForegroundSelectedPointerOver"] = AccentText;
         tabs.Resources["PivotHeaderItemForegroundSelectedPressed"] = AccentText;
@@ -378,10 +389,12 @@ internal static class SettingsDialog
         private void SizeButton(string part, ButtonRole role)
         {
             if (GetTemplateChild(part) is not Button button) return;
-            // The dialog applies its accent style to the default button.
+            // The dialog applies its accent style to the default button and manages keyboard input.
+            if (role == ButtonRole.Standard) StyleButton(button, role);
             button.MinHeight = ButtonHeight(ButtonRole.Primary);
             button.FontFamily = UiFonts.For(FontRole.Button);
             button.FontSize = ButtonFontSize(role);
+            button.BorderThickness = new Thickness(1);
             button.CornerRadius = new CornerRadius(2);
         }
     }
