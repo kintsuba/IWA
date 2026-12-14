@@ -9,13 +9,14 @@ namespace IWA;
 
 internal sealed class PartyFormationScreen : Grid
 {
+    internal const double MinimumLayoutHeight = 480;
     private readonly ListView _roster = new();
     private readonly ContentControl _detail = new()
     {
         HorizontalContentAlignment = HorizontalAlignment.Stretch,
         VerticalContentAlignment = VerticalAlignment.Center
     };
-    private readonly TextBlock _message = Text("", 17, Muted, role: FontRole.Status);
+    private readonly TextBlock _message = Text("", NoteSize, Muted, role: FontRole.Status);
     private readonly Button _back = CompactIconButton(Symbol.Back, "戻る");
     private readonly Button _new;
     private ScrollViewer? _traits;
@@ -46,12 +47,12 @@ internal sealed class PartyFormationScreen : Grid
         Grid.SetColumn(detailPage, 1);
 
         var party = new StackPanel { Spacing = 6 };
-        var heading = Heading($"パーティ編成　{inn.Members.Length} / 6人", 23);
+        var heading = Heading($"パーティ編成　{inn.Members.Length} / 6人", PageTitleSize);
 
         heading.TextWrapping = TextWrapping.NoWrap;
-        var up = MemberAction("◀", "前へ");
-        var down = MemberAction("▶", "後ろへ");
-        var remove = MemberAction("×", "パーティから外す");
+        var up = MemberAction("←", "前へ");
+        var down = MemberAction("→", "後ろへ");
+        var remove = MemberAction("×", "待機に戻す");
         remove.Resources["ButtonForegroundPointerOver"] = Brush(0xE13B38);
         var join = Button("編入", ButtonRole.Primary);
         var partyHeader = Columns(_back, heading);
@@ -165,16 +166,16 @@ internal sealed class PartyFormationScreen : Grid
         _message.Visibility = _message.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
         if (!hasEntries)
         {
-            var empty = Text("待機中の冒険者はいません。", 17, Muted, role: FontRole.Status);
+            var empty = Text("待機中の冒険者はいません。", BodySize, Muted, role: FontRole.Status);
             index.Children.Add(inn.SupportsRoster ? Header(empty, _new) : empty);
         }
         else
         {
-            index.Children.Add(Header(Heading("待機中", 20), ActionButtons(join, _new)));
+            index.Children.Add(Header(Heading("待機中", SectionTitleSize), ActionButtons(join, _new)));
             AutomationProperties.SetName(_roster, "待機中の冒険者");
             var result = new Grid();
             result.Children.Add(_roster);
-            var noMatches = Text("一致する冒険者がいません。", 17, Muted, role: FontRole.Status);
+            var noMatches = Text("一致する冒険者がいません。", BodySize, Muted, role: FontRole.Status);
             AutomationProperties.SetLiveSetting(noMatches, AutomationLiveSetting.Polite);
             result.Children.Add(noMatches);
             index.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
@@ -183,7 +184,7 @@ internal sealed class PartyFormationScreen : Grid
             Grid.SetRow(result, 2);
 
             var search = new CenteredEntry { PlaceholderText = "冒険者名で検索", MinWidth = 0 };
-            StyleEntry(search, 16);
+            StyleEntry(search, BodySize, FieldHeight);
             AutomationProperties.SetName(search, "冒険者名で検索");
             var levelOptions = inn.Adventurers.Select(adventurer => adventurer.Level).Distinct().Order().ToArray();
             var levelFilter = Menu("レベルで絞り込み", ["すべてのレベル", .. levelOptions.Select(level => $"レベル {level}")]);
@@ -196,7 +197,7 @@ internal sealed class PartyFormationScreen : Grid
             Grid.SetColumn(sort, 1);
             var toolbar = new Grid { ColumnSpacing = 7, Children = { search, filters } };
             toolbar.ColumnDefinitions.Add(new ColumnDefinition());
-            toolbar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(2.2, GridUnitType.Star) });
+            toolbar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(2.5, GridUnitType.Star) });
             toolbar.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             toolbar.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             void ArrangeToolbar(double width)
@@ -224,12 +225,12 @@ internal sealed class PartyFormationScreen : Grid
                 var thumbnail = RegistrationScreen.PortraitPicture(adventurer.Profile?.Portrait);
                 thumbnail.Width = 40;
                 thumbnail.Height = 46;
-                var name = Text(adventurer.Name, 21, display: true, role: FontRole.RosterName);
+                var name = Text(adventurer.Name, SectionTitleSize, display: true, role: FontRole.RosterName);
                 name.TextWrapping = TextWrapping.NoWrap;
                 name.TextTrimming = TextTrimming.CharacterEllipsis;
                 var row = Columns(thumbnail, name);
                 row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-                var level = Text($"Lv. {adventurer.Level}", 17, Muted, role: FontRole.ListDetail);
+                var level = Text($"Lv. {adventurer.Level}", NoteSize, Muted, role: FontRole.ListDetail);
                 level.TextWrapping = TextWrapping.NoWrap;
                 row.Children.Add(level);
                 Grid.SetColumn(level, 2);
@@ -304,11 +305,10 @@ internal sealed class PartyFormationScreen : Grid
 
     private static Button MemberAction(string glyph, string name)
     {
-        var button = Button(glyph, ButtonRole.Standard, accessibleName: name);
-        button.MinWidth = button.MinHeight = button.Width = button.Height = PartyRow.ActionSize;
-        button.Padding = new Thickness(0);
+        var button = SquareIconButton(name, ButtonRole.Standard);
+        button.Content = glyph;
+        button.FontSize = UiFonts.Size(FontRole.Button, 18);
         button.Background = FooterPaper;
-        button.UseSystemFocusVisuals = true;
         button.FocusVisualMargin = new Thickness(-2);
         return button;
     }
@@ -317,7 +317,7 @@ internal sealed class PartyFormationScreen : Grid
     {
         var menu = new ComboBox { ItemsSource = options, SelectedIndex = 0, MinWidth = 0,
             HorizontalAlignment = HorizontalAlignment.Stretch };
-        StylePaperComboBox(menu);
+        StylePaperComboBox(menu, standardSize: true);
         AutomationProperties.SetName(menu, name);
         return menu;
     }
@@ -331,17 +331,17 @@ internal sealed class PartyFormationScreen : Grid
             return;
         }
 
-        var name = Text(adventurer.Name, 22, display: true, role: FontRole.ProfileName);
+        var name = Text(adventurer.Name, SectionTitleSize, display: true, role: FontRole.ProfileName);
         var portrait = RegistrationScreen.PortraitPicture(adventurer.Profile?.Portrait);
         portrait.Width = 50;
         portrait.Height = 56;
         if (adventurer.Profile is not { } profile)
         {
             _detail.Content = ProfileCard(name, portrait,
-                Text($"レベル {adventurer.Level}", 17, Muted, role: FontRole.ProfileDetail), compact: true);
+                Text($"レベル {adventurer.Level}", NoteSize, Muted, role: FontRole.ProfileDetail), compact: true);
             return;
         }
-        var traits = Text(profile.Traits.Length == 0 ? "なし" : string.Join("、", profile.Traits), 18,
+        var traits = Text(profile.Traits.Length == 0 ? "なし" : string.Join("、", profile.Traits), BodySize,
             role: FontRole.ProfileDetail);
         _minimumTraitHeight = Math.Ceiling(traits.FontSize * 1.6);
         traits.LineHeight = _minimumTraitHeight;
@@ -358,8 +358,8 @@ internal sealed class PartyFormationScreen : Grid
         AutomationProperties.SetName(_traits, "特性の本文");
         AutomationProperties.SetAutomationId(_traits, "FormationTraits");
         _detail.Content = ProfileCard(name, portrait,
-            Text($"レベル {adventurer.Level}　{profile.Sex}　{profile.Age}", 15, Muted, role: FontRole.ProfileDetail),
-            Text(profile.Aptitude, 17, AccentText, display: true, role: FontRole.ProfileAptitude),
+            Text($"レベル {adventurer.Level}　{profile.Sex}　{profile.Age}", NoteSize, Muted, role: FontRole.ProfileDetail),
+            Text(profile.Aptitude, BodySize, AccentText, display: true, role: FontRole.ProfileAptitude),
             _traits);
     }
 

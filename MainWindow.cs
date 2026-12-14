@@ -39,6 +39,7 @@ internal sealed class MainWindow : WindowEx
     private bool _openingFormation;
     private readonly KeyboardAccelerator _fullScreen = new() { Key = Windows.System.VirtualKey.F11 };
     private readonly CardScreenLayout _layout = new();
+    private readonly HeightFitViewport _viewport;
     private readonly Border _screenHost = new();
     private readonly Border _statusHost = new();
     private readonly GameAudio _audio;
@@ -51,6 +52,7 @@ internal sealed class MainWindow : WindowEx
     private void ShowScreen(FrameworkElement screen, InnView? inn = null, bool showStatusBar = true, Border? bottomBar = null)
     {
         _layout.CardNames.Clear();
+        _viewport.SetMinimumHeight(screen is PartyFormationScreen ? PartyFormationScreen.MinimumLayoutHeight : MinimumLayoutHeight);
         _screenHost.Child = screen;
         _statusHost.Child = showStatusBar
             ? bottomBar ?? StatusBar.Create(null, inn is null ? null : StatusBar.InnBalances(inn),
@@ -108,7 +110,8 @@ internal sealed class MainWindow : WindowEx
         var fullCardName = new KeyboardAccelerator { Key = Windows.System.VirtualKey.F2 };
         fullCardName.Invoked += (_, args) => _layout.CardNames.ShowFullName(args);
         _layout.KeyboardAccelerators.Add(fullCardName);
-        Content = new HeightFitViewport(_layout, minimumHeight: MinimumLayoutHeight);
+        _viewport = new HeightFitViewport(_layout, minimumHeight: MinimumLayoutHeight);
+        Content = _viewport;
         SystemBackdrop = new Microsoft.UI.Xaml.Media.MicaBackdrop();
 
         AutomationProperties.SetName(_innList, "宿を選択");

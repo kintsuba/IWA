@@ -9,7 +9,7 @@ internal sealed class HeightFitViewport : Panel
 {
     private readonly Border _host;
     private readonly CompositeTransform _transform = new();
-    private readonly double _minimumHeight;
+    private double _minimumHeight;
     private readonly double _compactWidth;
     private double _layoutWidth;
     private double _scale = 1;
@@ -20,6 +20,13 @@ internal sealed class HeightFitViewport : Panel
         _compactWidth = compactWidth;
         _host = new Border { Child = content, RenderTransform = _transform };
         Children.Add(_host);
+    }
+
+    internal void SetMinimumHeight(double height)
+    {
+        if (_minimumHeight == height) return;
+        _minimumHeight = height;
+        InvalidateMeasure();
     }
 
     protected override Size MeasureOverride(Size available)

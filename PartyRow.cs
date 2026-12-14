@@ -9,7 +9,7 @@ internal sealed class PartyRow : Grid
 {
     private const int Columns = 6;
     private const double SelectionCardWidth = 82;
-    internal const double ActionSize = 26;
+    private const double ActionSize = LedgerTheme.IconSize;
     private const double ActionGap = 4;
     private const double SideSpace = ActionSize + ActionGap;
     private const double CompactColumnGap = 8;

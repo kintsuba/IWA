@@ -38,8 +38,8 @@ internal static class LedgerTheme
     internal static ElementTheme DisplayTheme { get; private set; } = ElementTheme.Light;
     private static readonly SolidColorBrush PrimaryEdge = Brush(0x45202A);
     internal static readonly SolidColorBrush Clear = new(Microsoft.UI.Colors.Transparent);
-    private static readonly SolidColorBrush ActionHover = Brush(0x904353);
-    private static readonly SolidColorBrush ActionPressed = Brush(0x542936);
+    internal static readonly SolidColorBrush ActionHover = Brush(0x904353);
+    internal static readonly SolidColorBrush ActionPressed = Brush(0x542936);
     private static readonly SolidColorBrush DisabledInk = Brush(0x837665);
     private static readonly LinearGradientBrush Primary = Bevel(0x65323E, 0xC69283, 0x3A1823);
     private static readonly LinearGradientBrush PrimaryHover = Bevel(0x7C3C4D, 0xD4A095, 0x4C2330);
@@ -204,9 +204,17 @@ internal static class LedgerTheme
 
     internal static Button CompactIconButton(Symbol symbol, string label, Action? action = null)
     {
-        var button = Button(label, ButtonRole.Subtle, action);
-        button.Padding = new Thickness(8);
+        var button = SquareIconButton(label, ButtonRole.Subtle, action);
         SetIconState(button, symbol, label, false, "");
+        return button;
+    }
+
+    internal static Button SquareIconButton(string label, ButtonRole role, Action? action = null)
+    {
+        var button = Button(label, role, action, accessibleName: label);
+        button.MinWidth = button.Width = IconSize;
+        button.MinHeight = IconSize;
+        button.Padding = new Thickness(0);
         return button;
     }
 
@@ -247,9 +255,9 @@ internal static class LedgerTheme
         };
     }
 
-    internal static void StyleEntry(TextBox entry, double size)
+    internal static void StyleEntry(TextBox entry, double size, double minHeight = 44)
     {
-        entry.MinHeight = 44;
+        entry.MinHeight = minHeight;
         entry.Foreground = Ink;
         entry.Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent);
         entry.BorderBrush = Edge;
@@ -257,7 +265,7 @@ internal static class LedgerTheme
         entry.CornerRadius = new CornerRadius(0);
         entry.FontFamily = UiFonts.For(FontRole.Input);
         entry.FontSize = UiFonts.Size(FontRole.Input, size);
-        entry.Padding = new Thickness(4, 4, 4, 3);
+        entry.Padding = minHeight == FieldHeight ? new Thickness(4, 2, 4, 2) : new Thickness(4, 4, 4, 3);
         entry.Resources["TextControlBackgroundPointerOver"] = entry.Background;
         entry.Resources["TextControlBackgroundFocused"] = entry.Background;
         entry.Resources["TextControlBorderBrushFocused"] = Seal;
@@ -276,8 +284,16 @@ internal static class LedgerTheme
         }
     }
 
-    internal static void StylePaperComboBox(ComboBox combo)
+    internal static void StylePaperComboBox(ComboBox combo, bool standardSize = false)
     {
+        if (standardSize)
+        {
+            combo.MinHeight = FieldHeight;
+            combo.Padding = new Thickness(8, 2, 0, 2);
+            combo.FontFamily = UiFonts.For(FontRole.Input);
+            combo.FontSize = UiFonts.Size(FontRole.Input, 15);
+            combo.UseSystemFocusVisuals = true;
+        }
         combo.Background = PaperButton;
         combo.Foreground = Ink;
         combo.BorderBrush = Brass;
@@ -538,17 +554,34 @@ internal static class LedgerTheme
         ]
     };
 
+    internal const double PageTitleSize = 26;
+    internal const double SectionTitleSize = 19;
+    internal const double BodySize = 16;
+    internal const double NoteSize = 14;
+    internal const double FieldHeight = 36;
+    internal const double IconSize = 36;
+
     internal enum ButtonRole { Primary, Standard, Subtle }
+
+    internal static double ButtonHeight(ButtonRole role) => role switch
+    {
+        ButtonRole.Primary => 40,
+        ButtonRole.Subtle => 32,
+        _ => 36
+    };
+
+    internal static double ButtonFontSize(ButtonRole role) =>
+        UiFonts.Size(FontRole.Button, role == ButtonRole.Primary ? BodySize : 15);
 
     internal static Button Button(string label, ButtonRole role, Action? action = null, string? accessibleName = null)
     {
         var button = CreateButton(label, action, accessibleName);
         bool primary = role == ButtonRole.Primary;
         bool subtle = role == ButtonRole.Subtle;
-        button.MinHeight = primary ? 38 : 36;
-        button.MinWidth = 36;
-        button.Padding = new Thickness(primary ? 14 : 9, 5, primary ? 14 : 9, 3);
-        button.FontSize = UiFonts.Size(FontRole.Button, primary ? 16 : 15);
+        button.MinHeight = ButtonHeight(role);
+        button.MinWidth = IconSize;
+        button.Padding = subtle ? new Thickness(9, 3, 9, 2) : new Thickness(primary ? 14 : 9, 5, primary ? 14 : 9, 3);
+        button.FontSize = ButtonFontSize(role);
         button.FontWeight = primary ? FontWeights.SemiBold : FontWeights.Normal;
         button.Background = primary ? Seal : Clear;
         button.Foreground = primary ? Ivory : Ink;

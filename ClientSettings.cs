@@ -90,7 +90,7 @@ internal static class SettingsDialog
             SelectedIndex = original.DarkMode ? 1 : 0,
             MinWidth = 110
         };
-        StylePaperComboBox(mode);
+        StylePaperComboBox(mode, standardSize: true);
         AutomationProperties.SetName(mode, "表示モード");
         var picker = new ColorPicker
         {
@@ -100,10 +100,7 @@ internal static class SettingsDialog
             IsColorPreviewVisible = false,
             Orientation = Orientation.Horizontal
         };
-        var closePicker = Button("設定に戻る", accessibleName: "カラーピッカーを閉じる");
-        closePicker.FontSize = UiFonts.Size(FontRole.Button, 14);
-        closePicker.Padding = new Thickness(8, 4, 8, 4);
-        closePicker.MinHeight = 34;
+        var closePicker = CompactIconButton(Symbol.Back, "カラーピッカーを閉じる");
         var pickerPage = new Grid
         {
             Visibility = Visibility.Collapsed,
@@ -117,78 +114,55 @@ internal static class SettingsDialog
             }
         };
         Grid.SetRow(closePicker, 1);
-        var colorButton = Button("色を選ぶ…", accessibleName: "テーマカラーを選ぶ");
+        var colorButton = Button("色を選ぶ…", ButtonRole.Standard, accessibleName: "テーマカラーを選ぶ");
         var swatch = new Border
         {
             Background = new SolidColorBrush(picker.Color), Width = 22, Height = 22,
             BorderBrush = Edge, BorderThickness = new Thickness(1), VerticalAlignment = VerticalAlignment.Center
         };
-        var colorCode = Text("", 14);
-        var resetColor = Button("既定色に戻す", () => picker.Color = ColorFromRgb(DefaultThemeColor));
-        var colorLabel = Text("テーマカラー", 16, role: FontRole.FieldLabel);
-        var colorControls = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8,
-            Children = { swatch, colorCode, colorButton, resetColor } };
-        var displaySettings = new Grid
+        var colorCode = Text("", NoteSize);
+        var resetColor = Button("既定色に戻す", ButtonRole.Subtle, () => picker.Color = ColorFromRgb(DefaultThemeColor));
+        var displaySettings = new StackPanel
         {
-            RowSpacing = 6, ColumnSpacing = 10,
-            ColumnDefinitions = { new ColumnDefinition { Width = GridLength.Auto }, new ColumnDefinition() },
-            RowDefinitions = { new RowDefinition { Height = GridLength.Auto }, new RowDefinition { Height = GridLength.Auto } },
+            Spacing = 8,
             Children =
             {
-                Text("表示モード", 16, role: FontRole.FieldLabel),
-                mode,
-                colorLabel,
-                colorControls
+                SettingsRow(Text("表示モード", BodySize, role: FontRole.FieldLabel), mode),
+                SettingsRow(Text("テーマカラー", BodySize, role: FontRole.FieldLabel), swatch, colorCode),
+                SettingsRow(colorButton, resetColor)
             }
         };
-        Grid.SetColumn(mode, 1);
-        Grid.SetRow(colorLabel, 1);
-        Grid.SetRow(colorControls, 1);
-        Grid.SetColumn(colorControls, 1);
-        colorButton.FontSize = resetColor.FontSize = UiFonts.Size(FontRole.Button, 14);
-        colorButton.Padding = resetColor.Padding = new Thickness(8, 4, 8, 4);
-        colorButton.MinHeight = resetColor.MinHeight = 34;
         var lastInn = Check("起動時に最後に開いた宿に入る", original.OpenLastInn);
         var discordActivity = Check("Discord にプレイ状況を表示する", original.ShareDiscordActivity);
         discordActivity.Visibility = discordAvailable ? Visibility.Visible : Visibility.Collapsed;
         var statusBar = Check("スクリーンショットにステータスバーを含める", original.CaptureStatusBar);
         string? screenshotFolder = original.ScreenshotFolder;
         const string folderLabel = "スクリーンショットの保存先";
-        var folderPath = new TextBox { IsReadOnly = true, Text = original.ScreenshotDirectory };
+        var folderPath = new CenteredEntry { IsReadOnly = true, Text = original.ScreenshotDirectory };
+        StyleEntry(folderPath, BodySize, FieldHeight);
+        ToolTipService.SetToolTip(folderPath, folderPath.Text);
         AutomationProperties.SetName(folderPath, folderLabel);
-        var chooseFolder = Button("変更…");
-        chooseFolder.FontSize = UiFonts.Size(FontRole.Button, 14);
-        AutomationProperties.SetName(chooseFolder, "保存先のフォルダーを選択");
-        var resetFolder = Button("既定に戻す");
-        resetFolder.FontSize = chooseFolder.FontSize;
+        var chooseFolder = Button("変更…", ButtonRole.Standard, accessibleName: "保存先のフォルダーを選択");
+        var resetFolder = Button("既定に戻す", ButtonRole.Subtle);
         resetFolder.IsEnabled = screenshotFolder is not null;
-        var folderSettings = new Grid
+        var folderSettings = new StackPanel
         {
-            ColumnSpacing = 8, RowSpacing = 4,
-            ColumnDefinitions =
-            {
-                new ColumnDefinition(),
-                new ColumnDefinition { Width = GridLength.Auto },
-                new ColumnDefinition { Width = GridLength.Auto }
-            },
-            RowDefinitions = { new RowDefinition { Height = GridLength.Auto }, new RowDefinition { Height = GridLength.Auto } },
+            Spacing = 4,
             Children =
             {
-                Text(folderLabel, 16, role: FontRole.FieldLabel),
-                chooseFolder, resetFolder, folderPath
+                Text(folderLabel, BodySize, role: FontRole.FieldLabel),
+                folderPath,
+                SettingsRow(chooseFolder, resetFolder)
             }
         };
-        Grid.SetColumn(chooseFolder, 1);
-        Grid.SetColumn(resetFolder, 2);
-        Grid.SetRow(folderPath, 1);
-        Grid.SetColumnSpan(folderPath, 3);
-        var status = new TextBlock { TextWrapping = TextWrapping.Wrap, Visibility = Visibility.Collapsed };
+        var status = Text("", NoteSize, role: FontRole.Status);
+        status.Visibility = Visibility.Collapsed;
         var dialogueMode = new ComboBox
         {
             ItemsSource = new[] { "作者の指定に従う", "常に等幅", "常に通常" },
             SelectedIndex = (int)original.DialogueFontMode
         };
-        StylePaperComboBox(dialogueMode);
+        StylePaperComboBox(dialogueMode, standardSize: true);
         AutomationProperties.SetName(dialogueMode, "会話の表示方針");
         var dialogueFont = FontPicker("通常フォント", original.DialogueFont,
             new(null, "従来の会話フォント"), new("Yu Mincho", "游明朝"), new("Yu Gothic UI", "游ゴシック UI"),
@@ -205,15 +179,16 @@ internal static class SettingsDialog
                 Tab("一般", lastInn, discordActivity, statusBar, folderSettings),
                 Tab("画面", fullScreen, displaySettings),
                 Tab("会話",
-                    Text("会話の表示方針", 16, role: FontRole.FieldLabel), dialogueMode,
-                    Text("通常フォント", 16, role: FontRole.FieldLabel), dialogueFont,
-                    Text("等幅フォント", 16, role: FontRole.FieldLabel), monospaceFont),
+                    Text("会話の表示方針", BodySize, role: FontRole.FieldLabel), dialogueMode,
+                    Text("通常フォント", BodySize, role: FontRole.FieldLabel), dialogueFont,
+                    Text("等幅フォント", BodySize, role: FontRole.FieldLabel), monospaceFont),
                 Tab("サウンド", musicRow, effectsRow)
             }
         };
-        var dialog = new ContentDialog
+        var title = Heading("設定", PageTitleSize);
+        var dialog = new SettingsContentDialog
         {
-            XamlRoot = screen.XamlRoot, Title = "設定", PrimaryButtonText = "保存", CloseButtonText = "キャンセル",
+            XamlRoot = screen.XamlRoot, Title = title, PrimaryButtonText = "保存", CloseButtonText = "キャンセル",
             DefaultButton = ContentDialogButton.Primary,
             RequestedTheme = DisplayTheme,
             Background = PopupPaper, Foreground = Ink, BorderBrush = Binding, CornerRadius = new CornerRadius(3),
@@ -224,16 +199,19 @@ internal static class SettingsDialog
                 Children = { tabs, pickerPage, status }
             }
         };
+        AutomationProperties.SetName(dialog, "設定");
         dialog.Resources["ContentDialogTopOverlay"] = dialog.Background;
         dialog.Resources["AccentFillColorDefaultBrush"] = Seal;
         dialog.Resources["AccentFillColorSecondaryBrush"] = Seal;
         dialog.Resources["AccentFillColorTertiaryBrush"] = Seal;
         dialog.Resources["AccentButtonBackground"] = Seal;
-        dialog.Resources["AccentButtonBackgroundPointerOver"] = Seal;
-        dialog.Resources["AccentButtonBackgroundPressed"] = Binding;
+        dialog.Resources["AccentButtonBackgroundPointerOver"] = ActionHover;
+        dialog.Resources["AccentButtonBackgroundPressed"] = ActionPressed;
         dialog.Resources["AccentButtonForeground"] = Ivory;
         dialog.Resources["AccentButtonForegroundPointerOver"] = Ivory;
         dialog.Resources["AccentButtonForegroundPressed"] = Ivory;
+        tabs.Resources["PivotHeaderItemFontSize"] = UiFonts.Size(FontRole.Heading, BodySize);
+        tabs.Resources["PivotHeaderItemFontFamily"] = UiFonts.For(FontRole.Heading);
         tabs.Resources["PivotHeaderItemForegroundSelected"] = AccentText;
         tabs.Resources["PivotHeaderItemForegroundSelectedPointerOver"] = AccentText;
         tabs.Resources["PivotHeaderItemForegroundSelectedPressed"] = AccentText;
@@ -243,7 +221,7 @@ internal static class SettingsDialog
 
         void ShowPicker(bool show)
         {
-            dialog.Title = show ? null : "設定";
+            dialog.Title = show ? null : title;
             dialog.PrimaryButtonText = show ? "" : "保存";
             dialog.CloseButtonText = show ? "" : "キャンセル";
             tabs.Visibility = show ? Visibility.Collapsed : Visibility.Visible;
@@ -278,6 +256,7 @@ internal static class SettingsDialog
         {
             screenshotFolder = folder;
             folderPath.Text = folder ?? ClientSettings.DefaultScreenshotFolder;
+            ToolTipService.SetToolTip(folderPath, folderPath.Text);
             resetFolder.IsEnabled = folder is not null;
             status.Visibility = Visibility.Collapsed;
         }
@@ -364,7 +343,7 @@ internal static class SettingsDialog
             options.Add(selected);
         }
         var picker = new ComboBox { ItemsSource = options, SelectedItem = selected ?? options[0] };
-        StylePaperComboBox(picker);
+        StylePaperComboBox(picker, standardSize: true);
         AutomationProperties.SetName(picker, label);
         return picker;
     }
@@ -380,7 +359,38 @@ internal static class SettingsDialog
         };
     }
 
-    private static CheckBox Check(string label, bool value) => new() { Content = label, IsChecked = value };
+    private static StackPanel SettingsRow(params UIElement[] controls)
+    {
+        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+        foreach (var control in controls) row.Children.Add(control);
+        return row;
+    }
+
+    private sealed class SettingsContentDialog : ContentDialog
+    {
+        protected override void OnApplyTemplate()
+        {
+            base.OnApplyTemplate();
+            SizeButton("PrimaryButton", ButtonRole.Primary);
+            SizeButton("CloseButton", ButtonRole.Standard);
+        }
+
+        private void SizeButton(string part, ButtonRole role)
+        {
+            if (GetTemplateChild(part) is not Button button) return;
+            // The dialog applies its accent style to the default button.
+            button.MinHeight = ButtonHeight(ButtonRole.Primary);
+            button.FontFamily = UiFonts.For(FontRole.Button);
+            button.FontSize = ButtonFontSize(role);
+            button.CornerRadius = new CornerRadius(2);
+        }
+    }
+
+    private static CheckBox Check(string label, bool value) => new()
+    {
+        Content = label, IsChecked = value,
+        FontFamily = UiFonts.For(FontRole.Body), FontSize = UiFonts.Size(FontRole.Body, BodySize)
+    };
 
     private static Slider VolumeSlider(string label, int value, CheckBox enabled, out Grid row)
     {
