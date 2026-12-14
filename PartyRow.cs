@@ -9,14 +9,23 @@ internal sealed class PartyRow : Grid
 {
     private const int Columns = 6;
     private const double SelectionCardWidth = 82;
-    private const double ActionsWidth = 86;
+    internal const double ActionSize = 26;
+    private const double ActionGap = 4;
+    private const double SideSpace = ActionSize + ActionGap;
+    private const double CompactColumnGap = 8;
+    private const int TabStopsPerMember = 4;
     private readonly List<MemberCard> _cards = [];
     private readonly bool _selectMember;
+    private readonly (Button Previous, Button Next, Button Remove)? _actions;
+    private int _selected = -1;
 
-    internal PartyRow(InnView inn, Action<int>? openMember = null, bool selectMember = false)
+    internal PartyRow(InnView inn, Action<int>? openMember = null,
+        (Button Previous, Button Next, Button Remove)? actions = null)
     {
+        _actions = actions;
+        bool selectMember = actions.HasValue;
         _selectMember = selectMember;
-        ColumnSpacing = selectMember ? 8 : 14;
+        ColumnSpacing = selectMember ? CompactColumnGap : 14;
         AutomationProperties.SetName(this, "パーティ");
         foreach (var (name, slot) in inn.Members.Select((name, slot) => (name, slot)))
         {
@@ -27,43 +36,48 @@ internal sealed class PartyRow : Grid
             if (openMember is not null)
             {
                 button = face.CreateButton();
-                button.Click += (_, _) =>
+                void Open()
                 {
                     int currentSlot = _cards.FindIndex(card => card.InitialSlot == slot);
                     if (selectMember) SelectSlot(currentSlot);
                     openMember(currentSlot);
-                };
+                }
+                button.Click += (_, _) => Open();
+                if (selectMember)
+                    button.GotFocus += (_, _) =>
+                    {
+                        if (button.FocusState == FocusState.Keyboard) Open();
+                    };
             }
             var frame = face.Frame(button, selectMember ? SelectionCardWidth : CardFace.DefaultWidth);
             var card = new Viewbox
             {
                 Child = frame,
                 StretchDirection = StretchDirection.DownOnly,
-                HorizontalAlignment = HorizontalAlignment.Left
+                HorizontalAlignment = selectMember ? HorizontalAlignment.Center : HorizontalAlignment.Left
             };
             Children.Add(card);
             _cards.Add(new MemberCard(slot, card, button, face));
         }
         for (int column = 0; column < Columns; column++) ColumnDefinitions.Add(new ColumnDefinition());
-        if (selectMember && _cards.Count > 0)
+        if (actions is { } controls && _cards.Count > 0)
         {
-            RowSpacing = 3;
             RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            RowDefinitions.Add(new RowDefinition { Height = new GridLength(26) });
-            SetRow(Actions, 1);
-            SetColumnSpan(Actions, Columns);
-            Children.Add(Actions);
+            RowDefinitions.Add(new RowDefinition { Height = new GridLength(ActionSize + ActionGap) });
+            var overlay = new Grid();
+            SetRowSpan(overlay, 2);
+            SetColumnSpan(overlay, Columns);
+            foreach (var button in new[] { controls.Previous, controls.Next, controls.Remove })
+            {
+                button.HorizontalAlignment = HorizontalAlignment.Left;
+                button.VerticalAlignment = VerticalAlignment.Top;
+                overlay.Children.Add(button);
+            }
+            Children.Add(overlay);
             SizeChanged += (_, args) => PositionActions(args.NewSize.Width);
         }
         PositionCards();
     }
-
-    internal StackPanel Actions { get; } = new()
-    {
-        Orientation = Orientation.Horizontal, Spacing = 4, Width = ActionsWidth,
-        HorizontalAlignment = HorizontalAlignment.Left, Visibility = Visibility.Collapsed
-    };
-    private int _selected = -1;
 
     internal IEnumerable<Button> MemberButtons => _cards.Select(card => card.Button).OfType<Button>();
 
@@ -82,17 +96,53 @@ internal sealed class PartyRow : Grid
         _selected = slot;
         for (int i = 0; i < _cards.Count; i++)
             _cards[i].Face.SetState(selected: i == slot);
-        Actions.Visibility = slot >= 0 ? Visibility.Visible : Visibility.Collapsed;
+        if (_actions is { } actions)
+        {
+            actions.Previous.Visibility = slot > 0 ? Visibility.Visible : Visibility.Collapsed;
+            actions.Next.Visibility = slot >= 0 && slot + 1 < _cards.Count ? Visibility.Visible : Visibility.Collapsed;
+            actions.Remove.Visibility = slot >= 0 ? Visibility.Visible : Visibility.Collapsed;
+            actions.Previous.TabIndex = TabStopsPerMember * slot + 1;
+            actions.Next.TabIndex = TabStopsPerMember * slot + 2;
+            actions.Remove.TabIndex = TabStopsPerMember * slot + 3;
+        }
         PositionActions(ActualWidth);
     }
 
     private void PositionActions(double width)
     {
-        if (_selected < 0 || width <= 0) return;
+        if (_actions is not { } actions || _cards.Count == 0 || width <= 0) return;
+        // Wide columns include the space for the buttons. Narrow columns keep a gap between scaled cards.
+        bool placeAtSides = width >= Columns * (SelectionCardWidth + 2 * SideSpace);
+        ColumnSpacing = placeAtSides ? 0 : CompactColumnGap;
         double column = Math.Max(0, (width - (Columns - 1) * ColumnSpacing) / Columns);
-        double center = _selected * (column + ColumnSpacing) + Math.Min(SelectionCardWidth, column) / 2;
-        double left = Math.Clamp(center - ActionsWidth / 2, 0, Math.Max(0, width - ActionsWidth));
-        Actions.Margin = new Thickness(left, 0, 0, 0);
+        var reservedHeight = new GridLength(placeAtSides ? 0 : SideSpace);
+        if (RowDefinitions[1].Height != reservedHeight) RowDefinitions[1].Height = reservedHeight;
+        if (_selected < 0) return;
+
+        double cardWidth = Math.Min(SelectionCardWidth, column);
+        double cardHeight = CardFace.HeightFor(cardWidth);
+        double center = _selected * (column + ColumnSpacing) + column / 2;
+        if (placeAtSides)
+        {
+            // An expanded name extends across this gutter. Keep the remove button below the name band.
+            double removeTop = _cards[_selected].Face.NameBand.Height + ActionGap;
+            double arrowTop = Math.Max((cardHeight - ActionSize) / 2, removeTop + SideSpace);
+            double right = center + cardWidth / 2 + ActionGap;
+            actions.Previous.Margin = new Thickness(center - cardWidth / 2 - SideSpace, arrowTop, 0, 0);
+            actions.Next.Margin = new Thickness(right, arrowTop, 0, 0);
+            actions.Remove.Margin = new Thickness(right, removeTop, 0, 0);
+            return;
+        }
+
+        Button[] visible = [.. new[] { actions.Previous, actions.Next, actions.Remove }
+            .Where(button => button.Visibility == Visibility.Visible)];
+        double groupWidth = visible.Length * SideSpace - ActionGap;
+        double left = Math.Clamp(center - groupWidth / 2, 0, Math.Max(0, width - groupWidth));
+        foreach (var button in visible)
+        {
+            button.Margin = new Thickness(left, cardHeight + ActionGap, 0, 0);
+            left += SideSpace;
+        }
     }
 
     private void PositionCards()
@@ -101,7 +151,7 @@ internal sealed class PartyRow : Grid
         {
             var view = _cards[slot].View;
             SetColumn(view, slot);
-            if (_selectMember && _cards[slot].Button is { } button) button.TabIndex = slot;
+            if (_selectMember && _cards[slot].Button is { } button) button.TabIndex = TabStopsPerMember * slot;
         }
     }
 

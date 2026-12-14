@@ -317,7 +317,7 @@ internal sealed class MainWindow : WindowEx
             ShowScreen(root, SelectedInn?.View);
             if (slot >= 0) _partyList.SelectedIndex = slot;
         }
-        void OpenFormation(long? selectedId = null, int selectedSlot = 0, string? confirmation = null)
+        void OpenFormation(long? selectedId = null, int selectedSlot = -1, string? confirmation = null)
         {
             if (SelectedInn is not { } inn) return;
             Title = "CardWirth REIWA · パーティ編成";

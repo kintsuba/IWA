@@ -64,12 +64,10 @@ internal sealed class PartyFormationScreen : Grid
         {
             slot = memberSlot;
             UpdateControls();
-        }, selectMember: true);
+        }, (up, down, remove));
         row.SelectSlot(slot);
         void UpdateControls()
         {
-            up.Visibility = slot > 0 ? Visibility.Visible : Visibility.Collapsed;
-            down.Visibility = slot >= 0 && slot + 1 < inn.Members.Length ? Visibility.Visible : Visibility.Collapsed;
             up.IsEnabled = !_busy && canEdit && slot > 0;
             down.IsEnabled = !_busy && canEdit && slot >= 0 && slot < inn.Members.Length - 1;
             remove.IsEnabled = !_busy && canDismiss && slot >= 0;
@@ -81,6 +79,7 @@ internal sealed class PartyFormationScreen : Grid
             ChangeAsync("編入でき", () => enlist(adventurer), UpdateControls);
         async Task Move(int from, int to)
         {
+            if (_busy) return;
             var focused = up.FocusState == FocusState.Keyboard ? up :
                 down.FocusState == FocusState.Keyboard ? down : null;
             await ChangeAsync("パーティを並べ替えられ", async () =>
@@ -102,9 +101,6 @@ internal sealed class PartyFormationScreen : Grid
         if (inn.Members.Length > 0)
         {
             party.Children.Add(row);
-            row.Actions.Children.Add(up);
-            row.Actions.Children.Add(down);
-            row.Actions.Children.Add(remove);
             up.Click += async (_, _) => await Move(slot, slot - 1);
             down.Click += async (_, _) => await Move(slot, slot + 1);
             remove.Click += async (_, _) => await Dismiss(slot);
@@ -309,7 +305,7 @@ internal sealed class PartyFormationScreen : Grid
     private static Button MemberAction(string glyph, string name)
     {
         var button = Button(glyph, ButtonRole.Standard, accessibleName: name);
-        button.MinWidth = button.MinHeight = button.Width = button.Height = 26;
+        button.MinWidth = button.MinHeight = button.Width = button.Height = PartyRow.ActionSize;
         button.Padding = new Thickness(0);
         button.Background = FooterPaper;
         button.UseSystemFocusVisuals = true;

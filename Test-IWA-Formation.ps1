@@ -134,6 +134,7 @@ try {
 
     $entry = Find-Element $automationId 'roster-adventurer-1'
     $before = $entry.GetRuntimeId() -join '.'
+    Push-Button 'リサ'
     Push-Button '後ろへ'
     $deadline = [DateTime]::UtcNow.AddSeconds(5)
     do {
