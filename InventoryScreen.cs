@@ -44,7 +44,6 @@ internal sealed class InventoryScreen : Grid
     private bool _showPocket;
     private double _cardSize = CardSizes[0];
     private readonly TextBlock _bagCount = Text("", 17, Muted);
-    private readonly TextBlock _narrowBagCount = Text("", 17, Muted);
     private InventoryView? _inventory;
     private int _member;
     private int _kind;
@@ -89,7 +88,7 @@ internal sealed class InventoryScreen : Grid
         };
 
         var bagTitle = new Grid { ColumnSpacing = 8 };
-        bagTitle.ColumnDefinitions.Add(new());
+        bagTitle.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
         bagTitle.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
         bagTitle.Children.Add(Text("共有の荷物袋", 22, Ink, role: FontRole.Heading));
         bagTitle.Children.Add(_bagCount);
@@ -136,13 +135,10 @@ internal sealed class InventoryScreen : Grid
         _pocketView = Button("持ち札", ButtonRole.Standard, () => SelectPane(showPocket: true), "仲間の持ち札");
         _narrowOwner.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
         _narrowOwner.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
-        _narrowOwner.ColumnDefinitions.Add(new());
+        _bagView.CornerRadius = _pocketView.CornerRadius = new CornerRadius(18);
         _narrowOwner.Children.Add(_bagView);
         _narrowOwner.Children.Add(_pocketView);
-        _narrowBagCount.VerticalAlignment = VerticalAlignment.Center;
-        _narrowOwner.Children.Add(_narrowBagCount);
         SetColumn(_pocketView, 1);
-        SetColumn(_narrowBagCount, 2);
         SetColumn(_narrowOwner, 1);
         heading.Children.Add(_narrowOwner);
         heading.Children.Add(size);
@@ -238,7 +234,8 @@ internal sealed class InventoryScreen : Grid
         _bag.SetMetadataAvailable(canShowMetadata);
         _pocket.SetMetadataAvailable(canShowMetadata);
         _bagCount.Text = $"{inventory.Backpack.Sum(card => (long)card.Quantity)}枚";
-        _narrowBagCount.Text = $"共有 {_bagCount.Text}";
+        _bagView.Content = $"荷物袋 {_bagCount.Text}";
+        AutomationProperties.SetHelpText(_bagView, _bagCount.Text);
         DrawSelectors();
         DrawCards(_bag, null);
         DrawCards(_pocket, _member);
@@ -296,10 +293,14 @@ internal sealed class InventoryScreen : Grid
                 DrawKindTabs();
                 _pocket.ResetScroll();
                 DrawCards(_pocket, _member);
-            }, primary: _kind == i, accessibleName: KindNames[i]);
+            }, primary: false, accessibleName: KindNames[i]);
             button.FontSize = UiFonts.Size(FontRole.Button, 14);
             button.Padding = new Thickness(1, 3, 1, 2);
-            button.MinHeight = 33;
+            button.MinHeight = 36;
+            button.Background = Clear;
+            button.BorderThickness = new Thickness(0, 0, 0, _kind == i ? 3 : 1);
+            button.BorderBrush = button.Foreground = _kind == i ? AccentText : Muted;
+            AutomationProperties.SetItemStatus(button, _kind == i ? "選択中" : "");
             button.HorizontalAlignment = HorizontalAlignment.Stretch;
             SetColumn(button, i);
             _kinds.Children.Add(button);
@@ -660,7 +661,9 @@ internal sealed class InventoryScreen : Grid
             _dropTargets.Clear();
             _members.Children.Clear();
             _kinds.Children.Clear();
-            _bagCount.Text = _narrowBagCount.Text = _bag.Empty.Text = _pocket.Empty.Text = "";
+            _bagView.Content = "荷物袋";
+            AutomationProperties.SetHelpText(_bagView, "");
+            _bagCount.Text = _bag.Empty.Text = _pocket.Empty.Text = "";
             DrawCards(_bag, null);
             DrawCards(_pocket, _member);
             await ReloadAsync("他の操作で宿が更新されたため、荷物袋を読み直しました。移動先を選び直してください。");
@@ -743,6 +746,7 @@ internal sealed class InventoryScreen : Grid
                 _details.Visibility = _details.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
                 UpdateFilterControls();
             });
+            Search.Height = Sort.Height = _toggleDetails.Height = IconSize;
             _toggleDetails.Content = new Grid
             {
                 Width = 18, Height = 18,
@@ -799,9 +803,10 @@ internal sealed class InventoryScreen : Grid
         {
             bool expanded = _details.Visibility == Visibility.Visible;
             bool applied = HasDetailsFilters;
-            _toggleDetails.Background = applied ? Selection : Clear;
+            _toggleDetails.Background = applied ? Selection : CaptionPaper;
             _toggleDetails.Foreground = applied ? AccentText : Ink;
-            _toggleDetails.BorderBrush = expanded ? AccentText : Clear;
+            _toggleDetails.BorderBrush = expanded ? AccentText : Edge;
+            _toggleDetails.BorderThickness = new Thickness(expanded ? 2 : 1);
             _appliedMark.Visibility = applied ? Visibility.Visible : Visibility.Collapsed;
             string state = expanded ? "展開" : "折り畳み";
             AutomationProperties.SetItemStatus(_toggleDetails, applied ? $"{state}、詳細条件あり" : state);
@@ -841,7 +846,12 @@ internal sealed class InventoryScreen : Grid
 
         internal void ArrangeCards()
         {
-            int columns = Math.Max(1, (int)((_scroll.ActualWidth - _scroll.Padding.Right + Gap) / (_cardSize + Gap)));
+            double available = _scroll.ActualWidth - _scroll.Padding.Right;
+            int columns = Math.Max(1, (int)((available + Gap) / (_cardSize + Gap)));
+            double rowWidth = columns * (_cardSize + Gap) - Gap;
+            // Center the full row, keeping the right edge clear of the scrollbar.
+            double inset = Math.Clamp((_scroll.ActualWidth - rowWidth) / 2, 0, Math.Max(0, available - rowWidth));
+            Cards.Margin = new Thickness(inset, 0, 0, 0);
             Cards.ColumnDefinitions.Clear();
             Cards.RowDefinitions.Clear();
             for (int column = 0; column < columns; column++)
