@@ -53,7 +53,11 @@ internal static class StatusBar
     internal static Button BarIconButton(Symbol symbol, string label)
     {
         var button = CompactIconButton(symbol, label);
+        button.Content = new Viewbox { Width = 22, Height = 22, Child = Icon(symbol) };
         button.Foreground = Ivory;
+        button.UseSystemFocusVisuals = true;
+        button.FocusVisualPrimaryBrush = Ivory;
+        button.FocusVisualSecondaryBrush = StatusBackground;
         return button;
     }
 
@@ -73,17 +77,17 @@ internal static class StatusBar
     internal static StackPanel Balances(int sharedMoney, string sharedId, TextBlock? partyMoney, out Border sharedBalance)
     {
         var balances = new StackPanel { Orientation = Orientation.Horizontal };
-        var shared = Balance("共有資金", BalanceValue(sharedId, FormatMoney(sharedMoney)), 0x2C372F);
+        var shared = Balance("共有資金", BalanceValue(sharedId, FormatMoney(sharedMoney)));
         sharedBalance = shared;
         balances.Children.Add(shared);
         if (partyMoney is not null)
         {
-            var purse = Balance("パーティ所持金", partyMoney, 0x2E3042);
+            var purse = Balance("パーティ所持金", partyMoney);
             void UpdatePurse() => purse.Visibility = partyMoney.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
             UpdatePurse();
             partyMoney.RegisterPropertyChangedCallback(TextBlock.TextProperty, (_, _) => UpdatePurse());
             void UpdateSpacing() => purse.Margin = new Thickness(
-                shared.Visibility == Visibility.Visible ? 8 : 0, 0, 0, 0);
+                shared.Visibility == Visibility.Visible ? 16 : 0, 0, 0, 0);
             UpdateSpacing();
             shared.RegisterPropertyChangedCallback(UIElement.VisibilityProperty, (_, _) => UpdateSpacing());
             balances.Children.Add(purse);
@@ -178,8 +182,8 @@ internal static class StatusBar
         var button = new ToggleButton
         {
             Content = label, FontFamily = UiFonts.For(FontRole.Tab), FontSize = UiFonts.Size(FontRole.Tab, 15),
-            MinHeight = 36, Padding = new Thickness(9, 5, 9, 3), CornerRadius = new CornerRadius(2),
-            Background = Brush(0x423139), Foreground = Ivory,
+            MinHeight = 36, Padding = new Thickness(9, 5, 9, 3), CornerRadius = new CornerRadius(6),
+            Background = Clear, Foreground = Ivory,
             BorderBrush = Edge, BorderThickness = new Thickness(1), UseSystemFocusVisuals = true,
         };
         button.Resources["ToggleButtonBackgroundPointerOver"] = Brush(0x584047);
@@ -187,6 +191,9 @@ internal static class StatusBar
         button.Resources["ToggleButtonBackgroundChecked"] = Selection;
         button.Resources["ToggleButtonBackgroundCheckedPointerOver"] = SelectionHover;
         button.Resources["ToggleButtonBackgroundCheckedPressed"] = SelectionPressed;
+        button.Resources["ToggleButtonBorderBrushChecked"] = AccentText;
+        button.Resources["ToggleButtonBorderBrushCheckedPointerOver"] = AccentText;
+        button.Resources["ToggleButtonBorderBrushCheckedPressed"] = AccentText;
         button.Resources["ToggleButtonForegroundChecked"] = Ink;
         button.Resources["ToggleButtonForegroundCheckedPointerOver"] = Ink;
         button.Resources["ToggleButtonForegroundCheckedPressed"] = Ink;
@@ -203,17 +210,13 @@ internal static class StatusBar
         return value;
     }
 
-    private static Border Balance(string label, TextBlock value, uint background)
+    private static Border Balance(string label, TextBlock value)
     {
-        var content = new StackPanel();
-        content.Children.Add(Text(label, 13, Brush(0xE5D2B5), role: FontRole.Status));
+        var content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
+        var caption = Text(label, 13, Brush(0xE5D2B5), role: FontRole.Status);
+        caption.VerticalAlignment = value.VerticalAlignment = VerticalAlignment.Center;
+        content.Children.Add(caption);
         content.Children.Add(value);
-        var badge = new Border
-        {
-            MinWidth = 100, Child = content,
-            Background = Brush(background), BorderBrush = Edge, BorderThickness = new Thickness(1),
-            Padding = new Thickness(9, 3, 9, 3), CornerRadius = new CornerRadius(2)
-        };
-        return badge;
+        return new Border { Child = content };
     }
 }
