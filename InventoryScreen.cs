@@ -32,7 +32,7 @@ internal sealed class InventoryScreen : Grid
     private readonly Func<Task<(InnView Inn, InventoryView Inventory)>> _read;
     private readonly Func<DraggedCard, int, Task<InventoryView>>? _move;
     private InnView _inn;
-    private readonly TextBlock _status = Text("", 15, Muted);
+    private readonly TextBlock _status = Text("", 15, Muted, role: FontRole.Status);
     private readonly Button _back;
     private readonly Pane _bag;
     private readonly Pane _pocket;
@@ -55,6 +55,15 @@ internal sealed class InventoryScreen : Grid
     private CardPress? _press;
     private readonly List<DropTarget> _dropTargets = [];
 
+    private string Status
+    {
+        set
+        {
+            _status.Text = value;
+            _status.Visibility = value.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        }
+    }
+
     public InventoryScreen(string path, InnView inn, Func<Task> leave)
         : this(inn, leave, () => EngineClient.GetInnInventoryAsync(path),
             (source, slot) => EngineClient.MoveCardAsync(path, source.Revision, source.Card, source.Owner, slot),
@@ -72,9 +81,7 @@ internal sealed class InventoryScreen : Grid
         _inn = inn;
         _bag = new Pane("荷物袋", shared: true, _cardSize, () => DrawCards(_bag!, null));
         _pocket = new Pane("持ち札", shared: false, _cardSize, () => DrawCards(_pocket!, _member));
-        _back = Button(backLabel);
-        _back.MinHeight = 38;
-        _back.Padding = new Thickness(12, 5, 12, 3);
+        _back = CompactIconButton(Symbol.Back, backLabel);
         _back.Click += async (_, _) =>
         {
             _back.IsEnabled = false;
@@ -102,15 +109,18 @@ internal sealed class InventoryScreen : Grid
         var panes = new Grid { ColumnSpacing = 20, RowSpacing = 12 };
         panes.Children.Add(_bag.Root);
         panes.Children.Add(_pocket.Root);
-        var body = new Grid { RowSpacing = 6 };
-        body.RowDefinitions.Add(new() { Height = GridLength.Auto });
+        var body = new Grid();
         body.RowDefinitions.Add(new() { Height = GridLength.Auto });
         body.RowDefinitions.Add(new());
         body.RowDefinitions.Add(new() { Height = GridLength.Auto });
         var heading = new Grid { ColumnSpacing = 8 };
+        heading.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
         heading.ColumnDefinitions.Add(new());
         heading.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
-        heading.Children.Add(Heading("荷物袋", 28));
+        var title = Heading("荷物袋", 28);
+        heading.Children.Add(_back);
+        SetColumn(title, 1);
+        heading.Children.Add(title);
         var size = Pane.Selector("札の大きさ", ["札 小", "札 中", "札 大"]);
         size.SelectionChanged += (_, _) =>
         {
@@ -120,35 +130,31 @@ internal sealed class InventoryScreen : Grid
             DrawCards(_bag, null);
             DrawCards(_pocket, _member);
         };
-        SetColumn(size, 1);
-        heading.Children.Add(size);
+        SetColumn(size, 2);
         body.Children.Add(heading);
-        _bagView = CompactButton("共有の荷物袋", () => SelectPane(showPocket: false));
-        _pocketView = CompactButton("仲間の持ち札", () => SelectPane(showPocket: true));
+        _bagView = Button("荷物袋", ButtonRole.Standard, () => SelectPane(showPocket: false), "共有の荷物袋");
+        _pocketView = Button("持ち札", ButtonRole.Standard, () => SelectPane(showPocket: true), "仲間の持ち札");
         _narrowOwner.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
         _narrowOwner.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
         _narrowOwner.ColumnDefinitions.Add(new());
         _narrowOwner.Children.Add(_bagView);
         _narrowOwner.Children.Add(_pocketView);
-        _narrowBagCount.TextAlignment = TextAlignment.Right;
+        _narrowBagCount.VerticalAlignment = VerticalAlignment.Center;
         _narrowOwner.Children.Add(_narrowBagCount);
         SetColumn(_pocketView, 1);
         SetColumn(_narrowBagCount, 2);
-        SetRow(_narrowOwner, 1);
-        body.Children.Add(_narrowOwner);
-        SetRow(panes, 2);
+        SetColumn(_narrowOwner, 1);
+        heading.Children.Add(_narrowOwner);
+        heading.Children.Add(size);
+        panes.Margin = new Thickness(0, 6, 0, 0);
+        SetRow(panes, 1);
         body.Children.Add(panes);
-        var footer = new Grid { ColumnSpacing = 10 };
-        footer.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
-        footer.ColumnDefinitions.Add(new());
         _status.TextWrapping = TextWrapping.Wrap;
-        _status.VerticalAlignment = VerticalAlignment.Center;
+        _status.Margin = new Thickness(0, 6, 0, 0);
         AutomationProperties.SetLiveSetting(_status, AutomationLiveSetting.Polite);
-        footer.Children.Add(_back);
-        footer.Children.Add(_status);
-        SetColumn(_status, 1);
-        SetRow(footer, 3);
-        body.Children.Add(footer);
+        Status = "";
+        SetRow(_status, 2);
+        body.Children.Add(_status);
 
         void SelectPane(bool showPocket)
         {
@@ -169,8 +175,7 @@ internal sealed class InventoryScreen : Grid
                 SetColumn(_pocket.Root, sideBySide ? 1 : 0);
             }
             _narrowOwner.Visibility = sideBySide ? Visibility.Collapsed : Visibility.Visible;
-            bagTitle.Visibility = pocketTitle.Visibility = sideBySide ? Visibility.Visible : Visibility.Collapsed;
-            _narrowBagCount.Visibility = _showPocket ? Visibility.Collapsed : Visibility.Visible;
+            title.Visibility = bagTitle.Visibility = pocketTitle.Visibility = sideBySide ? Visibility.Visible : Visibility.Collapsed;
             _bag.Root.Visibility = sideBySide || !_showPocket ? Visibility.Visible : Visibility.Collapsed;
             _pocket.Root.Visibility = sideBySide || _showPocket ? Visibility.Visible : Visibility.Collapsed;
             UpdatePaneButtons();
@@ -191,8 +196,10 @@ internal sealed class InventoryScreen : Grid
 
     private void UpdatePaneButtons()
     {
-        _bagView.Background = _showPocket ? CaptionPaper : Selection;
-        _pocketView.Background = _showPocket ? Selection : CaptionPaper;
+        _bagView.Background = _showPocket ? Clear : Selection;
+        _pocketView.Background = _showPocket ? Selection : Clear;
+        _bagView.BorderBrush = _showPocket ? Edge : AccentText;
+        _pocketView.BorderBrush = _showPocket ? AccentText : Edge;
         AutomationProperties.SetItemStatus(_bagView, _showPocket ? "" : "表示中");
         AutomationProperties.SetItemStatus(_pocketView, _showPocket ? "表示中" : "");
     }
@@ -201,7 +208,7 @@ internal sealed class InventoryScreen : Grid
     {
         try
         {
-            _status.Text = "荷物袋を読み込んでいます…";
+            Status = "荷物袋を読み込んでいます…";
             var (inn, inventory) = await _read();
             if (inventory.Pockets.Length != inn.Members.Length)
                 throw new InvalidOperationException("パーティと持ち札の人数が一致しません。");
@@ -212,13 +219,13 @@ internal sealed class InventoryScreen : Grid
             Apply(inventory);
             var availability = _move is null ? "冒険中のカード移動には未対応です。"
                 : inventory.HasCheckpoint ? "冒険を中断している間はカードを移せません。" : null;
-            _status.Text = string.Join(" ", new[] { notice, availability }.OfType<string>());
+            Status = string.Join(" ", new[] { notice, availability }.OfType<string>());
         }
-        catch (InnConflictException error) { _status.Text = error.Message; }
+        catch (InnConflictException error) { Status = error.Message; }
         catch (Exception error)
         {
             System.Diagnostics.Trace.TraceWarning("Inventory load failed: {0}", error.Message);
-            _status.Text = "荷物袋を読み込めませんでした。対応するCardWirthREを確認してください。";
+            Status = "荷物袋を読み込めませんでした。対応するCardWirthREを確認してください。";
         }
     }
 
@@ -230,7 +237,8 @@ internal sealed class InventoryScreen : Grid
         bool canShowMetadata = inventory.Backpack.Concat(inventory.Pockets.SelectMany(cards => cards)).Any(card => card.HasRarity);
         _bag.SetMetadataAvailable(canShowMetadata);
         _pocket.SetMetadataAvailable(canShowMetadata);
-        _bagCount.Text = _narrowBagCount.Text = $"{inventory.Backpack.Sum(card => (long)card.Quantity)}枚";
+        _bagCount.Text = $"{inventory.Backpack.Sum(card => (long)card.Quantity)}枚";
+        _narrowBagCount.Text = $"共有 {_bagCount.Text}";
         DrawSelectors();
         DrawCards(_bag, null);
         DrawCards(_pocket, _member);
@@ -359,15 +367,6 @@ internal sealed class InventoryScreen : Grid
     private static bool IsDepleted(InventoryCard card, int? owner) =>
         card.Remaining == 0 && (card.Kind == "item" || (card.Kind == "skill" && owner is not null));
 
-    private static Button CompactButton(string label, Action action)
-    {
-        var button = Button(label, action);
-        button.MinHeight = 32;
-        button.Padding = new Thickness(7, 3, 7, 2);
-        button.FontSize = UiFonts.Size(FontRole.Button, 14);
-        return button;
-    }
-
     private Grid CreateCard(InventoryCard card, int? owner, string revision, double size)
     {
         bool depleted = IsDepleted(card, owner);
@@ -424,12 +423,12 @@ internal sealed class InventoryScreen : Grid
                 var data = new DataPackage();
                 data.SetText(source.Card.Name);
                 Clipboard.SetContent(data);
-                _status.Text = $"「{source.Card.Name}」をコピーしました。";
+                Status = $"「{source.Card.Name}」をコピーしました。";
             }
             catch (Exception error)
             {
                 System.Diagnostics.Trace.TraceWarning("Could not copy card name: {0}", error);
-                _status.Text = "カード名をコピーできませんでした。";
+                Status = "カード名をコピーできませんでした。";
             }
         };
         menu.Items.Add(detail);
@@ -641,7 +640,7 @@ internal sealed class InventoryScreen : Grid
         if (_move is null) return false;
         if (!source.Card.Movable || _inventory.HasCheckpoint)
         {
-            _status.Text = "このカードは移せません。";
+            Status = "このカードは移せません。";
             return false;
         }
         int? slot = source.Owner ?? target;
@@ -651,7 +650,7 @@ internal sealed class InventoryScreen : Grid
         try
         {
             Apply(await _move(source, slot.Value));
-            _status.Text = target is int destination ? $"{source.Card.Name}を{_inn.Members[destination]}に渡しました。"
+            Status = target is int destination ? $"{source.Card.Name}を{_inn.Members[destination]}に渡しました。"
                 : $"{source.Card.Name}を荷物袋に戻しました。";
             return true;
         }
@@ -661,7 +660,7 @@ internal sealed class InventoryScreen : Grid
             _dropTargets.Clear();
             _members.Children.Clear();
             _kinds.Children.Clear();
-            _bagCount.Text = _bag.Empty.Text = _pocket.Empty.Text = "";
+            _bagCount.Text = _narrowBagCount.Text = _bag.Empty.Text = _pocket.Empty.Text = "";
             DrawCards(_bag, null);
             DrawCards(_pocket, _member);
             await ReloadAsync("他の操作で宿が更新されたため、荷物袋を読み直しました。移動先を選び直してください。");
@@ -669,7 +668,7 @@ internal sealed class InventoryScreen : Grid
         }
         catch (Exception error)
         {
-            _status.Text = $"カードを移せませんでした。 {error.Message}";
+            Status = $"カードを移せませんでした。 {error.Message}";
             return false;
         }
         finally { _busy = false; _back.IsEnabled = true; }
@@ -694,7 +693,7 @@ internal sealed class InventoryScreen : Grid
 
     private sealed class Pane
     {
-        internal Grid Root { get; } = new() { RowSpacing = 7, Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent) };
+        internal Grid Root { get; } = new() { RowSpacing = 7, Background = Clear };
         internal StackPanel Header { get; } = new() { Spacing = 7 };
         internal Grid Cards { get; } = new() { ColumnSpacing = Gap, RowSpacing = Gap, HorizontalAlignment = HorizontalAlignment.Left };
         internal TextBlock Empty { get; } = Text("", 16, Muted);
@@ -708,7 +707,14 @@ internal sealed class InventoryScreen : Grid
         private readonly StackPanel _toolbar = new() { Spacing = 5, Visibility = Visibility.Collapsed };
         private readonly Grid _details = new() { ColumnSpacing = 5, Visibility = Visibility.Collapsed };
         private readonly Button _toggleDetails;
+        private readonly Border _appliedMark = new()
+        {
+            Width = 6, Height = 6, Background = AccentText, CornerRadius = new CornerRadius(3),
+            HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top,
+            Visibility = Visibility.Collapsed, IsHitTestVisible = false
+        };
         private readonly Button _clearFilters;
+        private readonly string _filterLabel;
 
         internal Pane(string name, bool shared, double cardSize, Action redraw)
         {
@@ -731,12 +737,17 @@ internal sealed class InventoryScreen : Grid
             basic.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
             basic.Children.Add(Search);
             AddOption(basic, Sort, 1);
-            _toggleDetails = CompactButton("絞り込み", () =>
+            _filterLabel = $"{name}の絞り込み";
+            _toggleDetails = CompactIconButton(Symbol.Filter, _filterLabel, () =>
             {
                 _details.Visibility = _details.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
                 UpdateFilterControls();
             });
-            AutomationProperties.SetName(_toggleDetails, $"{name}の絞り込み");
+            _toggleDetails.Content = new Grid
+            {
+                Width = 18, Height = 18,
+                Children = { new Viewbox { Width = 16, Height = 16, Child = Icon(Symbol.Filter) }, _appliedMark }
+            };
             SetColumn(_toggleDetails, 2);
             basic.Children.Add(_toggleDetails);
             _toolbar.Children.Add(basic);
@@ -745,13 +756,12 @@ internal sealed class InventoryScreen : Grid
             _details.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
             if (Kind is not null) AddOption(_details, Kind, 0);
             AddOption(_details, Rarity, 1);
-            _clearFilters = CompactButton("条件を解除", () =>
+            _clearFilters = Button("解除", ButtonRole.Subtle, () =>
             {
                 Search.Text = "";
                 if (Kind is not null) Kind.SelectedIndex = 0;
                 Rarity.SelectedIndex = 0;
-            });
-            AutomationProperties.SetName(_clearFilters, $"{name}の条件を解除");
+            }, $"{name}の条件を解除");
             SetColumn(_clearFilters, 2);
             _details.Children.Add(_clearFilters);
             _toolbar.Children.Add(_details);
@@ -788,9 +798,15 @@ internal sealed class InventoryScreen : Grid
         private void UpdateFilterControls()
         {
             bool expanded = _details.Visibility == Visibility.Visible;
-            _toggleDetails.Content = expanded ? "閉じる" : HasDetailsFilters ? "絞り込み中" : "絞り込み";
+            bool applied = HasDetailsFilters;
+            _toggleDetails.Background = applied ? Selection : Clear;
+            _toggleDetails.Foreground = applied ? AccentText : Ink;
+            _toggleDetails.BorderBrush = expanded ? AccentText : Clear;
+            _appliedMark.Visibility = applied ? Visibility.Visible : Visibility.Collapsed;
             string state = expanded ? "展開" : "折り畳み";
-            AutomationProperties.SetItemStatus(_toggleDetails, HasDetailsFilters ? $"{state}、詳細条件あり" : state);
+            AutomationProperties.SetItemStatus(_toggleDetails, applied ? $"{state}、詳細条件あり" : state);
+            string action = expanded ? "を閉じる" : "を開く";
+            ToolTipService.SetToolTip(_toggleDetails, _filterLabel + action + (applied ? "（詳細条件を適用中）" : ""));
             _clearFilters.IsEnabled = HasFilters;
         }
 

@@ -37,7 +37,7 @@ internal static class LedgerTheme
     internal static readonly SolidColorBrush ErrorText = Brush(0x852E26);
     internal static ElementTheme DisplayTheme { get; private set; } = ElementTheme.Light;
     private static readonly SolidColorBrush PrimaryEdge = Brush(0x45202A);
-    private static readonly SolidColorBrush Clear = new(Microsoft.UI.Colors.Transparent);
+    internal static readonly SolidColorBrush Clear = new(Microsoft.UI.Colors.Transparent);
     private static readonly SolidColorBrush ActionHover = Brush(0x904353);
     private static readonly SolidColorBrush ActionPressed = Brush(0x542936);
     private static readonly SolidColorBrush DisabledInk = Brush(0x837665);
