@@ -9,7 +9,9 @@ param(
     [Parameter(ParameterSetName = 'Launch')]
     [string]$ScenarioDirectory,
     [Parameter(ParameterSetName = 'Attach', Mandatory)]
-    [int]$ProcessId
+    [int]$ProcessId,
+    [Parameter(ParameterSetName = 'Launch')]
+    [switch]$KeepOpen
 )
 
 $ErrorActionPreference = 'Stop'
@@ -36,12 +38,39 @@ public static class IwaWindowCapture
         public Point(int x, int y) { X = x; Y = y; }
     }
 
-    // The only member of the INPUT union used here is MOUSEINPUT.
     [StructLayout(LayoutKind.Sequential)]
     private struct MouseInput { public int X, Y; public uint Data, Flags, Time; public UIntPtr ExtraInfo; }
 
     [StructLayout(LayoutKind.Sequential)]
-    private struct Input { public uint Type; public MouseInput Mouse; }
+    private struct KeyboardInput { public ushort Key, Scan; public uint Flags, Time; public UIntPtr ExtraInfo; }
+
+    [StructLayout(LayoutKind.Explicit)]
+    private struct InputData
+    {
+        [FieldOffset(0)] public MouseInput Mouse;
+        [FieldOffset(0)] public KeyboardInput Keyboard;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Input { public uint Type; public InputData Data; }
+
+    private static Input Key(ushort code, bool up)
+    {
+        return new Input { Type = 1, Data = new InputData {
+            Keyboard = new KeyboardInput { Key = code, Flags = up ? 2u : 0u }
+        } };
+    }
+
+    public static void Press(IntPtr window, ushort code, bool shift)
+    {
+        var inputs = shift
+            ? new[] { Key(16, false), Key(code, false), Key(code, true), Key(16, true) }
+            : new[] { Key(code, false), Key(code, true) };
+        if (GetForegroundWindow() != window)
+            throw new InvalidOperationException("Click inside IWA before sending keys.");
+        if (SendInput((uint)inputs.Length, inputs, Marshal.SizeOf(typeof(Input))) != inputs.Length)
+            throw new Win32Exception();
+    }
 
     [DllImport("user32.dll")]
     private static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
@@ -103,7 +132,14 @@ public static class IwaWindowCapture
         }
     }
 
-    public static void PointInput(IntPtr window, int x, int y, int wheelDelta)
+    private static Input Pointer(uint flags, int delta = 0)
+    {
+        return new Input { Data = new InputData {
+            Mouse = new MouseInput { Flags = flags, Data = unchecked((uint)delta) }
+        } };
+    }
+
+    public static void PointInput(IntPtr window, int x, int y, int wheelDelta, bool left)
     {
         if (IsIconic(window)) throw new InvalidOperationException("Restore IWA before clicking it.");
         const uint KeepSizePositionAndFocus = 0x13;
@@ -136,13 +172,10 @@ public static class IwaWindowCapture
                 throw new InvalidOperationException("The point is outside the visible area of IWA or is covered by another window.");
             if (!SetCursorPos(screen.X, screen.Y))
                 throw new InvalidOperationException("Windows did not allow moving the mouse pointer.", new Win32Exception());
-            const uint RightDown = 0x0008, RightUp = 0x0010, Wheel = 0x0800;
+            const uint LeftDown = 2, LeftUp = 4, RightDown = 8, RightUp = 16, Wheel = 0x0800;
             var inputs = wheelDelta != 0
-                ? new[] { new Input { Mouse = new MouseInput { Flags = Wheel, Data = unchecked((uint)wheelDelta) } } }
-                : new[] {
-                new Input { Mouse = new MouseInput { Flags = RightDown } },
-                new Input { Mouse = new MouseInput { Flags = RightUp } }
-            };
+                ? new[] { Pointer(Wheel, wheelDelta) }
+                : new[] { Pointer(left ? LeftDown : RightDown), Pointer(left ? LeftUp : RightUp) };
             if (SendInput((uint)inputs.Length, inputs, Marshal.SizeOf(typeof(Input))) != inputs.Length)
                 throw new InvalidOperationException("Windows did not allow sending the pointer input.", new Win32Exception());
             if (raised)
@@ -298,6 +331,10 @@ try {
                             if ($type -in 'Button', 'Edit', 'ListItem', 'ComboBox', 'CheckBox', 'RadioButton', 'TabItem', 'MenuItem', 'Slider' -or
                                 ($type -ceq 'Text' -and $request.text -eq $true)) {
                                 $info = @{ name = $control.Name; id = $control.AutomationId; type = $type; enabled = $control.IsEnabled }
+                                $info.hasFocus = $control.HasKeyboardFocus
+                                if ($type -ceq 'TabItem' -and ($selection = Get-Pattern $_ ([System.Windows.Automation.SelectionItemPattern]::Pattern))) {
+                                    $info.selected = $selection.Current.IsSelected
+                                }
                                 if ($type -ceq 'Slider' -and ($range = Get-Pattern $_ ([System.Windows.Automation.RangeValuePattern]::Pattern))) {
                                     $info.value = $range.Current.Value
                                 }
@@ -335,7 +372,13 @@ try {
                     }
                     [IwaWindowCapture]::Resize($windowHandle, $request.width, $request.height)
                 }
-                { $_ -cin 'right-click', 'wheel' } {
+                'key' {
+                    $keys = @{ Tab = 9; Enter = 13; Escape = 27; Space = 32 }
+                    if ($request.key -isnot [string] -or !$keys.ContainsKey($request.key)) { throw 'Use Tab, Enter, Escape or Space.' }
+                    if ($null -ne $request.shift -and $request.shift -isnot [bool]) { throw 'shift must be boolean.' }
+                    [IwaWindowCapture]::Press($windowHandle, $keys[$request.key], [bool]$request.shift)
+                }
+                { $_ -cin 'left-click', 'right-click', 'wheel' } {
                     foreach ($axis in 'x', 'y') {
                         if (($request.$axis -isnot [int] -and $request.$axis -isnot [long]) -or
                             $request.$axis -lt 0 -or $request.$axis -gt [int]::MaxValue) {
@@ -347,26 +390,42 @@ try {
                         if ($request.direction -cnotin 'up', 'down') { throw 'Specify wheel direction up or down.' }
                         $delta = if ($request.direction -ceq 'up') { 120 } else { -120 }
                     }
-                    [IwaWindowCapture]::PointInput($windowHandle, $request.x, $request.y, $delta)
+                    [IwaWindowCapture]::PointInput($windowHandle, $request.x, $request.y, $delta, ($request.command -ceq 'left-click'))
                     @{ x = $request.x; y = $request.y }
                 }
-                { $_ -cin 'activate', 'set', 'set-range', 'wait' } {
+                { $_ -cin 'activate', 'set', 'set-range', 'wait', 'focus' } {
                     foreach ($field in 'name', 'id', 'type') {
                         if ($null -ne $request.$field -and $request.$field -isnot [string]) { throw "$field must be a string." }
                     }
                     if (!$request.name -and !$request.id) { throw 'Specify a control name or id.' }
+                    $until = 'enabled'
+                    if ($request.command -ceq 'wait' -and $null -ne $request.until) {
+                        $until = $request.until
+                        if ($until -cnotin 'enabled','disabled','absent','focused','visible') { throw 'Invalid wait condition.' }
+                    }
                     $timeout = [Diagnostics.Stopwatch]::StartNew()
                     do {
                         $matchesFound = @(Find-Controls $request)
-                        if ($request.command -cne 'wait' -or $matchesFound.Count -gt 1 -or
-                            ($matchesFound.Count -eq 1 -and $matchesFound[0].Current.IsEnabled)) { break }
+                        if ($request.command -cne 'wait') { break }
+                        if ($until -ceq 'absent' -and !$matchesFound.Count) { break }
+                        if ($matchesFound.Count -gt 1 -and $until -cne 'absent') { throw 'Ambiguous control.' }
+                        if ($matchesFound.Count -eq 1) {
+                            $current = $matchesFound[0].Current
+                            if ($until -ceq 'visible' -or ($until -ceq 'focused' -and $current.HasKeyboardFocus) -or
+                                ($until -ceq 'enabled' -and $current.IsEnabled) -or
+                                ($until -ceq 'disabled' -and !$current.IsEnabled)) { break }
+                        }
+                        if ($timeout.Elapsed.TotalSeconds -ge 15) { throw "Timed out waiting for $($request.name) $($request.id) ($until)." }
                         Start-Sleep -Milliseconds 100
-                    } while ($timeout.Elapsed.TotalSeconds -lt 15)
+                    } while ($true)
+                    if ($until -ceq 'absent') { @{ absent = $true }; break }
                     if ($matchesFound.Count -ne 1) { throw "Expected one matching control, found $($matchesFound.Count)." }
                     $target = $matchesFound[0]
-                    if (!$target.Current.IsEnabled) { throw 'The control is disabled.' }
+                    if ($request.command -cne 'wait' -and !$target.Current.IsEnabled) { throw 'The control is disabled.' }
                     $name = $target.Current.Name
-                    if ($request.command -ceq 'set') {
+                    if ($request.command -ceq 'focus') {
+                        $target.SetFocus()
+                    } elseif ($request.command -ceq 'set') {
                         if ($request.value -isnot [string]) { throw 'Specify a string value.' }
                         $value = Get-Pattern $target ([System.Windows.Automation.ValuePattern]::Pattern)
                         if (!$value -or $value.Current.IsReadOnly) { throw 'The control does not accept text.' }
@@ -394,7 +453,7 @@ try {
                     }
                     @{ name = $name }
                 }
-                default { throw 'Unknown command. Use state, activate, set, set-range, wait, resize, right-click, wheel, screenshot or quit.' }
+                default { throw 'Unknown command. Use state, activate, focus, key, set, set-range, wait, resize, left-click, right-click, wheel, screenshot or quit.' }
             }
             Write-Reply @{ ok = $true; result = $result }
         } catch {
@@ -407,7 +466,7 @@ try {
 } finally {
     $requests.Dispose()
     if ($process) {
-        if ($ownsProcess -and !$process.HasExited) { [void]$process.CloseMainWindow() }
+        if ($ownsProcess -and !$KeepOpen -and !$process.HasExited) { [void]$process.CloseMainWindow() }
         $process.Dispose()
     }
 }

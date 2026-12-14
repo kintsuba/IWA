@@ -65,26 +65,37 @@ $OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 
 | コマンド | 操作 |
 | --- | --- |
-| `state` | ウィンドウのタイトルと、画面上の操作要素の `name`、`id`、`type`、`enabled` を取得する |
+| `state` | ウィンドウのタイトルと、画面上の操作要素の `name`、`id`、`type`、`enabled`、`hasFocus` を取得する。タブは選択状態 `selected` も返す |
 | `activate` | ボタンを押す、一覧項目を選ぶ、チェックを切り替える |
 | `set` | 入力欄に文字列の `value` を設定する |
 | `set-range` | スライダーに数値の `value` を設定する |
 | `wait` | 指定した操作要素が見えて有効になるまで最大15秒待つ |
 | `resize` | ウィンドウの外寸をピクセル単位の `width`、`height` で指定する |
+| `focus` | 指定した操作要素にキーボードフォーカスを移す |
+| `key` | 前面の IWA に `key` で指定した `Tab`、`Space`、`Enter`、`Escape` を送る。`"shift":true` で Shift を併用する |
+| `left-click` | 右クリックと同じ座標指定で左クリックする |
 | `right-click` | ウィンドウ左上を原点とする `x`、`y` をピクセルで指定して右クリックする |
 | `wheel` | 同じ座標にポインターを置き、`direction` に `up` または `down` を指定してホイールを一目盛り回す |
 | `screenshot` | IWAのウィンドウを `path` にPNGで保存し、絶対パス・ピクセル寸法・画像内のクライアント領域の左端と上下端・DPIを返す |
 | `quit` | セッションを終了する。標準入力を閉じても終了する |
 
-`activate`、`set`、`wait` では `name` または `id` を完全一致で指定します。同じ名前の要素がある場合は、`type` に `Button`、`Edit`、`ListItem` などを指定して絞り込めます。画面を移動した後は、移動先のボタンなどを `wait` で確認してから撮影します。
+`activate`、`focus`、`set`、`wait` では `name` または `id` を完全一致で指定します。同じ名前の要素がある場合は、`type` に `Button`、`Edit`、`ListItem` などを指定して絞り込めます。画面を移動した後は、移動先のボタンなどを `wait` で確認してから撮影します。
+
+次の例では、前面の IWA で対象にフォーカスが移ったことを確認してから Space を送ります。`wait` の `until` は `enabled`（既定）、`visible`（有効・無効を問わず表示）、`disabled`、`focused`、`absent`（画面上にない）から選びます。キー入力前に IWA が前面にない場合は、まず `left-click` で手前に出してください。
+
+```jsonl
+{"command":"focus","name":"前へ","type":"Button"}
+{"command":"wait","name":"前へ","type":"Button","until":"focused"}
+{"command":"key","key":"Space"}
+```
 
 Windowsのデスクトップセッションで実行し、撮影時は IWA を表示した状態にしてください。PNGの出力先フォルダーは先に作成してください。起動する実行ファイルは `-Executable` で指定します。宿を作成・変更する検証には `-InnDirectory` でテスト用の保存先を指定してください。省略時は通常の保存先を使用します。
 
 `state` に `"bounds":true` を追加すると、ウィンドウと各操作要素の画面上の座標・寸法をピクセルで取得できます。ラベルや本文も取得する場合は `"text":true` を指定します。
 
-`{"command":"right-click","x":320,"y":280}` のように、`screenshot` と同じウィンドウ左上からの座標を指定します。`state` の操作要素を基準にする場合は、その画面座標から `window.x` と `window.y` を引きます。右クリック時は IWA が前面に移り、指定位置にマウスポインターが移動します。
+`{"command":"right-click","x":320,"y":280}` のように、`screenshot` と同じウィンドウ左上からの座標を指定します。`state` の操作要素を基準にする場合は、その画面座標から `window.x` と `window.y` を引きます。クリック時は IWA が前面に移り、指定位置にマウスポインターが移動します。
 
-起動済みの IWA を撮影する場合は、`-ProcessId` に `Get-Process IWA` で確認した ID を指定します。セッション終了時は、スクリプトから起動した IWA だけを閉じます。
+起動済みの IWA を撮影する場合は、`-ProcessId` に `Get-Process IWA` で確認した ID を指定します。セッション終了時は、スクリプトから起動した IWA だけを閉じます。起動時に `-KeepOpen` を付けると終了後も残ります。
 
 ### ページの配置
 
@@ -98,6 +109,27 @@ Windows デスクトップでセット版の実行ファイルを指定します
 $iwa = .\Build-REIWA.ps1 -EngineRoot ..\CardWirthRE
 powershell.exe -NoProfile -File .\Test-IWA-Formation.ps1 -Executable $iwa
 ```
+
+### 検証する操作を絞る
+
+`Test-IWA-Formation.ps1` の `-Case` で確認したい項目を一つ選びます。毎回、専用の宿と設定ファイルを作ります。失敗時はその時点の画面を `failure.png` に保存します。
+
+| ケース | 確認内容 | 成功時の画像 |
+| --- | --- | --- |
+| `Formation`（既定） | 1600×700 と 480×820 での検索、特性欄、並べ替え | 文字位置の測定用に4枚 |
+| `Settings` | 保存先を既定に戻し、キャンセルと保存の結果をファイルで確認 | なし |
+| `Tabs` | 設定の各タブへの切り替えとカラーピッカーの開閉 | なし |
+| `Input` | 実際のマウスの左クリックで人物を選び、前へボタンにフォーカスを移して Space で並べ替え | なし |
+| `Appearance` | 編成の札の比率と操作ボタンの位置・寸法、設定ボタンの高さ | 対象画面ごとに1枚 |
+
+`Formation` 以外では `-Width` に 955（既定）、760、500、1600 を指定できます。高さは幅500のとき600、それ以外は700です。`Appearance` では `-Screen Formation` または `-Screen Settings` で片方だけ撮影できます。入力テスト中はマウスとキーボードを操作しないでください。
+
+```powershell
+.\Test-IWA-Formation.ps1 -Executable $iwa -Case Appearance -Screen Settings -Width 500
+.\Test-IWA-Formation.ps1 -Executable $iwa -Case Input -KeepOpen
+```
+
+手順を調整するときは `-KeepOpen` を付け、表示された `Inspect-IWA.ps1 -ProcessId` のコマンドで再接続します。`state` で現在の画面とフォーカスを調べ、必要な操作だけを送ります。接続中もコマンドの失敗後にそのまま次の要求を送れます。調査後は残した検証用 IWA を閉じてください。
 
 ## 画面のフォントを変更する
 

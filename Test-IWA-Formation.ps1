@@ -1,7 +1,18 @@
 ﻿[CmdletBinding()]
-param([Parameter(Mandatory)][string]$Executable)
+param(
+    [Parameter(Mandatory)][string]$Executable,
+    [ValidateSet('Formation','Settings','Appearance','Input','Tabs')]
+    [string]$Case = 'Formation',
+    [ValidateSet(500,760,955,1600)]
+    [int]$Width = 955,
+    [ValidateSet('Both','Formation','Settings')]
+    [string]$Screen = 'Both',
+    [switch]$KeepOpen
+)
 
 $ErrorActionPreference = 'Stop'
+if ($Case -ne 'Appearance' -and $PSBoundParameters.ContainsKey('Screen')) { throw 'Screen requires Appearance.' }
+if ($Case -eq 'Formation' -and $PSBoundParameters.ContainsKey('Width')) { throw 'Formation uses both fixed sizes.' }
 Add-Type -AssemblyName System.Drawing, UIAutomationClient, UIAutomationTypes
 $utf8 = [Text.UTF8Encoding]::new($false)
 $run = Join-Path $PSScriptRoot "out/formation-test/$([Guid]::NewGuid().ToString('N'))"
@@ -24,7 +35,9 @@ $waiting = @(
     format = 'reiwa-cardwirth-inn'; version = 7; name = 'パーティ編成の検証'; last_adventurer_id = 2
     party = @{ money = 0; backpack = @(); members = $party }; adventurers = $waiting
 } | ConvertTo-Json -Depth 8), $utf8)
-[IO.File]::WriteAllText((Join-Path $run 'settings.json'), '{"DarkMode":true}', $utf8)
+$settings = Join-Path $run 'settings.json'
+$folder = Join-Path $run 'custom'
+[IO.File]::WriteAllText($settings, (@{ DarkMode = $true; ScreenshotFolder = $folder } | ConvertTo-Json), $utf8)
 $fonts = Join-Path $run 'fonts.json'
 [IO.File]::WriteAllText($fonts, '{}', $utf8)
 
@@ -35,6 +48,7 @@ $start.UseShellExecute = $false
 $start.RedirectStandardInput = $start.RedirectStandardOutput = $true
 $start.StandardOutputEncoding = $utf8
 $start.Arguments = "-NoProfile -File `"$inspector`" -Executable `"$app`" -InnDirectory `"$inns`" -FontSettings `"$fonts`""
+if ($KeepOpen) { $start.Arguments += ' -KeepOpen' }
 $process = [Diagnostics.Process]::Start($start)
 
 function Read-Reply {
@@ -51,7 +65,7 @@ function Request($command, $fields = @{}) {
     $process.StandardInput.BaseStream.Write($bytes, 0, $bytes.Length)
     $process.StandardInput.BaseStream.Flush()
     $reply = Read-Reply
-    if (!$reply.ok) { throw "$command failed. $($reply.error)" }
+    if (!$reply.ok) { throw "$command $($fields.name) $($fields.id) failed. $($reply.error)" }
     $reply.result
 }
 
@@ -94,70 +108,214 @@ function Assert-SearchTextCentered($label) {
     }
 }
 
-try {
-    $ready = Read-Reply
-    if (!$ready.ready) { throw 'IWA did not start.' }
-    $null = Request resize @{ width = 1600; height = 1000 }
-    Push-Button 'スタート'
-    Push-Button '入る'
-    Push-Button 'パーティ編成'
-    $null = Request wait @{ name = '冒険者名で検索'; type = 'Edit' }
-    foreach ($w in 955, 760, 500, 1600) {
-        $h = if ($w -eq 500) { 600 } else { 700 }
-        $null = Request resize @{width = $w; height = $h}
-        Start-Sleep -Milliseconds 450
-        $null = Request screenshot @{path = (Join-Path $run "$w.png")}
+function Wait-For($description, [scriptblock]$condition) {
+    $timer = [Diagnostics.Stopwatch]::StartNew()
+    do {
+        $value = & $condition
+        if ($value) { return $value }
+        Start-Sleep -Milliseconds 80
+    } while ($timer.Elapsed.TotalSeconds -lt 8)
+    throw "Timed out waiting for $description."
+}
+
+function Resize-Window($w, $h) {
+    $null = Request resize @{ width = $w; height = $h }
+    $previous = ''
+    $timer = [Diagnostics.Stopwatch]::StartNew()
+    do {
+        $state = Request state @{ bounds = $true }
+        $layout = ($state.controls | ForEach-Object {
+            "$($_.name) $($_.bounds.x) $($_.bounds.y) $($_.bounds.width) $($_.bounds.height)"
+        }) -join '|'
+        if ($layout -and $layout -eq $previous -and $state.window.width -eq $w -and $state.window.height -eq $h) { return }
+        $previous = $layout
+        Start-Sleep -Milliseconds 80
+    } while ($timer.Elapsed.TotalSeconds -lt 8)
+    throw "Layout did not settle at $w x $h."
+}
+
+function Click-Control($name) {
+    $null = Request wait @{ name = $name }
+    $state = Request state @{ bounds = $true }
+    $targets = @($state.controls | Where-Object name -CEQ $name)
+    if ($targets.Count -ne 1 -or !$targets[0].bounds) { throw "No unique bounds for $name." }
+    $b = $targets[0].bounds
+    $null = Request left-click @{
+        x = [int]($b.x + $b.width / 2 - $state.window.x)
+        y = [int]($b.y + $b.height / 2 - $state.window.y)
     }
+}
+
+function Press-Button($name) {
+    $null = Request wait @{ name = $name; type = 'Button' }
+    $null = Request focus @{ name = $name; type = 'Button' }
+    $null = Request wait @{ name = $name; type = 'Button'; until = 'focused' }
+    $null = Request key @{ key = 'Space' }
+}
+
+function Wait-Party {
+    $null = Wait-For 'saved party order' {
+        $names = (Get-Content -LiteralPath $save -Raw -Encoding UTF8 | ConvertFrom-Json).party.members.name
+        ($names -join ',') -eq 'ロアン,リサ,ミナ'
+    }
+}
+
+function Open-Settings {
+    # WinUI removes the buttons before ShowAsync returns. Only retry opening the dialog.
+    $null = Wait-For 'settings dialog' {
+        $controls = (Request state).controls
+        if ($controls.id -contains 'PrimaryButton') { return $true }
+        if ($controls.name -contains '設定') { Push-Button '設定' }
+    }
+    $null = Request wait @{ name = '保存'; type = 'Button' }
+}
+
+function Test-Settings {
+    foreach ($action in 'キャンセル','保存') {
+        Open-Settings
+        Push-Button '既定に戻す'
+        $null = Request wait @{ name = '既定に戻す'; until = 'disabled' }
+        Push-Button $action
+        $null = Request wait @{ name = '保存'; type = 'Button'; until = 'absent' }
+        $expected = if ($action -eq 'キャンセル') { $folder }
+        $null = Wait-For "settings after $action" {
+            (Get-Content -LiteralPath $settings -Raw -Encoding UTF8 | ConvertFrom-Json).ScreenshotFolder -eq $expected
+        }
+    }
+}
+
+function Test-Formation {
     $window = [System.Windows.Automation.AutomationElement]::FromHandle(
         [Diagnostics.Process]::GetProcessById($ready.pid).MainWindowHandle)
     $automationId = [System.Windows.Automation.AutomationElement]::AutomationIdProperty
     $nameProperty = [System.Windows.Automation.AutomationElement]::NameProperty
-    $search = Find-Element $nameProperty '冒険者名で検索'
+    $search = Wait-For 'search field' { Find-Element $nameProperty '冒険者名で検索' }
     Assert-SearchTextCentered 'wide-placeholder'
     $search.SetFocus()
     $null = Request set @{ name = '冒険者名で検索'; type = 'Edit'; value = 'ノア' }
-    Start-Sleep -Milliseconds 250
+    $null = Request wait @{ id = 'roster-adventurer-2'; until = 'absent' }
     Assert-SearchTextCentered 'wide-entered'
 
     $scrollPattern = [System.Windows.Automation.ScrollPattern]::Pattern
-    $traits = (Find-Element $automationId 'FormationTraits').GetCurrentPattern($scrollPattern)
+    $traits = Wait-For 'FormationTraits scroll pattern' {
+        $element = Find-Element $automationId 'FormationTraits'
+        $pattern = $null
+        if ($element -and $element.TryGetCurrentPattern($scrollPattern, [ref]$pattern)) { $pattern }
+    }
     if (!$traits.Current.VerticallyScrollable) { throw 'Long traits did not scroll.' }
-    $viewport = Find-Element $automationId 'FormationPage'
+    $viewport = Wait-For 'FormationPage' { Find-Element $automationId 'FormationPage' }
     $outer = $null
     if ($viewport.TryGetCurrentPattern($scrollPattern, [ref]$outer) -and $outer.Current.VerticallyScrollable) {
         throw "Long traits made the whole page scroll at the desktop size (visible $($outer.Current.VerticalViewSize)%)."
     }
     $traits.SetScrollPercent(-1, 100)
-    Start-Sleep -Milliseconds 250
-    if ($traits.Current.VerticalScrollPercent -lt 99) { throw 'Could not reach the end of the traits.' }
-    $null = Request screenshot @{ path = (Join-Path $run 'wide-traits-end.png') }
+    $null = Wait-For 'end of traits' { $traits.Current.VerticalScrollPercent -ge 99 }
 
-    $entry = Find-Element $automationId 'roster-adventurer-1'
+    $entry = Wait-For 'first roster entry' { Find-Element $automationId 'roster-adventurer-1' }
     $before = $entry.GetRuntimeId() -join '.'
     Push-Button 'リサ'
     Push-Button '後ろへ'
-    $deadline = [DateTime]::UtcNow.AddSeconds(5)
-    do {
-        $names = ((Get-Content -LiteralPath $save -Raw -Encoding UTF8 | ConvertFrom-Json).party.members.name -join ',')
-        if ($names -eq 'ロアン,リサ,ミナ') { break }
-        if ([DateTime]::UtcNow -gt $deadline) { throw 'Reordering the party was not saved.' }
-        Start-Sleep -Milliseconds 75
-    } while ($true)
-    Start-Sleep -Milliseconds 300
-    if (((Find-Element $automationId 'roster-adventurer-1').GetRuntimeId() -join '.') -ne $before -or
+    Wait-Party
+    $null = Request wait @{ name = 'リサ'; type = 'Button' }
+    $after = Wait-For 'first roster entry after reorder' { Find-Element $automationId 'roster-adventurer-1' }
+    if (($after.GetRuntimeId() -join '.') -ne $before -or
         $null -ne (Find-Element $automationId 'roster-adventurer-2') -or
         $traits.Current.VerticalScrollPercent -lt 99) {
         throw 'Reordering replaced the roster or reset its search or trait scroll position.'
     }
-    $null = Request resize @{ width = 480; height = 820 }
-    Start-Sleep -Milliseconds 400
+    Resize-Window 480 820
     $search.SetFocus()
-    Start-Sleep -Milliseconds 250
+    $null = Request wait @{ name = '冒険者名で検索'; until = 'focused' }
     Assert-SearchTextCentered 'narrow-entered'
     $null = Request set @{ name = '冒険者名で検索'; type = 'Edit'; value = '' }
     $null = Request wait @{ name = 'レン'; type = 'ListItem' }
     Assert-SearchTextCentered 'narrow-placeholder'
-    Write-Output "Formation layout checks passed. $run"
+}
+
+function Test-Appearance($page) {
+    $shot = Request screenshot @{ path = (Join-Path $run "$page-$Width.png") }
+    $controls = (Request state @{ bounds = $true }).controls
+    $scale = $shot.dpi / 96
+    if ($page -eq 'Formation') {
+        $card = ($controls | Where-Object name -EQ 'ロアン').bounds
+        if (!$card.height -or [Math]::Abs($card.width / $card.height - 8/11) -gt 0.025) {
+            throw 'Unexpected party card aspect ratio.'
+        }
+        $sizes = @{ '前へ' = 36; '後ろへ' = 36; '待機に戻す' = 36 }
+    } else {
+        $sizes = @{ '保存' = 40; 'キャンセル' = 40; '保存先のフォルダーを選択' = 36; '既定に戻す' = 32 }
+    }
+    foreach ($name in $sizes.Keys) {
+        $bounds = ($controls | Where-Object name -EQ $name).bounds
+        $expected = $sizes[$name] * $scale
+        if (!$bounds -or [Math]::Abs($bounds.height - $expected) -gt 1) {
+            throw "$name height $($bounds.height) px, expected $expected px."
+        }
+        if ($page -eq 'Formation' -and ([Math]::Abs($bounds.width - $expected) -gt 1 -or
+            $bounds.y -lt $card.y + $card.height)) { throw "Unexpected placement or width of $name." }
+    }
+}
+
+function Test-Tabs {
+    Open-Settings
+    foreach ($tab in '画面', '会話', 'サウンド', '一般') {
+        $null = Request activate @{ name = $tab; type = 'TabItem' }
+        $null = Wait-For "selected tab $tab" {
+            (Request state).controls | Where-Object { $_.type -eq 'TabItem' -and $_.name -eq $tab -and $_.selected }
+        }
+        if ($tab -eq '画面') {
+            Push-Button 'テーマカラーを選ぶ'
+            Push-Button 'カラーピッカーを閉じる'
+            $null = Request wait @{ name = '保存' }
+        }
+    }
+}
+
+try {
+    $ready = Read-Reply
+    if (!$ready.ready) { throw "IWA did not start. $($ready.error)" }
+    if ($KeepOpen) { Write-Output "Reconnect with .\Inspect-IWA.ps1 -ProcessId $($ready.pid)" }
+    if ($Case -eq 'Formation') { $Width = 1600 }
+    $height = if ($Width -eq 500) { 600 } else { 700 }
+    Push-Button 'スタート'
+    Push-Button '入る'
+    $null = Request wait @{ name = 'パーティ編成' }
+    Resize-Window $Width $height
+    if ($Case -in 'Formation','Input' -or ($Case -eq 'Appearance' -and $Screen -ne 'Settings')) {
+        Push-Button 'パーティ編成'
+        $null = Request wait @{ name = '冒険者名で検索'; type = 'Edit' }
+    }
+    switch ($Case) {
+        Formation { Test-Formation }
+        Settings { Test-Settings }
+        Tabs { Test-Tabs }
+        Input {
+            Click-Control 'ロアン'
+            Press-Button '前へ'
+            Wait-Party
+        }
+        Appearance {
+            if ($Screen -ne 'Settings') {
+                Push-Button 'ロアン'
+                $null = Request wait @{ name = '前へ' }
+                Test-Appearance Formation
+                if ($Screen -eq 'Both') { Push-Button '戻る' }
+            }
+            if ($Screen -ne 'Formation') {
+                Open-Settings
+                $null = Request wait @{ name = '既定に戻す' }
+                Test-Appearance Settings
+            }
+        }
+    }
+    Write-Output "$Case passed. $run"
+} catch {
+    if ($ready.ready) {
+        try { $null = Request screenshot @{ path = (Join-Path $run 'failure.png') } }
+        catch { Write-Warning $_ }
+    }
+    Write-Warning "$Case failed. $run"
+    throw
 } finally {
     $process.StandardInput.Close()
     $null = $process.WaitForExit(5000)
