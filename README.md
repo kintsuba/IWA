@@ -56,7 +56,7 @@ $iwa = .\Build-REIWA.ps1 -EngineRoot ..\CardWirthRE
 $OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 @'
 {"command":"activate","name":"スタート","type":"Button"}
-{"command":"wait","name":"新規作成","type":"Button"}
+{"command":"wait","name":"宿を新規作成","type":"Button"}
 {"command":"state"}
 {"command":"screenshot","path":"out/inn-picker.png"}
 {"command":"quit"}

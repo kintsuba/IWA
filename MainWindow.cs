@@ -11,6 +11,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Markup;
 using WinUIEx;
 using static IWA.LedgerTheme;
 
@@ -125,6 +126,22 @@ internal sealed class MainWindow : WindowEx
         _down.Click += async (_, _) => await RunAsync(() => MoveMemberAsync(1));
 
         StyleList(_innList);
+        _innList.ItemContainerStyle.Setters.Add(new Setter(Control.HorizontalContentAlignmentProperty, HorizontalAlignment.Stretch));
+        _innList.ItemTemplate = (DataTemplate)XamlReader.Load("""
+            <DataTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation">
+                <TextBlock TextWrapping="Wrap"/>
+            </DataTemplate>
+            """);
+        _innList.ContainerContentChanging += (_, args) =>
+        {
+            if (args.InRecycleQueue) return;
+            var entry = (InnEntry)args.Item;
+            var label = (TextBlock)args.ItemContainer.ContentTemplateRoot;
+            label.Text = entry.View.Name;
+            label.FontFamily = _innList.FontFamily;
+            label.FontSize = _innList.FontSize;
+            AutomationProperties.SetName(args.ItemContainer, entry.View.Name);
+        };
         StyleList(_partyList);
         StyleEntry(_innName, 20);
         var moveControls = Stack(_up, _down);
@@ -165,19 +182,30 @@ internal sealed class MainWindow : WindowEx
         root.RowDefinitions.Add(new RowDefinition());
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         var picker = new Grid();
-        var pickBack = Button("戻る");
-        var enter = Button("入る", primary: true);
-        enter.HorizontalAlignment = HorizontalAlignment.Stretch;
+        var pickBack = CompactIconButton(Symbol.Back, "タイトルに戻る");
+        var enter = Button("入る", ButtonRole.Primary);
+        enter.MinWidth = 84;
         var sign = ClassicPictures.HasPicture("COMMAND0")
             ? ClassicPictures.Picture("COMMAND0", Microsoft.UI.Composition.CompositionStretch.Uniform) : Icon(Symbol.Home);
-        sign.Width = 86;
-        sign.Height = 104;
-        sign.HorizontalAlignment = HorizontalAlignment.Center;
-        var previewName = Heading("", 26);
-        var members = Text("", 18, Muted, role: FontRole.Status);
-        members.TextAlignment = TextAlignment.Center;
-        var manage = Button("管理");
-        manage.HorizontalAlignment = HorizontalAlignment.Right;
+        sign.Width = 48;
+        sign.Height = 56;
+        sign.VerticalAlignment = VerticalAlignment.Top;
+        var previewName = Heading("", 22);
+        var members = new PartyNameWrapPanel();
+        var previewBody = new StackPanel { Spacing = 3 };
+        previewBody.Children.Add(Text("選択中の宿", 14, Muted, role: FontRole.Status));
+        previewBody.Children.Add(previewName);
+        previewBody.Children.Add(members);
+        var details = new Grid { ColumnSpacing = 12, Padding = new Thickness(0, 6, 0, 4) };
+        details.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        details.ColumnDefinitions.Add(new ColumnDefinition());
+        details.Children.Add(sign);
+        details.Children.Add(previewBody);
+        Grid.SetColumn(previewBody, 1);
+        var manage = CompactIconButton(Symbol.More, "宿の管理");
+        StyleButton(manage, ButtonRole.Standard);
+        manage.Padding = new Thickness(0);
+        manage.MinHeight = ButtonHeight(ButtonRole.Primary);
         var duplicate = new MenuFlyoutItem { Text = "複製", FontFamily = UiFonts.For(FontRole.MenuItem),
             FontSize = UiFonts.Size(FontRole.MenuItem, 17) };
         var delete = new MenuFlyoutItem { Text = "削除…", FontFamily = UiFonts.For(FontRole.MenuItem),
@@ -187,8 +215,6 @@ internal sealed class MainWindow : WindowEx
         menu.Items.Add(new MenuFlyoutSeparator());
         menu.Items.Add(delete);
         manage.Flyout = menu;
-        previewName.TextAlignment = TextAlignment.Center;
-        var details = Stack(manage, previewName, sign, members, enter);
         duplicate.Click += async (_, _) =>
         {
             if (SelectedInn is not { } source) return;
@@ -244,7 +270,8 @@ internal sealed class MainWindow : WindowEx
         var header = new Grid { ColumnSpacing = 10 };
         header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         header.ColumnDefinitions.Add(new ColumnDefinition());
-        var pickerHeading = Heading("宿の選択");
+        var pickerHeading = Heading("宿の選択", 26);
+        pickerHeading.VerticalAlignment = VerticalAlignment.Center;
         header.Children.Add(pickBack);
         header.Children.Add(pickerHeading);
         Grid.SetColumn(pickerHeading, 1);
@@ -261,43 +288,51 @@ internal sealed class MainWindow : WindowEx
         _creationResult.VerticalAlignment = VerticalAlignment.Center;
 
         AutomationProperties.SetLiveSetting(_creationResult, Microsoft.UI.Xaml.Automation.Peers.AutomationLiveSetting.Polite);
-        var newInn = Button("新規作成");
-        var newActions = Stack(newInn, _creationResult);
-        newActions.Orientation = Orientation.Horizontal;
-        var choices = Stack(_innEmpty, _innList, newActions);
-        var spread = new Grid { RowSpacing = 16, ColumnSpacing = 24 };
-        spread.ColumnDefinitions.Add(new ColumnDefinition());
-        spread.ColumnDefinitions.Add(new ColumnDefinition());
-        spread.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        spread.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        spread.Children.Add(choices);
-        spread.Children.Add(details);
+        var newInn = Button("＋ 新規", ButtonRole.Standard, accessibleName: "宿を新規作成");
+        newInn.MinHeight = ButtonHeight(ButtonRole.Primary);
+        newInn.HorizontalAlignment = HorizontalAlignment.Left;
+        var selectedActions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+        selectedActions.Children.Add(manage);
+        selectedActions.Children.Add(enter);
+        var actions = new Grid { ColumnSpacing = 8 };
+        actions.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        actions.ColumnDefinitions.Add(new ColumnDefinition());
+        actions.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        actions.Children.Add(newInn);
+        actions.Children.Add(_creationResult);
+        actions.Children.Add(selectedActions);
+        Grid.SetColumn(_creationResult, 1);
+        Grid.SetColumn(selectedActions, 2);
+        var choices = Stack(_innEmpty, _innList, details, actions);
+        choices.Spacing = 8;
         var pickerLoading = new LoadingIndicator { Margin = new Thickness(0, 16, 0, 16) };
-        var selection = Stack(header, pickerLoading, spread);
+        var selection = Stack(header, pickerLoading, choices);
         var createBack = Button("戻る", accessibleName: "宿の選択に戻る");
         var createHeading = Stack(createBack, Heading("宿の作成"));
         createHeading.Orientation = Orientation.Horizontal;
         var creation = Stack(createHeading, createRow);
         var pageContent = new Border { Child = selection };
-        var paper = Cover(Page(pageContent), width: 750, height: double.PositiveInfinity);
+        var paper = Cover(Page(pageContent), width: 620, height: double.PositiveInfinity);
         var pickerScroll = ScrollPage(paper);
         picker.Children.Add(new PageViewport(paper, _statusHost, pickerScroll, status));
-        spread.SizeChanged += (_, args) =>
-        {
-            bool wide = args.NewSize.Width >= 590;
-            spread.ColumnSpacing = wide ? 24 : 0;
-            spread.RowSpacing = wide ? 16 : 8;
-            details.Spacing = wide ? 10 : 8;
-            spread.ColumnDefinitions[1].Width = wide ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
-            Grid.SetColumn(details, wide ? 1 : 0);
-            Grid.SetRow(details, wide ? 0 : 1);
-        };
         void Preview()
         {
             var inn = SelectedInn?.View;
             details.Visibility = inn is null ? Visibility.Collapsed : Visibility.Visible;
+            selectedActions.Visibility = details.Visibility;
             previewName.Text = inn?.Name ?? "";
-            members.Text = inn is null ? "" : inn.Members.Length == 0 ? "パーティは空です" : "パーティ　" + string.Join("、", inn.Members);
+            members.Children.Clear();
+            if (inn is null) return;
+
+            string manageName = $"「{inn.Name}」の管理";
+            AutomationProperties.SetName(manage, manageName);
+            ToolTipService.SetToolTip(manage, manageName);
+            AutomationProperties.SetHelpText(enter, $"「{inn.Name}」に入る");
+            if (inn.Members.Length == 0)
+                members.Children.Add(Text("パーティは空です", 17, Muted, role: FontRole.Status));
+            else
+                foreach (string name in inn.Members)
+                    members.Children.Add(Text(name, 17, Muted, role: FontRole.Status));
         }
         _innList.SelectionChanged += (_, _) => Preview();
         root.Children.Add(scroll);
@@ -549,7 +584,7 @@ internal sealed class MainWindow : WindowEx
         {
             if (_busy) return;
             pickerScroll.IsEnabled = false;
-            spread.Visibility = Visibility.Collapsed;
+            choices.Visibility = Visibility.Collapsed;
             _progress.Visibility = Visibility.Collapsed;
             pickerLoading.SetMessage(message);
             try { await RunAsync(work); }
@@ -558,7 +593,7 @@ internal sealed class MainWindow : WindowEx
                 pickerLoading.SetMessage(null);
                 _progress.Visibility = Visibility.Visible;
                 Preview();
-                spread.Visibility = Visibility.Visible;
+                choices.Visibility = Visibility.Visible;
                 pickerScroll.IsEnabled = true;
             }
             if (!closing && _screenHost.Child == root && picker.Visibility == Visibility.Visible) ShowSelection();
