@@ -30,8 +30,7 @@ internal sealed class PartyFormationScreen : Grid
         StyleList(_roster);
 
         bool hasEntries = inn.SupportsRoster && inn.Adventurers.Length > 0;
-        _new = hasEntries ? Button("＋ 登録", ButtonRole.Subtle, accessibleName: "新規登録")
-            : Button("新規登録", ButtonRole.Primary);
+        _new = Button("新規", hasEntries ? ButtonRole.Subtle : ButtonRole.Primary, accessibleName: "新規登録");
         var index = new Grid { RowSpacing = 6 };
         index.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         var scroll = new ScrollViewer

@@ -288,7 +288,7 @@ internal sealed class MainWindow : WindowEx
         _creationResult.VerticalAlignment = VerticalAlignment.Center;
 
         AutomationProperties.SetLiveSetting(_creationResult, Microsoft.UI.Xaml.Automation.Peers.AutomationLiveSetting.Polite);
-        var newInn = Button("＋ 新規", ButtonRole.Standard, accessibleName: "宿を新規作成");
+        var newInn = Button("新規", ButtonRole.Standard, accessibleName: "宿を新規作成");
         newInn.MinHeight = ButtonHeight(ButtonRole.Primary);
         newInn.HorizontalAlignment = HorizontalAlignment.Left;
         var selectedActions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
