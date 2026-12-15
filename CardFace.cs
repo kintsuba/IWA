@@ -141,7 +141,7 @@ internal sealed class CardFace : Grid
         };
     }
 
-    internal void ShowInjury(string injury)
+    internal void ShowHealth(string injury, int? hp, int? maximum)
     {
         // 顔画像が背景を覆っても、名前欄と状態名で判別できるようにする。
         _injuryPaper = injury switch
@@ -153,6 +153,21 @@ internal sealed class CardFace : Grid
         };
         Background = _injuryPaper ?? CardPaper;
         UpdateAppearance();
+
+        // Classic の枠は幅79px。Reboot と同じく幅+1を基準に四捨五入する。
+        if (hp is not > 0 || maximum is not > 0) return;
+        int position = (int)Math.Round(80 * Math.Min(1, (double)hp.Value / maximum.Value),
+            MidpointRounding.AwayFromZero);
+        var gauge = ClassicPictures.Picture($"LIFE{position}", CompositionStretch.Fill);
+        gauge.Width = 79;
+        gauge.Height = 13;
+        var strip = new Viewbox
+        {
+            Child = gauge, Stretch = Stretch.Uniform, VerticalAlignment = VerticalAlignment.Bottom,
+            Margin = new Thickness(7, 0, 7, 4), IsHitTestVisible = false
+        };
+        SetRow(strip, 1);
+        Children.Add(strip);
     }
 
     internal static Grid Command(string name, string picture, Action? action, FrameworkElement? art = null)
