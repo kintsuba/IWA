@@ -13,7 +13,7 @@ namespace IWA;
 internal sealed class BattlePanel : Grid
 {
     private const double MinimumCardWidth = 64;
-    private const double IntentHeight = 46;
+    private const double IntentHeight = 28;
     private const double CardRowPadding = 3;
     private const double TableWidth = 1320;
     private readonly InnView _inn;
@@ -461,28 +461,26 @@ internal sealed class BattlePanel : Grid
 
     private void UpdateRouteHighlight() => _targetLines.Highlight(_hoveredFighter ?? _focusedFighter);
 
-    private sealed record IntentView(Border Container, TextBlock Action, TextBlock Target);
+    private sealed record IntentView(Border Container, TextBlock Action);
 
     private static IntentView CreateIntent(int slot)
     {
         var label = IntentLine("", Ivory, 14);
-        var target = IntentLine("", Brush(0xD8E8CF), 12);
         var intent = new Border
         {
             Height = IntentHeight - 4, Margin = new Thickness(0, 4, 0, 0), Padding = new Thickness(3, 0, 3, 0),
             Background = Brush(0x2D263A), BorderThickness = new Thickness(0, 0, 0, 2),
             BorderBrush = Brush(0xAF8C61),
-            Child = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children = { label, target } }
+            Child = label
         };
+        label.VerticalAlignment = VerticalAlignment.Center;
         intent.SizeChanged += (_, args) =>
         {
             double width = args.NewSize.Width;
             label.FontSize = UiFonts.Size(FontRole.Status, Math.Clamp(width / 6, 10, 16));
-            target.FontSize = UiFonts.Size(FontRole.Status, Math.Clamp(width / 7, 10, 14));
         };
         AutomationProperties.SetAutomationId(label, $"BattleIntent{slot}");
-        AutomationProperties.SetAccessibilityView(target, AccessibilityView.Raw);
-        return new IntentView(intent, label, target);
+        return new IntentView(intent, label);
     }
 
     private void UpdateIntent(IntentView view, int slot, JsonNode member, JsonNode? pending)
@@ -497,10 +495,8 @@ internal sealed class BattlePanel : Grid
             order?["target_member_slot"]?.GetValue<int>() is int ally ? $"→ {(ally == slot ? "自分" : BattleMemberName(ally))}" :
             "";
         view.Action.Text = action;
-        view.Target.Text = targetName;
-        view.Target.Visibility = targetName.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
-        view.Target.Foreground = Brush(pending is null ? 0xD8E8CFu : 0xF1CF7Du);
         view.Container.BorderBrush = Brush(slot == _member ? 0xA799D6u : 0xAF8C61u);
+        // The board shows the route; retain its public destination in the accessible action name.
         string description = targetName.Length == 0 ? action : $"{action} {targetName}";
         AutomationProperties.SetName(view.Action, $"{BattleMemberName(slot)}　{description}");
     }
