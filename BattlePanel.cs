@@ -13,6 +13,7 @@ namespace IWA;
 internal sealed class BattlePanel : Grid
 {
     private const double MinimumCardWidth = 64;
+    private const double SixHandCardWidth = 72;
     private const double IntentHeight = 28;
     private const double CardRowPadding = 3;
     private const double TableWidth = 1320;
@@ -77,6 +78,7 @@ internal sealed class BattlePanel : Grid
             Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Right,
             Children = { _cancel, _escape, _round }
         };
+        _hand.Spacing = 5;
         _handScroll = ScrollCards(_hand, "手札");
         _handScroll.Margin = new Thickness(0, 5, 0, 5);
         var controls = new Grid { ColumnSpacing = 8 };
@@ -96,7 +98,7 @@ internal sealed class BattlePanel : Grid
         _shelf = new Border
         {
             Background = Brush(0x2D263A), BorderBrush = Brush(0xAF8C61), BorderThickness = new Thickness(0, 2, 0, 0),
-            Padding = new Thickness(14, 7, 14, 7), MaxWidth = TableWidth, Child = controls
+            Padding = new Thickness(10, 7, 10, 7), MaxWidth = TableWidth, Child = controls
         };
         var heading = new StackPanel { Spacing = 2, Children = { _heading, _report } };
         _banner = new Border
@@ -514,8 +516,11 @@ internal sealed class BattlePanel : Grid
     {
         if (ActualWidth <= 0 || ActualHeight <= 0) return;
         double available = _tableScroll.ActualWidth - _shelf.Padding.Left - _shelf.Padding.Right;
-        double rowWidth = WidthForRow(available, _hand, Math.Min(_hand.Children.Count, 5));
-        _handWidth = CardWidth(Math.Min(rowWidth, ActualHeight * 0.165));
+        // Fit a sixth card only when six keep a readable 72-DIP width. Extra cards still scroll.
+        double heightLimit = ActualHeight * 0.165;
+        bool fitSix = Math.Min(WidthForRow(available, _hand, 6), heightLimit) >= SixHandCardWidth;
+        double rowWidth = WidthForRow(available, _hand, Math.Min(_hand.Children.Count, fitSix ? 6 : 5));
+        _handWidth = CardWidth(Math.Min(rowWidth, heightLimit));
         foreach (var card in _handCards.Values) CardFace.Resize(card.Host, _handWidth);
         double scale = Math.Clamp(_handWidth / 96, 0.9, 1.35);
         _heading.FontSize = UiFonts.Size(FontRole.Heading, 18 * scale);
