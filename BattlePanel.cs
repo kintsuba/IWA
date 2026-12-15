@@ -69,7 +69,7 @@ internal sealed class BattlePanel : Grid
         _report.RegisterPropertyChangedCallback(TextBlock.TextProperty, (_, _) =>
             _report.Visibility = _report.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed);
 
-        _cancel = BattleButton("対象選択を取り消す", "BattleCancelTarget", CancelTarget);
+        _cancel = BattleButton("取消", "BattleCancelTarget", CancelTarget);
         _round = BattleButton("行動開始", "BattleStartRound", StartRound, primary: true);
         _escape = BattleButton("逃げる", "BattleEscape", Escape);
         _actions = new StackPanel
@@ -82,13 +82,14 @@ internal sealed class BattlePanel : Grid
         var controls = new Grid { ColumnSpacing = 8 };
         controls.ColumnDefinitions.Add(new ColumnDefinition());
         controls.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        for (int row = 0; row < 3; row++)
+        for (int row = 0; row < 2; row++)
             controls.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        SetColumnSpan(_handLabel, 2);
+        _handLabel.VerticalAlignment = VerticalAlignment.Center;
+        _handLabel.MaxLines = 2;
+        _handLabel.TextTrimming = TextTrimming.CharacterEllipsis;
+        SetColumn(_actions, 1);
         SetColumnSpan(_handScroll, 2);
         SetRow(_handScroll, 1);
-        SetColumnSpan(_actions, 2);
-        SetRow(_actions, 2);
         controls.Children.Add(_handLabel);
         controls.Children.Add(_handScroll);
         controls.Children.Add(_actions);
@@ -278,7 +279,7 @@ internal sealed class BattlePanel : Grid
             _enemyArt.TryGetValue(enemy["cast_id"]?.GetValue<int>() ?? -1, out var art);
             var enemyArt = enemy["portrait_slot"]?.GetValue<int>() is int portrait ? Portrait(portrait) :
                 art is null ? Icon(Symbol.Flag) : new Image { Source = art, Stretch = Stretch.UniformToFill };
-            var card = Fighter(enemy, BattleEnemyName(id), "敵", enemyArt, $"BattleEnemy{id}", () => ChooseTarget("enemy_id", id));
+            var card = Fighter(enemy, BattleEnemyName(id), "敵", enemyArt, $"BattleEnemy{id}", () => ChooseTarget("enemy_id", id), enemy: true);
             card.Update(Ready, false, false);
             _enemyCards.Add(id, card);
             _enemies.Children.Add(card.Host);
@@ -328,7 +329,7 @@ internal sealed class BattlePanel : Grid
                 _ => ""
             };
             string? cardTarget = entry["target"]?.GetValue<string>();
-            string category = kind switch { "skill" => "技能", "item" => "道具", _ => "アクション" };
+            string category = kind switch { "skill" => "技能", "item" => "道具", "summon" or "beast" => "召喚獣", _ => "アクション" };
             string targetDetail = cardTarget switch
             {
                 "enemy" => "対象　敵",
@@ -339,7 +340,8 @@ internal sealed class BattlePanel : Grid
             };
             string status = cardTarget is null ? "使用不可" : "";
             string details = $"{category}\n{targetDetail}";
-            var icon = kind == "skill" ? Symbol.Favorite : kind == "item" ? Symbol.Library : Symbol.Play;
+            var icon = kind switch { "skill" => Symbol.Favorite, "item" => Symbol.Library,
+                "summon" or "beast" => Symbol.ShowBcc, _ => Symbol.Play };
             FrameworkElement art = ClassicPictures.HasPicture(picture)
                 ? ClassicPictures.Picture(picture, Microsoft.UI.Composition.CompositionStretch.Uniform) : Icon(icon);
             var view = BattleCard(name, details, art, $"BattleCard{handIndex}",
@@ -386,7 +388,9 @@ internal sealed class BattlePanel : Grid
         _escape.Visibility = _view?["can_escape"]?.GetValue<bool>() == true && pending is null ? Visibility.Visible : Visibility.Collapsed;
         _escape.Content = _confirmEscape ? "逃走を試みる" : "逃げる";
         if (_confirmEscape) _cancel.Visibility = Visibility.Visible;
-        _cancel.Content = _confirmEscape ? "取り消す" : "対象選択を取り消す";
+        string cancelLabel = _confirmEscape ? "逃走確認を取り消す" : "対象選択を取り消す";
+        AutomationProperties.SetName(_cancel, cancelLabel);
+        ToolTipService.SetToolTip(_cancel, cancelLabel);
         string actor = BattleMemberName(_member);
         _handLabel.Text = _confirmEscape ? "戦闘からの逃走を試みますか？" : pending is not null
             ? $"{pending["name"]?.GetValue<string>()}　·　{TargetPrompt(target)}"
@@ -402,10 +406,6 @@ internal sealed class BattlePanel : Grid
         if (targeting && _shelf.Parent == _table)
         {
             _table.Children.Remove(_shelf);
-            SetColumnSpan(_handLabel, 1);
-            SetColumnSpan(_actions, 1);
-            SetColumn(_actions, 1);
-            SetRow(_actions, 0);
             SetRow(_shelf, 1);
             Children.Add(_shelf);
             _tableScroll.ChangeView(null, 0, null, disableAnimation: true);
@@ -413,10 +413,6 @@ internal sealed class BattlePanel : Grid
         else if (!targeting && _shelf.Parent == this)
         {
             Children.Remove(_shelf);
-            SetColumnSpan(_handLabel, 2);
-            SetColumn(_actions, 0);
-            SetColumnSpan(_actions, 2);
-            SetRow(_actions, 2);
             SetRow(_shelf, 2);
             _table.Children.Add(_shelf);
         }
@@ -529,11 +525,6 @@ internal sealed class BattlePanel : Grid
         _heading.FontSize = UiFonts.Size(FontRole.Heading, 18 * scale);
         _handLabel.FontSize = UiFonts.Size(FontRole.Status, 16 * scale);
         _report.FontSize = UiFonts.Size(FontRole.Status, 14 * scale);
-        foreach (var button in new[] { _round, _cancel, _escape })
-        {
-            button.FontSize = UiFonts.Size(FontRole.Button, 16 * scale);
-            button.MinHeight = 36 * scale;
-        }
     }
 
     private void FitFighterCards()
@@ -676,14 +667,17 @@ internal sealed class BattlePanel : Grid
         _ => "対象を選んでください"
     };
 
-    private CardView Fighter(JsonNode fighter, string name, string category, FrameworkElement art, string id, Action? click)
+    private CardView Fighter(JsonNode fighter, string name, string category, FrameworkElement art, string id, Action? click,
+        bool enemy = false)
     {
         int? hp = fighter["hp"]?.GetValue<int>();
         int? max = fighter["max_hp"]?.GetValue<int>();
-        string injury = hp == 0 ? "意識不明" :
+        // RE only includes both enemy HP fields when disclosed. Hidden runtime flags are never rendered.
+        bool disclosed = !enemy || (hp.HasValue && max is > 0);
+        string injury = !disclosed ? "" : hp == 0 ? "意識不明" :
             hp is int current && max is int total && current < total
                 ? current <= total / 5 ? "重傷" : "負傷" : "";
-        string condition = fighter["reversed"]?.GetValue<bool>() == true ? "反転" :
+        string condition = !disclosed ? "" : fighter["reversed"]?.GetValue<bool>() == true ? "反転" :
             fighter["active"]?.GetValue<bool>() == false && hp != 0 ? "行動不可" : "";
         string details = string.Join("\n", new[] { category, injury, condition }.Where(line => line.Length > 0));
         return BattleCard(name, details, art, id, click, _fighterWidth, portrait: true,
@@ -745,10 +739,13 @@ internal sealed class BattlePanel : Grid
 
     private static Button BattleButton(string label, string id, Action action, bool primary = false)
     {
-        var button = Button(label, action, primary);
+        var button = Button(label, primary ? ButtonRole.Primary : ButtonRole.Standard, action);
+        if (!primary)
+        {
+            button.Foreground = Ivory;
+            button.Resources["ButtonForegroundDisabled"] = Brush(0xAD9EAA);
+        }
         AutomationProperties.SetAutomationId(button, id);
-        button.MinHeight = 34;
-        button.Padding = new Thickness(10, 4, 10, 4);
         return button;
     }
 
