@@ -693,7 +693,7 @@ internal sealed class BattlePanel : Grid
         string details = string.Join("\n", new[] { category, injury, condition, exposure }.Where(line => line.Length > 0));
         var view = BattleCard(name, details, art, id, click, _fighterWidth, portrait: true,
             status: injury.Length > 0 ? injury : condition, count: exposure);
-        view.Face.ShowHealth(injury, hp is > 0 && max is > 0 ? (double)hp.Value / max.Value : null);
+        view.Face.ShowInjury(injury);
         return view;
     }
 

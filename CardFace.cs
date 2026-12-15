@@ -35,6 +35,7 @@ internal sealed class CardFace : Grid
     private readonly string _name;
     private readonly TextBlock _caption;
     private readonly Border _nameBand;
+    private SolidColorBrush? _injuryPaper;
     private readonly FrameworkElement _art;
     private readonly Border _targetMark;
     private bool _unavailable;
@@ -80,13 +81,9 @@ internal sealed class CardFace : Grid
 
         if (uses.SkillMark is int mark)
         {
-            uint color = mark switch { 4 => 0xFF4338, 3 => 0xDB1616, 2 => 0x911113, 1 => 0x500C0C, _ => 0x101010 };
-            var dot = new Border { Width = 14, Height = 14, CornerRadius = new CornerRadius(7),
-                Background = Brush(color), BorderBrush = Ink, BorderThickness = new Thickness(1),
-                HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom,
-                Margin = new Thickness(2), IsHitTestVisible = false };
-            SetRow(dot, 1);
-            Children.Add(dot);
+            var stone = SkillStone(mark);
+            SetRow(stone, 1);
+            Children.Add(stone);
         }
         if (uses.Numbered)
         {
@@ -120,29 +117,42 @@ internal sealed class CardFace : Grid
         FitCaption(DefaultWidth);
     }
 
-    internal void ShowHealth(string injury, double? fraction)
+    private static Border SkillStone(int mark)
     {
-        Background = injury switch
+        string image = $"HAND{mark + 5}";
+        var gem = ClassicPictures.HasPicture(image)
+            ? ClassicPictures.Picture(image, CompositionStretch.Uniform)
+            : new Border
+            {
+                CornerRadius = new CornerRadius(8),
+                Background = Brush(mark switch { 4 => 0xFF4338, 3 => 0xDB1616, 2 => 0x911113, 1 => 0x500C0C, _ => 0x101010 })
+            };
+        var setting = new Border
         {
-            "負傷" => Brush(0x83CECD), "重傷" => Brush(0xD994A4),
-            "意識不明" => Brush(0x928D97), _ => CardPaper
+            Background = Brush(0xC39A55), CornerRadius = new CornerRadius(10),
+            Padding = new Thickness(1), Child = gem
         };
-        if (fraction is not double life) return;
-        var gauge = new Grid { Height = 10, Margin = new Thickness(3), Background = Ink,
-            VerticalAlignment = VerticalAlignment.Bottom, IsHitTestVisible = false };
-        for (int i = 0; i < 5; i++)
+        return new Border
         {
-            gauge.ColumnDefinitions.Add(new ColumnDefinition());
-            double filled = Math.Clamp(life * 5 - i, 0, 1);
-            var cell = new Grid { Margin = new Thickness(1), Background = Brush(0x233780) };
-            cell.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(filled, GridUnitType.Star) });
-            cell.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1 - filled, GridUnitType.Star) });
-            cell.Children.Add(new Border { Background = Brush(0xDC2424) });
-            SetColumn(cell, i);
-            gauge.Children.Add(cell);
-        }
-        SetRow(gauge, 1);
-        Children.Add(gauge);
+            Width = 21, Height = 21, CornerRadius = new CornerRadius(11),
+            BorderBrush = NormalEdge, BorderThickness = new Thickness(1), Child = setting,
+            HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom,
+            Margin = new Thickness(3), IsHitTestVisible = false
+        };
+    }
+
+    internal void ShowInjury(string injury)
+    {
+        // 顔画像が背景を覆っても、名前欄と状態名で判別できるようにする。
+        _injuryPaper = injury switch
+        {
+            "負傷" => Brush(0x93D2CF),
+            "重傷" => Brush(0xF29B90),
+            "意識不明" => Brush(0xA3A9DC),
+            _ => null
+        };
+        Background = _injuryPaper ?? CardPaper;
+        UpdateAppearance();
     }
 
     internal static Grid Command(string name, string picture, Action? action, FrameworkElement? art = null)
@@ -292,7 +302,7 @@ internal sealed class CardFace : Grid
         BorderBrush = _selected ? SelectedEdge : _target ? TargetEdge :
             _focused ? FocusEdge : _hovered && !_unavailable ? HoverEdge : NormalEdge;
         _targetMark.Visibility = _selected && _target ? Visibility.Visible : Visibility.Collapsed;
-        _nameBand.Background = _focused ? Selection : _hovered ? PaperHover : CaptionPaper;
+        _nameBand.Background = _injuryPaper ?? (_focused ? Selection : _hovered ? PaperHover : CaptionPaper);
         _caption.Foreground = CaptionInk;
         _art.Opacity = _unavailable ? 0.52 : 1;
     }
