@@ -57,6 +57,9 @@ internal sealed class RegistrationScreen : Grid
     private readonly ScrollViewer _scroll = new() { HorizontalScrollMode = ScrollMode.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
     private readonly ScrollViewer _compactScroll = new() { HorizontalScrollMode = ScrollMode.Disabled,
         HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
+    private readonly StackPanel _portraitActions = new() { Orientation = Orientation.Horizontal, Spacing = 5 };
+    private readonly StackPanel _compactPortraitActions = new();
+    private readonly StackPanel _previewPortraitActions = new() { HorizontalAlignment = HorizontalAlignment.Center };
     private readonly Grid _portraitHost = new() { Width = 110, Height = 123 };
     private readonly TextBlock _previewName = Text("", 28, display: true, role: FontRole.ProfileName);
     private readonly TextBlock _previewProfile = Text("", 17, Muted, role: FontRole.ProfileDetail);
@@ -67,6 +70,8 @@ internal sealed class RegistrationScreen : Grid
     private readonly Button _nextPortrait;
     private readonly Button _clearPortrait;
     private readonly Button _portraitList;
+    private readonly Button _compactPortraitList;
+    private readonly Button _compactClearPortrait;
     private readonly Button _pickPortrait;
     private readonly Button _back;
     private readonly Button _next;
@@ -84,23 +89,32 @@ internal sealed class RegistrationScreen : Grid
     internal RegistrationScreen(Action cancel, Func<AdventurerDraft, Task> register, FrameworkElement statusBar)
     {
         _register = register;
-        _previousPortrait = IconButton(Symbol.Back, "前の顔画像", () => ChangePortrait(-1));
-        _nextPortrait = IconButton(Symbol.Forward, "次の顔画像", () => ChangePortrait(1));
-        _clearPortrait = IconButton(new Viewbox { Child = Icon(Symbol.Cancel), Width = 10, Height = 10 },
-            "顔画像を解除", () => SetPortrait(null));
-        _clearPortrait.MinWidth = _clearPortrait.MinHeight = 24;
-        _clearPortrait.Padding = new Thickness(2);
-        _clearPortrait.HorizontalAlignment = HorizontalAlignment.Center;
-        _clearPortrait.VerticalAlignment = VerticalAlignment.Top;
-        _portraitList = Button("顔画像の一覧", ShowPortraitList);
-        _portraitList.HorizontalAlignment = HorizontalAlignment.Center;
-        _pickPortrait = Button("画像を選ぶ…");
-        _pickPortrait.HorizontalAlignment = HorizontalAlignment.Center;
+        _previousPortrait = SquareIconButton("前の顔画像", ButtonRole.Subtle, () => ChangePortrait(-1));
+        _nextPortrait = SquareIconButton("次の顔画像", ButtonRole.Subtle, () => ChangePortrait(1));
+        _previousPortrait.Content = Chevron("\uE76B");
+        _nextPortrait.Content = Chevron("\uE76C");
+        _clearPortrait = CompactIconButton(Symbol.Cancel, "顔画像を解除", () => SetPortrait(null));
+        _portraitList = LabeledIcon(Symbol.ViewAll, "一覧", "顔画像の一覧");
+        _portraitList.Click += (_, _) => ShowPortraitList(_portraitList);
+        _compactPortraitList = LabeledIcon(Symbol.ViewAll, "一覧", "顔画像の一覧");
+        _compactPortraitList.Click += (_, _) => ShowPortraitList(_compactPortraitList);
+        _compactClearPortrait = CompactIconButton(Symbol.Cancel, "顔画像を解除", () => SetPortrait(null));
+        var compactPick = LabeledIcon(Symbol.Folder, "参照", "画像を選ぶ…");
+        compactPick.Click += async (_, _) => await PickPortraitAsync();
+        var compactButtons = Stack(5, _compactPortraitList, compactPick, _compactClearPortrait);
+        compactButtons.Orientation = Orientation.Horizontal;
+        _compactPortraitActions.Children.Add(compactButtons);
+        _compactPortraitActions.Visibility = Visibility.Collapsed;
+        _pickPortrait = LabeledIcon(Symbol.Folder, "参照", "画像を選ぶ…");
+        _portraitActions.Children.Add(_portraitList);
+        _portraitActions.Children.Add(_pickPortrait);
+        _portraitActions.Children.Add(_clearPortrait);
+        _previewPortraitActions.Children.Add(_portraitActions);
         _pickPortrait.Click += async (_, _) => await PickPortraitAsync();
         _previewDetails = Stack(4, _previewProfile, ProfileDetails(_previewAptitude, _previewTraits));
-        _cancel = Button("中止", cancel);
-        _back = Button("戻る", () => ShowStep(_step - 1));
-        _next = Button("次へ", null, primary: true);
+        _cancel = Button("中止", ButtonRole.Subtle, cancel);
+        _back = CompactIconButton(Symbol.Back, "前のステップに戻る", () => ShowStep(_step - 1));
+        _next = Button("次へ", ButtonRole.Primary);
         _next.MinWidth = 88;
         _next.Click += async (_, _) =>
         {
@@ -114,10 +128,25 @@ internal sealed class RegistrationScreen : Grid
 
         for (int i = 0; i < Steps.Length; i++)
             _steps.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(i == 0 ? 1.75 : 1, GridUnitType.Star) });
-        var heading = Heading("冒険者の登\u2060録");
+        var heading = Heading("冒険者の登録", 22);
+        heading.VerticalAlignment = VerticalAlignment.Center;
         AutomationProperties.SetName(heading, "冒険者の登録");
-        var header = Stack(13, heading, _steps);
-        header.Margin = new Thickness(0, 0, 0, 18);
+        var header = Columns(new GridLength(1, GridUnitType.Star), 10);
+        header.RowSpacing = 4;
+        header.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        header.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        header.ColumnDefinitions[0].Width = GridLength.Auto;
+        Add(header, heading, 0, 0);
+        Add(header, _steps, 0, 1);
+        header.SizeChanged += (_, args) =>
+        {
+            bool stacked = args.NewSize.Width < heading.DesiredSize.Width + Math.Max(185, UiFonts.Size(FontRole.Tab, 185));
+            Grid.SetColumnSpan(heading, stacked ? 2 : 1);
+            Grid.SetRow(_steps, stacked ? 1 : 0);
+            Grid.SetColumn(_steps, stacked ? 0 : 1);
+            Grid.SetColumnSpan(_steps, stacked ? 2 : 1);
+        };
+        header.Margin = new Thickness(0, 0, 0, 9);
         var actions = new Grid { ColumnSpacing = 8 };
         actions.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         actions.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -158,6 +187,8 @@ internal sealed class RegistrationScreen : Grid
             bool showSpread = args.NewSize.Width >= splitWidth;
             if (showSpread == wide) return;
             wide = showSpread;
+            _previewPortraitActions.Visibility = showSpread ? Visibility.Visible : Visibility.Collapsed;
+            _compactPortraitActions.Visibility = showSpread ? Visibility.Collapsed : Visibility.Visible;
             cardPage.SetGutter(stacked: !showSpread);
             panes.ColumnDefinitions[0].Width = new GridLength(showSpread ? 1.24 : 1, GridUnitType.Star);
             panes.ColumnDefinitions[1].Width = showSpread ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
@@ -182,13 +213,13 @@ internal sealed class RegistrationScreen : Grid
         _steps.Children.Clear();
         for (int i = 0; i < Steps.Length; i++)
         {
-            var label = Text(Steps[i], 18, i == step ? Ivory : Ink, role: FontRole.Tab);
+            var label = Text(Steps[i], 15, i == step ? Ivory : Ink, role: FontRole.Tab);
             label.TextAlignment = TextAlignment.Center;
             label.CharacterSpacing = 30;
             label.FontWeight = FontWeights.SemiBold;
             Add(_steps, new Border { Child = label, BorderBrush = i == step ? Seal : Edge,
                 Background = i == step ? Seal : null, BorderThickness = new Thickness(0, 0, 0, 1),
-                Padding = new Thickness(7, 9, 7, 6) }, 0, i);
+                Padding = new Thickness(5, 5, 5, 4) }, 0, i);
         }
         var content = _pages[step] ??= step switch { 0 => BasicInformation(), 1 => AptitudePage(), _ => TraitPage() };
         content.Margin = new Thickness(0, 0, 10, 4);
@@ -214,7 +245,7 @@ internal sealed class RegistrationScreen : Grid
         Add(nameRow, randomize, 0, 1);
         var age = Options(Ages, _age, index => { _age = index; RefreshPortraitForProfile(); }, out var selectAge);
         var sex = Options(Sexes, _sex, index => { _sex = index; RefreshPortraitForProfile(); }, out var selectSex);
-        var randomDraft = Button("ランダムで下書き", () =>
+        var randomDraft = Button("おまかせ", ButtonRole.Subtle, () =>
         {
             var random = Random.Shared;
             _age = random.Next(Ages.Length);
@@ -229,7 +260,20 @@ internal sealed class RegistrationScreen : Grid
             ReloadPortraits();
             SetPortrait(_portraits.Count == 0 ? null : _portraits[random.Next(_portraits.Count)]);
         });
-        return Stack(5, IdentityRow("名前", nameRow), IdentityRow("性別", sex), IdentityRow("年代", age), randomDraft);
+        var draftContent = Stack(6, Dice(), Text("おまかせ", 15, role: FontRole.Button));
+        draftContent.Orientation = Orientation.Horizontal;
+        randomDraft.Content = draftContent;
+        AutomationProperties.SetName(randomDraft, "おまかせ");
+        const string draftHint = "名前・性別・年代・顔画像・素質・特性の下書きをまとめて作ります。";
+        AutomationProperties.SetHelpText(randomDraft, draftHint);
+        ToolTipService.SetToolTip(randomDraft, draftHint);
+        var draftRow = Columns(GridLength.Auto, 8);
+        Add(draftRow, randomDraft, 0, 1);
+        var portraitRow = IdentityRow("顔画像", _compactPortraitActions);
+        _compactPortraitActions.RegisterPropertyChangedCallback(VisibilityProperty, (_, _) =>
+            portraitRow.Visibility = _compactPortraitActions.Visibility);
+        portraitRow.Visibility = _compactPortraitActions.Visibility;
+        return Stack(2, draftRow, IdentityRow("名前", nameRow), portraitRow, IdentityRow("性別", sex), IdentityRow("年代", age));
     }
 
     private static Border IdentityRow(string label, FrameworkElement entry)
@@ -244,7 +288,7 @@ internal sealed class RegistrationScreen : Grid
         return new Border
         {
             Child = row, BorderBrush = Edge, BorderThickness = new Thickness(0, 0, 0, 1),
-            Padding = new Thickness(0, 11, 0, 12)
+            Padding = new Thickness(0, 5, 0, 5)
         };
     }
 
@@ -265,7 +309,7 @@ internal sealed class RegistrationScreen : Grid
             };
             choices.Add(choice);
         }
-        return ResponsiveGrid(choices, 470);
+        return ResponsiveGrid(choices, 375, rowSpacing: 3);
     }
 
     private FrameworkElement TraitPage()
@@ -294,7 +338,7 @@ internal sealed class RegistrationScreen : Grid
             var frame = new Border { Child = buttons, BorderBrush = Edge, BorderThickness = new Thickness(0, 0, 0, 1) };
             pairs.Add(frame);
         }
-        return ResponsiveGrid(pairs, 460, rowSpacing: 0);
+        return ResponsiveGrid(pairs, 385, rowSpacing: 0);
     }
 
     private FrameworkElement BuildPreview()
@@ -313,8 +357,23 @@ internal sealed class RegistrationScreen : Grid
         Add(controls, _previousPortrait, 0, 0);
         Add(controls, PortraitFrame(_portraitHost), 0, 1);
         Add(controls, _nextPortrait, 0, 2);
-        Add(controls, _clearPortrait, 0, 2);
-        return ProfileCard(_previewName, Stack(6, controls, _portraitList, _pickPortrait), _previewDetails);
+        return ProfileCard(_previewName, Stack(5, controls, _previewPortraitActions), _previewDetails);
+    }
+
+    private static FontIcon Chevron(string glyph) => new()
+    {
+        Glyph = glyph, FontFamily = new FontFamily("Segoe Fluent Icons"), FontSize = 16,
+        IsHitTestVisible = false
+    };
+
+    private static Button LabeledIcon(Symbol symbol, string label, string name, Action? action = null)
+    {
+        var button = Button(label, ButtonRole.Standard, action, accessibleName: name);
+        var content = Stack(5, new Viewbox { Width = 16, Height = 16, Child = Icon(symbol) },
+            Text(label, 15, role: FontRole.Button));
+        content.Orientation = Orientation.Horizontal;
+        button.Content = content;
+        return button;
     }
 
     private static Border Dice()
@@ -437,12 +496,12 @@ internal sealed class RegistrationScreen : Grid
         bool canChange = _portraits.Count > 1 || (_portraits.Count == 1 && !_portraits.Contains(path ?? ""));
         _previousPortrait.IsEnabled = canChange;
         _nextPortrait.IsEnabled = canChange;
-        _clearPortrait.IsEnabled = path is not null;
-        _portraitList.IsEnabled = _portraits.Count > 0;
+        _clearPortrait.IsEnabled = _compactClearPortrait.IsEnabled = path is not null;
+        _portraitList.IsEnabled = _compactPortraitList.IsEnabled = _portraits.Count > 0;
         UpdatePreview();
     }
 
-    private void ShowPortraitList()
+    private void ShowPortraitList(Button anchor)
     {
         int columns = Math.Clamp((int)((ActualWidth - 64) / 66), 2, 5);
         var pictures = new Grid { ColumnSpacing = 5, RowSpacing = 5 };
@@ -465,7 +524,7 @@ internal sealed class RegistrationScreen : Grid
             if (index % columns == 0) pictures.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             Add(pictures, button, index / columns, index % columns);
         }
-        picker.ShowAt(_portraitList);
+        picker.ShowAt(anchor);
     }
 
     private async Task PickPortraitAsync()
@@ -602,8 +661,8 @@ internal sealed class RegistrationScreen : Grid
             HorizontalAlignment = HorizontalAlignment.Stretch;
             HorizontalContentAlignment = HorizontalAlignment.Stretch;
             VerticalAlignment = VerticalAlignment.Stretch;
-            MinHeight = 44;
-            Padding = new Thickness(8, 6, 8, 6);
+            MinHeight = 36;
+            Padding = new Thickness(6, 3, 6, 3);
             CornerRadius = new CornerRadius(0);
             BorderThickness = new Thickness(0);
             Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent);
