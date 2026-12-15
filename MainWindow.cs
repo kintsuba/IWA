@@ -26,15 +26,15 @@ internal sealed class MainWindow : WindowEx
     private readonly ListView _partyList = new() { MaxHeight = 296 };
     private readonly TextBox _innName = new() { Header = Text("宿の名前", 17, role: FontRole.FieldLabel) };
     private readonly Button _create = Button("作成", primary: true);
-    private readonly Button _up = Button("上に移動");
-    private readonly Button _down = Button("下に移動");
+    private readonly Button _up = PartyMoveButton("上に移動");
+    private readonly Button _down = PartyMoveButton("下に移動", down: true);
     private readonly ProgressBar _progress = new() { Height = 3, IsIndeterminate = true };
     private readonly TextBlock _creationResult = Text("", 17, Muted, role: FontRole.Status);
     private readonly InfoBar _notice = new() { IsClosable = true, FontFamily = UiFonts.For(FontRole.Status),
         FontSize = UiFonts.Size(FontRole.Status, 17) };
     private readonly TextBlock _innEmpty = Text("宿はまだありません。", 18, Muted, role: FontRole.Status);
     private readonly TextBlock _partyHint = Text("", 18, Muted, role: FontRole.Status);
-    private readonly TextBlock _partyInn = Heading("", 24);
+    private readonly TextBlock _partyHeading = Heading("パーティ", 29);
     private List<InnEntry> _inns = [];
     private bool _busy;
     private bool _openingFormation;
@@ -122,8 +122,8 @@ internal sealed class MainWindow : WindowEx
         _innList.SelectionChanged += (_, _) => ShowParty();
         _partyList.SelectionChanged += (_, _) => UpdateControls();
         _innName.TextChanged += (_, _) => { _creationResult.Text = ""; UpdateControls(); };
-        _up.Click += async (_, _) => await RunAsync(() => MoveMemberAsync(-1));
-        _down.Click += async (_, _) => await RunAsync(() => MoveMemberAsync(1));
+        _up.Click += async (_, _) => await MoveAndKeepFocusAsync(_up, _down, -1);
+        _down.Click += async (_, _) => await MoveAndKeepFocusAsync(_down, _up, 1);
 
         StyleList(_innList);
         _innList.ItemContainerStyle.Setters.Add(new Setter(Control.HorizontalContentAlignmentProperty, HorizontalAlignment.Stretch));
@@ -144,30 +144,26 @@ internal sealed class MainWindow : WindowEx
         };
         StyleList(_partyList);
         StyleEntry(_innName, 20);
-        var moveControls = Stack(_up, _down);
-        moveControls.Orientation = Orientation.Horizontal;
-        moveControls.HorizontalAlignment = HorizontalAlignment.Right;
-        var returnToInn = Button("宿画面へ");
-        var partyBody = Stack(Heading("パーティ"), _partyInn, _partyHint, _partyList);
-        var partyActions = new Grid { ColumnSpacing = 8, RowSpacing = 8 };
-        partyActions.ColumnDefinitions.Add(new ColumnDefinition());
-        partyActions.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        partyActions.Children.Add(returnToInn);
-        partyActions.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        partyActions.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        partyActions.Children.Add(moveControls);
-        partyActions.SizeChanged += (_, args) =>
+        var returnToInn = CompactIconButton(Symbol.Back, "宿画面へ戻る");
+        var partyHeader = new Grid { ColumnSpacing = 8 };
+        partyHeader.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        partyHeader.ColumnDefinitions.Add(new ColumnDefinition());
+        partyHeader.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        _partyHeading.VerticalAlignment = VerticalAlignment.Center;
+        var moveControls = new StackPanel
         {
-            bool stacked = args.NewSize.Width < 116 + UiFonts.Size(FontRole.Button, 208);
-            Grid.SetColumn(moveControls, stacked ? 0 : 1);
-            Grid.SetRow(moveControls, stacked ? 1 : 0);
-            Grid.SetColumnSpan(moveControls, stacked ? 2 : 1);
-            moveControls.Orientation = args.NewSize.Width < 46 + UiFonts.Size(FontRole.Button, 160)
-                ? Orientation.Vertical : Orientation.Horizontal;
+            Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Spacing = 4
         };
+        moveControls.Children.Add(_up);
+        moveControls.Children.Add(_down);
+        Grid.SetColumn(_partyHeading, 1);
+        Grid.SetColumn(moveControls, 2);
+        partyHeader.Children.Add(returnToInn);
+        partyHeader.Children.Add(_partyHeading);
+        partyHeader.Children.Add(moveControls);
+        var partyBody = Stack(partyHeader, _partyHint, _partyList);
         var partyPage = new StackPanel();
         partyPage.Children.Add(Page(partyBody));
-        partyPage.Children.Add(Footer(partyActions));
         var status = Stack(_progress, _notice);
         status.Margin = new Thickness(24, 0, 24, 12);
         status.MaxWidth = 1120;
@@ -793,6 +789,30 @@ internal sealed class MainWindow : WindowEx
         }
     }
 
+    private static Button PartyMoveButton(string label, bool down = false)
+    {
+        var button = CompactIconButton(Symbol.Up, label);
+        if (down && button.Content is FrameworkElement icon)
+        {
+            icon.RenderTransformOrigin = new Windows.Foundation.Point(0.5, 0.5);
+            icon.RenderTransform = new Microsoft.UI.Xaml.Media.RotateTransform { Angle = 180 };
+        }
+        return button;
+    }
+
+    private async Task MoveAndKeepFocusAsync(Button direction, Button otherDirection, int offset)
+    {
+        bool hadFocus = direction.FocusState != FocusState.Unfocused;
+        int selectedBefore = _partyList.SelectedIndex;
+        await RunAsync(() => MoveMemberAsync(offset));
+        int selectedAfter = _partyList.SelectedIndex;
+        if (selectedAfter < 0 || selectedAfter == selectedBefore) return;
+        _partyList.ScrollIntoView(_partyList.Items[selectedAfter]);
+        // The requested direction is disabled on reaching the end of the list.
+        if (hadFocus)
+            (direction.IsEnabled ? direction : otherDirection).Focus(FocusState.Programmatic);
+    }
+
     private async Task MoveMemberAsync(int offset)
     {
         if (SelectedInn is not { } inn)
@@ -844,19 +864,14 @@ internal sealed class MainWindow : WindowEx
     private void ShowParty()
     {
         InnView? view = SelectedInn?.View;
-        _partyInn.Text = view?.Name ?? "";
-        if (view is null)
+        _partyHeading.Text = view is null ? "パーティ" : $"パーティ（{view.Members.Length}/{MaxPartySize}人）";
+        _partyHint.Text = view switch
         {
-            _partyHint.Text = "宿を選択するとパーティを表示します。";
-        }
-        else if (view.HasCheckpoint)
-        {
-            _partyHint.Text = "中断中の冒険があります。冒険の再開または終了後にパーティを変更できます。";
-        }
-        else
-        {
-            _partyHint.Text = $"パーティ · {view.Members.Length} / {MaxPartySize}人";
-        }
+            null => "宿を選択するとパーティを表示します。",
+            { HasCheckpoint: true } => "中断中の冒険があります。冒険の再開または終了後にパーティを変更できます。",
+            _ => ""
+        };
+        _partyHint.Visibility = string.IsNullOrEmpty(_partyHint.Text) ? Visibility.Collapsed : Visibility.Visible;
 
         _partyList.ItemsSource = view?.Members.Select((name, index) => $"{index + 1}  {name}").ToArray();
         UpdateControls();
