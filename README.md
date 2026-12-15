@@ -18,7 +18,9 @@ CardWirth REIWA の Windows クライアントです。プレイヤーは IWA �
 
 戦闘では、人物札の背景と名前欄が負傷時は青緑、重傷時は赤、意識不明時は青紫に変わります。札の下部には状態名が表示されます。敵の暴露中は「暴露」の印が付きます。味方にも敵にも体力ゲージは出ません。HP・能力値・ダメージの実数や効果の残りターン数は表示しません。レベル、所持金、ラウンド数や、シナリオ作者が本文・札の説明に書いた数字はそのまま表示します。
 
-CardWirth NEXT 1.60 のヘルプ「技能カード」「アイテムカード」「召喚獣カード」と「NEXT戦闘手札」の実機表示を基準にしています。技能の残量の区切りは [CardWirthPy Reboot の判定](https://github.com/k4nagatsuki/CardWirthPy-Reboot/blob/9bb61f1afaf7ffe2dd3d1a7a1dffd6a4d71ddced/cw/header.py#L458-L477) に合わせています。NEXT で暴露中の敵を右クリックすると開く敵の手札一覧には未対応です。
+CardWirthPy Reboot 5.3 の Classic スキンでは、通常の敵は背景色と状態名で負傷段階を示し、味方と暴露中の敵には5区切りの体力ゲージも表示します。IWA では敵味方ともに負傷段階までを表示します。
+
+札の使用回数の表示は CardWirth NEXT 1.60 のヘルプ「技能カード」「アイテムカード」「召喚獣カード」を参照しています。技能の残量の区切りは [CardWirthPy Reboot の判定](https://github.com/k4nagatsuki/CardWirthPy-Reboot/blob/9bb61f1afaf7ffe2dd3d1a7a1dffd6a4d71ddced/cw/header.py#L458-L477) に合わせています。NEXT で暴露中の敵を右クリックすると開く敵の手札一覧には未対応です。
 
 宿の「貼紙を見る」では、展開済みの Classic・NEXT シナリオをフォルダーごとに探せます。最初は `IWA.exe` と同じ場所の `Scenario` を使います。「シナリオフォルダー…」で選んだ場所は次の起動でも使います。検索は開いているフォルダー以下の作品名・作者を対象とし、一覧は作品名または対象レベル順に並べられます。
 
