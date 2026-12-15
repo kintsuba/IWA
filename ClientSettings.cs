@@ -91,7 +91,7 @@ internal static class SettingsDialog
         AutomationProperties.SetLiveSetting(soundFontStatus, AutomationLiveSetting.Polite);
         var chooseSoundFont = Button("ファイルを選ぶ…", ButtonRole.Standard, accessibleName: "SoundFontファイルを選ぶ");
         var resetSoundFont = Button("同梱音源に戻す", ButtonRole.Subtle);
-        var soundFontSettings = Stack(4, Text("MIDI音源", BodySize, role: FontRole.FieldLabel), soundFontName,
+        var soundFontSettings = Stack(6, Text("アプリ内音源（SoundFont）", BodySize, role: FontRole.FieldLabel), soundFontName,
             SettingsRow(chooseSoundFont, resetSoundFont), soundFontStatus,
             Text("保存後、次に開始するMIDIから変わります。再生中の曲はそのままです。", NoteSize, Muted, role: FontRole.Status));
         void ShowSoundFont(string? message = null)
@@ -115,7 +115,7 @@ internal static class SettingsDialog
             NavigateUri = new Uri("https://microsoft.github.io/MIDI/"),
             Padding = new Thickness(0)
         };
-        var midiOutputSettings = Stack(4, Text("Windows MIDI Services（MIDI 1.0互換ポート）",
+        var midiOutputSettings = Stack(6, Text("外部出力（Windows MIDI Services）",
                 BodySize, role: FontRole.FieldLabel),
             midiOutputs, findMidiOutputs, midiOutputStatus, midiDocs,
             Text("外部出力はフェード指定のない主BGMのみ。ほかの音声や出力できない曲はアプリ内音源で再生します。",
@@ -163,6 +163,18 @@ internal static class SettingsDialog
             }
             finally { findMidiOutputs.IsEnabled = true; }
         };
+        var midiSettings = new Expander
+        {
+            Header = "MIDIの詳細設定",
+            IsExpanded = false,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            Margin = new Thickness(0, 12, 0, 0),
+            Content = Stack(14, soundFontSettings,
+                new Border { Height = 1, Background = Edge }, midiOutputSettings)
+        };
+        // Discover ports only when the user asks, not when opening the dialog or this section.
+        var soundSettings = Stack(10, musicRow, effectsRow, midiSettings);
         var fullScreen = Check("起動時に全画面表示にする", original.StartFullScreen);
         var mode = new ComboBox
         {
@@ -273,7 +285,7 @@ internal static class SettingsDialog
                     Text("会話の表示方針", BodySize, role: FontRole.FieldLabel), dialogueMode,
                     Text("通常フォント", BodySize, role: FontRole.FieldLabel), dialogueFont,
                     Text("等幅フォント", BodySize, role: FontRole.FieldLabel), monospaceFont),
-                Tab("サウンド", musicRow, effectsRow, soundFontSettings, midiOutputSettings)
+                Tab("サウンド", soundSettings)
             }
         };
         var title = Heading("設定", 22);
@@ -533,7 +545,8 @@ internal static class SettingsDialog
         var percentage = new TextBlock
         {
             Text = $"{value}%", VerticalAlignment = VerticalAlignment.Center,
-            HorizontalAlignment = HorizontalAlignment.Right, IsHitTestVisible = false
+            HorizontalAlignment = HorizontalAlignment.Right, IsHitTestVisible = false,
+            FontFamily = UiFonts.For(FontRole.Body), FontSize = UiFonts.Size(FontRole.Body, BodySize)
         };
         var slider = new Slider { Minimum = 0, Maximum = 100, Value = value };
         AutomationProperties.SetName(slider, label);
