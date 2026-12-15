@@ -23,7 +23,9 @@ internal sealed class ScenarioBoard : Grid
     private readonly ListView _entries = new();
     private readonly TextBlock _location = Line("", 17, FontRole.ListDetail);
     private readonly TextBlock _count = Text("", 16, Muted, role: FontRole.Status);
-    private readonly TextBlock _filterSummary = Text("絞り込み", 15, Muted, role: FontRole.Status);
+    private readonly TextBlock _filterSummary = Text("", 15, Muted, role: FontRole.Status);
+    private readonly Button _filterButton = SquareIconButton("絞り込み", ButtonRole.Standard);
+    private readonly StackPanel _filterDetails = new() { Spacing = 5, Visibility = Visibility.Collapsed };
     private readonly TextBlock _status = Text("", 17, Muted, role: FontRole.Status);
     private readonly TextBlock _startStatus = Text("", 16, Muted, role: FontRole.Status);
     private readonly Button _up;
@@ -106,38 +108,47 @@ internal sealed class ScenarioBoard : Grid
         var searchField = new Grid();
         searchField.Children.Add(_search);
         searchField.Children.Add(searchIcon);
-        var headingText = Stack(8, Heading("貼り紙"), _count);
-        headingText.Orientation = Orientation.Horizontal;
-        var heading = Row(headingText, new Grid(), _chooseDirectory);
         _collection.HorizontalAlignment = _level.HorizontalAlignment = _sort.HorizontalAlignment = HorizontalAlignment.Stretch;
         var clear = Button("絞り込みを解除", ButtonRole.Subtle);
         clear.Click += (_, _) =>
         {
+            if (_starting) return;
             _search.Text = "";
             _collection.SelectedIndex = 0;
             _level.SelectedIndex = 0;
             _targetLevel.Text = "";
             RefreshRows();
         };
-        var filters = new Expander
+        foreach (var input in new UIElement[] { _collection, _level, _targetLevel, clear })
+            _filterDetails.Children.Add(input);
+        _filterButton.Width = _filterButton.Height = 44;
+        _filterButton.Content = Icon(Symbol.Filter);
+        _filterButton.Click += (_, _) =>
         {
-            Header = _filterSummary,
-            Content = Stack(5, _collection, _level, _targetLevel, clear),
-            HorizontalAlignment = HorizontalAlignment.Stretch,
-            HorizontalContentAlignment = HorizontalAlignment.Stretch,
-            Background = PopupPaper,
-            BorderBrush = Edge
+            _filterDetails.Visibility = _filterDetails.Visibility == Visibility.Visible
+                ? Visibility.Collapsed : Visibility.Visible;
+            UpdateFilterIndicator();
         };
-        filters.Resources["ExpanderHeaderBackground"] = CaptionPaper;
-        filters.Resources["ExpanderHeaderBorderBrush"] = Edge;
-        AutomationProperties.SetName(filters, "絞り込み");
         AutomationProperties.SetLiveSetting(_count, AutomationLiveSetting.Polite);
-        var location = Row(_up, _location, _sort);
+        AutomationProperties.SetLiveSetting(_filterSummary, AutomationLiveSetting.Polite);
+        AutomationProperties.SetName(this, "貼り紙");
+        _count.VerticalAlignment = VerticalAlignment.Center;
+        var sortAndCount = Stack(8, _sort, _count);
+        sortAndCount.Orientation = Orientation.Horizontal;
+        var location = Row(_up, _location, sortAndCount);
+        var toolbar = new Grid { ColumnSpacing = 5 };
+        toolbar.ColumnDefinitions.Add(new());
+        toolbar.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
+        toolbar.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
+        Put(toolbar, searchField, 0);
+        Put(toolbar, _filterButton, 0, 1);
+        Put(toolbar, _chooseDirectory, 0, 2);
+        UpdateFilterIndicator();
         var index = new Grid { RowSpacing = 5 };
         index.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         index.RowDefinitions.Add(new RowDefinition());
         index.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        Put(index, Stack(4, heading, searchField, location, filters), 0);
+        Put(index, Stack(4, toolbar, location, _filterSummary, _filterDetails), 0);
         Put(index, _entries, 1);
         Put(index, _status, 2);
         _status.Visibility = Visibility.Collapsed;
@@ -216,7 +227,7 @@ internal sealed class ScenarioBoard : Grid
             var cancellation = _lifetime.Token;
             _starting = true;
             _entries.IsEnabled = _search.IsEnabled = _sort.IsEnabled = _collection.IsEnabled = _level.IsEnabled =
-                _targetLevel.IsEnabled = _chooseDirectory.IsEnabled = backToList.IsEnabled = false;
+                _targetLevel.IsEnabled = _filterButton.IsEnabled = _chooseDirectory.IsEnabled = backToList.IsEnabled = false;
             _up.IsEnabled = false;
             UpdateEntryAction();
             _startStatus.Text = "依頼を受けています…";
@@ -230,7 +241,7 @@ internal sealed class ScenarioBoard : Grid
             {
                 _starting = false;
                 _entries.IsEnabled = _search.IsEnabled = _sort.IsEnabled = _collection.IsEnabled = _level.IsEnabled =
-                    _targetLevel.IsEnabled = _chooseDirectory.IsEnabled = backToList.IsEnabled = true;
+                    _targetLevel.IsEnabled = _filterButton.IsEnabled = _chooseDirectory.IsEnabled = backToList.IsEnabled = true;
                 _up.IsEnabled = _collection.SelectedIndex == 0 && _folder?.Parent is not null;
                 _entryAction.IsEnabled = StartProblem(work) is null;
             }
@@ -426,8 +437,8 @@ internal sealed class ScenarioBoard : Grid
             if (!folderView) conditions.Add((string)_collection.SelectedItem);
             if (_level.SelectedIndex == 1) conditions.Add("レベル未設定");
             if (_level.SelectedIndex == 2) conditions.Add(invalidLevel ? "レベル指定" : $"Lv. {_targetLevel.Text}");
-            _filterSummary.Text = conditions.Count == 0 ? "絞り込み" : "絞り込み： " + string.Join("／", conditions);
-            AutomationProperties.SetItemStatus(_filterSummary, conditions.Count == 0 ? "" : string.Join("、", conditions));
+            _filterSummary.Text = conditions.Count == 0 ? "" : "絞り込み： " + string.Join("／", conditions);
+            UpdateFilterIndicator();
             _status.Text = invalidLevel ? "1以上の対象レベルを入力してください。" : rows.Count == 0
                 ? filtered ? "条件に一致するシナリオがありません。" : "表示するシナリオがありません。"
                 : "";
@@ -438,6 +449,19 @@ internal sealed class ScenarioBoard : Grid
             : ReferenceEquals(item.Value, selected)) ?? rows.FirstOrDefault();
         _updatingList = false;
         ShowSelectedEntry(redraw: true);
+    }
+
+    private void UpdateFilterIndicator()
+    {
+        bool applied = _filterSummary.Text.Length > 0;
+        bool open = _filterDetails.Visibility == Visibility.Visible;
+        _filterSummary.Visibility = applied ? Visibility.Visible : Visibility.Collapsed;
+        _filterButton.Background = applied ? Selection : CaptionPaper;
+        _filterButton.BorderBrush = open ? AccentText : Edge;
+        AutomationProperties.SetItemStatus(_filterButton,
+            (open ? "展開" : "折りたたみ") + (applied ? "、" + _filterSummary.Text : ""));
+        ToolTipService.SetToolTip(_filterButton,
+            (open ? "絞り込みを閉じる" : "絞り込みを開く") + (applied ? "（条件を適用中）" : ""));
     }
 
     private sealed record BoardEntry(object Value, Symbol Symbol, string Name, string Metadata);
@@ -592,8 +616,15 @@ internal sealed class ScenarioBoard : Grid
         var entry = _library.Get(work);
         string favoriteLabel = entry.Favorite ? "お気に入りを解除" : "お気に入りに追加";
         var favorite = Button(entry.Favorite ? "★" : "☆", ButtonRole.Subtle, accessibleName: favoriteLabel);
-        var edit = CompactIconButton(Symbol.Tag, "タグを編集");
-        var buttons = Stack(2, favorite, edit);
+        favorite.FontSize = 23;
+        favorite.Padding = new Thickness(0);
+        favorite.Width = 44;
+        favorite.Height = 40;
+        var edit = SquareIconButton("タグを編集", ButtonRole.Subtle);
+        edit.Content = Icon(Symbol.Tag);
+        edit.Width = 44;
+        edit.Height = 40;
+        var buttons = Stack(0, favorite, edit);
         buttons.Orientation = Orientation.Horizontal;
         actions = buttons;
         var earlier = Button("↑", ButtonRole.Subtle, accessibleName: "手動順で前へ");
