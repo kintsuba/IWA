@@ -62,8 +62,16 @@ internal sealed class RegistrationScreen : Grid
     private readonly StackPanel _previewPortraitActions = new() { HorizontalAlignment = HorizontalAlignment.Center };
     private readonly Grid _portraitHost = new() { Width = 110, Height = 123 };
     private readonly TextBlock _previewName = Text("", 28, display: true, role: FontRole.ProfileName);
-    private readonly TextBlock _previewProfile = Text("", 17, Muted, role: FontRole.ProfileDetail);
-    private readonly TextBlock _previewAptitude = Text("", 21, AccentText, display: true, role: FontRole.ProfileAptitude);
+    private readonly TextBlock _previewProfile = new()
+    {
+        Language = "ja-JP",
+        FontFamily = UiFonts.For(FontRole.ProfileDetail),
+        FontSize = UiFonts.Size(FontRole.ProfileDetail, NoteSize),
+        FontWeight = FontWeights.Normal,
+        Foreground = Muted,
+        TextWrapping = TextWrapping.Wrap,
+        TextAlignment = TextAlignment.Center
+    };
     private readonly TextBlock _previewTraits = Text("", 18, role: FontRole.ProfileDetail);
     private readonly StackPanel _previewDetails;
     private readonly Button _previousPortrait;
@@ -111,7 +119,7 @@ internal sealed class RegistrationScreen : Grid
         _portraitActions.Children.Add(_clearPortrait);
         _previewPortraitActions.Children.Add(_portraitActions);
         _pickPortrait.Click += async (_, _) => await PickPortraitAsync();
-        _previewDetails = Stack(4, _previewProfile, ProfileDetails(_previewAptitude, _previewTraits));
+        _previewDetails = Stack(5, _previewProfile, Stack(0, FieldLabel("特性"), _previewTraits));
         _cancel = Button("中止", ButtonRole.Subtle, cancel);
         _back = CompactIconButton(Symbol.Back, "前のステップに戻る", () => ShowStep(_step - 1));
         _next = Button("次へ", ButtonRole.Primary);
@@ -245,7 +253,7 @@ internal sealed class RegistrationScreen : Grid
         Add(nameRow, randomize, 0, 1);
         var age = Options(Ages, _age, index => { _age = index; RefreshPortraitForProfile(); }, out var selectAge);
         var sex = Options(Sexes, _sex, index => { _sex = index; RefreshPortraitForProfile(); }, out var selectSex);
-        var randomDraft = Button("おまかせ", ButtonRole.Subtle, () =>
+        var randomDraft = SquareIconButton("下書きをおまかせ", ButtonRole.Subtle, () =>
         {
             var random = Random.Shared;
             _age = random.Next(Ages.Length);
@@ -260,13 +268,7 @@ internal sealed class RegistrationScreen : Grid
             ReloadPortraits();
             SetPortrait(_portraits.Count == 0 ? null : _portraits[random.Next(_portraits.Count)]);
         });
-        var draftContent = Stack(6, Dice(), Text("おまかせ", 15, role: FontRole.Button));
-        draftContent.Orientation = Orientation.Horizontal;
-        randomDraft.Content = draftContent;
-        AutomationProperties.SetName(randomDraft, "おまかせ");
-        const string draftHint = "名前・性別・年代・顔画像・素質・特性の下書きをまとめて作ります。";
-        AutomationProperties.SetHelpText(randomDraft, draftHint);
-        ToolTipService.SetToolTip(randomDraft, draftHint);
+        randomDraft.Content = Dice();
         var draftRow = Columns(GridLength.Auto, 8);
         Add(draftRow, randomDraft, 0, 1);
         var portraitRow = IdentityRow("顔画像", _compactPortraitActions);
@@ -348,7 +350,6 @@ internal sealed class RegistrationScreen : Grid
         _previewProfile.TextAlignment = TextAlignment.Center;
         AutomationProperties.SetAutomationId(_previewName, "PreviewName");
         AutomationProperties.SetAutomationId(_previewProfile, "PreviewProfile");
-        AutomationProperties.SetAutomationId(_previewAptitude, "PreviewAptitude");
         AutomationProperties.SetAutomationId(_previewTraits, "PreviewTraits");
 
         var controls = new Grid { ColumnSpacing = 6, HorizontalAlignment = HorizontalAlignment.Center };
@@ -394,8 +395,7 @@ internal sealed class RegistrationScreen : Grid
     {
         string name = _nameBox.Text.Trim();
         _previewName.Text = name.Length == 0 ? "名前未記入" : name;
-        _previewProfile.Text = $"{Sexes[_sex]}　・　{Ages[_age]}";
-        _previewAptitude.Text = Aptitudes[_aptitude].Name;
+        _previewProfile.Text = $"{Sexes[_sex]}　{Ages[_age]}　{Aptitudes[_aptitude].Name}";
         _previewTraits.Text = string.Join("、", _traits.OfType<string>());
         if (_previewTraits.Text.Length == 0) _previewTraits.Text = "なし";
     }
