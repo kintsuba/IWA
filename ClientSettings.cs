@@ -18,7 +18,7 @@ internal sealed record ClientSettings(int Music = 30, int Effects = 30, bool Pla
     string? ScreenshotFolder = null, uint ThemeColor = DefaultThemeColor, bool DarkMode = false,
     bool ShareDiscordActivity = false, DialogueFontMode DialogueFontMode = DialogueFontMode.Author,
     string? DialogueFont = null, string? DialogueMonospaceFont = null, string? MidiSoundFontPath = null,
-    string? MidiOutputId = null, string? MidiOutputName = null)
+    string? MidiOutputId = null, string? MidiOutputName = null, bool? PreferExternalMidi = null)
 {
     private static string DirectoryPath
     {
@@ -115,10 +115,10 @@ internal static class SettingsDialog
             NavigateUri = new Uri("https://microsoft.github.io/MIDI/"),
             Padding = new Thickness(0)
         };
-        var midiOutputSettings = Stack(6, Text("外部出力（Windows MIDI Services）",
+        var midiOutputSettings = Stack(6, Text("MIDI 1.0互換ポート",
                 BodySize, role: FontRole.FieldLabel),
             midiOutputs, findMidiOutputs, midiOutputStatus, midiDocs,
-            Text("外部出力はフェード指定のない主BGMのみ。ほかの音声や出力できない曲はアプリ内音源で再生します。",
+            Text("出力先がない場合や外部出力に対応しない曲は、アプリ内音源で再生します。外部出力はフェード指定のない主BGMのみです。",
                 NoteSize, Muted, role: FontRole.Status));
         void ReplaceMidiOptions(WindowsMidiDestination[] destinations)
         {
@@ -163,16 +163,41 @@ internal static class SettingsDialog
             }
             finally { findMidiOutputs.IsEnabled = true; }
         };
+        var midiMode = new ComboBox
+        {
+            ItemsSource = new[] { "SoundFont（アプリ内音源）", "Windows MIDI Services（外部出力）" },
+            SelectedIndex = (original.PreferExternalMidi ?? (original.MidiOutputId is not null)) ? 1 : 0,
+            HorizontalAlignment = HorizontalAlignment.Stretch
+        };
+        StylePaperComboBox(midiMode, standardSize: true);
+        AutomationProperties.SetName(midiMode, "MIDIの再生方法");
+        void ShowMidiMode()
+        {
+            bool external = midiMode.SelectedIndex == 1;
+            soundFontSettings.Visibility = external ? Visibility.Collapsed : Visibility.Visible;
+            midiOutputSettings.Visibility = external ? Visibility.Visible : Visibility.Collapsed;
+        }
+        midiMode.SelectionChanged += (_, _) => ShowMidiMode();
+        ShowMidiMode();
         var midiSettings = new Expander
         {
-            Header = "MIDIの詳細設定",
+            Header = Text("MIDIの詳細設定", BodySize, role: FontRole.FieldLabel),
             IsExpanded = false,
             HorizontalAlignment = HorizontalAlignment.Stretch,
             HorizontalContentAlignment = HorizontalAlignment.Stretch,
             Margin = new Thickness(0, 12, 0, 0),
-            Content = Stack(14, soundFontSettings,
-                new Border { Height = 1, Background = Edge }, midiOutputSettings)
+            Background = PopupPaper,
+            BorderBrush = Edge,
+            Content = Stack(9, Text("MIDIの再生方法", NoteSize, Muted, role: FontRole.FieldLabel),
+                midiMode, soundFontSettings, midiOutputSettings)
         };
+        AutomationProperties.SetName(midiSettings, "MIDIの詳細設定");
+        midiSettings.Resources["ExpanderHeaderBackground"] = CaptionPaper;
+        midiSettings.Resources["ExpanderHeaderBorderBrush"] = Edge;
+        midiSettings.Resources["ExpanderHeaderBorderPointerOverBrush"] = Edge;
+        midiSettings.Resources["ExpanderHeaderBorderPressedBrush"] = AccentText;
+        midiSettings.Resources["ToggleButtonBackgroundPointerOver"] = PaperHover;
+        midiSettings.Resources["ToggleButtonBackgroundPressed"] = PaperPressed;
         // Discover ports only when the user asks, not when opening the dialog or this section.
         var soundSettings = Stack(10, musicRow, effectsRow, midiSettings);
         var fullScreen = Check("起動時に全画面表示にする", original.StartFullScreen);
@@ -354,7 +379,9 @@ internal static class SettingsDialog
             SelectedColor(), mode.SelectedIndex == 1, discordActivity.IsChecked == true,
             (DialogueFontMode)dialogueMode.SelectedIndex,
             (dialogueFont.SelectedItem as FontOption)?.Family, (monospaceFont.SelectedItem as FontOption)?.Family,
-            soundFont.Path, midiDestination.Id, midiDestination.Id is null ? null : midiDestination.Label);
+            soundFont.Path, midiMode.SelectedIndex == 1 ? midiDestination.Id : null,
+            midiMode.SelectedIndex == 1 && midiDestination.Id is not null ? midiDestination.Label : null,
+            midiMode.SelectedIndex == 1);
 
         void SetScreenshotFolder(string? folder)
         {
