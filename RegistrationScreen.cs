@@ -59,7 +59,8 @@ internal sealed class RegistrationScreen : Grid
         HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
     private readonly StackPanel _portraitActions = new() { Orientation = Orientation.Horizontal, Spacing = 5 };
     private readonly StackPanel _compactPortraitActions = new();
-    private readonly StackPanel _previewPortraitActions = new() { HorizontalAlignment = HorizontalAlignment.Center };
+    private readonly StackPanel _previewPortraitActions = new() { HorizontalAlignment = HorizontalAlignment.Center,
+        Margin = new Thickness(0, 15, 0, 0) };
     private readonly Grid _portraitHost = new() { Width = 110, Height = 123 };
     private readonly TextBlock _previewName = Text("", 28, display: true, role: FontRole.ProfileName);
     private readonly TextBlock _previewProfile = new()
