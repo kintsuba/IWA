@@ -106,7 +106,11 @@ internal static class SettingsDialog
         var midiOutputs = new ComboBox { HorizontalAlignment = HorizontalAlignment.Stretch };
         StylePaperComboBox(midiOutputs, standardSize: true);
         AutomationProperties.SetName(midiOutputs, "MIDI出力先");
+        var midiFallback = Text("出力先を選ばず保存すると、次の曲はアプリ内音源で再生します。",
+            NoteSize, Muted, role: FontRole.Status);
+        AutomationProperties.SetLiveSetting(midiFallback, AutomationLiveSetting.Polite);
         var midiOutputStatus = Text("", NoteSize, Muted, role: FontRole.Status);
+        midiOutputStatus.Visibility = Visibility.Collapsed;
         AutomationProperties.SetLiveSetting(midiOutputStatus, AutomationLiveSetting.Polite);
         var findMidiOutputs = Button("出力先を探す", ButtonRole.Standard);
         var midiDocs = new PointerLinkButton
@@ -129,15 +133,19 @@ internal static class SettingsDialog
         };
         AutomationProperties.SetName(midiHelp, "MIDI Servicesとは？");
         StyleMidiExpander(midiHelp);
-        var midiOutputSettings = Stack(6, midiHelp, Text("MIDI 1.0互換ポート",
+        var midiOutputSettings = Stack(6, Text("MIDI 1.0互換ポート",
                 BodySize, role: FontRole.FieldLabel),
-            midiOutputs, findMidiOutputs, midiOutputStatus,
+            midiOutputs, midiFallback, findMidiOutputs, midiOutputStatus,
             Text("外部出力はフェード指定のない主BGMのみです。",
-                NoteSize, Muted, role: FontRole.Status));
+                NoteSize, Muted, role: FontRole.Status), midiHelp);
+        var noMidiEndpoint = new WindowsMidiDestination(null, "出力先未選択");
+        bool refreshingMidiOptions = false;
+        void ShowMidiFallback() =>
+            midiFallback.Visibility = midiDestination.Id is null ? Visibility.Visible : Visibility.Collapsed;
         void ReplaceMidiOptions(WindowsMidiDestination[] destinations)
         {
             var selected = midiDestination;
-            var options = new List<WindowsMidiDestination> { WindowsMidiDestination.Internal };
+            var options = new List<WindowsMidiDestination> { noMidiEndpoint };
             options.AddRange(destinations);
             var available = options.Find(output => output.Id == selected.Id);
             if (available is null)
@@ -145,18 +153,27 @@ internal static class SettingsDialog
                 available = selected;
                 options.Add(selected);
             }
-            midiOutputs.ItemsSource = options;
-            midiOutputs.SelectedItem = available;
+            refreshingMidiOptions = true;
+            try
+            {
+                midiOutputs.ItemsSource = options;
+                midiOutputs.SelectedItem = available;
+            }
+            finally { refreshingMidiOptions = false; }
+            ShowMidiFallback();
         }
         ReplaceMidiOptions([]);
         midiOutputs.SelectionChanged += (_, _) =>
         {
-            if (midiOutputs.SelectedItem is WindowsMidiDestination output) midiDestination = output;
+            if (refreshingMidiOptions || midiOutputs.SelectedItem is not WindowsMidiDestination output) return;
+            midiDestination = output.Id is null ? WindowsMidiDestination.Internal : output;
+            ShowMidiFallback();
         };
         findMidiOutputs.Click += async (_, _) =>
         {
             findMidiOutputs.IsEnabled = false;
             midiOutputStatus.Text = "出力先を調べています…";
+            midiOutputStatus.Visibility = Visibility.Visible;
             try
             {
                 if (!WindowsMidiOutput.IsServiceMode)
@@ -175,7 +192,11 @@ internal static class SettingsDialog
             {
                 midiOutputStatus.Text = "Windows MIDI出力先を取得できませんでした。";
             }
-            finally { findMidiOutputs.IsEnabled = true; }
+            finally
+            {
+                midiOutputStatus.Visibility = midiOutputStatus.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+                findMidiOutputs.IsEnabled = true;
+            }
         };
         var midiMode = new ComboBox
         {
