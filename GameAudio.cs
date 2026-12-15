@@ -16,14 +16,19 @@ internal sealed class GameAudio : IDisposable
     private readonly Playback?[] _music = new Playback?[ChannelCount];
     private readonly Playback?[] _scenarioEffects = new Playback?[ChannelCount];
     private AudioVolumes _volumes;
+    private ExternalMusic? _externalMusic;
+    private Task _externalTask = Task.CompletedTask;
 
     internal MidiSoundFont SoundFont { get; set; }
+    internal WindowsMidiDestination MidiDestination { get; set; }
 
-    internal GameAudio(DispatcherQueue dispatcher, AudioVolumes initialVolumes, string? soundFontPath)
+    internal GameAudio(DispatcherQueue dispatcher, AudioVolumes initialVolumes, string? soundFontPath,
+        WindowsMidiDestination midiDestination)
     {
         _dispatcher = dispatcher;
         _volumes = initialVolumes;
         SoundFont = MidiSoundFont.Load(soundFontPath);
+        MidiDestination = midiDestination;
         _fadeTimer = dispatcher.CreateTimer();
         _fadeTimer.Interval = TimeSpan.FromMilliseconds(15);
         _fadeTimer.Tick += (_, _) =>
@@ -47,6 +52,7 @@ internal sealed class GameAudio : IDisposable
     {
         _volumes = volumes;
         foreach (var playback in _playing.Values) UpdateVolume(playback);
+        _externalMusic?.SetUserVolume(_volumes.Music / 100.0);
     }
 
     internal void ApplyResponse(JsonNode result, Func<string?, string?> assetPath, Action<string> status)
@@ -150,10 +156,20 @@ internal sealed class GameAudio : IDisposable
     }
 
     private void PlayFile(string? path, Playback?[]? channels = null, int channel = 0,
-        double level = 1, int loops = 1, int fade = 0, Action<string>? status = null)
+        double level = 1, int loops = 1, int fade = 0, Action<string>? status = null, bool allowExternal = true)
     {
         bool music = channels == _music;
         loops = Math.Max(0, loops);
+        bool primary = music && channel == 0;
+        if (primary && _externalMusic is { } external)
+        {
+            if (external.Loops == loops && string.Equals(path, external.Path, StringComparison.OrdinalIgnoreCase))
+            {
+                external.SetLevel(level, fade);
+                return;
+            }
+            StopExternal();
+        }
         if (channels?[channel] is { } previous)
         {
             if (music && previous.LoopCount == loops &&
@@ -167,9 +183,52 @@ internal sealed class GameAudio : IDisposable
             SetLevel(previous, 0, fade, stop: true);
         }
         if (path is null || (channels is null && _volumes.Effects == 0)) return;
+        if (primary && allowExternal && fade == 0 && MidiDestination.Id is { } id && IsMidi(path))
+        {
+            StartExternal(id, path, level, loops, status);
+            return;
+        }
 
         var playback = Start(() => OpenFile(path, loops), music, level, fade, loops, status);
         if (channels is not null) channels[channel] = playback;
+    }
+
+    private void StartExternal(string id, string path, double level, int loops, Action<string>? status)
+    {
+        var playback = new ExternalMusic(path, loops, level, _volumes.Music / 100.0);
+        _externalMusic = playback;
+        // Stop and clean up channel notes before opening the same port for another file.
+        var previous = _externalTask;
+        _externalTask = Task.Run(async () =>
+        {
+            bool failed = false;
+            try
+            {
+                await previous;
+                playback.Cancellation.Token.ThrowIfCancellationRequested();
+                await WindowsMidiOutput.PlayAsync(id, path, loops, playback.Gain, playback.Cancellation.Token);
+            }
+            catch (OperationCanceledException) when (playback.Cancellation.IsCancellationRequested) { }
+            catch (Exception error) when (error is not OutOfMemoryException) { failed = true; }
+            if (!_dispatcher.TryEnqueue(() =>
+            {
+                playback.Cancellation.Dispose();
+                if (_externalMusic != playback) return;
+                _externalMusic = null;
+                if (failed)
+                {
+                    status?.Invoke("Windows MIDI出力を使用できないため、アプリ内音源で曲の最初から再生します。");
+                    PlayFile(path, _music, 0, playback.Level, loops, status: status, allowExternal: false);
+                }
+            })) playback.Cancellation.Dispose();
+        });
+    }
+
+    private void StopExternal()
+    {
+        var current = _externalMusic;
+        _externalMusic = null;
+        current?.Cancellation.Cancel();
     }
 
     private Playback? Start(Func<Playback?> open, bool music, double level, int fade, int loops, Action<string>? status)
@@ -254,14 +313,15 @@ internal sealed class GameAudio : IDisposable
 
     private Playback? OpenFile(string path, int loops)
     {
-        string extension = Path.GetExtension(path).ToLowerInvariant();
-        if (extension is ".mid" or ".midi" or ".rmi")
+        if (IsMidi(path))
         {
             using var file = File.OpenRead(path);
             return MidiPlayback.Open(file, loops, SoundFont) is { } midi ? Open(midi, path: path) : null;
         }
         return Open(MediaSource.CreateFromUri(new Uri(path)), loops, path);
     }
+
+    private static bool IsMidi(string path) => Path.GetExtension(path).ToLowerInvariant() is ".mid" or ".midi" or ".rmi";
 
     private Playback? OpenEmbedded(JsonArray bytes)
     {
@@ -323,11 +383,38 @@ internal sealed class GameAudio : IDisposable
 
     public void Dispose()
     {
+        StopExternal();
+        // Give an open port time to send note cleanup before the last window closes.
+        _externalTask.Wait(TimeSpan.FromMilliseconds(250));
         _fadeTimer.Stop();
         foreach (var player in _playing.Keys.ToArray()) Remove(player);
     }
 
     private sealed record VolumeFade(double From, double To, long Start, int Duration, bool Stop);
+
+    private sealed class ExternalMusic(string path, int loops, double level, double userVolume)
+    {
+        internal string Path { get; } = path;
+        internal int Loops { get; } = loops;
+        internal CancellationTokenSource Cancellation { get; } = new();
+        private double _userVolume = userVolume;
+        private ExternalFade _level = new(level, level, 0, 0);
+        internal double Level => Volatile.Read(ref _level).To;
+        internal void SetUserVolume(double value) => Volatile.Write(ref _userVolume, value);
+        internal void SetLevel(double value, int fade) =>
+            Volatile.Write(ref _level, new ExternalFade(CurrentLevel(), value, Stopwatch.GetTimestamp(), fade));
+        internal double Gain() => CurrentLevel() * Volatile.Read(ref _userVolume);
+
+        private double CurrentLevel()
+        {
+            var fade = Volatile.Read(ref _level);
+            if (fade.Duration <= 0) return fade.To;
+            double progress = Math.Min(1, Stopwatch.GetElapsedTime(fade.Start).TotalMilliseconds / fade.Duration);
+            return fade.From + (fade.To - fade.From) * progress;
+        }
+
+        private sealed record ExternalFade(double From, double To, long Start, int Duration);
+    }
 
     private sealed class Playback(MediaPlayer player, MediaSource source, IDisposable? stream, string? path) : IDisposable
     {

@@ -72,7 +72,7 @@ internal static class MidiPlayback
 
     private static TimeSpan Timestamp(long frames) => TimeSpan.FromTicks(frames * TimeSpan.TicksPerSecond / SampleRate);
 
-    private static MidiFile ReadMidi(Stream input)
+    internal static MidiFile ReadMidi(Stream input)
     {
         using var reader = new BinaryReader(input, System.Text.Encoding.ASCII, leaveOpen: true);
         if (reader.ReadUInt32() != 0x46464952) // RIFF

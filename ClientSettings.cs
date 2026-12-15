@@ -17,7 +17,8 @@ internal sealed record ClientSettings(int Music = 30, int Effects = 30, bool Pla
     bool PlayEffects = true, bool StartFullScreen = false, bool OpenLastInn = false, bool CaptureStatusBar = true,
     string? ScreenshotFolder = null, uint ThemeColor = DefaultThemeColor, bool DarkMode = false,
     bool ShareDiscordActivity = false, DialogueFontMode DialogueFontMode = DialogueFontMode.Author,
-    string? DialogueFont = null, string? DialogueMonospaceFont = null, string? MidiSoundFontPath = null)
+    string? DialogueFont = null, string? DialogueMonospaceFont = null, string? MidiSoundFontPath = null,
+    string? MidiOutputId = null, string? MidiOutputName = null)
 {
     private static string DirectoryPath
     {
@@ -101,6 +102,67 @@ internal static class SettingsDialog
             soundFontStatus.Visibility = soundFontStatus.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
         }
         ShowSoundFont();
+        var midiDestination = audio.MidiDestination;
+        var midiOutputs = new ComboBox { HorizontalAlignment = HorizontalAlignment.Stretch };
+        StylePaperComboBox(midiOutputs, standardSize: true);
+        AutomationProperties.SetName(midiOutputs, "MIDI出力先");
+        var midiOutputStatus = Text("", NoteSize, Muted, role: FontRole.Status);
+        AutomationProperties.SetLiveSetting(midiOutputStatus, AutomationLiveSetting.Polite);
+        var findMidiOutputs = Button("出力先を探す", ButtonRole.Standard);
+        var midiDocs = new HyperlinkButton
+        {
+            Content = "Microsoftの導入・プレビュー案内",
+            NavigateUri = new Uri("https://microsoft.github.io/MIDI/"),
+            Padding = new Thickness(0)
+        };
+        var midiOutputSettings = Stack(4, Text("Windows MIDI Services（MIDI 1.0互換ポート）",
+                BodySize, role: FontRole.FieldLabel),
+            midiOutputs, findMidiOutputs, midiOutputStatus, midiDocs,
+            Text("外部出力はフェード指定のない主BGMのみ。ほかの音声や出力できない曲はアプリ内音源で再生します。",
+                NoteSize, Muted, role: FontRole.Status));
+        void ReplaceMidiOptions(WindowsMidiDestination[] destinations)
+        {
+            var selected = midiDestination;
+            var options = new List<WindowsMidiDestination> { WindowsMidiDestination.Internal };
+            options.AddRange(destinations);
+            var available = options.Find(output => output.Id == selected.Id);
+            if (available is null)
+            {
+                available = selected;
+                options.Add(selected);
+            }
+            midiOutputs.ItemsSource = options;
+            midiOutputs.SelectedItem = available;
+        }
+        ReplaceMidiOptions([]);
+        midiOutputs.SelectionChanged += (_, _) =>
+        {
+            if (midiOutputs.SelectedItem is WindowsMidiDestination output) midiDestination = output;
+        };
+        findMidiOutputs.Click += async (_, _) =>
+        {
+            findMidiOutputs.IsEnabled = false;
+            midiOutputStatus.Text = "出力先を調べています…";
+            try
+            {
+                if (!WindowsMidiOutput.IsServiceMode)
+                {
+                    ReplaceMidiOptions([]);
+                    midiOutputStatus.Text = "このPCではWindows MIDI Servicesの互換モードを確認できません。";
+                    return;
+                }
+                var outputs = await WindowsMidiOutput.ListAsync();
+                ReplaceMidiOptions(outputs);
+                midiOutputStatus.Text = outputs.Length == 0 ? "利用できる出力先がありません。アプリ内音源を使用できます。" :
+                    midiDestination.Id is { } id && !outputs.Any(output => output.Id == id)
+                        ? "設定済みの出力先は現在利用できません。出力できない場合はアプリ内音源を使用します。" : "";
+            }
+            catch (Exception error) when (error is not OutOfMemoryException)
+            {
+                midiOutputStatus.Text = "Windows MIDI出力先を取得できませんでした。";
+            }
+            finally { findMidiOutputs.IsEnabled = true; }
+        };
         var fullScreen = Check("起動時に全画面表示にする", original.StartFullScreen);
         var mode = new ComboBox
         {
@@ -211,7 +273,7 @@ internal static class SettingsDialog
                     Text("会話の表示方針", BodySize, role: FontRole.FieldLabel), dialogueMode,
                     Text("通常フォント", BodySize, role: FontRole.FieldLabel), dialogueFont,
                     Text("等幅フォント", BodySize, role: FontRole.FieldLabel), monospaceFont),
-                Tab("サウンド", musicRow, effectsRow, soundFontSettings)
+                Tab("サウンド", musicRow, effectsRow, soundFontSettings, midiOutputSettings)
             }
         };
         var title = Heading("設定", 22);
@@ -280,7 +342,7 @@ internal static class SettingsDialog
             SelectedColor(), mode.SelectedIndex == 1, discordActivity.IsChecked == true,
             (DialogueFontMode)dialogueMode.SelectedIndex,
             (dialogueFont.SelectedItem as FontOption)?.Family, (monospaceFont.SelectedItem as FontOption)?.Family,
-            soundFont.Path);
+            soundFont.Path, midiDestination.Id, midiDestination.Id is null ? null : midiDestination.Label);
 
         void SetScreenshotFolder(string? folder)
         {
@@ -370,6 +432,7 @@ internal static class SettingsDialog
 
         var saved = original;
         var savedSoundFont = audio.SoundFont;
+        var savedMidiDestination = audio.MidiDestination;
         dialog.PrimaryButtonClick += (_, args) =>
         {
             try
@@ -378,6 +441,7 @@ internal static class SettingsDialog
                 updated.Save();
                 saved = updated;
                 savedSoundFont = soundFont;
+                savedMidiDestination = midiDestination;
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException)
             {
@@ -391,6 +455,7 @@ internal static class SettingsDialog
         {
             audio.SetVolumes(saved.PlaybackVolumes);
             audio.SoundFont = savedSoundFont;
+            audio.MidiDestination = savedMidiDestination;
             ApplyTheme(saved.ThemeColor, saved.DarkMode);
             screen.RequestedTheme = DisplayTheme;
         }
