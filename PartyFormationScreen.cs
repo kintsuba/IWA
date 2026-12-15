@@ -64,9 +64,9 @@ internal sealed class PartyFormationScreen : Grid
         var party = new StackPanel { Spacing = 6 };
         var heading = Heading($"パーティ編成　{inn.Members.Length} / 6人", PageTitleSize);
 
-        var up = MemberAction("←", "前へ");
-        var down = MemberAction("→", "後ろへ");
-        var remove = MemberAction("×", "待機に戻す");
+        var up = MemberAction(Symbol.Back, "前へ");
+        var down = MemberAction(Symbol.Forward, "後ろへ");
+        var remove = MemberAction(Symbol.Cancel, "待機に戻す", size: 28);
         remove.Resources["ButtonForegroundPointerOver"] = Brush(0xE13B38);
         var join = Button("編入", ButtonRole.Primary);
         var partyHeader = Columns(_back, heading);
@@ -132,7 +132,9 @@ internal sealed class PartyFormationScreen : Grid
         var cover = Cover(book, width: PartyCoverWidth, height: double.PositiveInfinity);
         cover.Margin = new Thickness(4);
         Children.Add(cover);
-        var gestures = new PartyFormationGestures(this, scroll, partyPage, hasEntries ? rosterPage : index, row,
+        var dragOverlay = new Canvas { IsHitTestVisible = false };
+        Children.Add(dragOverlay);
+        var gestures = new PartyFormationGestures(this, dragOverlay, scroll, partyPage, hasEntries ? rosterPage : index, row,
             canEnlist ? Enlist : null, canEdit && inn.Members.Length > 1 ? Move : null, canDismiss ? Dismiss : null);
         _roster.MaxHeight = 225;
         bool stacked = false;
@@ -309,11 +311,14 @@ internal sealed class PartyFormationScreen : Grid
 
     private AdventurerView? Selected => (_roster.SelectedItem as ListViewItem)?.Tag as AdventurerView;
 
-    private static Button MemberAction(string glyph, string name)
+    private static Button MemberAction(Symbol symbol, string name, double size = IconSize)
     {
         var button = SquareIconButton(name, ButtonRole.Standard);
-        button.Content = glyph;
-        button.FontSize = UiFonts.Size(FontRole.Button, 18);
+        button.Width = button.MinWidth = button.Height = button.MinHeight = size;
+        double glyphSize = size == IconSize ? 18 : 14;
+        button.Content = new Viewbox { Width = glyphSize, Height = glyphSize, Child = Icon(symbol) };
+        button.HorizontalContentAlignment = HorizontalAlignment.Center;
+        button.VerticalContentAlignment = VerticalAlignment.Center;
         button.Background = FooterPaper;
         button.FocusVisualMargin = new Thickness(-2);
         return button;

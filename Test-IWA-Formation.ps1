@@ -251,7 +251,21 @@ function Test-Appearance($page, $beforeSelection) {
         }
         $below = $Width -in 500, 760
         $cards = ($controls | Where-Object name -In @('リサ', 'ロアン', 'ミナ')).bounds
-        $sizes = @{ '前へ' = 36; '後ろへ' = 36; '待機に戻す' = 36 }
+        $sizes = @{ '前へ' = 36; '後ろへ' = 36; '待機に戻す' = 28 }
+        $arrows = @('前へ', '後ろへ' | ForEach-Object { ($controls | Where-Object name -CEQ $_).bounds })
+        $remove = ($controls | Where-Object name -CEQ '待機に戻す').bounds
+        $arrowCenter = $arrows[0].y + $arrows[0].height / 2
+        if ([Math]::Abs($arrowCenter - ($arrows[1].y + $arrows[1].height / 2)) -gt 1 -or
+            (!$below -and [Math]::Abs($arrowCenter - ($card.y + $card.height / 2)) -gt 1) -or
+            ($below -and [Math]::Abs($arrowCenter - ($remove.y + $remove.height / 2)) -gt 1)) {
+            throw 'Party action buttons are not vertically centered.'
+        }
+        foreach ($arrow in $arrows) {
+            if ($arrow.x -lt $remove.x + $remove.width -and $arrow.x + $arrow.width -gt $remove.x -and
+                $arrow.y -lt $remove.y + $remove.height -and $arrow.y + $arrow.height -gt $remove.y) {
+                throw 'Remove button overlaps a move button.'
+            }
+        }
     } else {
         $sizes = @{ '保存' = 40; 'キャンセル' = 40; '保存先のフォルダーを選択' = 36; '既定に戻す' = 32 }
     }

@@ -1,6 +1,9 @@
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
 using Windows.Foundation;
 
 namespace IWA;
@@ -8,6 +11,7 @@ namespace IWA;
 internal sealed class PartyFormationGestures
 {
     private readonly FrameworkElement _screen;
+    private readonly Canvas _overlay;
     private readonly ScrollViewer _scroll;
     private readonly FrameworkElement _party;
     private readonly FrameworkElement _roster;
@@ -18,13 +22,15 @@ internal sealed class PartyFormationGestures
     private readonly DispatcherTimer _autoScroll = new() { Interval = TimeSpan.FromMilliseconds(30) };
     private Press? _press;
     private FrameworkElement? _target;
+    private FrameworkElement? _preview;
     private Point _position;
 
-    internal PartyFormationGestures(FrameworkElement screen, ScrollViewer scroll,
+    internal PartyFormationGestures(FrameworkElement screen, Canvas overlay, ScrollViewer scroll,
         FrameworkElement party, FrameworkElement roster, PartyRow members,
         Func<AdventurerView, Task>? enlist, Func<int, int, Task>? move, Func<int, Task>? dismiss)
     {
         _screen = screen;
+        _overlay = overlay;
         _scroll = scroll;
         _party = party;
         _roster = roster;
@@ -67,6 +73,10 @@ internal sealed class PartyFormationGestures
                 if (ReferenceEquals(_press, press)) FinishPress();
             });
         }), true);
+        element.AddHandler(UIElement.PointerCanceledEvent, new PointerEventHandler((_, args) =>
+        {
+            if (_press?.PointerId == args.Pointer.PointerId) FinishPress();
+        }), true);
         if (doubleClick is not null)
             element.AddHandler(UIElement.DoubleTappedEvent, new DoubleTappedEventHandler(async (_, args) =>
             {
@@ -84,10 +94,42 @@ internal sealed class PartyFormationGestures
         {
             press.Dragging = true;
             press.Source.Element.Opacity = 0.55;
+            ShowPreview(press.Source);
             _autoScroll.Start();
         }
         if (press.Dragging)
+        {
+            PositionPreview();
             Highlight(TargetAt(press.Source));
+        }
+    }
+
+    private void ShowPreview(Source source)
+    {
+        var (name, portrait) = source.Adventurer is { } waiting
+            ? (waiting.Name, waiting.Profile?.Portrait)
+            : _members.AdventurerFor((Button)source.Element);
+        const double width = 88;
+        var face = new CardFace(name, RegistrationScreen.PortraitPicture(portrait, Stretch.UniformToFill), portrait: true);
+        AutomationProperties.SetAccessibilityView(face, AccessibilityView.Raw);
+        _preview = face.Frame(width: width);
+        _preview.Opacity = 0.92;
+        AutomationProperties.SetAccessibilityView(_preview, AccessibilityView.Raw);
+        _overlay.Children.Add(_preview);
+    }
+
+    private void PositionPreview()
+    {
+        if (_preview is null) return;
+        const double gap = 12;
+        Canvas.SetLeft(_preview, PreviewPosition(_position.X, _preview.Width, _overlay.ActualWidth, gap));
+        Canvas.SetTop(_preview, PreviewPosition(_position.Y, _preview.Height, _overlay.ActualHeight, gap));
+    }
+
+    private static double PreviewPosition(double point, double size, double limit, double gap)
+    {
+        double offsetPosition = point + gap + size > limit ? point - gap - size : point + gap;
+        return Math.Clamp(offsetPosition, 0, Math.Max(0, limit - size));
     }
 
     private async Task DropAsync(PointerRoutedEventArgs args)
@@ -147,6 +189,8 @@ internal sealed class PartyFormationGestures
     private void FinishPress()
     {
         _autoScroll.Stop();
+        if (_preview is { } preview) _overlay.Children.Remove(preview);
+        _preview = null;
         Highlight(null);
         if (_press is { } press) press.Source.Element.Opacity = 1;
         _press = null;

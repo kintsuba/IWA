@@ -59,7 +59,7 @@ internal sealed class PartyRow : Grid
                 HorizontalAlignment = selectMember ? HorizontalAlignment.Center : HorizontalAlignment.Left
             };
             Children.Add(card);
-            _cards.Add(new MemberCard(slot, card, frame, button, face));
+            _cards.Add(new MemberCard(slot, card, frame, button, face, name, portrait));
         }
         for (int column = 0; column < Columns; column++) ColumnDefinitions.Add(new ColumnDefinition());
         if (actions is { } controls && _cards.Count > 0)
@@ -84,6 +84,12 @@ internal sealed class PartyRow : Grid
     internal IEnumerable<Button> MemberButtons => _cards.Select(card => card.Button).OfType<Button>();
 
     internal int SlotOf(Button button) => _cards.FindIndex(card => card.Button == button);
+
+    internal (string Name, string? Portrait) AdventurerFor(Button button)
+    {
+        var card = _cards[SlotOf(button)];
+        return (card.Name, card.Portrait);
+    }
 
     internal void MoveMember(int from, int to)
     {
@@ -133,23 +139,25 @@ internal sealed class PartyRow : Grid
         if (placeAtSides)
         {
             // An expanded name extends across this gutter. Keep the remove button below the name band.
+            double arrowTop = (cardHeight - ActionSize) / 2;
             double removeTop = _cards[_selected].Face.NameBand.Height + ActionGap;
-            double arrowTop = Math.Max((cardHeight - ActionSize) / 2, removeTop + SideSpace);
+            if (removeTop + actions.Remove.Height + ActionGap > arrowTop)
+                removeTop = arrowTop + ActionSize + ActionGap;
             double right = center + cardWidth / 2 + ActionGap;
             actions.Previous.Margin = new Thickness(center - cardWidth / 2 - SideSpace, arrowTop, 0, 0);
             actions.Next.Margin = new Thickness(right, arrowTop, 0, 0);
-            actions.Remove.Margin = new Thickness(right, removeTop, 0, 0);
+            actions.Remove.Margin = new Thickness(right + (ActionSize - actions.Remove.Width) / 2, removeTop, 0, 0);
             return;
         }
 
         Button[] visible = [.. new[] { actions.Previous, actions.Next, actions.Remove }
             .Where(button => button.Visibility == Visibility.Visible)];
-        double groupWidth = visible.Length * SideSpace - ActionGap;
+        double groupWidth = visible.Sum(button => button.Width) + (visible.Length - 1) * ActionGap;
         double left = Math.Clamp(center - groupWidth / 2, 0, Math.Max(0, width - groupWidth));
         foreach (var button in visible)
         {
-            button.Margin = new Thickness(left, cardHeight + ActionGap, 0, 0);
-            left += SideSpace;
+            button.Margin = new Thickness(left, cardHeight + ActionGap + (ActionSize - button.Height) / 2, 0, 0);
+            left += button.Width + ActionGap;
         }
     }
 
@@ -163,5 +171,6 @@ internal sealed class PartyRow : Grid
         }
     }
 
-    private sealed record MemberCard(int InitialSlot, Viewbox View, Grid Frame, Button? Button, CardFace Face);
+    private sealed record MemberCard(int InitialSlot, Viewbox View, Grid Frame, Button? Button, CardFace Face,
+        string Name, string? Portrait);
 }
