@@ -111,14 +111,28 @@ internal static class SettingsDialog
         var findMidiOutputs = Button("出力先を探す", ButtonRole.Standard);
         var midiDocs = new PointerLinkButton
         {
-            Content = "Microsoftの導入・プレビュー案内",
+            Content = "Microsoftの詳細を見る",
             NavigateUri = new Uri("https://microsoft.github.io/MIDI/"),
             Padding = new Thickness(0)
         };
-        var midiOutputSettings = Stack(6, Text("MIDI 1.0互換ポート",
+        var midiHelp = new Expander
+        {
+            Header = Text("MIDI Servicesとは？", NoteSize, role: FontRole.FieldLabel),
+            IsExpanded = false,
+            Margin = new Thickness(0, 4, 0, 0),
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            Content = Stack(3,
+                Text("Windowsに登録したソフト音源や外部機器で、MIDIの曲を鳴らす仕組みです。出力先がない場合は、アプリ内音源で再生します。",
+                    NoteSize, Muted, role: FontRole.Status),
+                midiDocs)
+        };
+        AutomationProperties.SetName(midiHelp, "MIDI Servicesとは？");
+        StyleMidiExpander(midiHelp);
+        var midiOutputSettings = Stack(6, midiHelp, Text("MIDI 1.0互換ポート",
                 BodySize, role: FontRole.FieldLabel),
-            midiOutputs, findMidiOutputs, midiOutputStatus, midiDocs,
-            Text("出力先がない場合や外部出力に対応しない曲は、アプリ内音源で再生します。外部出力はフェード指定のない主BGMのみです。",
+            midiOutputs, findMidiOutputs, midiOutputStatus,
+            Text("外部出力はフェード指定のない主BGMのみです。",
                 NoteSize, Muted, role: FontRole.Status));
         void ReplaceMidiOptions(WindowsMidiDestination[] destinations)
         {
@@ -186,18 +200,11 @@ internal static class SettingsDialog
             HorizontalAlignment = HorizontalAlignment.Stretch,
             HorizontalContentAlignment = HorizontalAlignment.Stretch,
             Margin = new Thickness(0, 12, 0, 0),
-            Background = PopupPaper,
-            BorderBrush = Edge,
             Content = Stack(9, Text("MIDIの再生方法", NoteSize, Muted, role: FontRole.FieldLabel),
                 midiMode, soundFontSettings, midiOutputSettings)
         };
         AutomationProperties.SetName(midiSettings, "MIDIの詳細設定");
-        midiSettings.Resources["ExpanderHeaderBackground"] = CaptionPaper;
-        midiSettings.Resources["ExpanderHeaderBorderBrush"] = Edge;
-        midiSettings.Resources["ExpanderHeaderBorderPointerOverBrush"] = Edge;
-        midiSettings.Resources["ExpanderHeaderBorderPressedBrush"] = AccentText;
-        midiSettings.Resources["ToggleButtonBackgroundPointerOver"] = PaperHover;
-        midiSettings.Resources["ToggleButtonBackgroundPressed"] = PaperPressed;
+        StyleMidiExpander(midiSettings);
         // Discover ports only when the user asks, not when opening the dialog or this section.
         var soundSettings = Stack(10, musicRow, effectsRow, midiSettings);
         var fullScreen = Check("起動時に全画面表示にする", original.StartFullScreen);
@@ -519,6 +526,18 @@ internal static class SettingsDialog
         StylePaperComboBox(picker, standardSize: true);
         AutomationProperties.SetName(picker, label);
         return picker;
+    }
+
+    private static void StyleMidiExpander(Expander expander)
+    {
+        expander.Background = PopupPaper;
+        expander.BorderBrush = Edge;
+        expander.Resources["ExpanderHeaderBackground"] = CaptionPaper;
+        expander.Resources["ExpanderHeaderBorderBrush"] = Edge;
+        expander.Resources["ExpanderHeaderBorderPointerOverBrush"] = Edge;
+        expander.Resources["ExpanderHeaderBorderPressedBrush"] = AccentText;
+        expander.Resources["ToggleButtonBackgroundPointerOver"] = PaperHover;
+        expander.Resources["ToggleButtonBackgroundPressed"] = PaperPressed;
     }
 
     private static PivotItem Tab(string title, params UIElement[] controls)
