@@ -101,7 +101,8 @@ internal static class EngineClient
             card["description"]!.GetValue<string>(), card["quantity"]!.GetValue<uint>(),
             card["remaining_uses"]?.GetValue<uint>(), card["movable"]!.GetValue<bool>(),
             card["image"]?.AsArray().Select(value => value!.GetValue<byte>()).ToArray(),
-            card["skill_level"]?.GetValue<int>(), card["rarity"]?.GetValue<string>(), card.AsObject().ContainsKey("rarity"))).ToArray();
+            card["skill_level"]?.GetValue<int>(), card["rarity"]?.GetValue<string>(), card.AsObject().ContainsKey("rarity"),
+            card["max_uses"]?.GetValue<uint>(), card["recycle"]?.GetValue<bool>() == true)).ToArray();
         return new(result["revision"]?.GetValue<string>() ?? "", result["has_checkpoint"]?.GetValue<bool>() ?? false,
             ReadCards(result["backpack"]), result["pockets"]!.AsArray().Select(ReadCards).ToArray());
     }

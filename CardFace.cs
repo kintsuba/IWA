@@ -11,6 +11,17 @@ using static IWA.LedgerTheme;
 
 namespace IWA;
 
+internal readonly record struct CardUses(string? Kind, uint? Remaining, uint? Maximum, bool Recycle)
+{
+    // Reboot の get_uselimit_level と同じく、満タンの判定を残り1回より優先する。
+    internal int? SkillMark => Kind != "skill" || Maximum is not > 0 || Remaining is null ? null :
+        Remaining >= Maximum ? 4 : Remaining == 1 ? 1 : Remaining > Maximum / 2 ? 3 : Remaining > 0 ? 2 : 0;
+    internal bool Numbered => Kind is "item" or "beast" && Remaining.HasValue;
+    internal string Description => Numbered ? $"残り {Remaining} 回" + (Recycle ? "（リサイクル）" : "") :
+        SkillMark switch { 4 => "残量　満タン", 3 => "残量　多い", 2 => "残量　少ない",
+            1 => "残量　わずか", 0 => "残量　なし", _ => "" };
+}
+
 internal sealed class CardFace : Grid
 {
     internal const double DefaultWidth = 132;
@@ -33,7 +44,8 @@ internal sealed class CardFace : Grid
     private bool _focused;
     private CardNamePreview? _preview;
 
-    internal CardFace(string name, FrameworkElement art, bool portrait = false, string status = "", string count = "")
+    internal CardFace(string name, FrameworkElement art, bool portrait = false, string status = "", string count = "",
+        CardUses uses = default)
     {
         _name = name;
         Background = CardPaper;
@@ -66,6 +78,28 @@ internal sealed class CardFace : Grid
         SetRow(_art, 1);
         Children.Add(_art);
 
+        if (uses.SkillMark is int mark)
+        {
+            uint color = mark switch { 4 => 0xFF4338, 3 => 0xDB1616, 2 => 0x911113, 1 => 0x500C0C, _ => 0x101010 };
+            var dot = new Border { Width = 14, Height = 14, CornerRadius = new CornerRadius(7),
+                Background = Brush(color), BorderBrush = Ink, BorderThickness = new Thickness(1),
+                HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom,
+                Margin = new Thickness(2), IsHitTestVisible = false };
+            SetRow(dot, 1);
+            Children.Add(dot);
+        }
+        if (uses.Numbered)
+        {
+            var number = Badge(uses.Remaining.ToString()!, HorizontalAlignment.Left);
+            number.VerticalAlignment = VerticalAlignment.Bottom;
+            number.Background = Ink;
+            if (uses.Recycle) ((TextBlock)number.Child).Foreground = Brush(0xFFDE46);
+            number.IsHitTestVisible = false;
+            SetRow(number, 1);
+            if (status.Length == 0) SetRowSpan(number, 2);
+            Children.Add(number);
+        }
+
         if (status.Length > 0 || count.Length > 0)
         {
             var marks = new Grid { IsHitTestVisible = false };
@@ -84,6 +118,31 @@ internal sealed class CardFace : Grid
 
         SizeChanged += (_, args) => FitCaption(args.NewSize.Width);
         FitCaption(DefaultWidth);
+    }
+
+    internal void ShowHealth(string injury, double? fraction)
+    {
+        Background = injury switch
+        {
+            "負傷" => Brush(0x83CECD), "重傷" => Brush(0xD994A4),
+            "意識不明" => Brush(0x928D97), _ => CardPaper
+        };
+        if (fraction is not double life) return;
+        var gauge = new Grid { Height = 10, Margin = new Thickness(3), Background = Ink,
+            VerticalAlignment = VerticalAlignment.Bottom, IsHitTestVisible = false };
+        for (int i = 0; i < 5; i++)
+        {
+            gauge.ColumnDefinitions.Add(new ColumnDefinition());
+            double filled = Math.Clamp(life * 5 - i, 0, 1);
+            var cell = new Grid { Margin = new Thickness(1), Background = Brush(0x233780) };
+            cell.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(filled, GridUnitType.Star) });
+            cell.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1 - filled, GridUnitType.Star) });
+            cell.Children.Add(new Border { Background = Brush(0xDC2424) });
+            SetColumn(cell, i);
+            gauge.Children.Add(cell);
+        }
+        SetRow(gauge, 1);
+        Children.Add(gauge);
     }
 
     internal static Grid Command(string name, string picture, Action? action, FrameworkElement? art = null)

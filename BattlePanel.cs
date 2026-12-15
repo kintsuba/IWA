@@ -340,14 +340,19 @@ internal sealed class BattlePanel : Grid
                 "none" => "対象の指定なし",
                 _ => "選択不可"
             };
+            var source = kind == "skill" && entry["slot"]?.GetValue<int>() is int slot
+                ? Element(Element(_view?["skill_members"], _member)?["skills"], slot) : entry;
+            var uses = new CardUses(kind, source?["remaining_uses"]?.GetValue<uint>(),
+                entry["max_uses"]?.GetValue<uint>(), entry["recycle"]?.GetValue<bool>() == true);
             string status = cardTarget is null ? "使用不可" : "";
             string details = $"{category}\n{targetDetail}";
+            if (uses.Description.Length > 0) details += "\n" + uses.Description;
             var icon = kind switch { "skill" => Symbol.Favorite, "item" => Symbol.Library,
                 "summon" or "beast" => Symbol.ShowBcc, _ => Symbol.Play };
             FrameworkElement art = ClassicPictures.HasPicture(picture)
                 ? ClassicPictures.Picture(picture, Microsoft.UI.Composition.CompositionStretch.Uniform) : Icon(icon);
             var view = BattleCard(name, details, art, $"BattleCard{handIndex}",
-                cardTarget is not null ? () => SelectCard(handIndex, cardTarget) : null, _handWidth, status: status);
+                cardTarget is not null ? () => SelectCard(handIndex, cardTarget) : null, _handWidth, status: status, uses: uses);
             _handCards.Add(handIndex, view);
             _hand.Children.Add(view.Host);
         }
@@ -675,20 +680,27 @@ internal sealed class BattlePanel : Grid
         int? max = fighter["max_hp"]?.GetValue<int>();
         // RE only includes both enemy HP fields when disclosed. Hidden runtime flags are never rendered.
         bool disclosed = !enemy || (hp.HasValue && max is > 0);
-        string injury = !disclosed ? "" : hp == 0 ? "意識不明" :
+        string injury = fighter["injury"]?.GetValue<string>() switch
+        {
+            "unconscious" => "意識不明", "heavy" => "重傷", "injured" => "負傷", "healthy" => "",
+            _ => !disclosed ? "" : hp == 0 ? "意識不明" :
             hp is int current && max is int total && current < total
-                ? current <= total / 5 ? "重傷" : "負傷" : "";
+                ? current <= total / 5 ? "重傷" : "負傷" : ""
+        };
+        string exposure = fighter["face_up_turns"]?.GetValue<int>() > 0 ? "暴露" : "";
         string condition = !disclosed ? "" : fighter["reversed"]?.GetValue<bool>() == true ? "反転" :
             fighter["active"]?.GetValue<bool>() == false && hp != 0 ? "行動不可" : "";
-        string details = string.Join("\n", new[] { category, injury, condition }.Where(line => line.Length > 0));
-        return BattleCard(name, details, art, id, click, _fighterWidth, portrait: true,
-            status: injury.Length > 0 ? injury : condition);
+        string details = string.Join("\n", new[] { category, injury, condition, exposure }.Where(line => line.Length > 0));
+        var view = BattleCard(name, details, art, id, click, _fighterWidth, portrait: true,
+            status: injury.Length > 0 ? injury : condition, count: exposure);
+        view.Face.ShowHealth(injury, hp is > 0 && max is > 0 ? (double)hp.Value / max.Value : null);
+        return view;
     }
 
     private static CardView BattleCard(string name, string details, FrameworkElement art, string id, Action? click,
-        double width, bool portrait = false, string status = "")
+        double width, bool portrait = false, string status = "", string count = "", CardUses uses = default)
     {
-        var face = new CardFace(name, art, portrait, status);
+        var face = new CardFace(name, art, portrait, status, count, uses);
         Button? button = null;
         if (click is not null)
         {

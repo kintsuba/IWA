@@ -13,7 +13,11 @@ using static IWA.LedgerTheme;
 namespace IWA;
 
 internal sealed record InventoryCard(int Index, string Kind, string Name, string Description,
-    uint Quantity, uint? Remaining, bool Movable, byte[]? Image, int? SkillLevel, string? Rarity, bool HasRarity);
+    uint Quantity, uint? Remaining, bool Movable, byte[]? Image, int? SkillLevel, string? Rarity, bool HasRarity,
+    uint? MaxUses, bool Recycle)
+{
+    internal CardUses Uses => new(Kind, Remaining, MaxUses, Recycle);
+}
 internal sealed record InventoryView(string Revision, bool HasCheckpoint, InventoryCard[] Backpack, InventoryCard[][] Pockets);
 
 internal sealed class InventoryScreen : Grid
@@ -366,16 +370,16 @@ internal sealed class InventoryScreen : Grid
     private static int RarityRank(InventoryCard card) => Array.IndexOf(Rarities, card.Rarity);
 
     private static bool IsDepleted(InventoryCard card, int? owner) =>
-        card.Remaining == 0 && (card.Kind == "item" || (card.Kind == "skill" && owner is not null));
+        card.Remaining == 0 && (card.Kind is "item" or "beast" || (card.Kind == "skill" && owner is not null));
 
     private Grid CreateCard(InventoryCard card, int? owner, string revision, double size)
     {
         bool depleted = IsDepleted(card, owner);
         var face = new CardFace(card.Name, CreateCardArt(card), status: depleted ? "使用不可" : "",
-            count: card.Quantity > 1 ? $"×{card.Quantity}" : "");
+            uses: card.Uses, count: card.Quantity > 1 ? $"×{card.Quantity}" : "");
         face.SetState(unavailable: depleted);
         var button = face.CreateButton();
-        if (depleted) AutomationProperties.SetItemStatus(button, "使用不可");
+        AutomationProperties.SetItemStatus(button, depleted ? "使用不可" : card.Uses.Description);
         AutomationProperties.SetAutomationId(button, $"inventory-{(owner is null ? "bag" : $"member-{owner}")}-{card.Kind}-{card.Index}");
         var source = new DraggedCard(card, owner, revision);
         var menu = CreateCardMenu(button, source);
@@ -504,6 +508,7 @@ internal sealed class InventoryScreen : Grid
         if (card.Kind == "skill" && card.HasRarity)
             labels.Add(card.SkillLevel is int level ? $"Lv. {level}" : "レベル不明");
         if (card.HasRarity) labels.Add(RarityRank(card) is int rank && rank >= 0 ? RarityNames[rank] : "レア度不明");
+        if (card.Uses.Description.Length > 0) labels.Add(card.Uses.Description);
         if (IsDepleted(card, source.Owner)) labels.Add("使用不可");
         var caption = Text(string.Join("　", labels), 15, Muted);
         var description = Text(card.Description.Trim(), 16, Ink);
