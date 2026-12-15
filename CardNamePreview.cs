@@ -89,6 +89,11 @@ internal sealed class CardNamePreview : Canvas
         UpdateActive();
     }
 
+    internal void CaptionChanged(CardFace face)
+    {
+        if (_active == face) Refresh();
+    }
+
     internal void Clear()
     {
         _focused?.SetFocus(false);
@@ -184,7 +189,22 @@ internal sealed class CardNamePreview : Canvas
         width = Math.Min(width, horizontal.Width);
         double left = Math.Clamp(anchor.Left + (anchor.Width - width) / 2, horizontal.Left, horizontal.Right - width);
 
-        var display = new BandLayout(new Rect(left, anchor.Top, width, anchor.Height), fontSize,
+        // Keep the selected card's top-corner action visible while its full name is open.
+        bool besideCaptionAction = face.CaptionActionHeight > 0;
+        double top = anchor.Top;
+        if (besideCaptionAction)
+        {
+            const double gap = 2;
+            double above = anchor.Top - anchor.Height - gap;
+            double below = Bounds(face).Top + face.CaptionActionHeight * scale + gap;
+            top = above >= visible.Top ? above : Math.Max(anchor.Bottom, below);
+            if (top + anchor.Height > visible.Bottom)
+            {
+                Hide();
+                return;
+            }
+        }
+        var display = new BandLayout(new Rect(left, top, width, anchor.Height), fontSize,
             face.NameBand.Background, face.CaptionInk, face == _focused, overflow);
         if (_displayed == display) return;
         _displayed = display;
@@ -197,7 +217,7 @@ internal sealed class CardNamePreview : Canvas
         SetLeft(_band, left);
         SetTop(_band, anchor.Top);
         _band.Visibility = Visibility.Visible;
-        face.ShowInlineCaption(false);
+        face.ShowInlineCaption(besideCaptionAction);
     }
 
     private void Hide()

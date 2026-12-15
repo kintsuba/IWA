@@ -58,6 +58,7 @@ internal sealed class PartyFormationGestures
         var element = source.Element;
         element.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((_, args) =>
         {
+            if (source.Adventurer is not null && IsRowButton(args.OriginalSource, element)) return;
             var point = args.GetCurrentPoint(_screen);
             if (!point.Properties.IsLeftButtonPressed) return;
             FinishPress();
@@ -80,10 +81,19 @@ internal sealed class PartyFormationGestures
         if (doubleClick is not null)
             element.AddHandler(UIElement.DoubleTappedEvent, new DoubleTappedEventHandler(async (_, args) =>
             {
-                if (_press is { Dragging: true }) return;
+                if (_press is { Dragging: true } ||
+                    (source.Adventurer is not null && IsRowButton(args.OriginalSource, element))) return;
                 args.Handled = true;
                 await doubleClick();
             }), true);
+    }
+
+    private static bool IsRowButton(object originalSource, FrameworkElement row)
+    {
+        for (var node = originalSource as UIElement; node is not null && node != row;
+            node = VisualTreeHelper.GetParent(node) as UIElement)
+            if (node is Button) return true;
+        return false;
     }
 
     private void Track(PointerRoutedEventArgs args)

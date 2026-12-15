@@ -1,7 +1,7 @@
 ﻿[CmdletBinding()]
 param(
     [Parameter(Mandatory)][string]$Executable,
-    [ValidateSet('Formation','Settings','Appearance','Input','Tabs')]
+    [ValidateSet('Formation','Settings','Appearance','Input','Tabs','Enlist')]
     [string]$Case = 'Formation',
     [ValidateSet(500,760,955,1600)]
     [int]$Width = 955,
@@ -256,9 +256,13 @@ function Test-Appearance($page, $beforeSelection) {
         $remove = ($controls | Where-Object name -CEQ '待機に戻す').bounds
         $arrowCenter = $arrows[0].y + $arrows[0].height / 2
         if ([Math]::Abs($arrowCenter - ($arrows[1].y + $arrows[1].height / 2)) -gt 1 -or
-            (!$below -and [Math]::Abs($arrowCenter - ($card.y + $card.height / 2)) -gt 1) -or
-            ($below -and [Math]::Abs($arrowCenter - ($remove.y + $remove.height / 2)) -gt 1)) {
+            (!$below -and [Math]::Abs($arrowCenter - ($card.y + $card.height / 2)) -gt 1)) {
             throw 'Party action buttons are not vertically centered.'
+        }
+        $right = $card.x + $card.width
+        if ([Math]::Abs($remove.y - $card.y - 2 * $scale) -gt 1 -or
+            [Math]::Abs($remove.x + $remove.width - $right + 2 * $scale) -gt 1) {
+            throw 'Remove button is not at the upper right of the selected card.'
         }
         foreach ($arrow in $arrows) {
             if ($arrow.x -lt $remove.x + $remove.width -and $arrow.x + $arrow.width -gt $remove.x -and
@@ -277,10 +281,11 @@ function Test-Appearance($page, $beforeSelection) {
         }
         if ($page -eq 'Formation') {
             if ([Math]::Abs($bounds.width - $expected) -gt 1 -or
-                ($bounds.y -ge $card.y + $card.height) -ne $below) {
+                ($name -cne '待機に戻す' -and ($bounds.y -ge $card.y + $card.height) -ne $below)) {
                 throw "Unexpected placement or width of $name."
             }
             foreach ($other in $cards) {
+                if ($name -ceq '待機に戻す' -and $other.x -eq $card.x) { continue }
                 if ($bounds.x -lt $other.x + $other.width -and $bounds.x + $bounds.width -gt $other.x -and
                     $bounds.y -lt $other.y + $other.height -and $bounds.y + $bounds.height -gt $other.y) {
                     throw "$name overlapped a party card."
@@ -315,7 +320,7 @@ try {
     Push-Button '入る'
     $null = Request wait @{ name = 'パーティ編成' }
     Resize-Window $Width $height
-    if ($Case -in 'Formation','Input' -or ($Case -eq 'Appearance' -and $Screen -ne 'Settings')) {
+    if ($Case -in 'Formation','Input','Enlist' -or ($Case -eq 'Appearance' -and $Screen -ne 'Settings')) {
         Push-Button 'パーティ編成'
         $null = Request wait @{ name = '冒険者名で検索'; type = 'Edit' }
     }
@@ -323,6 +328,22 @@ try {
         Formation { Test-Formation }
         Settings { Test-Settings }
         Tabs { Test-Tabs }
+        Enlist {
+            $null = Request wait @{ id = 'roster-enlist-2'; type = 'Button' }
+            $controls = (Request state @{ text = $true; bounds = $true }).controls
+            $level = ($controls | Where-Object { $_.name -ceq 'Lv. 1' -and $_.type -ceq 'Text' }).bounds
+            $button = ($controls | Where-Object id -CEQ 'roster-enlist-2').bounds
+            if (!$level -or !$button -or $button.x -lt $level.x + $level.width) {
+                throw 'The enlist action is not to the right of the adventurer level.'
+            }
+            # ノア is selected by default. The button must enlist the other row, レン.
+            $null = Request activate @{ id = 'roster-enlist-2'; type = 'Button' }
+            $null = Wait-For 'enlist the requested row' {
+                $inn = Get-Content -LiteralPath $save -Raw -Encoding UTF8 | ConvertFrom-Json
+                ($inn.party.members.name -join ',') -ceq 'リサ,ロアン,ミナ,レン' -and
+                    ($inn.adventurers.name -join ',') -ceq 'ノア'
+            }
+        }
         Input {
             Click-Control 'ロアン'
             Press-Button '前へ'

@@ -125,10 +125,15 @@ internal sealed class PartyRow : Grid
         double cardWidth = placeAtSides
             ? Math.Min(WideCardWidth, column - SideGutter)
             : Math.Clamp(column - CompactColumnGap, 0, CompactCardWidth);
-        foreach (var card in _cards)
+        const double topCornerInset = 2;
+        for (int i = 0; i < _cards.Count; i++)
         {
+            var card = _cards[i];
             CardFace.Resize(card.Frame, cardWidth);
             card.View.Margin = placeAtSides ? new Thickness(0, 0, SideGutter, 0) : new Thickness(0);
+            card.Face.SetCaptionAction(
+                i == _selected ? actions.Remove.Width + topCornerInset : 0,
+                actions.Remove.Height + topCornerInset);
         }
         var reservedHeight = new GridLength(placeAtSides ? 0 : SideSpace);
         if (RowDefinitions[1].Height != reservedHeight) RowDefinitions[1].Height = reservedHeight;
@@ -136,22 +141,21 @@ internal sealed class PartyRow : Grid
 
         double cardHeight = CardFace.HeightFor(cardWidth);
         double center = _selected * column + (column - (placeAtSides ? SideGutter : 0)) / 2;
+        double right = center + cardWidth / 2;
+        double removeLeft = right - actions.Remove.Width - topCornerInset;
+        actions.Remove.Margin = new Thickness(
+            Math.Clamp(removeLeft, 0, Math.Max(0, width - actions.Remove.Width)), topCornerInset, 0, 0);
         if (placeAtSides)
         {
-            // An expanded name extends across this gutter. Keep the remove button below the name band.
             double arrowTop = (cardHeight - ActionSize) / 2;
-            double removeTop = _cards[_selected].Face.NameBand.Height + ActionGap;
-            if (removeTop + actions.Remove.Height + ActionGap > arrowTop)
-                removeTop = arrowTop + ActionSize + ActionGap;
-            double right = center + cardWidth / 2 + ActionGap;
             actions.Previous.Margin = new Thickness(center - cardWidth / 2 - SideSpace, arrowTop, 0, 0);
-            actions.Next.Margin = new Thickness(right, arrowTop, 0, 0);
-            actions.Remove.Margin = new Thickness(right + (ActionSize - actions.Remove.Width) / 2, removeTop, 0, 0);
+            actions.Next.Margin = new Thickness(right + ActionGap, arrowTop, 0, 0);
             return;
         }
 
-        Button[] visible = [.. new[] { actions.Previous, actions.Next, actions.Remove }
+        Button[] visible = [.. new[] { actions.Previous, actions.Next }
             .Where(button => button.Visibility == Visibility.Visible)];
+        if (visible.Length == 0) return;
         double groupWidth = visible.Sum(button => button.Width) + (visible.Length - 1) * ActionGap;
         double left = Math.Clamp(center - groupWidth / 2, 0, Math.Max(0, width - groupWidth));
         foreach (var button in visible)

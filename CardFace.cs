@@ -170,8 +170,19 @@ internal sealed class CardFace : Grid
     internal Border NameBand => _nameBand;
     internal double CaptionSize { get; private set; }
     internal bool NameNeedsExpansion { get; private set; }
+    internal double CaptionActionHeight { get; private set; }
     internal SolidColorBrush CaptionInk => _unavailable ? Muted : Ink;
     internal void ShowInlineCaption(bool visible) => _caption.Opacity = visible ? 1 : 0;
+
+    internal void SetCaptionAction(double reservedWidth, double height)
+    {
+        double rightPadding = 3 + reservedWidth;
+        if (_nameBand.Padding.Right == rightPadding && CaptionActionHeight == height) return;
+        CaptionActionHeight = height;
+        _nameBand.Padding = new Thickness(3, 0, rightPadding, 0);
+        FitCaption(ActualWidth);
+        _preview?.CaptionChanged(this);
+    }
 
     internal static TextBlock Caption(string name)
     {
