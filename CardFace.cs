@@ -141,7 +141,7 @@ internal sealed class CardFace : Grid
         };
     }
 
-    internal void ShowHealth(string injury, int? hp, int? maximum)
+    internal void ShowHealth(string injury, int? hp, int? maximum, IReadOnlyList<BattleEffect> effects)
     {
         // 顔画像が背景を覆っても、名前欄と状態名で判別できるようにする。
         _injuryPaper = injury switch
@@ -154,19 +154,36 @@ internal sealed class CardFace : Grid
         Background = _injuryPaper ?? CardPaper;
         UpdateAppearance();
 
-        // Classic の枠は幅79px。Reboot と同じく幅+1を基準に四捨五入する。
-        if (hp is not > 0 || maximum is not > 0) return;
-        int position = (int)Math.Round(80 * Math.Min(1, (double)hp.Value / maximum.Value),
-            MidpointRounding.AwayFromZero);
-        var gauge = ClassicPictures.Picture($"LIFE{position}", CompositionStretch.Fill);
-        gauge.Width = 79;
-        gauge.Height = 13;
-        var strip = new Viewbox
+        if (effects.Count > 0)
         {
-            Child = gauge, Stretch = Stretch.Uniform, VerticalAlignment = VerticalAlignment.Bottom,
-            Margin = new Thickness(7, 0, 7, 4), IsHitTestVisible = false
+            var icons = BattleEffect.Row(effects);
+            SetRow(icons, 1);
+            Children.Add(icons);
+        }
+
+        if (hp is not > 0 || maximum is not > 0) return;
+        double ratio = Math.Min(1, (double)hp.Value / maximum.Value);
+        var track = new Grid { Background = Brush(0x59464A), Height = 6 };
+        track.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(ratio, GridUnitType.Star) });
+        track.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1 - ratio, GridUnitType.Star) });
+        track.Children.Add(new Border { Background = Brush(0xCE5445) });
+        var divisions = new Grid();
+        for (int i = 0; i < 5; i++)
+        {
+            divisions.ColumnDefinitions.Add(new ColumnDefinition());
+            if (i == 0) continue;
+            var divider = new Border { Width = 1, Background = Ink, HorizontalAlignment = HorizontalAlignment.Left };
+            SetColumn(divider, i);
+            divisions.Children.Add(divider);
+        }
+        SetColumnSpan(divisions, 2);
+        track.Children.Add(divisions);
+        var strip = new Border
+        {
+            IsHitTestVisible = false, Background = Brush(0x30262A), Padding = new Thickness(5, 4, 5, 4),
+            Child = new Border { Child = track, BorderBrush = Brush(0xB29065), BorderThickness = new Thickness(1) }
         };
-        SetRow(strip, 1);
+        SetRow(strip, 2);
         Children.Add(strip);
     }
 

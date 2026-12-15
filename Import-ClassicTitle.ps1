@@ -23,31 +23,6 @@ foreach ($relative in (@('Table/Book.png','Table/MapOfWirth.png','Resource/Image
     } else { Copy-Item -LiteralPath $file -Destination $output -Force }
 }
 
-# Reboot slides the two-colour strip under the Classic frame one pixel at a time.
-# Bake the positions once so a scaled card never shows colour between the windows.
-$framePath = Join-Path $SkinRoot 'Resource/Image/Status/LIFEGUAGE.png'
-$barPath = Join-Path $SkinRoot 'Resource/Image/Status/LIFEBAR.png'
-if ((Test-Path -LiteralPath $framePath) -and (Test-Path -LiteralPath $barPath)) {
-    $frame = [Drawing.Bitmap]::new($framePath)
-    $bar = [Drawing.Bitmap]::new($barPath)
-    try {
-        $key = $frame.GetPixel(0,0)
-        $steps = $frame.Width + 1
-        for ($i = 0; $i -le $steps; $i++) {
-            $image = [Drawing.Bitmap]::new($frame.Width, $frame.Height)
-            try {
-                $graphics = [Drawing.Graphics]::FromImage($image)
-                try {
-                    $graphics.DrawImageUnscaled($bar, ($i - $steps), 1)
-                    $graphics.DrawImageUnscaled($frame, 0, 0)
-                } finally { $graphics.Dispose() }
-                $image.MakeTransparent($key)
-                $image.Save((Join-Path $target "LIFE$i.png"), [Drawing.Imaging.ImageFormat]::Png)
-            } finally { $image.Dispose() }
-        }
-    } finally { $bar.Dispose(); $frame.Dispose() }
-}
-
 # Face images use the same top-left transparency key as menu card artwork.
 foreach ($group in Get-ChildItem -LiteralPath (Join-Path $SkinRoot 'Face') -Directory) {
     $destination = Join-Path $target "Face/$($group.Name)"

@@ -42,6 +42,14 @@ internal sealed class BattlePanel : Grid
     private readonly ScrollViewer _handScroll;
     private readonly ScrollViewer _tableScroll;
     private readonly BattleTargetLines _targetLines = new();
+    private readonly DispatcherTimer _tipDelay = new() { Interval = TimeSpan.FromMilliseconds(550) };
+    private readonly Canvas _tipLayer = new() { IsHitTestVisible = false };
+    private readonly TextBlock _tipText = Text("", 14, Ink);
+    private readonly Border _tip = new()
+    {
+        Background = PopupPaper, BorderBrush = Edge, BorderThickness = new Thickness(1),
+        Padding = new Thickness(12, 8, 12, 8), Visibility = Visibility.Collapsed
+    };
     private FrameworkElement? _hoveredFighter;
     private FrameworkElement? _focusedFighter;
     private double _allyRouteGap;
@@ -151,6 +159,18 @@ internal sealed class BattlePanel : Grid
         RowDefinitions.Add(new RowDefinition());
         RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         Children.Add(_content);
+        _tipText.TextTrimming = TextTrimming.CharacterEllipsis;
+        AutomationProperties.SetAutomationId(_tipText, "BattleFighterTip");
+        _tip.Child = _tipText;
+        _tipLayer.Children.Add(_tip);
+        SetRowSpan(_tipLayer, 2);
+        Canvas.SetZIndex(_tipLayer, 10);
+        Children.Add(_tipLayer);
+        _tipDelay.Tick += (_, _) => ShowFighterTip();
+        _tableScroll.ViewChanged += (_, _) => HideFighterTip();
+        SizeChanged += (_, _) => HideFighterTip();
+        Unloaded += (_, _) => HideFighterTip();
+        AddHandler(PointerPressedEvent, new PointerEventHandler((_, _) => HideFighterTip()), true);
 
         KeyDown += (_, args) =>
         {
@@ -262,6 +282,7 @@ internal sealed class BattlePanel : Grid
 
     private void RebuildFighters()
     {
+        HideFighterTip();
         _hoveredFighter = _focusedFighter = null;
         UpdateRouteHighlight();
         _targetLines.SetRoutes([]);
@@ -285,7 +306,7 @@ internal sealed class BattlePanel : Grid
             card.Update(Ready, false, false);
             _enemyCards.Add(id, card);
             _enemies.Children.Add(card.Host);
-            WatchFighter(card.Element);
+            WatchFighter(card);
         }
         foreach (var (member, slot) in Members.Select((member, slot) => (member, slot)))
         {
@@ -307,7 +328,7 @@ internal sealed class BattlePanel : Grid
                 unit.Children.Add(intent.Container);
             }
             _allies.Children.Add(unit);
-            WatchFighter(card.Element);
+            WatchFighter(card);
         }
         FitFighterCards();
     }
@@ -442,16 +463,54 @@ internal sealed class BattlePanel : Grid
         _targetLines.SetRoutes(routes);
     }
 
-    private void WatchFighter(FrameworkElement card)
+    private void HideFighterTip()
     {
-        card.PointerEntered += (_, _) =>
+        _tipDelay.Stop();
+        _tip.Visibility = Visibility.Collapsed;
+    }
+
+    private void ShowFighterTip()
+    {
+        _tipDelay.Stop();
+        if (_hoveredFighter is not { IsLoaded: true } card || !_content.IsEnabled) return;
+        var origin = card.TransformToVisual(_tipLayer).TransformPoint(default);
+        double width = _tipLayer.ActualWidth, height = _tipLayer.ActualHeight;
+        double below = origin.Y + card.ActualHeight + 5;
+        double above = origin.Y - 5;
+        _tip.MaxWidth = Math.Min(340, Math.Max(0, width - 8));
+        _tip.MaxHeight = Math.Max(0, Math.Max(above, height - below));
+        _tip.Visibility = Visibility.Visible;
+        _tip.Measure(new Windows.Foundation.Size(width, height));
+        double left = origin.X + (card.ActualWidth - _tip.DesiredSize.Width) / 2;
+        double top = below + _tip.DesiredSize.Height <= height ? below : above - _tip.DesiredSize.Height;
+        Canvas.SetLeft(_tip, Math.Clamp(left, 0, Math.Max(0, width - _tip.DesiredSize.Width)));
+        Canvas.SetTop(_tip, Math.Max(0, top));
+    }
+
+    private void WatchFighter(CardView view)
+    {
+        var card = view.Element;
+        void Enter(object sender, PointerRoutedEventArgs args)
         {
+            if (_hoveredFighter == card || args.GetCurrentPoint(view.Host).IsInContact) return;
+            HideFighterTip();
             _hoveredFighter = card;
+            if (view.HasTip)
+            {
+                _tipText.Text = view.Description;
+                _tipDelay.Start();
+            }
             UpdateRouteHighlight();
-        };
-        card.PointerExited += (_, _) =>
+        }
+        view.Host.PointerEntered += Enter;
+        view.Host.AddHandler(PointerMovedEvent, new PointerEventHandler(Enter), true);
+        view.Host.PointerExited += (_, _) =>
         {
-            if (_hoveredFighter == card) _hoveredFighter = null;
+            if (_hoveredFighter == card)
+            {
+                _hoveredFighter = null;
+                HideFighterTip();
+            }
             UpdateRouteHighlight();
         };
         card.GotFocus += (_, _) =>
@@ -678,7 +737,7 @@ internal sealed class BattlePanel : Grid
     {
         int? hp = fighter["hp"]?.GetValue<int>();
         int? max = fighter["max_hp"]?.GetValue<int>();
-        // RE only includes both enemy HP fields when disclosed. Hidden runtime flags are never rendered.
+        // Public status icons are independent of disclosure of enemy HP.
         bool disclosed = !enemy || (hp.HasValue && max is > 0);
         string injury = fighter["injury"]?.GetValue<string>() switch
         {
@@ -687,20 +746,21 @@ internal sealed class BattlePanel : Grid
             hp is int current && max is int total && current < total
                 ? current <= total / 5 ? "重傷" : "負傷" : ""
         };
-        string exposure = fighter["face_up_turns"]?.GetValue<int>() > 0 ? "暴露" : "";
+        var effects = BattleEffect.Read(fighter);
         string condition = !disclosed ? "" : fighter["reversed"]?.GetValue<bool>() == true ? "反転" :
             fighter["active"]?.GetValue<bool>() == false && hp != 0 ? "行動不可" : "";
-        string details = string.Join("\n", new[] { category, injury, condition, exposure }.Where(line => line.Length > 0));
-        var view = BattleCard(name, details, art, id, click, _fighterWidth, portrait: true,
-            status: injury.Length > 0 ? injury : condition, count: exposure);
-        view.Face.ShowHealth(injury, hp, max);
+        string summary = string.Join("　", new[] { category, injury, condition }.Where(line => line.Length > 0));
+        var view = BattleCard(name, summary, art, id, click, _fighterWidth, portrait: true, effects: effects,
+            hasTip: effects.Count > 0 || injury.Length > 0 || condition.Length > 0);
+        view.Face.ShowHealth(injury, hp, max, effects);
         return view;
     }
 
     private static CardView BattleCard(string name, string details, FrameworkElement art, string id, Action? click,
-        double width, bool portrait = false, string status = "", string count = "", CardUses uses = default)
+        double width, bool portrait = false, string status = "", CardUses uses = default,
+        IReadOnlyList<BattleEffect>? effects = null, bool hasTip = false)
     {
-        var face = new CardFace(name, art, portrait, status, count, uses);
+        var face = new CardFace(name, art, portrait, status, uses: uses);
         Button? button = null;
         if (click is not null)
         {
@@ -710,25 +770,35 @@ internal sealed class BattlePanel : Grid
         var host = face.Frame(button, width);
         FrameworkElement element = button is null ? face : button;
         AutomationProperties.SetAutomationId(element, id);
-        AttachCardDetails(host, name, details);
-        var view = new CardView(host, element, face, details.Replace('\n', '　'));
+        AttachCardDetails(host, name, details, effects);
+        if (effects is { Count: > 0 })
+            details = string.Join("\n", effects.Select(effect => effect.Detail).Prepend(details));
+        var view = new CardView(host, element, face, details, hasTip);
         view.Update(click is not null, false, false);
         return view;
     }
 
-    private static void AttachCardDetails(Grid host, string name, string details)
+    private static void AttachCardDetails(Grid host, string name, string details, IReadOnlyList<BattleEffect>? effects)
     {
         var title = Text(name, 20, Ink, role: FontRole.Heading);
         AutomationProperties.SetAutomationId(title, "BattleCardDetailName");
         var body = Text(details, 15, Ink);
         AutomationProperties.SetAutomationId(body, "BattleCardDetailBody");
-        var content = new StackPanel { MaxWidth = 260, Spacing = 6, Children = { title, body } };
+        var rows = new StackPanel { Spacing = 8, Children = { body } };
+        var content = new StackPanel { MaxWidth = 290, Spacing = 6, Children = { title,
+            new ScrollViewer { Content = rows, MaxHeight = 300, VerticalScrollBarVisibility = ScrollBarVisibility.Auto } } };
         var presenter = new Style(typeof(FlyoutPresenter));
         presenter.Setters.Add(new Setter(Control.BackgroundProperty, PopupPaper));
         presenter.Setters.Add(new Setter(Control.BorderBrushProperty, Edge));
         presenter.Setters.Add(new Setter(Control.BorderThicknessProperty, new Thickness(1)));
         presenter.Setters.Add(new Setter(Control.PaddingProperty, new Thickness(13)));
         var flyout = new Flyout { Content = content, Placement = FlyoutPlacementMode.Top, FlyoutPresenterStyle = presenter };
+        if (effects is { Count: > 0 })
+            flyout.Opening += (_, _) =>
+            {
+                if (rows.Children.Count == 1)
+                    foreach (var effect in effects) rows.Children.Add(effect.DetailRow());
+            };
         host.ContextFlyout = flyout;
         host.AddHandler(RightTappedEvent, new RightTappedEventHandler((_, args) =>
         {
@@ -737,14 +807,14 @@ internal sealed class BattlePanel : Grid
         }), true);
     }
 
-    private sealed record CardView(Grid Host, FrameworkElement Element, CardFace Face, string Description)
+    private sealed record CardView(Grid Host, FrameworkElement Element, CardFace Face, string Description, bool HasTip)
     {
         internal void Update(bool enabled, bool candidate, bool selected)
         {
             var button = Element as Button;
             if (button is not null && button.IsEnabled != enabled) button.IsEnabled = enabled;
             Face.SetState(unavailable: !enabled || button is null, selected: selected, target: candidate);
-            string helpText = Description + (selected ? "　選択中" : "") +
+            string helpText = Description.Replace('\n', '　') + (selected ? "　選択中" : "") +
                 (candidate ? "　対象に指定" : "");
             AutomationProperties.SetHelpText(Element, helpText);
         }
