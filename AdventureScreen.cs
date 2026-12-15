@@ -54,6 +54,9 @@ internal sealed class AdventureScreen : Grid
     private readonly ScrollViewer _choiceScroll = new() { VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
     private readonly StackPanel _areaRows = new() { Spacing = CardGap };
     private readonly List<Viewbox> _areaCards = [];
+    private readonly Canvas _positionedCards = new() { Width = SceneWidth, Height = SceneHeight };
+    private readonly Canvas _positionedHost = new() { Visibility = Visibility.Collapsed };
+    private readonly CompositeTransform _scenePosition = new();
     private readonly ScrollViewer _area;
     private readonly Grid _scene = new() { Background = new SolidColorBrush(Windows.UI.Color.FromArgb(0, 0, 0, 0)) };
     private readonly Border _campShade = new()
@@ -77,6 +80,7 @@ internal sealed class AdventureScreen : Grid
     private bool _busy;
     private bool _disconnected;
     private bool _inArea;
+    private double _sceneViewportHeight;
     private bool _campAllowed;
     private bool _camping;
     private bool _canSave;
@@ -140,6 +144,9 @@ internal sealed class AdventureScreen : Grid
         };
         AutomationProperties.SetName(_area, "施設と行き先");
         _scene.Children.Add(_area);
+        _positionedCards.RenderTransform = _scenePosition;
+        _positionedHost.Children.Add(_positionedCards);
+        _scene.Children.Add(_positionedHost);
         _campCards.MaxWidth = 4 * CardFace.DefaultWidth + 3 * CardGap;
         _campCards.VerticalAlignment = VerticalAlignment.Top;
         _scene.Children.Add(_campCards);
@@ -204,6 +211,8 @@ internal sealed class AdventureScreen : Grid
             dialogueArea.IsHitTestVisible = _dialog.Visibility == Visibility.Visible);
         dialogueArea.SizeChanged += (_, args) =>
         {
+            _sceneViewportHeight = args.NewSize.Height;
+            FitSceneLayers(args.NewSize.Width, _sceneViewportHeight);
             double top = Math.Clamp(args.NewSize.Height * .14, 12, 100);
             _area.Margin = new Thickness(CardInset, top, CardInset, 10);
             _campCards.Margin = new Thickness(CardInset, top, CardInset, 0);
@@ -280,22 +289,31 @@ internal sealed class AdventureScreen : Grid
         SizeChanged += (_, args) =>
         {
             double width = args.NewSize.Width, height = args.NewSize.Height;
-            double scale = Math.Max(width / SceneWidth, height / SceneHeight);
-            foreach (var layer in new[] { _background, _foreground })
-            {
-                layer.RenderTransform = new CompositeTransform
-                {
-                    ScaleX = scale, ScaleY = scale,
-                    TranslateX = (width - SceneWidth * scale) / 2,
-                    TranslateY = (height - SceneHeight * scale) / 2
-                };
-            }
+            FitSceneLayers(width, _sceneViewportHeight);
             Clip = new RectangleGeometry { Rect = new Windows.Foundation.Rect(0, 0, width, height) };
         };
 
         _leave.Click += async (_, _) =>
         {
             _leave.IsEnabled = false;
+            if (!_disconnected && Equals(_leave.Content, "冒険を中止") && XamlRoot is { } root)
+            {
+                var confirmation = new ContentDialog
+                {
+                    XamlRoot = root,
+                    Title = "冒険を中止しますか？",
+                    Content = "今回の冒険を終了して、宿へ戻ります。",
+                    PrimaryButtonText = "中止して宿へ戻る",
+                    CloseButtonText = "キャンセル",
+                    DefaultButton = ContentDialogButton.Close
+                };
+                if (await confirmation.ShowAsync() != ContentDialogResult.Primary)
+                {
+                    _leave.IsEnabled = true;
+                    _leave.Focus(FocusState.Programmatic);
+                    return;
+                }
+            }
             await CloseAsync();
             await _returnToInn(_disconnected);
         };
@@ -415,6 +433,7 @@ internal sealed class AdventureScreen : Grid
         _busy = true;
         _leave.IsEnabled = false;
         _area.IsEnabled = false;
+        _positionedCards.IsHitTestVisible = false;
         if (selectingOrder) _battle.SelectionLocked = true;
         else _battle.SetInputEnabled(false);
         RefreshCamp();
@@ -432,6 +451,7 @@ internal sealed class AdventureScreen : Grid
         _busy = false;
         _leave.IsEnabled = true;
         _area.IsEnabled = !_disconnected;
+        _positionedCards.IsHitTestVisible = !_disconnected;
         _battle.SetInputEnabled(!_disconnected);
         _battle.SelectionLocked = false;
         RefreshCamp();
@@ -507,9 +527,27 @@ internal sealed class AdventureScreen : Grid
     {
         _disconnected = true;
         _area.IsEnabled = false;
+        _positionedCards.IsHitTestVisible = false;
         _battle.SetInputEnabled(false);
         _leave.Content = "宿へ戻る";
         _status.Text = $"{error.Message} 宿へ戻ると、保存した地点から再開できるか確認できます。";
+    }
+
+    private void FitSceneLayers(double sceneWidth, double sceneHeight)
+    {
+        // Positioned menus must fit the same logical scene as their art. Other phases retain backdrop cover.
+        bool contain = _inArea && _positionedCards.Children.Count > 0;
+        double width = contain ? sceneWidth : ActualWidth;
+        double height = contain ? sceneHeight : ActualHeight;
+        double scale = contain ? Math.Min(width / SceneWidth, height / SceneHeight)
+            : Math.Max(width / SceneWidth, height / SceneHeight);
+        double x = (width - SceneWidth * scale) / 2;
+        double y = (height - SceneHeight * scale) / 2;
+        foreach (var layer in new[] { _background, _foreground })
+            layer.RenderTransform = new CompositeTransform { ScaleX = scale, ScaleY = scale, TranslateX = x, TranslateY = y };
+        _scenePosition.ScaleX = _scenePosition.ScaleY = scale;
+        _scenePosition.TranslateX = x;
+        _scenePosition.TranslateY = y;
     }
 
     private void RefreshCamp()
@@ -520,7 +558,10 @@ internal sealed class AdventureScreen : Grid
         _table.IsEnabled = !_busy && !_disconnected;
         _areaModes.Visibility = _inArea && !_disconnected ? Visibility.Visible : Visibility.Collapsed;
         bool showCamp = _inArea && _camping && !_disconnected;
-        _area.Visibility = _inArea && !showCamp ? Visibility.Visible : Visibility.Collapsed;
+        _area.Visibility = _inArea && !showCamp && _areaCards.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        _positionedHost.Visibility = _inArea && !showCamp && _positionedCards.Children.Count > 0
+            ? Visibility.Visible : Visibility.Collapsed;
+        FitSceneLayers(_scene.ActualWidth, _sceneViewportHeight);
         _campShade.Visibility = _campCards.Visibility = showCamp ? Visibility.Visible : Visibility.Collapsed;
         _campCards.IsHitTestVisible = !_busy;
         _leave.Visibility = showCamp ? Visibility.Collapsed : Visibility.Visible;
@@ -566,7 +607,7 @@ internal sealed class AdventureScreen : Grid
             detail.Children.Add(Text($"パーティ所持金　{_money.Text}", 17, Ink, role: FontRole.Status));
         foreach (var member in _inn.Members)
             detail.Children.Add(Text(member, 18, Ink));
-        var close = Button("キャンプへ戻る", ClosePanel);
+        var close = CompactIconButton(Symbol.Back, "キャンプへ戻る", ClosePanel);
         close.HorizontalAlignment = HorizontalAlignment.Left;
         detail.Children.Add(close);
         ShowPanel(new PageViewport(Cover(Page(detail), width: 580, height: double.PositiveInfinity), _footer, scroll: true));
@@ -744,6 +785,9 @@ internal sealed class AdventureScreen : Grid
         if (_choices.Children.FirstOrDefault() is Button choice) choice.Focus(FocusState.Programmatic);
         else if (_battle.Visibility == Visibility.Visible) _battle.FocusCurrentAction();
         else if (_camping) _camp.Focus(FocusState.Programmatic);
+        else if (_positionedHost.Visibility == Visibility.Visible &&
+            FocusManager.FindFirstFocusableElement(_positionedCards) is Control positioned)
+            positioned.Focus(FocusState.Programmatic);
         else if (_area.Visibility == Visibility.Visible && FocusManager.FindFirstFocusableElement(_areaRows) is Control card)
             card.Focus(FocusState.Programmatic);
     }
@@ -754,6 +798,7 @@ internal sealed class AdventureScreen : Grid
     private async Task DisplayAreaAsync(JsonArray? cards, CancellationToken cancellation)
     {
         var display = new List<Viewbox>();
+        var positioned = new List<Viewbox>();
         if (cards is not null)
         {
             foreach (var item in cards.OfType<JsonObject>())
@@ -763,11 +808,28 @@ internal sealed class AdventureScreen : Grid
                 var art = await ReadAreaArtAsync(item);
                 cancellation.ThrowIfCancellationRequested();
                 var card = CardFace.Command(label, "", () => RunInput("click", id), art ?? Icon(Symbol.MapPin));
-                display.Add(new Viewbox { Child = card, StretchDirection = StretchDirection.DownOnly });
+                var view = new Viewbox { Child = card, StretchDirection = StretchDirection.DownOnly };
+                // RE supplies resolved x/y both for author positions and its own auto arrangement.
+                if (item["x"] is JsonValue x && x.TryGetValue<double>(out double left) && double.IsFinite(left) &&
+                    item["y"] is JsonValue y && y.TryGetValue<double>(out double top) && double.IsFinite(top))
+                {
+                    double percentage = item["scale"] is JsonValue size && size.TryGetValue<double>(out double value)
+                        && double.IsFinite(value) && value > 0 ? value : 100;
+                    // CardWirth menu coordinates are in logical 80×110 card units.
+                    view.Width = 80 * percentage / 100;
+                    view.Height = 110 * percentage / 100;
+                    view.StretchDirection = StretchDirection.Both;
+                    Canvas.SetLeft(view, left);
+                    Canvas.SetTop(view, top);
+                    positioned.Add(view);
+                }
+                else display.Add(view);
             }
         }
         _areaCards.Clear();
         _areaCards.AddRange(display);
+        _positionedCards.Children.Clear();
+        foreach (var view in positioned) _positionedCards.Children.Add(view);
         _areaColumns = 0;
         ArrangeAreaCards(_area.ActualWidth);
         _area.ChangeView(null, 0, null, true);
