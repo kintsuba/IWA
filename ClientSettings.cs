@@ -109,7 +109,7 @@ internal static class SettingsDialog
         var midiOutputStatus = Text("", NoteSize, Muted, role: FontRole.Status);
         AutomationProperties.SetLiveSetting(midiOutputStatus, AutomationLiveSetting.Polite);
         var findMidiOutputs = Button("出力先を探す", ButtonRole.Standard);
-        var midiDocs = new HyperlinkButton
+        var midiDocs = new PointerLinkButton
         {
             Content = "Microsoftの導入・プレビュー案内",
             NavigateUri = new Uri("https://microsoft.github.io/MIDI/"),
@@ -534,7 +534,7 @@ internal static class SettingsDialog
         }
     }
 
-    private static CheckBox Check(string label, bool value) => new()
+    private static CheckBox Check(string label, bool value) => new PointerCheckBox()
     {
         Content = label, IsChecked = value,
         FontFamily = UiFonts.For(FontRole.Body), FontSize = UiFonts.Size(FontRole.Body, BodySize)

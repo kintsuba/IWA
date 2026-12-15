@@ -308,7 +308,7 @@ internal sealed class AdventureScreen : Grid
     private async Task SaveScreenshotAsync()
     {
         if (_busy || _closing is not null || XamlRoot is not { } root) return;
-        var includeTitle = new CheckBox { Content = "作品名を画像に入れる", IsChecked = true };
+        var includeTitle = new PointerCheckBox { Content = "作品名を画像に入れる", IsChecked = true };
         if (await new ContentDialog { XamlRoot = root, Title = "スクリーンショット", Content = includeTitle,
             PrimaryButtonText = "画像を保存", CloseButtonText = "閉じる" }.ShowAsync() != ContentDialogResult.Primary) return;
         if (_closing is not null) return;

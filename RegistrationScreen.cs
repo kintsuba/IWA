@@ -1,6 +1,5 @@
 using System.Security.Cryptography;
 using System.Runtime.InteropServices.WindowsRuntime;
-using Microsoft.UI.Input;
 using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
@@ -594,13 +593,12 @@ internal sealed class RegistrationScreen : Grid
         parent.Children.Add(child);
     }
 
-    private sealed class ChoiceButton : ToggleButton
+    private sealed class ChoiceButton : PointerToggleButton
     {
         private readonly SymbolIcon _mark = Icon(Symbol.Accept);
 
         public ChoiceButton(string label, string? description = null)
         {
-            ProtectedCursor = InputSystemCursor.Create(InputSystemCursorShape.Hand);
             HorizontalAlignment = HorizontalAlignment.Stretch;
             HorizontalContentAlignment = HorizontalAlignment.Stretch;
             VerticalAlignment = VerticalAlignment.Stretch;

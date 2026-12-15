@@ -179,7 +179,7 @@ internal static class StatusBar
 
     internal static ToggleButton ModeButton(string label)
     {
-        var button = new ToggleButton
+        var button = new PointerToggleButton
         {
             Content = label, FontFamily = UiFonts.For(FontRole.Tab), FontSize = UiFonts.Size(FontRole.Tab, 15),
             MinHeight = 36, Padding = new Thickness(9, 5, 9, 3), CornerRadius = new CornerRadius(6),
@@ -187,6 +187,7 @@ internal static class StatusBar
             BorderBrush = Edge, BorderThickness = new Thickness(1), UseSystemFocusVisuals = true,
         };
         button.Resources["ToggleButtonBackgroundPointerOver"] = Brush(0x584047);
+        button.Resources["ToggleButtonBackgroundPressed"] = Brush(0x6B5059);
         button.Resources["ToggleButtonForegroundPointerOver"] = Ivory;
         button.Resources["ToggleButtonBackgroundChecked"] = Selection;
         button.Resources["ToggleButtonBackgroundCheckedPointerOver"] = SelectionHover;

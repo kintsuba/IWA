@@ -111,7 +111,7 @@ internal sealed class CardFace : Grid
         return face.Frame(button);
     }
 
-    internal Button CreateButton() => new CardButton
+    internal Button CreateButton() => new PointerButton
     {
         Content = this,
         Padding = new Thickness(0),
@@ -280,10 +280,5 @@ internal sealed class CardFace : Grid
         AutomationProperties.SetAccessibilityView(text, AccessibilityView.Raw);
         return new Border { Child = text, Background = Seal, Padding = new Thickness(3, 1, 3, 1),
             HorizontalAlignment = alignment };
-    }
-
-    private sealed class CardButton : Button
-    {
-        internal CardButton() => ProtectedCursor = InputSystemCursor.Create(InputSystemCursorShape.Hand);
     }
 }

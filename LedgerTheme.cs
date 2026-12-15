@@ -1,6 +1,5 @@
 using System.Runtime.InteropServices.WindowsRuntime;
 using System.Numerics;
-using Microsoft.UI.Input;
 using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
@@ -577,7 +576,6 @@ internal static class LedgerTheme
     {
         var button = CreateButton(label, action, accessibleName);
         StyleButton(button, role);
-        if (accessibleName is not null) ToolTipService.SetToolTip(button, accessibleName);
         return button;
     }
 
@@ -630,7 +628,7 @@ internal static class LedgerTheme
 
     private static Button CreateButton(string label, Action? action, string? accessibleName)
     {
-        var button = new BookButton
+        var button = new PointerButton
         {
             Content = label, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(2),
             FontFamily = UiFonts.For(FontRole.Button), UseSystemFocusVisuals = true,
@@ -638,13 +636,12 @@ internal static class LedgerTheme
             HorizontalContentAlignment = HorizontalAlignment.Center,
             VerticalContentAlignment = VerticalAlignment.Center
         };
-        if (accessibleName is not null) AutomationProperties.SetName(button, accessibleName);
+        if (accessibleName is not null)
+        {
+            AutomationProperties.SetName(button, accessibleName);
+            ToolTipService.SetToolTip(button, accessibleName);
+        }
         if (action is not null) button.Click += (_, _) => action();
         return button;
-    }
-
-    private sealed class BookButton : Button
-    {
-        public BookButton() => ProtectedCursor = InputSystemCursor.Create(InputSystemCursorShape.Hand);
     }
 }
