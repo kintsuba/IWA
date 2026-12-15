@@ -174,13 +174,10 @@ internal sealed class CardFace : Grid
     internal SolidColorBrush CaptionInk => _unavailable ? Muted : Ink;
     internal void ShowInlineCaption(bool visible) => _caption.Opacity = visible ? 1 : 0;
 
-    internal void SetCaptionAction(double reservedWidth, double height)
+    internal void SetCaptionActionHeight(double height)
     {
-        double rightPadding = 3 + reservedWidth;
-        if (_nameBand.Padding.Right == rightPadding && CaptionActionHeight == height) return;
+        if (CaptionActionHeight == height) return;
         CaptionActionHeight = height;
-        _nameBand.Padding = new Thickness(3, 0, rightPadding, 0);
-        FitCaption(ActualWidth);
         _preview?.CaptionChanged(this);
     }
 

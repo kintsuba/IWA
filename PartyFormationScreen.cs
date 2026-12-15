@@ -377,9 +377,18 @@ internal sealed class PartyFormationScreen : Grid
         ScrollViewer.SetIsVerticalScrollChainingEnabled(_traits, false);
         AutomationProperties.SetName(_traits, "特性の本文");
         AutomationProperties.SetAutomationId(_traits, "FormationTraits");
-        var summary = Text($"レベル {adventurer.Level}　{profile.Sex}　{profile.Age}　{profile.Aptitude}",
-            NoteSize, Muted, role: FontRole.ProfileDetail);
-        summary.TextAlignment = TextAlignment.Center;
+        // Shape the complete Japanese summary as one text run, without a separate aptitude style.
+        var summary = new TextBlock
+        {
+            Text = $"レベル {adventurer.Level}　{profile.Sex}　{profile.Age}　{profile.Aptitude}",
+            Language = "ja-JP",
+            FontFamily = UiFonts.For(FontRole.ProfileDetail),
+            FontSize = UiFonts.Size(FontRole.ProfileDetail, NoteSize),
+            FontWeight = Microsoft.UI.Text.FontWeights.Normal,
+            Foreground = Muted,
+            TextWrapping = TextWrapping.Wrap,
+            TextAlignment = TextAlignment.Center
+        };
         var framedPortrait = PortraitFrame(portrait);
         framedPortrait.Padding = new Thickness(3);
         _detail.Content = ProfileCard(name, framedPortrait, Stack(2, summary, Stack(0, FieldLabel("特性"), _traits)),

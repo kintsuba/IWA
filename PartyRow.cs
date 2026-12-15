@@ -51,6 +51,11 @@ internal sealed class PartyRow : Grid
                         if (button.FocusState == FocusState.Keyboard) Open();
                     };
             }
+            if (selectMember)
+                face.NameBand.SizeChanged += (_, _) =>
+                {
+                    if (_selected >= 0 && _cards[_selected].Face == face) PositionActions(ActualWidth);
+                };
             var frame = face.Frame(button, selectMember ? CompactCardWidth : CardFace.DefaultWidth);
             var card = new Viewbox
             {
@@ -125,44 +130,43 @@ internal sealed class PartyRow : Grid
         double cardWidth = placeAtSides
             ? Math.Min(WideCardWidth, column - SideGutter)
             : Math.Clamp(column - CompactColumnGap, 0, CompactCardWidth);
-        const double topCornerInset = 2;
-        for (int i = 0; i < _cards.Count; i++)
+        foreach (var card in _cards)
         {
-            var card = _cards[i];
             CardFace.Resize(card.Frame, cardWidth);
             card.View.Margin = placeAtSides ? new Thickness(0, 0, SideGutter, 0) : new Thickness(0);
-            card.Face.SetCaptionAction(
-                i == _selected ? actions.Remove.Width + topCornerInset : 0,
-                actions.Remove.Height + topCornerInset);
+            card.Face.SetCaptionActionHeight(placeAtSides ? actions.Remove.Height : 0);
         }
-        var reservedHeight = new GridLength(placeAtSides ? 0 : SideSpace);
+        var reservedHeight = new GridLength(placeAtSides ? 0 : SideSpace + actions.Remove.Height + ActionGap);
         if (RowDefinitions[1].Height != reservedHeight) RowDefinitions[1].Height = reservedHeight;
         if (_selected < 0) return;
 
         double cardHeight = CardFace.HeightFor(cardWidth);
         double center = _selected * column + (column - (placeAtSides ? SideGutter : 0)) / 2;
         double right = center + cardWidth / 2;
-        double removeLeft = right - actions.Remove.Width - topCornerInset;
-        actions.Remove.Margin = new Thickness(
-            Math.Clamp(removeLeft, 0, Math.Max(0, width - actions.Remove.Width)), topCornerInset, 0, 0);
         if (placeAtSides)
         {
             double arrowTop = (cardHeight - ActionSize) / 2;
+            double nextLeft = right + ActionGap;
+            double nameCenter = _cards[_selected].Face.BorderThickness.Top + _cards[_selected].Face.NameBand.Height / 2;
+            actions.Remove.Margin = new Thickness(nextLeft + (ActionSize - actions.Remove.Width) / 2,
+                nameCenter - actions.Remove.Height / 2, 0, 0);
             actions.Previous.Margin = new Thickness(center - cardWidth / 2 - SideSpace, arrowTop, 0, 0);
-            actions.Next.Margin = new Thickness(right + ActionGap, arrowTop, 0, 0);
+            actions.Next.Margin = new Thickness(nextLeft, arrowTop, 0, 0);
             return;
         }
 
-        Button[] visible = [.. new[] { actions.Previous, actions.Next }
-            .Where(button => button.Visibility == Visibility.Visible)];
-        if (visible.Length == 0) return;
-        double groupWidth = visible.Sum(button => button.Width) + (visible.Length - 1) * ActionGap;
-        double left = Math.Clamp(center - groupWidth / 2, 0, Math.Max(0, width - groupWidth));
-        foreach (var button in visible)
-        {
-            button.Margin = new Thickness(left, cardHeight + ActionGap + (ActionSize - button.Height) / 2, 0, 0);
-            left += button.Width + ActionGap;
-        }
+        // Narrow rows keep six stationary targets: stack the right controls below the row
+        // rather than forcing a gutter between the selected card and its neighbor.
+        double nextColumn = Math.Clamp(right + ActionGap, 0, Math.Max(0, width - ActionSize));
+        double removeTop = cardHeight + ActionGap;
+        double moveTop = removeTop + actions.Remove.Height + ActionGap;
+        actions.Remove.Margin = new Thickness(nextColumn + (ActionSize - actions.Remove.Width) / 2, removeTop, 0, 0);
+        actions.Next.Margin = new Thickness(nextColumn, moveTop, 0, 0);
+        double previousLeft = actions.Next.Visibility == Visibility.Visible
+            ? nextColumn - SideSpace
+            : center - ActionSize / 2;
+        actions.Previous.Margin = new Thickness(Math.Clamp(previousLeft, 0, Math.Max(0, width - ActionSize)),
+            moveTop, 0, 0);
     }
 
     private void PositionCards()

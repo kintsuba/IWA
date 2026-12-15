@@ -260,9 +260,12 @@ function Test-Appearance($page, $beforeSelection) {
             throw 'Party action buttons are not vertically centered.'
         }
         $right = $card.x + $card.width
-        if ([Math]::Abs($remove.y - $card.y - 2 * $scale) -gt 1 -or
-            [Math]::Abs($remove.x + $remove.width - $right + 2 * $scale) -gt 1) {
-            throw 'Remove button is not at the upper right of the selected card.'
+        $next = $arrows[1]
+        if ([Math]::Abs($remove.x + $remove.width / 2 - ($next.x + $next.width / 2)) -gt 1 -or
+            $remove.y + $remove.height -gt $next.y -or
+            ($below -and $remove.y -lt $card.y + $card.height) -or
+            (!$below -and ($remove.x -le $right -or [Math]::Abs($remove.y - $card.y) -gt 6 * $scale))) {
+            throw 'Remove button must stay outside and align above the next button.'
         }
         foreach ($arrow in $arrows) {
             if ($arrow.x -lt $remove.x + $remove.width -and $arrow.x + $arrow.width -gt $remove.x -and
@@ -285,7 +288,6 @@ function Test-Appearance($page, $beforeSelection) {
                 throw "Unexpected placement or width of $name."
             }
             foreach ($other in $cards) {
-                if ($name -ceq '待機に戻す' -and $other.x -eq $card.x) { continue }
                 if ($bounds.x -lt $other.x + $other.width -and $bounds.x + $bounds.width -gt $other.x -and
                     $bounds.y -lt $other.y + $other.height -and $bounds.y + $bounds.height -gt $other.y) {
                     throw "$name overlapped a party card."
