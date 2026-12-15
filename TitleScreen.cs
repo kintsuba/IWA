@@ -9,8 +9,9 @@ namespace IWA;
 internal sealed class TitleScreen : Grid
 {
     internal LoadingIndicator LastInnLoading { get; } = new();
+    private readonly TextBlock _midiNotice = Text("", NoteSize, Muted, role: FontRole.Status);
 
-    public TitleScreen(Action start, Action exit, FrameworkElement footer)
+    public TitleScreen(Action start, Action exit, FrameworkElement footer, string? midiNotice = null)
     {
         var title = new StackPanel { Spacing = 24, HorizontalAlignment = HorizontalAlignment.Stretch,
             Margin = new Thickness(0, 16, 0, 16) };
@@ -31,8 +32,17 @@ internal sealed class TitleScreen : Grid
         cards.Children.Add(CardFace.Command("終了", "COMMAND1", exit));
         title.Children.Add(cards);
         title.Children.Add(LastInnLoading);
+        _midiNotice.TextAlignment = TextAlignment.Center;
+        title.Children.Add(_midiNotice);
+        SetMidiNotice(midiNotice);
         title.SizeChanged += (_, e) => cards.Orientation = e.NewSize.Width < 2 * CardFace.DefaultWidth + 19
             ? Orientation.Vertical : Orientation.Horizontal;
         Children.Add(new PageViewport(Cover(Page(title), width: 560, height: double.PositiveInfinity), footer, scroll: true));
+    }
+
+    internal void SetMidiNotice(string? notice)
+    {
+        _midiNotice.Text = notice ?? "";
+        _midiNotice.Visibility = notice is null ? Visibility.Collapsed : Visibility.Visible;
     }
 }

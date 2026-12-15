@@ -68,6 +68,7 @@ internal sealed class MainWindow : WindowEx
         try
         {
             _settings = await SettingsDialog.ShowAsync(_layout, _settings, _audio, _discord.IsAvailable);
+            if (_screenHost.Child is TitleScreen title) title.SetMidiNotice(_audio.SoundFont.FallbackNotice);
             _discord.SetEnabled(_settings.ShareDiscordActivity);
         }
         finally { _settingsOpen = false; }
@@ -92,7 +93,7 @@ internal sealed class MainWindow : WindowEx
     public MainWindow()
     {
         ApplyTheme(_settings.ThemeColor, _settings.DarkMode);
-        _audio = new GameAudio(DispatcherQueue, _settings.PlaybackVolumes);
+        _audio = new GameAudio(DispatcherQueue, _settings.PlaybackVolumes, _settings.MidiSoundFontPath);
         MinWidth = 480;
         MinHeight = 320;
         this.CenterOnScreen();
@@ -552,7 +553,7 @@ internal sealed class MainWindow : WindowEx
         {
             _audio.PlaySystemMusic("DefOpen");
             Title = "CardWirth REIWA";
-            ShowScreen(new TitleScreen(WithCardSound(OpenPicker), Close, _statusHost));
+            ShowScreen(new TitleScreen(WithCardSound(OpenPicker), Close, _statusHost, _audio.SoundFont.FallbackNotice));
         }
 
         async void ApplyStartupSettings()

@@ -17,10 +17,13 @@ internal sealed class GameAudio : IDisposable
     private readonly Playback?[] _scenarioEffects = new Playback?[ChannelCount];
     private AudioVolumes _volumes;
 
-    internal GameAudio(DispatcherQueue dispatcher, AudioVolumes initialVolumes)
+    internal MidiSoundFont SoundFont { get; set; }
+
+    internal GameAudio(DispatcherQueue dispatcher, AudioVolumes initialVolumes, string? soundFontPath)
     {
         _dispatcher = dispatcher;
         _volumes = initialVolumes;
+        SoundFont = MidiSoundFont.Load(soundFontPath);
         _fadeTimer = dispatcher.CreateTimer();
         _fadeTimer.Interval = TimeSpan.FromMilliseconds(15);
         _fadeTimer.Tick += (_, _) =>
@@ -249,25 +252,25 @@ internal sealed class GameAudio : IDisposable
         }
     }
 
-    private static Playback? OpenFile(string path, int loops)
+    private Playback? OpenFile(string path, int loops)
     {
         string extension = Path.GetExtension(path).ToLowerInvariant();
         if (extension is ".mid" or ".midi" or ".rmi")
         {
             using var file = File.OpenRead(path);
-            return MidiPlayback.Open(file, loops) is { } midi ? Open(midi, path: path) : null;
+            return MidiPlayback.Open(file, loops, SoundFont) is { } midi ? Open(midi, path: path) : null;
         }
         return Open(MediaSource.CreateFromUri(new Uri(path)), loops, path);
     }
 
-    private static Playback? OpenEmbedded(JsonArray bytes)
+    private Playback? OpenEmbedded(JsonArray bytes)
     {
         byte[] data = bytes.Select(value => value?.GetValue<byte>() ?? 0).ToArray();
         if (data.AsSpan().StartsWith("MThd"u8) ||
             (data.AsSpan().StartsWith("RIFF"u8) && data.Length >= 12 && data.AsSpan(8, 4).SequenceEqual("RMID"u8)))
         {
             using var file = new MemoryStream(data, writable: false);
-            return MidiPlayback.Open(file, 1) is { } midi ? Open(midi) : null;
+            return MidiPlayback.Open(file, 1, SoundFont) is { } midi ? Open(midi) : null;
         }
         var stream = new MemoryStream(data, writable: false).AsRandomAccessStream();
         try

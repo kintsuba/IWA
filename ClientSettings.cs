@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using Windows.Storage.Pickers;
@@ -16,7 +17,7 @@ internal sealed record ClientSettings(int Music = 30, int Effects = 30, bool Pla
     bool PlayEffects = true, bool StartFullScreen = false, bool OpenLastInn = false, bool CaptureStatusBar = true,
     string? ScreenshotFolder = null, uint ThemeColor = DefaultThemeColor, bool DarkMode = false,
     bool ShareDiscordActivity = false, DialogueFontMode DialogueFontMode = DialogueFontMode.Author,
-    string? DialogueFont = null, string? DialogueMonospaceFont = null)
+    string? DialogueFont = null, string? DialogueMonospaceFont = null, string? MidiSoundFontPath = null)
 {
     private static string DirectoryPath
     {
@@ -83,6 +84,23 @@ internal static class SettingsDialog
         var music = VolumeSlider("BGM", original.Music, playMusic, out var musicRow);
         var playEffects = Check("効果音を再生する", original.PlayEffects);
         var effects = VolumeSlider("効果音", original.Effects, playEffects, out var effectsRow);
+        var soundFont = audio.SoundFont;
+        var soundFontName = Text("", NoteSize, role: FontRole.Status);
+        var soundFontStatus = Text("", NoteSize, Muted, role: FontRole.Status);
+        AutomationProperties.SetLiveSetting(soundFontStatus, AutomationLiveSetting.Polite);
+        var chooseSoundFont = Button("ファイルを選ぶ…", ButtonRole.Standard, accessibleName: "SoundFontファイルを選ぶ");
+        var resetSoundFont = Button("同梱音源に戻す", ButtonRole.Subtle);
+        var soundFontSettings = Stack(4, Text("MIDI音源", BodySize, role: FontRole.FieldLabel), soundFontName,
+            SettingsRow(chooseSoundFont, resetSoundFont), soundFontStatus,
+            Text("保存後、次に開始するMIDIから変わります。再生中の曲はそのままです。", NoteSize, Muted, role: FontRole.Status));
+        void ShowSoundFont(string? message = null)
+        {
+            soundFontName.Text = soundFont.Name;
+            resetSoundFont.IsEnabled = soundFont.Path is not null;
+            soundFontStatus.Text = message ?? soundFont.FallbackNotice ?? "";
+            soundFontStatus.Visibility = soundFontStatus.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+        }
+        ShowSoundFont();
         var fullScreen = Check("起動時に全画面表示にする", original.StartFullScreen);
         var mode = new ComboBox
         {
@@ -193,7 +211,7 @@ internal static class SettingsDialog
                     Text("会話の表示方針", BodySize, role: FontRole.FieldLabel), dialogueMode,
                     Text("通常フォント", BodySize, role: FontRole.FieldLabel), dialogueFont,
                     Text("等幅フォント", BodySize, role: FontRole.FieldLabel), monospaceFont),
-                Tab("サウンド", musicRow, effectsRow)
+                Tab("サウンド", musicRow, effectsRow, soundFontSettings)
             }
         };
         var title = Heading("設定", 22);
@@ -261,7 +279,8 @@ internal static class SettingsDialog
             fullScreen.IsChecked == true, lastInn.IsChecked == true, statusBar.IsChecked == true, screenshotFolder,
             SelectedColor(), mode.SelectedIndex == 1, discordActivity.IsChecked == true,
             (DialogueFontMode)dialogueMode.SelectedIndex,
-            (dialogueFont.SelectedItem as FontOption)?.Family, (monospaceFont.SelectedItem as FontOption)?.Family);
+            (dialogueFont.SelectedItem as FontOption)?.Family, (monospaceFont.SelectedItem as FontOption)?.Family,
+            soundFont.Path);
 
         void SetScreenshotFolder(string? folder)
         {
@@ -299,6 +318,42 @@ internal static class SettingsDialog
             }
         };
 
+        resetSoundFont.Click += (_, _) =>
+        {
+            soundFont = MidiSoundFont.Default;
+            ShowSoundFont();
+        };
+        chooseSoundFont.Click += async (_, _) =>
+        {
+            chooseSoundFont.IsEnabled = resetSoundFont.IsEnabled = false;
+            dialog.IsPrimaryButtonEnabled = false;
+            string? message = null;
+            try
+            {
+                var picker = new FileOpenPicker();
+                picker.FileTypeFilter.Add(".sf2");
+                WinRT.Interop.InitializeWithWindow.Initialize(picker,
+                    Microsoft.UI.Win32Interop.GetWindowFromWindowId(screen.XamlRoot.ContentIslandEnvironment.AppWindowId));
+                if (await picker.PickSingleFileAsync() is { Path.Length: > 0 } file)
+                {
+                    string path = file.Path;
+                    var picked = await Task.Run(() => MidiSoundFont.Load(path));
+                    if (picked.Error is null) soundFont = picked;
+                    else message = $"{picked.Error} 音源は変更していません。";
+                }
+            }
+            catch (Exception error) when (error is not OutOfMemoryException)
+            {
+                message = "SoundFontファイルを選択できませんでした。";
+            }
+            finally
+            {
+                ShowSoundFont(message);
+                chooseSoundFont.IsEnabled = true;
+                dialog.IsPrimaryButtonEnabled = true;
+            }
+        };
+
         void PreviewAudio()
         {
             music.IsEnabled = playMusic.IsChecked == true;
@@ -314,6 +369,7 @@ internal static class SettingsDialog
         PreviewAudio();
 
         var saved = original;
+        var savedSoundFont = audio.SoundFont;
         dialog.PrimaryButtonClick += (_, args) =>
         {
             try
@@ -321,6 +377,7 @@ internal static class SettingsDialog
                 var updated = Read();
                 updated.Save();
                 saved = updated;
+                savedSoundFont = soundFont;
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException)
             {
@@ -333,6 +390,7 @@ internal static class SettingsDialog
         finally
         {
             audio.SetVolumes(saved.PlaybackVolumes);
+            audio.SoundFont = savedSoundFont;
             ApplyTheme(saved.ThemeColor, saved.DarkMode);
             screen.RequestedTheme = DisplayTheme;
         }

@@ -8,17 +8,15 @@ namespace IWA;
 
 internal static class MidiPlayback
 {
-    private const int SampleRate = 44100;
+    private const int SampleRate = MidiSoundFont.SampleRate;
     private const int BlockSize = 882;
-    private static SoundFont? _soundFont;
 
-    internal static MediaSource? Open(Stream input, int loopCount)
+    internal static MediaSource? Open(Stream input, int loopCount, MidiSoundFont soundFont)
     {
         // MCI also accepted RIFF-wrapped standard MIDI files.
         var midi = ReadMidi(input);
         if (midi.Length <= TimeSpan.Zero) return null;
-        _soundFont ??= new SoundFont(Path.Combine(AppContext.BaseDirectory, "Audio", "Aspirin.sf2"));
-        var sequencer = new MidiFileSequencer(new Synthesizer(_soundFont, SampleRate));
+        var sequencer = new MidiFileSequencer(new Synthesizer(soundFont.ResolvedBank, SampleRate));
         bool loop = loopCount == 0;
         sequencer.Play(midi, loop);
 
