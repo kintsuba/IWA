@@ -1,3 +1,4 @@
+using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Automation.Peers;
@@ -65,7 +66,8 @@ internal sealed class AdventureGuildScreen : Grid
         list.RowDefinitions.Add(new() { Height = GridLength.Auto });
         list.RowDefinitions.Add(new());
         list.RowDefinitions.Add(new() { Height = GridLength.Auto });
-        Put(list, Stack(5, BuildSearch(), _status), 0);
+        var caption = Text("検索結果", 15, AccentText, display: true, role: FontRole.Status);
+        Put(list, Stack(5, BuildSearch(), Row(caption, _status, new Grid())), 0);
         Put(list, _results, 1);
         Put(list, BuildPagination(), 2);
         _listPage = Page(list);
@@ -89,7 +91,7 @@ internal sealed class AdventureGuildScreen : Grid
         Put(board, Page(Text("冒険者のギルド", 23, Ink, role: FontRole.Heading)), 0);
         Put(board, _spread, 1);
         Put(board, Footer(Row(backButton, new Grid(), originalSite)), 2);
-        Children.Add(new PageViewport(Cover(board, height: 760), statusBar));
+        Children.Add(new PageViewport(Cover(board, width: 1440, height: 1120), statusBar));
 
         var escape = new KeyboardAccelerator { Key = VirtualKey.Escape };
         escape.Invoked += (_, args) =>
@@ -142,7 +144,7 @@ internal sealed class AdventureGuildScreen : Grid
 
     private static TextBlock Wrap(string value, double size, bool prominent = false)
     {
-        var text = Text(value, size, prominent ? Ink : Muted, role: prominent ? FontRole.Heading : FontRole.ListDetail);
+        var text = Text(value, size, prominent ? Ink : Muted, display: prominent, role: prominent ? FontRole.Heading : FontRole.ListDetail);
         text.TextWrapping = TextWrapping.Wrap;
         return text;
     }
@@ -389,19 +391,32 @@ internal sealed class AdventureGuildScreen : Grid
 
     private FrameworkElement DetailContent(GuildEntry entry, string? notice = null, Action? retry = null)
     {
-        var body = Stack(9, Wrap(entry.Title, 24, prominent: true), Wrap(Metadata(entry.Author, entry.Date, entry.Size), 15));
+        var heading = Wrap(entry.Title, 22, prominent: true);
+        heading.Foreground = AccentText;
+        var body = Stack(9, heading, Wrap(Metadata(entry.Author, entry.Date, entry.Size), 15));
         body.Margin = new Thickness(0, 0, 12, 12);
         if (entry.IsBroken) body.Children.Add(Wrap("ギルドではリンク切れとされています。", 15));
         string facts = Metadata(
             string.IsNullOrWhiteSpace(entry.Level) ? "" : $"対象レベル {entry.Level}",
             string.IsNullOrWhiteSpace(entry.Duration) ? "" : $"所要時間 {entry.Duration}");
-        if (facts.Length > 0) body.Children.Add(Wrap(facts, 15));
+        if (facts.Length > 0)
+        {
+            var summary = Wrap(facts, 15);
+            summary.Foreground = Ink;
+            summary.FontWeight = FontWeights.SemiBold;
+            body.Children.Add(summary);
+        }
+        var openWork = Button("ギルドで作品を開く", ButtonRole.Primary, () => OpenLink(entry.DetailUrl));
+        openWork.HorizontalAlignment = HorizontalAlignment.Left;
+        body.Children.Add(openWork);
         if (!string.IsNullOrWhiteSpace(entry.Requirements)) body.Children.Add(Wrap($"前提条件　{entry.Requirements}", 15));
         if (entry.Tags is { Count: > 0 }) body.Children.Add(Wrap(string.Join("　", entry.Tags), 14));
         if (!string.IsNullOrWhiteSpace(entry.Note)) body.Children.Add(Wrap(entry.Note, 15));
         if (!string.IsNullOrWhiteSpace(entry.Description))
         {
             var description = Wrap(entry.Description, 16);
+            description.MaxWidth = 680;
+            description.HorizontalAlignment = HorizontalAlignment.Left;
             description.Foreground = Ink;
             description.IsTextSelectionEnabled = true;
             body.Children.Add(description);
@@ -409,7 +424,7 @@ internal sealed class AdventureGuildScreen : Grid
         else if (notice is null) body.Children.Add(Wrap("紹介文はありません。", 15));
         if (notice is not null) body.Children.Add(Wrap(notice, 15));
         if (retry is not null) body.Children.Add(Button("再読み込み", ButtonRole.Standard, retry));
-        body.Children.Add(Button("ギルドで作品を開く", ButtonRole.Standard, () => OpenLink(entry.DetailUrl)));
+
         if (entry.AuthorUrl is { } author) body.Children.Add(Button("作者のサイトを開く", ButtonRole.Subtle, () => OpenLink(author)));
         return body;
     }
