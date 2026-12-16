@@ -11,7 +11,7 @@ using static IWA.LedgerTheme;
 
 namespace IWA;
 
-internal sealed class ScenarioBoard : Grid
+internal sealed partial class ScenarioBoard : Grid
 {
     private readonly CenteredEntry _search = new() { PlaceholderText = "作品名・作者で検索" };
     private readonly ComboBox _sort = Menu("並び順");
@@ -50,6 +50,7 @@ internal sealed class ScenarioBoard : Grid
     internal ScenarioBoard(Action back, Func<ScenarioView, CancellationToken, Task> start, string? startProblem, FrameworkElement statusBar)
     {
         _startProblem = startProblem;
+        ConfigureImport();
         StyleEntry(_search, 19);
         _search.Padding = new Thickness(36, 8, 4, 2);
         StyleList(_entries);
@@ -217,7 +218,7 @@ internal sealed class ScenarioBoard : Grid
         }), handledEventsToo: true);
         _entryAction.Click += async (_, _) =>
         {
-            if (_starting) return;
+            if (_starting || _importing) return;
             if (_shownEntry is not ScenarioView work || (_compact && !_readingCompact))
             {
                 OpenEntry(_shownEntry);
@@ -256,15 +257,17 @@ internal sealed class ScenarioBoard : Grid
         spread.SizeChanged += (_, _) => ArrangePanes();
         _chooseDirectory.Click += async (_, _) =>
         {
+            if (_importing) return;
             _readingCompact = false;
             ArrangePanes();
             await ChooseDirectoryAsync();
         };
 
-        var actions = Row(CompactIconButton(Symbol.Back, "宿へ戻る", back), new Grid(), _entryAction);
+        _importButton.HorizontalAlignment = HorizontalAlignment.Center;
+        var actions = Row(CompactIconButton(Symbol.Back, "宿へ戻る", () => { if (!_importing) back(); }), _importButton, _entryAction);
         _startStatus.RegisterPropertyChangedCallback(TextBlock.TextProperty, (_, _) =>
             _startStatus.Visibility = _startStatus.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible);
-        var footer = Footer(Stack(5, _startStatus, actions));
+        var footer = Footer(Stack(5, _startStatus, _importStatus, actions));
         footer.Background = FooterPaper;
         var board = new Grid();
         board.RowDefinitions.Add(new RowDefinition());
@@ -277,6 +280,7 @@ internal sealed class ScenarioBoard : Grid
         escape.Invoked += (_, args) =>
         {
             args.Handled = true;
+            if (_importing) return;
             if (!_starting && _compact && _readingCompact) ReturnToList();
             else back();
         };
@@ -319,9 +323,12 @@ internal sealed class ScenarioBoard : Grid
         finally { _chooseDirectory.IsEnabled = true; }
     }
 
-    private async Task LoadAsync()
+    private async Task LoadAsync(bool preserveFolder = false)
     {
         var cancellation = _lifetime.Token;
+        string? folderPath = preserveFolder ? _folder?.DirectoryPath : null;
+        string? previous = preserveFolder ? ((_entries.SelectedItem as BoardEntry)?.Value as ScenarioView)?.Path : null;
+        _importButton.IsEnabled = false;
         _chooseDirectory.IsEnabled = _search.IsEnabled = _sort.IsEnabled = _collection.IsEnabled = _level.IsEnabled = false;
         _folder = null;
         _knownWorks.Clear();
@@ -363,7 +370,12 @@ internal sealed class ScenarioBoard : Grid
             cancellation.ThrowIfCancellationRequested();
             _knownWorks = knownWorks;
             _missingWorks = missingWorks;
-            OpenFolder(folder);
+            if (preserveFolder)
+            {
+                _folder = FindFolder(folder, folderPath) ?? folder;
+                RefreshRows(previous is not null ? _knownWorks.GetValueOrDefault(previous) : null);
+            }
+            else OpenFolder(folder);
             if (!exists)
                 _status.Text = "「シナリオフォルダー…」から展開済みのシナリオがある場所を選んでください。";
         }
@@ -372,7 +384,21 @@ internal sealed class ScenarioBoard : Grid
         {
             _status.Text = $"貼り紙を読み込めませんでした。{error.Message}";
         }
-        finally { _chooseDirectory.IsEnabled = _search.IsEnabled = _sort.IsEnabled = _collection.IsEnabled = _level.IsEnabled = true; }
+        finally { UpdateImportControls(); }
+    }
+
+    private static ScenarioFolder? FindFolder(ScenarioFolder folder, string? path)
+    {
+        if (string.IsNullOrEmpty(path)) return null;
+        string relative = Path.GetRelativePath(folder.DirectoryPath, path);
+        if (relative == ".") return folder;
+        if (Path.IsPathRooted(relative)) return null;
+        foreach (string part in relative.Split(Path.DirectorySeparatorChar))
+        {
+            if (!folder.Folders.TryGetValue(part, out var next)) return null;
+            folder = next;
+        }
+        return folder;
     }
 
     private void OpenFolder(ScenarioFolder folder, object? preferred = null)

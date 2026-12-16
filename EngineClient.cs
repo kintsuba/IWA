@@ -128,6 +128,23 @@ internal static class EngineClient
     public static Task<InnView> ReorderAsync(string path, int[] order, string revision, string? editId = null) =>
         SendAsync(path, new() { ["command"] = "inn_reorder", ["order"] = JsonSerializer.SerializeToNode(order), ["revision"] = revision }, editId);
 
+    public static async Task<ScenarioImportInspection> InspectScenarioImportAsync(string path, CancellationToken cancellation)
+    {
+        var result = await RequestAsync(new() { ["command"] = "inspect_scenario_import", ["path"] = path }, cancellation);
+        return new(result["source_revision"]!.GetValue<string>(),
+            result["scenarios"]!.AsArray().Select(entry => entry!["title"]!.GetValue<string>()).ToArray());
+    }
+
+    public static async Task<int> ImportScenarioAsync(string path, string revision, string destination, CancellationToken cancellation)
+    {
+        var result = await RequestAsync(new()
+        {
+            ["command"] = "import_scenario", ["path"] = path, ["source_revision"] = revision,
+            ["destination_directory"] = destination
+        }, cancellation);
+        return result["scenarios"]!.AsArray().Count;
+    }
+
     public static async Task<ScenarioView[]> ListScenariosAsync(string directory, CancellationToken cancellation)
     {
         var result = await RequestAsync(new() { ["command"] = "list", ["directory"] = directory }, cancellation)
