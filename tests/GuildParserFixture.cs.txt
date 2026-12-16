@@ -1,0 +1,63 @@
+using System.Text;
+using IWA;
+
+static void Check(bool condition, string message)
+{
+    if (!condition) throw new Exception(message);
+}
+const string marker = "<center>検索結果が表示されています。</center>";
+const string detailHref = "./search.cgi?SEARCH_MODE=DETAIL&amp;TITLE=%A4%BF%A4%CE%A4%B7%A4%A4";
+string query = AdventureGuildClient.BuildSearchBody(new(Title:"たのしい", Author:"A&+", Tags:"店 探索",
+    ExcludedTags:"戦闘", Keywords:"港 街", TagsAny:true, KeywordsAny:true, Duration:0, Level:10,
+    NewestFirst:false, HideBroken:true, PageSize:20, Page:3));
+Check(query.Contains("TITLE=%A4%BF%A4%CE%A4%B7%A4%A4&AUTHOR=A%26%2B"), "EUC-JP and form encoding");
+foreach(var part in new[]{"TYPE=%C5%B9+%C3%B5%BA%F7","AO=o","NOTTYPE=","ALLWORD=","AO2=o","TIME=0",
+                          "LEVEL=10","SORT_DATE=OFF","DISP_NUM=20","PLACE=40","NOW_PAGE=3","NOT_DEAD=ON"})
+    Check(query.Split('&').Any(x=>x == part || (part.EndsWith('=') && x.StartsWith(part))), "Missing "+part);
+try { AdventureGuildClient.BuildSearchBody(new(Title:"🙂")); throw new Exception("Expected unsupported character failure"); }
+catch(ArgumentException) {}
+const string list = """
+  <center><img alt="前ページ"> [ 2 / 12 ] <a href="JavaScript:list_link('20','3');">次</a></center>
+  <table><tr><td colspan=7>◆ 一覧表示 ◆</td></tr>
+  <tr><td><a href="DETAIL_PLACEHOLDER">港 &amp; 運河</a></td><td>作者 さん</td>
+  <td>2026/10/12</td><td>1.000kB</td><td><a href="https://work.example.jp/item?x=1&amp;y=2"><img alt="配布"></a></td>
+  <td><a href="https://author.example.jp/">サイト</a></td><td><a href="m&#97;ilto:somebody@example.jp">メール</a></td></tr>
+  <tr><td><a href="DETAIL_PLACEHOLDER">旧作</a></td><td>作者 さん</td>
+  <td>2011/10/12</td><td>5kB</td><td><a href="javascript:alert(1)">リンク切れ</a></td>
+  <td></td><td></td></tr></table>
+  """;
+var page = AdventureGuildClient.ParseList(marker + list.Replace("DETAIL_PLACEHOLDER", detailHref));
+Check(page.Page==2 && page.PageCount==12 && page.Entries.Count==2,"Pagination/list");
+var row = page.Entries[0];
+Check(row.Title=="港 & 運河" && row.Author=="作者" &&
+      row.DistributionUrl?.Query=="?x=1&y=2" && row.AuthorUrl?.Host=="author.example.jp","Fields/entities/links");
+Check(page.Entries[1].IsBroken && page.Entries[1].DistributionUrl==null,"Broken row");
+const string detail = """
+  <table><tr><td><strong>■ <a href="https://work.example.jp/item">港 &amp; 運河</a> ■</strong></td></tr>
+  <tr><td>[ファイル名]　s.zip</td><td>[サイズ]　100 kB</td><td>[更新日]　2026/10/12</td></tr>
+  <tr><td>[検索タグ]　<a href="?TYPE=%C5%B9">店</a> <a href="?TYPE=PY">PY仕様：wsn.5</a></td></tr>
+  <tr><td>[所要時間]　30分程度</td><td>[対象レベル]　3〜5</td></tr><tr><td>[前提条件]　3人以上</td></tr>
+  <tr><td>[作者名]　作者 さん</td><td>[連絡先]　private@example.jp</td></tr>
+  <tr><td>[解説] <blockquote>第一段落<br><br>第二段落<script>hide the script</script><br>private@example.jp</blockquote></td></tr>
+  <tr><td>[作者から一言] <blockquote>作者メモ</blockquote></td></tr></table>
+  """;
+var work = AdventureGuildClient.ParseDetail(marker + detail,row.DetailUrl);
+Check(work.Title==row.Title && work.Author==row.Author && work.Level=="3〜5" && work.Duration=="30分程度" &&
+      work.Note=="作者メモ" && work.Requirements=="3人以上" && work.Tags!.SequenceEqual(new[]{"店","PY仕様：wsn.5"}),
+      "Detail fields");
+Check(work.Description=="第一段落\n\n第二段落", "Details paragraphs, no script or email");
+Check(AdventureGuildClient.ParseList(marker+"<center>シナリオが未登録です</center>").Entries.Count==0, "Empty results");
+try { AdventureGuildClient.ParseList("<html>error</html>"); throw new Exception("Expected changed markup failure"); }
+catch(InvalidDataException) {}
+byte[] euc = CodePagesEncodingProvider.Instance.GetEncoding(51932)!.GetBytes("<meta charset=EUC-JP>冒険");
+Check(AdventureGuildClient.DecodePage(euc).EndsWith("冒険"), "EUC-JP response");
+Console.WriteLine("Guild parser fixtures passed.");
+if (args.Contains("--live"))
+{
+    var real = await AdventureGuildClient.SearchAsync(new(Title:"たのしい肉屋さん"), CancellationToken.None);
+    var match = real.Entries.First(x=>x.Title=="たのしい肉屋さん");
+    var realDetail = await AdventureGuildClient.DetailAsync(match.DetailUrl,CancellationToken.None);
+    Check(realDetail.Title==match.Title && realDetail.Author==match.Author && realDetail.Description.Length>0,
+        "Live Japanese result/detail mismatch");
+    Console.WriteLine("Official Guild Japanese search and detail passed.");
+}
