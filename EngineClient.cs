@@ -15,7 +15,7 @@ internal static class EngineClient
         : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CardWirth REIWA", "Inns");
 
     public static Task<InnView> CreateAsync(string path, string name) =>
-        SendAsync(path, new() { ["command"] = "inn_create", ["name"] = name });
+        SendAsync(path, new() { ["command"] = "inn_create", ["name"] = name, ["initial_shared_money"] = 4000 });
 
     public static Task<InnView> GetAsync(string path) =>
         SendAsync(path, new() { ["command"] = "inn_get" });
