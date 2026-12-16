@@ -86,7 +86,7 @@ internal sealed class AdventureGuildScreen : Grid
         Put(_spread, _detailPage, 0, 1);
         _spread.SizeChanged += (_, _) => Arrange();
 
-        var backButton = CompactIconButton(Symbol.Back, "貼り紙へ戻る", _back);
+        var backButton = CompactIconButton(Symbol.Back, "宿へ戻る", _back);
         var originalSite = Button("公式サイト ↗", ButtonRole.Subtle,
             () => OpenLink(new Uri("https://cardwirth.net/AdvGuild/")));
         var board = new Grid();

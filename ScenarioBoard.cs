@@ -47,7 +47,7 @@ internal sealed class ScenarioBoard : Grid
     private bool _starting;
     private readonly string? _startProblem;
 
-    internal ScenarioBoard(Action back, Func<ScenarioView, CancellationToken, Task> start, string? startProblem, FrameworkElement statusBar, Action openGuild)
+    internal ScenarioBoard(Action back, Func<ScenarioView, CancellationToken, Task> start, string? startProblem, FrameworkElement statusBar)
     {
         _startProblem = startProblem;
         StyleEntry(_search, 19);
@@ -261,9 +261,7 @@ internal sealed class ScenarioBoard : Grid
             await ChooseDirectoryAsync();
         };
 
-        var guild = Button("ギルドで探す", ButtonRole.Standard, () => { if (!_starting) openGuild(); });
-        guild.HorizontalAlignment = HorizontalAlignment.Center;
-        var actions = Row(CompactIconButton(Symbol.Back, "宿へ戻る", back), guild, _entryAction);
+        var actions = Row(CompactIconButton(Symbol.Back, "宿へ戻る", back), new Grid(), _entryAction);
         _startStatus.RegisterPropertyChangedCallback(TextBlock.TextProperty, (_, _) =>
             _startStatus.Visibility = _startStatus.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible);
         var footer = Footer(Stack(5, _startStatus, actions));

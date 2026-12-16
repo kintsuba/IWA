@@ -490,14 +490,14 @@ internal sealed class MainWindow : WindowEx
             string? startProblem = inn.View.HasCheckpoint ? "この宿には中断中の冒険があります。"
                 : inn.View.Members.Length == 0 ? "「パーティ編成」で冒険者を編入してください。" : null;
             ShowScreen(new ScenarioBoard(OpenInn, (work, cancellation) => OpenAdventureAsync(inn, work, cancellation),
-                startProblem, _statusHost, OpenGuild), inn.View);
+                startProblem, _statusHost), inn.View);
         }
 
         void OpenGuild()
         {
             if (SelectedInn is not { } inn) return;
             Title = "CardWirth REIWA · 冒険者のギルド";
-            ShowScreen(new AdventureGuildScreen(OpenScenarioBoard, _statusHost), inn.View);
+            ShowScreen(new AdventureGuildScreen(OpenInn, _statusHost), inn.View);
         }
 
         async Task OpenAdventureAsync(InnEntry inn, ScenarioView? work, CancellationToken cancellation)
@@ -849,7 +849,7 @@ internal sealed class MainWindow : WindowEx
             Title = "CardWirth REIWA · " + (SelectedInn?.View.Name ?? "冒険者の宿");
             var screen = new InnScreen(SelectedInn?.View, innCamp, showCamp => innCamp = showCamp,
                 WithCardSound(OpenFormationFromInn), slot => { _audio.PlaySystemEffect("Click"); OpenParty(slot); },
-                WithCardSound(OpenScenarioBoard), WithCardSound(() => OpenInventory()), WithCardSound(() => OpenInventory(storage: true)),
+                WithCardSound(OpenScenarioBoard), WithCardSound(OpenGuild), WithCardSound(() => OpenInventory()), WithCardSound(() => OpenInventory(storage: true)),
                 WithCardSound(ResumeAdventure), WithCardSound(LeaveInn),
                 WithCardSound(ShowInnSnapshots), ShowSettingsAsync, EditInnFundsAsync,
                 SelectedInn?.View.HasCheckpoint == true ? DiscardSuspendedAdventure : null, WithCardSound(OpenAlbum));

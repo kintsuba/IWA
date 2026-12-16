@@ -199,6 +199,7 @@ internal sealed class CardFace : Grid
                 "COMMAND3" => Symbol.Pictures,
                 "COMMAND5" or "COMMAND7" => Symbol.Folder,
                 "COMMAND6" => Symbol.Document,
+                "GUILD" => Symbol.World,
                 "COMMAND9" => Symbol.Pause,
                 "COMMAND10" => Symbol.Remove,
                 "COMMAND11" => Symbol.Save,
