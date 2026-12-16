@@ -524,9 +524,20 @@ internal sealed class MainWindow : WindowEx
                     await engine.DisposeAsync();
                     return;
                 }
-                work ??= new ScenarioView(arrival["scenario_path"]?.GetValue<string>()
-                    ?? throw new InvalidOperationException("中断したシナリオの場所を取得できませんでした。"),
-                    arrival["title"]?.GetValue<string>(), null, null, "NEXT", null, null, false, false);
+                if (work is null)
+                {
+                    string scenarioPath = arrival["scenario_path"]?.GetValue<string>()
+                        ?? throw new InvalidOperationException("中断したシナリオの場所を取得できませんでした。");
+                    string format = arrival["scenario_format"]?.GetValue<string>() switch
+                    {
+                        "Classic" => "Classic",
+                        "WSN" => "WSN",
+                        "NEXT" => "NEXT",
+                        _ => Path.GetExtension(scenarioPath).ToLowerInvariant() is ".xml" or ".wsn" ? "WSN" : "NEXT"
+                    };
+                    work = new ScenarioView(scenarioPath, arrival["title"]?.GetValue<string>(),
+                        null, null, format, null, null, false, false);
+                }
                 _audio.StopEffects();
                 var adventure = new AdventureScreen(work, inn.View, engine, arrival, _audio, ToggleFullScreen,
                     ShowSettingsAsync, () => _settings,

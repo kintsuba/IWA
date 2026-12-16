@@ -84,6 +84,11 @@ internal sealed class AdventureScreen : Grid
     private bool _campAllowed;
     private bool _camping;
     private bool _canSave;
+    private string _leaveLabel = "宿へ戻る";
+    private readonly MenuFlyoutItem _abortAdventure = new()
+    {
+        Text = "冒険を中止…", Visibility = Visibility.Collapsed
+    };
     private bool _hasSavedAdventure;
     private bool _backpackAllowed;
     private bool _useWsnMessageLayout;
@@ -267,6 +272,8 @@ internal sealed class AdventureScreen : Grid
             ApplyMessageFont();
         });
         _leave.Foreground = Ivory;
+        _abortAdventure.Click += async (_, _) => await LeaveAdventureAsync(confirmAbort: true);
+        documents.Items.Insert(0, _abortAdventure);
         var reading = StatusBar.BarIconButton(Symbol.More, "冒険のメニュー");
         reading.Flyout = documents;
         var right = StatusBar.AdventureActions(_leave, reading, settings);
@@ -296,30 +303,41 @@ internal sealed class AdventureScreen : Grid
 
         _leave.Click += async (_, _) =>
         {
-            _leave.IsEnabled = false;
-            if (!_disconnected && Equals(_leave.Content, "冒険を中止") && XamlRoot is { } root)
-            {
-                var confirmation = new ContentDialog
-                {
-                    XamlRoot = root,
-                    Title = "冒険を中止しますか？",
-                    Content = "今回の冒険を終了して、宿へ戻ります。",
-                    PrimaryButtonText = "中止して宿へ戻る",
-                    CloseButtonText = "キャンセル",
-                    DefaultButton = ContentDialogButton.Close
-                };
-                if (await confirmation.ShowAsync() != ContentDialogResult.Primary)
-                {
-                    _leave.IsEnabled = true;
-                    _leave.Focus(FocusState.Programmatic);
-                    return;
-                }
-            }
-            await CloseAsync();
-            await _returnToInn(_disconnected);
+            if (_canSave && !_disconnected && !_camping)
+                Suspend();
+            else
+                await LeaveAdventureAsync(confirmAbort: !_disconnected && _leaveLabel == "冒険を中止");
         };
         Loaded += (_, _) => _pending = DisplayArrivalAsync(arrival, _lifetime.Token);
         Unloaded += async (_, _) => await CloseAsync();
+    }
+
+    private async Task LeaveAdventureAsync(bool confirmAbort)
+    {
+        if (_busy || _closing is not null) return;
+        _busy = true;
+        RefreshCamp();
+        if (confirmAbort && XamlRoot is { } root)
+        {
+            var confirmation = new ContentDialog
+            {
+                XamlRoot = root,
+                Title = "冒険を中止しますか？",
+                Content = "今回の冒険を保存せずに終了して、宿へ戻ります。",
+                PrimaryButtonText = "中止して宿へ戻る",
+                CloseButtonText = "キャンセル",
+                DefaultButton = ContentDialogButton.Close
+            };
+            if (await confirmation.ShowAsync() != ContentDialogResult.Primary)
+            {
+                _busy = false;
+                RefreshCamp();
+                _leave.Focus(FocusState.Programmatic);
+                return;
+            }
+        }
+        await CloseAsync();
+        await _returnToInn(_disconnected);
     }
 
     internal Task CloseAsync() => _closing ??= ReleaseAsync();
@@ -409,7 +427,8 @@ internal sealed class AdventureScreen : Grid
 
     private async Task DisplayArrivalAsync(JsonNode result, CancellationToken cancellation)
     {
-        _leave.IsEnabled = false;
+        _busy = true;
+        RefreshCamp();
         try
         {
             cancellation.ThrowIfCancellationRequested();
@@ -420,7 +439,7 @@ internal sealed class AdventureScreen : Grid
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
         catch (Exception error) { SetStatus($"冒険の画面を表示できませんでした。{error.Message}"); }
-        finally { _leave.IsEnabled = true; }
+        finally { _busy = false; RefreshCamp(); }
     }
 
     private void RunInput(string command, int id, string? reply = null) =>
@@ -469,7 +488,12 @@ internal sealed class AdventureScreen : Grid
             var result = await _engine.RequestAsync(input, cancellation);
             cancellation.ThrowIfCancellationRequested();
             _audio.ApplyResponse(result, AssetPath, SetStatus);
-            if (selectingOrder && _battle.ApplyOrders(result)) return false;
+            if (selectingOrder && _battle.ApplyOrders(result))
+            {
+                _canSave = result["can_save"]?.GetValue<bool>() == true;
+                RefreshCamp();
+                return false;
+            }
             foreach (string action in _battle.ActionLines(result)) _log.Add(action);
             var message = new AdventureMessage(result);
             _log.Add(message.Text, choice);
@@ -530,7 +554,8 @@ internal sealed class AdventureScreen : Grid
         _area.IsEnabled = false;
         _positionedCards.IsHitTestVisible = false;
         _battle.SetInputEnabled(false);
-        _leave.Content = "宿へ戻る";
+        _leaveLabel = "宿へ戻る";
+        RefreshCamp();
         _status.Text = $"{error.Message} 宿へ戻ると、保存した地点から再開できるか確認できます。";
     }
 
@@ -565,6 +590,9 @@ internal sealed class AdventureScreen : Grid
         FitSceneLayers(_scene.ActualWidth, _sceneViewportHeight);
         _campShade.Visibility = _campCards.Visibility = showCamp ? Visibility.Visible : Visibility.Collapsed;
         _campCards.IsHitTestVisible = !_busy;
+        bool showSuspend = _canSave && !_disconnected && !showCamp;
+        _leave.Content = showSuspend ? "冒険を中断" : _leaveLabel;
+        _abortAdventure.Visibility = showSuspend && !_busy ? Visibility.Visible : Visibility.Collapsed;
         _leave.Visibility = showCamp ? Visibility.Collapsed : Visibility.Visible;
         _leave.IsEnabled = !showCamp && !_busy;
     }
@@ -658,19 +686,27 @@ internal sealed class AdventureScreen : Grid
 
     private async void Suspend()
     {
-        if (_busy || !_camping) return;
+        if (_busy || !_canSave || _disconnected || _closing is not null) return;
         bool suspended = false;
         await RunCampActionAsync(async cancellation =>
         {
             var confirmation = new ContentDialog
             {
-                XamlRoot = XamlRoot, Title = "冒険を中断しますか？", Content = "今の場所で冒険を保存して宿に戻ります。宿の「冒険の再開」から続きを遊べます。",
+                XamlRoot = XamlRoot, Title = "冒険を中断しますか？",
+                Content = new TextBlock
+                {
+                    Text = _hasSavedAdventure
+                        ? "現在の状態で中断データを上書きして宿に戻ります。宿の「冒険の再開」から続きを遊べます。"
+                        : "現在の状態を保存して宿に戻ります。宿の「冒険の再開」から続きを遊べます。",
+                    TextWrapping = TextWrapping.Wrap
+                },
                 PrimaryButtonText = "中断して宿へ戻る", CloseButtonText = "キャンセル",
                 DefaultButton = ContentDialogButton.Close
             };
             if (await confirmation.ShowAsync() != ContentDialogResult.Primary) return;
-            await _engine.RequestAsync(new() { ["command"] = "suspend" }, cancellation);
-            suspended = true;
+            var result = await _engine.RequestAsync(new() { ["command"] = "suspend" }, cancellation);
+            suspended = result["adventure_saved"]?.GetValue<bool>() == true;
+            if (!suspended) SetStatus("中断データを確認できませんでした。冒険は続けられます。");
         });
         if (!suspended || _closing is not null) return;
         await CloseAsync();
@@ -734,12 +770,13 @@ internal sealed class AdventureScreen : Grid
         _inArea = !finished && phase == "area";
         _campAllowed = _inArea && result["restrictions"]?["camp"]?.GetValue<bool>() != true;
         _backpackAllowed = result["restrictions"]?["backpack"]?.GetValue<bool>() != true;
-        _canSave = _inArea && result["can_save"]?.GetValue<bool>() == true;
+        _canSave = !finished && result["can_save"]?.GetValue<bool>() == true;
         _camping = _campAllowed && result["camp_open"]?.GetValue<bool>() == true;
         await DisplayAreaAsync(_inArea ? result["cards"] as JsonArray : null, cancellation);
         if (_inArea) FillCampCards();
         RefreshCamp();
-        _leave.Content = _inArea || inBattle ? "冒険を中止" : "宿へ戻る";
+        _leaveLabel = _inArea || inBattle ? "冒険を中止" : "宿へ戻る";
+        RefreshCamp();
         var portrait = phase == "message" ? await ReadSpeakerPortraitAsync(result) : null;
         cancellation.ThrowIfCancellationRequested();
         _speakerPortrait.Source = portrait;
@@ -798,7 +835,8 @@ internal sealed class AdventureScreen : Grid
         }
         if (finished && result["can_accept_defeat"]?.GetValue<bool>() == true)
         {
-            _leave.Content = "結果を取り消して宿に戻る";
+            _leaveLabel = "結果を取り消して宿に戻る";
+            RefreshCamp();
             _choices.HorizontalAlignment = HorizontalAlignment.Center;
             _choices.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
             var accept = Button("結果を受け入れて宿に戻る", ButtonRole.Standard);
