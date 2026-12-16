@@ -24,7 +24,7 @@ internal sealed class MainWindow : WindowEx
 
     private readonly ListView _innList = new() { MaxHeight = 240 };
     private readonly ListView _partyList = new() { MaxHeight = 296 };
-    private readonly TextBox _innName = new() { Header = Text("宿の名前", 17, role: FontRole.FieldLabel) };
+    private readonly CenteredEntry _innName = new();
     private readonly Button _create = Button("作成", primary: true);
     private readonly Button _up = PartyMoveButton("上に移動");
     private readonly Button _down = PartyMoveButton("下に移動", down: true);
@@ -284,7 +284,7 @@ internal sealed class MainWindow : WindowEx
 
         Grid.SetColumn(_create, 1);
 
-        _create.VerticalAlignment = VerticalAlignment.Bottom;
+        _create.VerticalAlignment = VerticalAlignment.Center;
         _creationResult.VerticalAlignment = VerticalAlignment.Center;
 
         AutomationProperties.SetLiveSetting(_creationResult, Microsoft.UI.Xaml.Automation.Peers.AutomationLiveSetting.Polite);
@@ -308,9 +308,13 @@ internal sealed class MainWindow : WindowEx
         var pickerLoading = new LoadingIndicator { Margin = new Thickness(0, 16, 0, 16) };
         var selection = Stack(header, pickerLoading, choices);
         var createBack = Button("戻る", accessibleName: "宿の選択に戻る");
-        var createHeading = Stack(createBack, Heading("宿の作成"));
+        var createTitle = Heading("宿の作成");
+        createTitle.VerticalAlignment = VerticalAlignment.Center;
+        var createHeading = Stack(createBack, createTitle);
         createHeading.Orientation = Orientation.Horizontal;
-        var creation = Stack(createHeading, createRow);
+        var labeledCreateRow = Stack(Text("宿の名前", 17, role: FontRole.FieldLabel), createRow);
+        labeledCreateRow.Spacing = 4;
+        var creation = Stack(createHeading, labeledCreateRow);
         var pageContent = new Border { Child = selection };
         var paper = Cover(Page(pageContent), width: 620, height: double.PositiveInfinity);
         var pickerScroll = ScrollPage(paper);

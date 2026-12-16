@@ -50,7 +50,7 @@ internal sealed class RegistrationScreen : Grid
     private static string ClassicPortraitDirectory => Path.Combine(AppContext.BaseDirectory, "ClassicTitle", "Face");
 
     private readonly Func<AdventurerDraft, Task> _register;
-    private readonly TextBox _nameBox = new() { MaxLength = 80 };
+    private readonly CenteredEntry _nameBox = new() { MaxLength = 80 };
     private readonly TextBlock _error = Text("", 17, ErrorText, role: FontRole.Status);
     private readonly Grid _steps = new() { ColumnSpacing = 4, HorizontalAlignment = HorizontalAlignment.Left,
         MaxWidth = 75 + UiFonts.Size(FontRole.Tab, 200) };
@@ -244,6 +244,7 @@ internal sealed class RegistrationScreen : Grid
             var alternatives = Names[_sex].Where(name => name != _nameBox.Text).ToArray();
             _nameBox.Text = alternatives[Random.Shared.Next(alternatives.Length)];
         });
+        randomize.VerticalAlignment = VerticalAlignment.Center;
         Add(nameRow, randomize, 0, 1);
         var age = Options(Ages, _age, index => { _age = index; RefreshPortraitForProfile(); }, out _);
         var sex = Options(Sexes, _sex, index => { _sex = index; RefreshPortraitForProfile(); }, out _);
