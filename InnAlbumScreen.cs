@@ -1,0 +1,103 @@
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Controls;
+using static IWA.LedgerTheme;
+
+namespace IWA;
+
+internal sealed class InnAlbumScreen : Grid
+{
+    internal InnAlbumScreen(AlbumEntry[] entries, Action back)
+    {
+        var heading = Heading("アルバム", PageTitleSize);
+        heading.VerticalAlignment = VerticalAlignment.Center;
+        var bar = new StackPanel
+        {
+            Orientation = Orientation.Horizontal, Spacing = 10,
+            Children = { CompactIconButton(Symbol.Back, "宿へ戻る", back), heading }
+        };
+        var layout = new Grid { RowSpacing = 10 };
+        layout.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        layout.RowDefinitions.Add(new RowDefinition());
+        layout.Children.Add(bar);
+        if (entries.Length == 0)
+        {
+            var empty = Text("まだ記録された冒険者はいません。", BodySize, Muted, role: FontRole.Status);
+            empty.VerticalAlignment = VerticalAlignment.Top;
+            Grid.SetRow(empty, 1);
+            layout.Children.Add(empty);
+        }
+        else
+        {
+            var records = new ListView();
+            StyleList(records);
+            records.ItemContainerStyle.Setters.Add(new Setter(Control.HorizontalContentAlignmentProperty, HorizontalAlignment.Stretch));
+            AutomationProperties.SetName(records, "記録された冒険者");
+            records.ItemsSource = entries.Reverse().Select(entry => new ListViewItem
+            {
+                Tag = entry,
+                Content = Text($"{entry.Name}　Lv. {entry.Level}", BodySize, role: FontRole.ListItem)
+            }).ToArray();
+            var detail = new ScrollViewer
+            {
+                HorizontalContentAlignment = HorizontalAlignment.Stretch,
+                VerticalScrollBarVisibility = ScrollBarVisibility.Auto
+            };
+            var spread = new Grid { ColumnSpacing = 18 };
+            spread.ColumnDefinitions.Add(new ColumnDefinition());
+            spread.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(2, GridUnitType.Star) });
+            spread.RowDefinitions.Add(new RowDefinition());
+            spread.RowDefinitions.Add(new RowDefinition { Height = new GridLength(0) });
+            spread.Children.Add(records);
+            spread.Children.Add(detail);
+            void Layout(double width)
+            {
+                bool narrow = width < 570;
+                spread.ColumnDefinitions[1].Width = narrow ? new GridLength(0) : new GridLength(2, GridUnitType.Star);
+                spread.RowDefinitions[0].Height = narrow ? new GridLength(Math.Min(entries.Length * 50, 150) + 4) : new GridLength(1, GridUnitType.Star);
+                spread.RowDefinitions[1].Height = narrow ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
+                spread.RowSpacing = narrow ? 10 : 0;
+                Grid.SetColumn(detail, narrow ? 0 : 1);
+                Grid.SetRow(detail, narrow ? 1 : 0);
+            }
+            spread.SizeChanged += (_, args) => Layout(args.NewSize.Width);
+            records.SelectionChanged += (_, _) =>
+            {
+                if ((records.SelectedItem as ListViewItem)?.Tag is AlbumEntry entry)
+                {
+                    detail.Content = Detail(entry);
+                    detail.ChangeView(null, 0, null, disableAnimation: true);
+                }
+            };
+            records.SelectedIndex = 0;
+            Grid.SetRow(spread, 1);
+            layout.Children.Add(spread);
+        }
+        Children.Add(Cover(Page(layout, compact: true), width: 880, height: double.PositiveInfinity));
+    }
+
+    private static StackPanel Detail(AlbumEntry entry)
+    {
+        var portrait = RegistrationScreen.PortraitPicture(entry.Profile?.Portrait);
+        portrait.Width = 94;
+        portrait.Height = 108;
+        var identity = new StackPanel
+        {
+            Spacing = 4, VerticalAlignment = VerticalAlignment.Center,
+            Children = { Heading(entry.Name, 23), Text($"Lv. {entry.Level}", BodySize, AccentText) }
+        };
+        if (entry.Profile is { } profile)
+            identity.Children.Add(Text($"{profile.Sex}　{profile.Age}　{profile.Aptitude}", NoteSize, Muted));
+        var summary = new Grid { ColumnSpacing = 14 };
+        summary.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        summary.ColumnDefinitions.Add(new ColumnDefinition());
+        summary.Children.Add(portrait);
+        summary.Children.Add(identity);
+        Grid.SetColumn(identity, 1);
+        var facts = new StackPanel { Spacing = 8, Children = { summary, Heading("称号", BodySize) } };
+        foreach (string title in entry.Coupons.Keys.Where(name => !name.StartsWith('＠') && !name.StartsWith('＿')))
+            facts.Children.Add(Text(title, 16, Ink, role: FontRole.Body));
+        if (facts.Children.Count == 2) facts.Children.Add(Text("称号はありません。", NoteSize, Muted));
+        return facts;
+    }
+}

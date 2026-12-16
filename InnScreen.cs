@@ -16,7 +16,7 @@ internal sealed class InnScreen : Grid
 
     public InnScreen(InnView? inn, bool camping, Action<bool> changeMode,
         Action openFormation, Action<int> openParty, Action openBoard, Action openInventory, Action openStorage,
-        Action resume, Action leave, Action save, Func<Task> showSettings, Func<Task> editFunds, Action? discardCheckpoint = null)
+        Action resume, Action leave, Action save, Func<Task> showSettings, Func<Task> editFunds, Action? discardCheckpoint = null, Action? openAlbum = null)
     {
         bool party = inn?.Members.Length > 0;
         camping &= party;
@@ -29,7 +29,7 @@ internal sealed class InnScreen : Grid
         commands.Children.Add(CardFace.Command("パーティ編成", "COMMAND2", openFormation));
         if (inn is not null)
         {
-            commands.Children.Add(CardFace.Command("アルバム", "COMMAND3", null));
+            commands.Children.Add(CardFace.Command("アルバム", "COMMAND3", inn.SupportsInnAlbum ? openAlbum : null));
             commands.Children.Add(CardFace.Command("冒険の再開", "COMMAND4", inn.HasCheckpoint ? resume : null));
             commands.Children.Add(CardFace.Command("貼紙を見る", "COMMAND6", openBoard));
             commands.Children.Add(CardFace.Command("カード置場", "COMMAND5", inn.SupportsSharedStorage ? openStorage : null));

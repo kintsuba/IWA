@@ -801,6 +801,26 @@ internal sealed class MainWindow : WindowEx
             if (await FinishEditingForExitAsync()) OpenPicker();
         }
 
+        async void OpenAlbum()
+        {
+            if (_busy || SelectedInn is not { View.SupportsInnAlbum: true } inn) return;
+            var from = _screenHost.Child;
+            _busy = true;
+            try
+            {
+                var entries = await EngineClient.GetAlbumAsync(inn.Path, EditIdFor(inn.Path));
+                if (closing || _screenHost.Child != from) return;
+                Title = "CardWirth REIWA · アルバム";
+                ShowScreen(new InnAlbumScreen(entries, OpenInn), inn.View);
+            }
+            catch (Exception error)
+            {
+                if (!closing && _screenHost.Child == from && _layout.XamlRoot is { } root)
+                    await InnEditing.NotifyAsync(root, "アルバムを開けませんでした", error.Message);
+            }
+            finally { _busy = false; UpdateControls(); }
+        }
+
         async void OpenInn()
         {
             if (openingInn || closing) return;
@@ -825,7 +845,7 @@ internal sealed class MainWindow : WindowEx
                 WithCardSound(OpenScenarioBoard), WithCardSound(() => OpenInventory()), WithCardSound(() => OpenInventory(storage: true)),
                 WithCardSound(ResumeAdventure), WithCardSound(LeaveInn),
                 WithCardSound(ShowInnSnapshots), ShowSettingsAsync, EditInnFundsAsync,
-                SelectedInn?.View.HasCheckpoint == true ? DiscardSuspendedAdventure : null);
+                SelectedInn?.View.HasCheckpoint == true ? DiscardSuspendedAdventure : null, WithCardSound(OpenAlbum));
             ShowScreen(new HeightFitViewport(screen, compactWidth: screen.CompactWidth), bottomBar: screen.BottomBar);
         }
         void OpenTitle()

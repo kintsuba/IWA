@@ -5,8 +5,9 @@ namespace IWA;
 
 internal sealed record InnView(string Name, string[] Members, bool HasCheckpoint, string Revision,
     AdventurerView[] Adventurers, bool SupportsRoster, string?[] MemberPortraits, int SharedMoney, int PartyMoney,
-    bool SupportsDismissAdventurer, bool SupportsSharedStorage = false, int? MaxMoney = null, bool SupportsDissolveParty = false, bool SupportsInnSnapshots = false, bool SupportsInnSnapshotSlots = false, bool SupportsInnEditSessions = false);
+    bool SupportsDismissAdventurer, bool SupportsSharedStorage = false, int? MaxMoney = null, bool SupportsDissolveParty = false, bool SupportsInnSnapshots = false, bool SupportsInnSnapshotSlots = false, bool SupportsInnEditSessions = false, bool SupportsInnAlbum = false);
 internal sealed record InnEditStatus(InnView? Inn, bool Dirty, bool Conflict, bool Closed, bool Committed);
+internal sealed record AlbumEntry(string Name, int Level, AdventurerDraft? Profile, IReadOnlyDictionary<string, int> Coupons);
 internal sealed record AdventurerView(long Id, string Name, int Level, AdventurerDraft? Profile);
 
 internal sealed record InnSnapshot(bool Exists, long? SavedAtUnix, string? Revision, int Slot = 1,
@@ -32,6 +33,17 @@ internal static class EngineClient
 
     internal static async Task DiscardAdventureAsync(string path, string? editId, string revision) =>
         await RequestAsync(WithEdit(new() { ["command"] = "discard_adventure", ["inn_path"] = path, ["revision"] = revision }, editId));
+
+    internal static async Task<AlbumEntry[]> GetAlbumAsync(string path, string? editId)
+    {
+        var result = await RequestAsync(WithEdit(new() { ["command"] = "inn_album", ["inn_path"] = path }, editId));
+        return result["entries"]!.AsArray().Select((entry, index) =>
+        {
+            string name = entry!["name"]?.GetValue<string>() ?? $"冒険者 {index + 1}";
+            return new AlbumEntry(name, entry["level"]!.GetValue<int>(), ReadProfile(name, entry["profile"]),
+                entry["coupons"]!.Deserialize<Dictionary<string, int>>()!);
+        }).ToArray();
+    }
 
     public static Task<InnView> DuplicateAsync(string source, string destination, string name, string revision) =>
         SendAsync(source, new() { ["command"] = "inn_duplicate", ["destination"] = destination, ["name"] = name, ["revision"] = revision });
@@ -106,11 +118,12 @@ internal static class EngineClient
     private static AdventurerView ReadAdventurer(JsonNode? item)
     {
         string name = item!["name"]?.GetValue<string>() ?? "冒険者";
-        return new(item["id"]!.GetValue<long>(), name, item["level"]!.GetValue<int>(),
-            item["profile"] is { } profile ? new(name, profile["sex"]!.GetValue<string>(), profile["age"]!.GetValue<string>(),
-                profile["aptitude"]!.GetValue<string>(), profile["traits"]!.Deserialize<string[]>()!,
-                profile["portrait"]?.GetValue<string>()) : null);
+        return new(item["id"]!.GetValue<long>(), name, item["level"]!.GetValue<int>(), ReadProfile(name, item["profile"]));
     }
+
+    private static AdventurerDraft? ReadProfile(string name, JsonNode? profile) =>
+        profile is null ? null : new(name, profile["sex"]!.GetValue<string>(), profile["age"]!.GetValue<string>(),
+            profile["aptitude"]!.GetValue<string>(), profile["traits"]!.Deserialize<string[]>()!, profile["portrait"]?.GetValue<string>());
 
     public static Task<InnView> ReorderAsync(string path, int[] order, string revision, string? editId = null) =>
         SendAsync(path, new() { ["command"] = "inn_reorder", ["order"] = JsonSerializer.SerializeToNode(order), ["revision"] = revision }, editId);
@@ -217,7 +230,8 @@ internal static class EngineClient
             result["supports_dissolve_party"]?.GetValue<bool>() ?? false,
             result["supports_inn_snapshots"]?.GetValue<bool>() ?? false,
             result["supports_inn_snapshot_slots"]?.GetValue<bool>() ?? false,
-            result["supports_inn_edit_sessions"]?.GetValue<bool>() ?? false);
+            result["supports_inn_edit_sessions"]?.GetValue<bool>() ?? false,
+            result["supports_inn_album"]?.GetValue<bool>() ?? false);
     }
 
     private static async Task<JsonNode> RequestAsync(JsonObject request, CancellationToken cancellation = default)
