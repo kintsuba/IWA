@@ -45,6 +45,7 @@ internal static class PartyFundsDialog
             LargeChange = Math.Max(1, Math.Round((upper - minimum) / 20d)),
             SnapsTo = SliderSnapsTo.StepValues,
             IsThumbToolTipEnabled = false,
+            UseSystemFocusVisuals = false,
             IsEnabled = upper > minimum,
             HorizontalAlignment = HorizontalAlignment.Stretch
         };
@@ -65,8 +66,8 @@ internal static class PartyFundsDialog
             ColumnSpacing = 12,
             ColumnDefinitions = { new ColumnDefinition(), new ColumnDefinition() }
         };
-        var low = Text($"最少 {minimum:N0} SP", NoteSize, Muted, role: FontRole.Dialog);
-        var high = Text($"最多 {upper:N0} SP", NoteSize, Muted, role: FontRole.Dialog);
+        var low = Text($"{minimum:N0} SP", NoteSize, Muted, role: FontRole.Dialog);
+        var high = Text($"{upper:N0} SP", NoteSize, Muted, role: FontRole.Dialog);
         high.TextAlignment = TextAlignment.Right;
         Grid.SetColumn(high, 1);
         range.Children.Add(low);
