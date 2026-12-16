@@ -5,7 +5,7 @@ namespace IWA;
 
 internal sealed record InnView(string Name, string[] Members, bool HasCheckpoint, string Revision,
     AdventurerView[] Adventurers, bool SupportsRoster, string?[] MemberPortraits, int SharedMoney, int PartyMoney,
-    bool SupportsDismissAdventurer, bool SupportsSharedStorage = false, int? MaxMoney = null);
+    bool SupportsDismissAdventurer, bool SupportsSharedStorage = false, int? MaxMoney = null, bool SupportsDissolveParty = false);
 internal sealed record AdventurerView(long Id, string Name, int Level, AdventurerDraft? Profile);
 
 internal static class EngineClient
@@ -43,6 +43,9 @@ internal static class EngineClient
 
     public static Task<InnView> DismissAsync(string path, int slot, string revision) =>
         SendAsync(path, new() { ["command"] = "inn_dismiss_adventurer", ["revision"] = revision, ["member_slot"] = slot });
+
+    public static Task<InnView> DissolveAsync(string path, string revision) =>
+        SendAsync(path, new() { ["command"] = "inn_dissolve_party", ["revision"] = revision });
 
     private static AdventurerView ReadAdventurer(JsonNode? item)
     {
@@ -133,7 +136,8 @@ internal static class EngineClient
             result["members"]!.AsArray().Select(member => member?["profile"]?["portrait"]?.GetValue<string>()).ToArray(),
             result["shared_money"]?.GetValue<int>() ?? 0, result["money"]!.GetValue<int>(),
             result["supports_dismiss_adventurer"]?.GetValue<bool>() ?? false,
-            result["supports_shared_storage"]?.GetValue<bool>() ?? false, result["max_money"]?.GetValue<int>());
+            result["supports_shared_storage"]?.GetValue<bool>() ?? false, result["max_money"]?.GetValue<int>(),
+            result["supports_dissolve_party"]?.GetValue<bool>() ?? false);
     }
 
     private static async Task<JsonNode> RequestAsync(JsonObject request, CancellationToken cancellation = default)

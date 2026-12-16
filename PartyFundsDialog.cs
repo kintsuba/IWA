@@ -19,9 +19,9 @@ internal static class PartyFundsDialog
         long total = (long)inn.SharedMoney + inn.PartyMoney;
         long minimum = Math.Max(0, total - maximum);
         long upper = Math.Min(total, maximum);
-        var amount = new TextBox
+        var label = Text("持ち出すパーティ所持金（SP）", 16, Ink, role: FontRole.Dialog);
+        var amount = new CenteredEntry
         {
-            Header = Text("持ち出すパーティ所持金（SP）", 16, Ink, role: FontRole.Dialog),
             MinWidth = 195,
             Text = inn.PartyMoney.ToString(CultureInfo.InvariantCulture),
             InputScope = new Microsoft.UI.Xaml.Input.InputScope
@@ -48,8 +48,9 @@ internal static class PartyFundsDialog
         };
         AutomationProperties.SetAutomationId(preview, "PartyMoneyPreview");
         AutomationProperties.SetLiveSetting(preview, AutomationLiveSetting.Polite);
-        var content = new StackPanel { Spacing = 12, Children = { amount, range, preview } };
-        var dialog = new FundsContentDialog
+        var field = new StackPanel { Spacing = 4, Children = { label, amount } };
+        var content = new StackPanel { Spacing = 12, Children = { field, range, preview } };
+        var dialog = new LedgerConfirmationDialog
         {
             XamlRoot = root, RequestedTheme = DisplayTheme, Background = FooterPaper, BorderBrush = Edge,
             Title = Text("資金の振り分け", 22, AccentText, role: FontRole.Heading), Content = content,
@@ -85,7 +86,7 @@ internal static class PartyFundsDialog
         return await dialog.ShowAsync() == ContentDialogResult.Primary ? ReadAmount() : null;
     }
 
-    private sealed class FundsContentDialog : ContentDialog
+    internal sealed class LedgerConfirmationDialog : ContentDialog
     {
         protected override void OnApplyTemplate()
         {

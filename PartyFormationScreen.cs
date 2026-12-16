@@ -25,7 +25,7 @@ internal sealed class PartyFormationScreen : Grid
 
     public PartyFormationScreen(InnView inn, long? selectedId, int selectedSlot, string? confirmation,
         Action back, Action<long?, int> create, Func<AdventurerView, Task> enlist,
-        Func<int, int, Task<bool>> move, Func<int, Task> dismiss)
+        Func<int, int, Task<bool>> move, Func<int, Task> dismiss, Func<Task> dissolve)
     {
         StyleList(_roster);
 
@@ -70,7 +70,10 @@ internal sealed class PartyFormationScreen : Grid
         remove.Resources["ButtonForegroundPointerOver"] = Brush(0xE13B38);
         var enlistButtons = new List<Button>();
         var partyHeader = Columns(_back, heading);
-        party.Children.Add(partyHeader);
+        var dissolveButton = Button("パーティを解散", ButtonRole.Subtle);
+        AutomationProperties.SetAutomationId(dissolveButton, "DissolveParty");
+        party.Children.Add(inn.SupportsDissolveParty && inn.Members.Length > 0 && !inn.HasCheckpoint
+            ? Header(partyHeader, dissolveButton) : partyHeader);
         bool canEdit = !inn.HasCheckpoint;
         bool canEnlist = canEdit && inn.SupportsRoster && inn.Members.Length < 6;
         bool canDismiss = canEdit && inn.SupportsDismissAdventurer;
@@ -86,6 +89,7 @@ internal sealed class PartyFormationScreen : Grid
             up.IsEnabled = !_busy && canEdit && slot > 0;
             down.IsEnabled = !_busy && canEdit && slot >= 0 && slot < inn.Members.Length - 1;
             remove.IsEnabled = !_busy && canDismiss && slot >= 0;
+            dissolveButton.IsEnabled = !_busy && canEdit && inn.SupportsDissolveParty && inn.Members.Length > 0;
             _back.IsEnabled = !_busy;
             _new.IsEnabled = !_busy && canEdit && inn.SupportsRoster;
             foreach (var enlistButton in enlistButtons)
@@ -113,6 +117,29 @@ internal sealed class PartyFormationScreen : Grid
         }
         Task Dismiss(int memberSlot) =>
             ChangeAsync("パーティから外せ", () => dismiss(memberSlot), UpdateControls);
+
+        dissolveButton.Click += async (_, _) =>
+        {
+            if (!dissolveButton.IsEnabled || XamlRoot is not { } root) return;
+            var dialog = new PartyFundsDialog.LedgerConfirmationDialog
+            {
+                XamlRoot = root,
+                RequestedTheme = DisplayTheme, Background = FooterPaper, BorderBrush = Edge,
+                Title = Text("パーティを解散しますか？", 22, AccentText, role: FontRole.Heading),
+                Content = Text(DissolveDescription(inn), 17, Ink, role: FontRole.Dialog),
+                PrimaryButtonText = "解散する",
+                CloseButtonText = "キャンセル",
+                DefaultButton = ContentDialogButton.Close
+            };
+            dialog.Resources["ContentDialogTopOverlay"] = PopupPaper;
+            dialog.Resources["ContentDialogSeparatorBorderBrush"] = Edge;
+            AutomationProperties.SetName(dialog, "パーティを解散しますか？");
+            await ChangeAsync("パーティを解散でき", async () =>
+            {
+                if (await dialog.ShowAsync() == ContentDialogResult.Primary)
+                    await dissolve();
+            }, UpdateControls);
+        };
 
         if (inn.Members.Length > 0)
         {
@@ -417,6 +444,15 @@ internal sealed class PartyFormationScreen : Grid
             if (rosterChanges) _roster.IsEnabled = true;
             updateControls();
         }
+    }
+
+    private static string DissolveDescription(InnView inn)
+    {
+        const string description = "全員が待機中の冒険者に戻ります。パーティの所持金は宿の金庫に戻ります。";
+        long overflow = inn.MaxMoney is { } limit ? (long)inn.SharedMoney + inn.PartyMoney - limit : 0;
+        return overflow > 0
+            ? $"{description}\n\n金庫の上限を超える {overflow:N0} SP は失われます。"
+            : description;
     }
 
     private static Grid Columns(FrameworkElement first, FrameworkElement body)
