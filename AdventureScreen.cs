@@ -736,10 +736,10 @@ internal sealed class AdventureScreen : Grid
         {
             uint? requestedColumns = result["selection_columns"]?.GetValue<uint>();
             int columns = (int)Math.Clamp(requestedColumns ?? (uint)choices.Count, 1, (uint)choices.Count);
-            bool useGrid = requestedColumns.HasValue && choices.Count > 1;
+            bool useGrid = requestedColumns.HasValue && columns > 1;
             _choices.HorizontalAlignment = useGrid ? HorizontalAlignment.Stretch : HorizontalAlignment.Center;
             for (int column = 0; column < columns; column++)
-                _choices.ColumnDefinitions.Add(new() { Width = useGrid ? new GridLength(1, GridUnitType.Star) : GridLength.Auto });
+                _choices.ColumnDefinitions.Add(new() { Width = useGrid || columns == 1 ? new GridLength(1, GridUnitType.Star) : GridLength.Auto });
 
             foreach (var item in choices)
             {
@@ -748,7 +748,7 @@ internal sealed class AdventureScreen : Grid
                 string label = item["label"]!.GetValue<string>();
                 string caption = label is "ＯＫ" ? "OK" : label;
                 var button = Button(caption, primary: true, accessibleName: caption);
-                if (useGrid)
+                if (useGrid || columns == 1)
                 {
                     button.HorizontalAlignment = HorizontalAlignment.Stretch;
                     button.VerticalAlignment = VerticalAlignment.Stretch;
@@ -757,7 +757,7 @@ internal sealed class AdventureScreen : Grid
                         Text = caption, TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center
                     };
                 }
-                else button.MinWidth = 104;
+                if (!useGrid) button.MinWidth = 104;
                 void Choose() => RunInput("choose", id, label);
                 button.Click += (_, _) => Choose();
                 int index = _choices.Children.Count;
