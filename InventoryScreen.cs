@@ -111,11 +111,11 @@ internal sealed class InventoryScreen : Grid
         var bagTitle = new Grid { ColumnSpacing = 8 };
         bagTitle.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
         bagTitle.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
-        bagTitle.Children.Add(Text("共有の荷物袋", 22, Ink, role: FontRole.Heading));
+        bagTitle.Children.Add(Text("共有の荷物袋", 22, AccentText, role: FontRole.Heading));
         bagTitle.Children.Add(_bagCount);
         SetColumn(_bagCount, 1);
         _bag.Header.Children.Add(bagTitle);
-        var pocketTitle = Text("仲間の所有カード", 22, Ink, role: FontRole.Heading);
+        var pocketTitle = Text("仲間の所有カード", 22, AccentText, role: FontRole.Heading);
         _pocket.Header.Children.Add(pocketTitle);
         for (int column = 0; column < MemberColumns; column++) _members.ColumnDefinitions.Add(new());
         _pocket.Header.Children.Add(_members);
@@ -127,7 +127,7 @@ internal sealed class InventoryScreen : Grid
         }), true);
 
         var storageTitle = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8,
-            Children = { Text("宿のカード置場", 22, Ink, role: FontRole.Heading), _storageCount } };
+            Children = { Text("宿のカード置場", 22, AccentText, role: FontRole.Heading), _storageCount } };
         _storage.Header.Children.Add(storageTitle);
         var rightTabs = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
         var rightPane = new Grid();
@@ -136,6 +136,9 @@ internal sealed class InventoryScreen : Grid
         var panes = new Grid { ColumnSpacing = 20 };
         panes.Children.Add(_bag.Root);
         panes.Children.Add(rightPane);
+        var divider = new Border { Width = 1, Background = Edge, Opacity = .65, HorizontalAlignment = HorizontalAlignment.Center };
+        SetColumnSpan(divider, 2);
+        panes.Children.Add(divider);
         var body = new Grid { RowSpacing = 6 };
         body.RowDefinitions.Add(new() { Height = GridLength.Auto }); // heading
         body.RowDefinitions.Add(new() { Height = GridLength.Auto }); // narrow tabs
@@ -219,6 +222,7 @@ internal sealed class InventoryScreen : Grid
                 if (sideBySide) panes.ColumnDefinitions.Add(new());
                 SetColumn(rightPane, sideBySide ? 1 : 0);
             }
+            divider.Visibility = sideBySide ? Visibility.Visible : Visibility.Collapsed;
             _narrowOwner.Visibility = sideBySide || noPartyStorage ? Visibility.Collapsed : Visibility.Visible;
             _storageView!.Visibility = hasStorage ? Visibility.Visible : Visibility.Collapsed;
             bool showRightTabs = sideBySide && hasStorage && hasParty;
@@ -256,7 +260,12 @@ internal sealed class InventoryScreen : Grid
 
         static void Mark(Button button, bool active)
         {
-            button.Background = active ? Selection : Clear;
+            button.Background = active ? Seal : Clear;
+            button.Foreground = active ? Ivory : Ink;
+            button.Resources["ButtonBackgroundPointerOver"] = active ? ActionHover : PaperHover;
+            button.Resources["ButtonBackgroundPressed"] = active ? ActionPressed : PaperPressed;
+            button.Resources["ButtonForegroundPointerOver"] = active ? Ivory : Ink;
+            button.Resources["ButtonForegroundPressed"] = active ? Ivory : Ink;
             button.BorderBrush = active ? AccentText : Edge;
             AutomationProperties.SetItemStatus(button, active ? "表示中" : "");
         }

@@ -89,7 +89,7 @@ internal sealed class CardFace : Grid
         {
             var number = Badge(uses.Remaining.ToString()!, HorizontalAlignment.Left);
             number.VerticalAlignment = VerticalAlignment.Bottom;
-            number.Background = Ink;
+            number.Background = Binding;
             if (uses.Recycle) ((TextBlock)number.Child).Foreground = Brush(0xFFDE46);
             number.IsHitTestVisible = false;
             SetRow(number, 1);
