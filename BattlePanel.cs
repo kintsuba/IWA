@@ -80,6 +80,7 @@ internal sealed class BattlePanel : Grid
 
         _cancel = BattleButton("取消", "BattleCancelTarget", CancelTarget);
         _round = BattleButton("行動開始", "BattleStartRound", StartRound, primary: true);
+        ToolTipService.SetToolTip(_round, "行動開始（R）");
         _escape = BattleButton("逃げる", "BattleEscape", Escape);
         _actions = new StackPanel
         {
@@ -178,6 +179,33 @@ internal sealed class BattlePanel : Grid
             args.Handled = true;
             CancelTarget();
         };
+    }
+
+    internal bool TryCancelTarget()
+    {
+        if (!Ready || SelectionLocked || !_content.IsEnabled || _pendingCard is null && !_confirmEscape) return false;
+        CancelTarget();
+        return true;
+    }
+
+    internal bool TryCancelTargetFromBlank(DependencyObject? source)
+    {
+        if (!Ready || _pendingCard is null) return false;
+        for (; source is not null && source != this; source = VisualTreeHelper.GetParent(source))
+        {
+            if (source is ButtonBase or ScrollBar ||
+                _enemyCards.Values.Concat(_memberCards.Values).Concat(_handCards.Values).Any(card => ReferenceEquals(card.Host, source)))
+                return false;
+        }
+        return TryCancelTarget();
+    }
+
+    internal bool TryStartRoundFromKeyboard()
+    {
+        if (!Ready || SelectionLocked || !_content.IsEnabled || _pendingCard is not null || _confirmEscape ||
+            _round.Visibility != Visibility.Visible || !_round.IsEnabled) return false;
+        StartRound();
+        return true;
     }
 
     private bool Ready => _view?["phase"]?.GetValue<string>() == "battle";

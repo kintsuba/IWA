@@ -9,6 +9,9 @@ using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
 using Windows.Graphics.Imaging;
+using Microsoft.UI.Input;
+using Windows.System;
+using CoreVirtualKeyStates = Windows.UI.Core.CoreVirtualKeyStates;
 using static IWA.LedgerTheme;
 
 namespace IWA;
@@ -77,6 +80,13 @@ internal sealed class AdventureScreen : Grid
     private Task _pending = Task.CompletedTask;
     private Task? _closing;
     private Action? _advanceMessage;
+    private Action? _autoAdvanceMessage;
+    private bool _messageChoice;
+    private double _messageScrollTarget;
+    private bool _captureSpace;
+    private bool _active = true;
+    private bool _overlayOpen;
+    private readonly DispatcherTimer _holdCtrl = new() { Interval = TimeSpan.FromMilliseconds(145) };
     private bool _busy;
     private bool _disconnected;
     private bool _inArea;
@@ -99,7 +109,7 @@ internal sealed class AdventureScreen : Grid
 
     internal AdventureScreen(ScenarioView work, InnView inn, EngineConnection engine, JsonNode arrival,
         GameAudio audio, Action toggleFullScreen, Func<Task> showSettings, Func<ClientSettings> getSettings,
-        Func<bool, Task> returnToInn)
+        Func<bool, Task> returnToInn, Window window)
     {
         _engine = engine;
         _inn = inn;
@@ -172,6 +182,12 @@ internal sealed class AdventureScreen : Grid
         };
         _scene.RightTapped += (_, args) =>
         {
+            if (!_busy && !_disconnected && _closing is null &&
+                _battle.TryCancelTargetFromBlank(args.OriginalSource as DependencyObject))
+            {
+                args.Handled = true;
+                return;
+            }
             if (!CanSwitchCamp(!_camping)) return;
             if (_party.Visibility == Visibility.Visible)
             {
@@ -193,6 +209,22 @@ internal sealed class AdventureScreen : Grid
             args.Handled = true;
             RunCamp(!_camping);
         };
+        _scene.AddHandler(PointerWheelChangedEvent, new PointerEventHandler(OpenLogFromWheel), handledEventsToo: true);
+        _messageScroll.AddHandler(PointerWheelChangedEvent, new PointerEventHandler(OpenLogFromWheel), handledEventsToo: true);
+        PreviewKeyDown += OnAdventureKeyDown;
+        PreviewKeyUp += OnAdventureKeyUp;
+        _holdCtrl.Tick += (_, _) => TickCtrlAdvance();
+        void ActiveChanged(object sender, WindowActivatedEventArgs args)
+        {
+            _active = args.WindowActivationState != WindowActivationState.Deactivated;
+            if (!_active)
+            {
+                _holdCtrl.Stop();
+                _captureSpace = false;
+            }
+        }
+        window.Activated += ActiveChanged;
+        Unloaded += (_, _) => window.Activated -= ActiveChanged;
         AutomationProperties.SetAutomationId(_message, "AdventureMessage");
         AutomationProperties.SetAutomationId(_speakerPortrait, "AdventureSpeakerPortrait");
         _messageBody.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
@@ -201,6 +233,11 @@ internal sealed class AdventureScreen : Grid
         _messageBody.Children.Add(_speakerPortrait);
         _messageBody.Children.Add(_message);
         _messageScroll.Content = _messageBody;
+        _messageScroll.ViewChanging += (_, args) => _messageScrollTarget = args.FinalView.VerticalOffset;
+        _messageScroll.ViewChanged += (_, args) =>
+        {
+            if (!args.IsIntermediate) _messageScrollTarget = _messageScroll.VerticalOffset;
+        };
         var narration = new Border
         {
             Child = _messageScroll, Padding = new Thickness(20, 15, 20, 15),
@@ -243,12 +280,9 @@ internal sealed class AdventureScreen : Grid
         _table.Click += (_, _) => RunCamp(false);
         var documents = new MenuFlyout();
         var attachments = new MenuFlyoutItem { Text = "添付文書" };
-        attachments.Click += async (_, _) => await ReadAttachmentsAsync(work);
-        var history = new MenuFlyoutItem { Text = "会話ログ" };
-        history.Click += async (_, _) =>
-        {
-            if (!_busy && _closing is null && XamlRoot is { } root) await _log.ShowAsync(root, _scenarioName);
-        };
+        attachments.Click += async (_, _) => await WithOverlayAsync(() => ReadAttachmentsAsync(work));
+        var history = new MenuFlyoutItem { Text = "会話ログ", KeyboardAcceleratorTextOverride = "F5" };
+        history.Click += async (_, _) => await ShowLogAsync();
         documents.Items.Add(attachments);
         documents.Items.Add(history);
         var temporaryFont = new ToggleMenuFlyoutItem { Text = "一時的に等幅フォントを使う" };
@@ -260,7 +294,7 @@ internal sealed class AdventureScreen : Grid
         documents.Items.Add(temporaryFont);
         documents.Items.Add(new MenuFlyoutSeparator());
         var screenshot = new MenuFlyoutItem { Text = "スクリーンショットを保存…" };
-        screenshot.Click += async (_, _) => await SaveScreenshotAsync();
+        screenshot.Click += async (_, _) => await WithOverlayAsync(SaveScreenshotAsync);
         var fullScreen = new MenuFlyoutItem { Text = "全画面表示を切り替え（F11）" };
         fullScreen.Click += (_, _) => toggleFullScreen();
         documents.Items.Add(screenshot);
@@ -268,7 +302,7 @@ internal sealed class AdventureScreen : Grid
         var settings = StatusBar.SettingsButton(async () =>
         {
             if (_closing is not null) return;
-            await showSettings();
+            await WithOverlayAsync(showSettings);
             ApplyMessageFont();
         });
         _leave.Foreground = Ivory;
@@ -419,6 +453,7 @@ internal sealed class AdventureScreen : Grid
 
     private async Task ReleaseAsync()
     {
+        _holdCtrl.Stop();
         _lifetime.Cancel();
         await _pending;
         await _engine.DisposeAsync();
@@ -439,7 +474,7 @@ internal sealed class AdventureScreen : Grid
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
         catch (Exception error) { SetStatus($"冒険の画面を表示できませんでした。{error.Message}"); }
-        finally { _busy = false; RefreshCamp(); }
+        finally { _busy = false; RefreshCamp(); if (_closing is null) FocusCurrentAction(); }
     }
 
     private void RunInput(string command, int id, string? reply = null) =>
@@ -755,7 +790,8 @@ internal sealed class AdventureScreen : Grid
     private async Task DisplayAsync(JsonNode result, AdventureMessage message, CancellationToken cancellation)
     {
         cancellation.ThrowIfCancellationRequested();
-        _advanceMessage = null;
+        _advanceMessage = _autoAdvanceMessage = null;
+        _messageChoice = false;
         var scenes = result["background_layers"] is JsonArray layers
             ? layers.ToArray() : [result["background"]];
         await LoadLayersAsync(scenes, cancellation);
@@ -791,12 +827,15 @@ internal sealed class AdventureScreen : Grid
             AutomationProperties.SetName(_message, "");
         }
         else message.Display(_message, _useWsnMessageLayout);
+        _messageScrollTarget = 0;
         _messageScroll.ChangeView(null, 0, null, disableAnimation: true);
         _choices.Children.Clear();
         _choices.ColumnDefinitions.Clear();
         _choices.RowDefinitions.Clear();
         _choiceScroll.ChangeView(null, 0, null, disableAnimation: true);
-        Action? advanceMessage = null;
+        Action? advanceMessage = null, autoAdvanceMessage = null;
+        int? automaticChoice = result["auto_advance_choice"] is JsonValue marker &&
+            marker.TryGetValue<int>(out int automaticId) ? automaticId : null;
         if (!finished && result["choices"] is JsonArray { Count: > 0 } choices)
         {
             uint? requestedColumns = result["selection_columns"]?.GetValue<uint>();
@@ -830,7 +869,15 @@ internal sealed class AdventureScreen : Grid
                 SetColumn(button, index % columns);
                 SetRow(button, index / columns);
                 _choices.Children.Add(button);
-                if (phase == "message" && choices.Count == 1) advanceMessage = Choose;
+                if (phase == "message" && choices.Count == 1)
+                {
+                    advanceMessage = Choose;
+                    if (id == automaticChoice)
+                    {
+                        autoAdvanceMessage = Choose;
+                        AutomationProperties.SetHelpText(button, "進む：Space／Ctrlを長押し");
+                    }
+                }
             }
         }
         if (finished && result["can_accept_defeat"]?.GetValue<bool>() == true)
@@ -852,6 +899,9 @@ internal sealed class AdventureScreen : Grid
             ? Visibility.Visible : Visibility.Collapsed;
         await _battle.DisplayAsync(result, ReadCardImageAsync, cancellation);
         _advanceMessage = advanceMessage;
+        _autoAdvanceMessage = autoAdvanceMessage;
+        _messageChoice = phase == "message" && !finished && _choices.Children.Count > 0;
+        if (_autoAdvanceMessage is null) _holdCtrl.Stop();
         if (finished) SetStatus("冒険が終了しました。");
         else if (result["battle_result"]?.GetValue<string>() == "victory") SetStatus("戦闘に勝利しました。");
         else if (result["battle_escape"]?.GetValue<string>() == "success") SetStatus("戦闘から逃れました。");
@@ -870,6 +920,127 @@ internal sealed class AdventureScreen : Grid
             positioned.Focus(FocusState.Programmatic);
         else if (_area.Visibility == Visibility.Visible && FocusManager.FindFirstFocusableElement(_areaRows) is Control card)
             card.Focus(FocusState.Programmatic);
+    }
+
+    private static bool IsDown(VirtualKey key) =>
+        (InputKeyboardSource.GetKeyStateForCurrentThread(key) & CoreVirtualKeyStates.Down) != 0;
+
+    private static bool CtrlDown() => IsDown(VirtualKey.Control) ||
+        IsDown(VirtualKey.LeftControl) || IsDown(VirtualKey.RightControl);
+
+    private static bool OtherModifierDown() => IsDown(VirtualKey.Shift) || IsDown(VirtualKey.Menu) ||
+        IsDown(VirtualKey.LeftWindows) || IsDown(VirtualKey.RightWindows);
+
+    private static bool IsCtrl(VirtualKey key) =>
+        key is VirtualKey.Control or VirtualKey.LeftControl or VirtualKey.RightControl;
+
+    private bool KeyboardBlocked => !_active || _overlayOpen || _disconnected || _closing is not null ||
+        _panel.Visibility == Visibility.Visible || XamlRoot is not { } root ||
+        VisualTreeHelper.GetOpenPopupsForXamlRoot(root).Any(popup => popup.IsOpen && popup.Child is not ToolTip);
+
+    private static bool InTree(DependencyObject? source, DependencyObject owner)
+    {
+        for (; source is not null; source = VisualTreeHelper.GetParent(source))
+            if (ReferenceEquals(source, owner)) return true;
+        return false;
+    }
+
+    private static bool IsEditing(DependencyObject? source)
+    {
+        for (; source is not null; source = VisualTreeHelper.GetParent(source))
+            if (source is TextBox or RichEditBox or PasswordBox or ComboBox or ListViewBase) return true;
+        return false;
+    }
+
+    private void OnAdventureKeyDown(object sender, KeyRoutedEventArgs args)
+    {
+        if (_captureSpace && args.Key == VirtualKey.Space) { args.Handled = true; return; }
+        if (OtherModifierDown()) { _holdCtrl.Stop(); return; }
+        if (KeyboardBlocked || IsEditing(args.OriginalSource as DependencyObject)) return;
+        bool repeat = args.KeyStatus.WasKeyDown;
+        if (IsCtrl(args.Key))
+        {
+            if (!repeat && !_busy && _autoAdvanceMessage is { } advance)
+            {
+                _holdCtrl.Start();
+                advance();
+            }
+            return;
+        }
+        if (CtrlDown() || _busy) return;
+        switch (args.Key)
+        {
+            case VirtualKey.F5:
+                args.Handled = true;
+                if (!repeat) _ = ShowLogAsync();
+                break;
+            case VirtualKey.Space when _messageChoice:
+                var source = args.OriginalSource as DependencyObject;
+                if (_autoAdvanceMessage is null && !InTree(source, _choices)) break;
+                if (_autoAdvanceMessage is not null && source is ButtonBase && !InTree(source, _choices)) break;
+                args.Handled = _captureSpace = true;
+                if (!repeat) _autoAdvanceMessage?.Invoke();
+                break;
+            case VirtualKey.R:
+                if (!repeat && _battle.TryStartRoundFromKeyboard()) args.Handled = true;
+                break;
+            case VirtualKey.Escape:
+                if (!repeat && _battle.TryCancelTarget()) args.Handled = true;
+                break;
+        }
+    }
+
+    private void OnAdventureKeyUp(object sender, KeyRoutedEventArgs args)
+    {
+        if (IsCtrl(args.Key)) _holdCtrl.Stop();
+        if (args.Key == VirtualKey.Space && _captureSpace)
+        {
+            _captureSpace = false;
+            args.Handled = true;
+        }
+    }
+
+    private void TickCtrlAdvance()
+    {
+        if (!CtrlDown() || OtherModifierDown() || KeyboardBlocked ||
+            IsEditing(XamlRoot is { } root ? FocusManager.GetFocusedElement(root) as DependencyObject : null))
+        {
+            _holdCtrl.Stop();
+            return;
+        }
+        if (_busy) return;
+        if (_autoAdvanceMessage is { } advance) advance();
+        else _holdCtrl.Stop();
+    }
+
+    private async void OpenLogFromWheel(object sender, PointerRoutedEventArgs args)
+    {
+        if (_busy || KeyboardBlocked || _dialog.Visibility != Visibility.Visible ||
+            Math.Max(_messageScroll.VerticalOffset, _messageScrollTarget) > 1 ||
+            args.GetCurrentPoint(_scene).Properties is not { MouseWheelDelta: > 0, IsHorizontalMouseWheel: false })
+            return;
+        for (var source = args.OriginalSource as DependencyObject; source is not null && source != _scene;
+            source = VisualTreeHelper.GetParent(source))
+            if (source is ScrollBar or ListViewBase || source is ScrollViewer scroll && scroll != _messageScroll)
+                return;
+        args.Handled = true;
+        await ShowLogAsync();
+    }
+
+    private async Task WithOverlayAsync(Func<Task> action)
+    {
+        if (_overlayOpen || _closing is not null) return;
+        _holdCtrl.Stop();
+        _captureSpace = false;
+        _overlayOpen = true;
+        try { await action(); }
+        finally { _overlayOpen = false; }
+    }
+
+    private async Task ShowLogAsync()
+    {
+        if (!_busy && _active && _closing is null && XamlRoot is { } root)
+            await WithOverlayAsync(() => _log.ShowAsync(root, _scenarioName));
     }
 
     private void FitMessageBody() =>

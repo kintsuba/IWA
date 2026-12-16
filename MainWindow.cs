@@ -541,7 +541,7 @@ internal sealed class MainWindow : WindowEx
                 _audio.StopEffects();
                 var adventure = new AdventureScreen(work, inn.View, engine, arrival, _audio, ToggleFullScreen,
                     ShowSettingsAsync, () => _settings,
-                    disconnected => ReloadAndOpenInnAsync(inn, disconnected));
+                    disconnected => ReloadAndOpenInnAsync(inn, disconnected), this);
                 Title = "CardWirth REIWA · " + work.Name;
                 ShowScreen(adventure, showStatusBar: false);
                 if (request["command"]?.GetValue<string>() == "start")
