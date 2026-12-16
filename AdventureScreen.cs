@@ -576,7 +576,7 @@ internal sealed class AdventureScreen : Grid
         AddCard("荷物袋", "COMMAND7", _backpackAllowed ? OpenInventory : null);
         AddCard("パーティ情報", "FATHER", OpenPartyInfo);
         AddCard("セーブ", "COMMAND11", _canSave ? Save : null);
-        AddCard("冒険の中断", "COMMAND9", _canSave ? Suspend : null);
+        AddCard("冒険を中断", "COMMAND9", _canSave ? Suspend : null);
 
         void AddCard(string label, string image, Action? action)
         {
@@ -664,7 +664,7 @@ internal sealed class AdventureScreen : Grid
         {
             var confirmation = new ContentDialog
             {
-                XamlRoot = XamlRoot, Title = "冒険の中断", Content = "冒険を保存して宿に戻りますか？",
+                XamlRoot = XamlRoot, Title = "冒険を中断しますか？", Content = "今の場所で冒険を保存して宿に戻ります。宿の「冒険の再開」から続きを遊べます。",
                 PrimaryButtonText = "中断して宿へ戻る", CloseButtonText = "キャンセル",
                 DefaultButton = ContentDialogButton.Close
             };
@@ -674,7 +674,7 @@ internal sealed class AdventureScreen : Grid
         });
         if (!suspended || _closing is not null) return;
         await CloseAsync();
-        await _returnToInn(false);
+        await _returnToInn(true);
     }
 
     private void ApplyMessageFont()

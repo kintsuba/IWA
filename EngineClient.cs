@@ -30,8 +30,8 @@ internal static class EngineClient
     public static Task<InnView> GetAsync(string path, string? editId = null) =>
         SendAsync(path, new() { ["command"] = "inn_get" }, editId);
 
-    internal static async Task DiscardAdventureAsync(string path, string editId) =>
-        await RequestAsync(WithEdit(new() { ["command"] = "discard_adventure", ["inn_path"] = path }, editId));
+    internal static async Task DiscardAdventureAsync(string path, string? editId, string revision) =>
+        await RequestAsync(WithEdit(new() { ["command"] = "discard_adventure", ["inn_path"] = path, ["revision"] = revision }, editId));
 
     public static Task<InnView> DuplicateAsync(string source, string destination, string name, string revision) =>
         SendAsync(source, new() { ["command"] = "inn_duplicate", ["destination"] = destination, ["name"] = name, ["revision"] = revision });

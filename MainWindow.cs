@@ -545,22 +545,37 @@ internal sealed class MainWindow : WindowEx
         bool resuming = false;
         async void ResumeAdventure()
         {
-            if (resuming || SelectedInn is not { } inn) return;
+            if (_busy || resuming || SelectedInn is not { } inn) return;
             var screen = _screenHost.Child;
             resuming = true;
+            bool discard = false;
             try { await OpenAdventureAsync(inn, null, CancellationToken.None); }
             catch (Exception error)
             {
-                if (_screenHost.Child == screen)
-                    await new ContentDialog { XamlRoot = screen.XamlRoot, Title = "冒険を再開できませんでした",
-                        Content = error.Message, CloseButtonText = "閉じる" }.ShowAsync();
+                if (_screenHost.Child == screen && screen.XamlRoot is { } root)
+                {
+                    var recovery = new PartyFundsDialog.LedgerConfirmationDialog
+                    {
+                        XamlRoot = root, RequestedTheme = DisplayTheme, Background = FooterPaper, BorderBrush = Edge,
+                        Title = Text("冒険を再開できませんでした", 22, AccentText, role: FontRole.Heading),
+                        Content = Text($"中断データは残っています。\n\n理由：{ResumeFailureReason(error.Message)}", 16, Ink, role: FontRole.Dialog),
+                        SecondaryButtonText = "中断データを破棄…", CloseButtonText = "戻る",
+                        DefaultButton = ContentDialogButton.Close
+                    };
+                    recovery.Resources["ContentDialogTopOverlay"] = PopupPaper;
+                    recovery.Resources["ContentDialogSeparatorBorderBrush"] = Edge;
+                    discard = await recovery.ShowAsync() == ContentDialogResult.Secondary;
+                }
             }
             finally { resuming = false; }
+            if (discard && _screenHost.Child == screen) DiscardSuspendedAdventure();
         }
-        async void DiscardEditedAdventure()
+
+        async void DiscardSuspendedAdventure()
         {
-            if (_busy || SelectedInn is not { View.HasCheckpoint: true } inn ||
-                EditIdFor(inn.Path) is not { } editId || _layout.XamlRoot is not { } root) return;
+            if (_busy || resuming || SelectedInn is not { View.HasCheckpoint: true } inn ||
+                _layout.XamlRoot is not { } root) return;
+            string? editId = EditIdFor(inn.Path);
             _busy = true;
             try
             {
@@ -568,14 +583,21 @@ internal sealed class MainWindow : WindowEx
                 {
                     XamlRoot = root, RequestedTheme = DisplayTheme, Background = FooterPaper, BorderBrush = Edge,
                     Title = Text("中断した冒険を破棄しますか？", 22, AccentText, role: FontRole.Heading),
-                    Content = Text("中断した冒険は再開できなくなります。ほかの宿の変更はそのまま残ります。",
+                    Content = Text("この冒険は再開できなくなり、出発前の状態に戻ります。宿の手動セーブは変更しません。",
                         16, Ink, role: FontRole.Dialog),
                     PrimaryButtonText = "破棄する", CloseButtonText = "キャンセル", DefaultButton = ContentDialogButton.Close
                 };
                 confirmation.Resources["ContentDialogTopOverlay"] = PopupPaper;
                 confirmation.Resources["ContentDialogSeparatorBorderBrush"] = Edge;
                 if (await confirmation.ShowAsync() != ContentDialogResult.Primary) return;
-                await EngineClient.DiscardAdventureAsync(inn.Path, editId);
+                var latest = await EngineClient.GetAsync(inn.Path, editId);
+                if (!latest.HasCheckpoint || latest.Revision != inn.View.Revision)
+                {
+                    ReplaceInn(inn, latest, -1);
+                    OpenInn();
+                    throw new InnConflictException("別の操作で宿の記録が変更されました。確認し直してください。");
+                }
+                await EngineClient.DiscardAdventureAsync(inn.Path, editId, latest.Revision);
                 await ReloadAndOpenInnAsync(inn);
             }
             catch (Exception error)
@@ -803,7 +825,7 @@ internal sealed class MainWindow : WindowEx
                 WithCardSound(OpenScenarioBoard), WithCardSound(() => OpenInventory()), WithCardSound(() => OpenInventory(storage: true)),
                 WithCardSound(ResumeAdventure), WithCardSound(LeaveInn),
                 WithCardSound(ShowInnSnapshots), ShowSettingsAsync, EditInnFundsAsync,
-                _innEditing is not null ? DiscardEditedAdventure : null);
+                SelectedInn?.View.HasCheckpoint == true ? DiscardSuspendedAdventure : null);
             ShowScreen(new HeightFitViewport(screen, compactWidth: screen.CompactWidth), bottomBar: screen.BottomBar);
         }
         void OpenTitle()
@@ -1032,6 +1054,17 @@ internal sealed class MainWindow : WindowEx
         {
             ShowNotice("宿を読み込めませんでした", failures[0], InfoBarSeverity.Warning);
         }
+    }
+
+    private static string ResumeFailureReason(string detail)
+    {
+        const string missingWsn = "missing WSN resource ";
+        if (detail.StartsWith(missingWsn, StringComparison.Ordinal))
+            return $"シナリオのファイルが見つかりません（{detail[missingWsn.Length..]}）。";
+        if (detail.Contains("unsupported WSN checkpoint version", StringComparison.Ordinal) ||
+            detail.Contains("unsupported NEXT checkpoint version", StringComparison.Ordinal))
+            return "この中断データの保存形式には対応していません。";
+        return detail;
     }
 
     private async Task PrepareInnEditingAsync(InnEntry inn)
