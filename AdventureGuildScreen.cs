@@ -14,6 +14,8 @@ namespace IWA;
 internal sealed class AdventureGuildScreen : Grid
 {
     private readonly ListView _results = new();
+    private readonly Button _refresh = CompactIconButton(Symbol.Refresh, "一覧を更新");
+    private GuildSearch? _pendingQuery;
     private readonly TextBlock _status = Text("", 15, Muted, role: FontRole.Status);
     private readonly Grid _workHeader = new() { ColumnSpacing = 12, Visibility = Visibility.Collapsed };
     private readonly ScrollViewer _detail = new() { VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
@@ -68,7 +70,14 @@ internal sealed class AdventureGuildScreen : Grid
         list.RowDefinitions.Add(new());
         list.RowDefinitions.Add(new() { Height = GridLength.Auto });
         var caption = Text("検索結果", 15, AccentText, display: true, role: FontRole.Status);
-        Put(list, Stack(5, BuildSearch(), Row(caption, _status, new Grid())), 0);
+        AutomationProperties.SetHelpText(_refresh, "表示中の検索結果を読み直す");
+        _refresh.IsEnabled = false;
+        _refresh.Click += async (_, _) =>
+        {
+            if (_pending is null && _activeQuery is { } query && _activePage is { } page)
+                await LoadAsync(query with { Page = page.Page }, refresh: true);
+        };
+        Put(list, Stack(5, BuildSearch(), Row(caption, _status, _refresh)), 0);
         Put(list, _results, 1);
         Put(list, BuildPagination(), 2);
         _listPage = Page(list);
@@ -265,7 +274,7 @@ internal sealed class AdventureGuildScreen : Grid
 
     private FrameworkElement BuildPagination()
     {
-        _previous.IsEnabled = _next.IsEnabled = false;
+        _refresh.IsEnabled = _previous.IsEnabled = _next.IsEnabled = false;
         _previous.Click += async (_, _) => await SearchPageAsync(previous: true);
         _next.Click += async (_, _) => await SearchPageAsync(previous: false);
         return Row(_previous, new Grid(), _next);
@@ -301,27 +310,32 @@ internal sealed class AdventureGuildScreen : Grid
             ? LoadAsync(query with { Page = page.Page + (previous ? -1 : 1) })
             : Task.CompletedTask;
 
-    private async Task LoadAsync(GuildSearch query, bool collapseOptions = false)
+    private async Task LoadAsync(GuildSearch query, bool collapseOptions = false, bool refresh = false)
     {
+        if (_pendingQuery == query) return;
         _pending?.Cancel();
-        _pendingDetail?.Cancel();
+        _pendingQuery = query;
         var source = new CancellationTokenSource();
         _pending = source;
-        _previous.IsEnabled = _next.IsEnabled = false;
+        _refresh.IsEnabled = _previous.IsEnabled = _next.IsEnabled = false;
         _status.Text = "ギルドを読み込んでいます…";
         try
         {
-            GuildPage page = await AdventureGuildClient.SearchAsync(query, source.Token);
+            GuildPage page = await AdventureGuildClient.SearchAsync(query, source.Token, refresh);
             if (source.IsCancellationRequested) return;
             _activeQuery = query;
-            _activePage = page;
-            _reading = false;
-            _results.ItemsSource = page.Entries;
-            _results.SelectedItem = null;
-            _workHeader.Visibility = Visibility.Collapsed;
-            _workHeader.Children.Clear();
-            _detail.Content = Wrap("一覧からシナリオを選んでください。", 16);
-            Arrange();
+            if (!ReferenceEquals(_activePage, page))
+            {
+                _pendingDetail?.Cancel();
+                _activePage = page;
+                _reading = false;
+                _results.ItemsSource = page.Entries;
+                _results.SelectedItem = null;
+                _workHeader.Visibility = Visibility.Collapsed;
+                _workHeader.Children.Clear();
+                _detail.Content = Wrap("一覧からシナリオを選んでください。", 16);
+                Arrange();
+            }
             if (collapseOptions) ShowOptions(false);
             _status.Text = page.Entries.Count == 0 ? "条件に合うシナリオはありません。"
                 : $"{page.Page:N0} / {Math.Max(page.PageCount, page.Page):N0} ページ";
@@ -342,6 +356,8 @@ internal sealed class AdventureGuildScreen : Grid
             if (ReferenceEquals(_pending, source))
             {
                 _pending = null;
+                _pendingQuery = null;
+                _refresh.IsEnabled = _activeQuery is not null;
                 _previous.IsEnabled = _activePage is { Page: > 1 };
                 _next.IsEnabled = _activePage is { } page && page.Page < page.PageCount;
             }

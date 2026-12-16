@@ -5,6 +5,40 @@ static void Check(bool condition, string message)
 {
     if (!condition) throw new Exception(message);
 }
+var clock = new FakeTime();
+var cache = new GuildListingCache(clock);
+int fetches = 0;
+bool fail = false;
+Task<GuildPage> Fetch(CancellationToken _)
+{
+    fetches++;
+    if (fail) throw new IOException("fixture");
+    return Task.FromResult(new GuildPage([], fetches, 100));
+}
+string key = AdventureGuildClient.BuildSearchBody(new(Title: "港"));
+string padded = AdventureGuildClient.BuildSearchBody(new(Title: " 港 "));
+string second = AdventureGuildClient.BuildSearchBody(new(Title: "港", Page: 2));
+string different = AdventureGuildClient.BuildSearchBody(new(Title: "街"));
+string large = AdventureGuildClient.BuildSearchBody(new(Title: "港", PageSize: 20));
+Task<GuildPage> Cached(string k, bool refresh = false) => cache.GetAsync(k, refresh, Fetch, CancellationToken.None);
+Check((await Cached(key)).Page == 1 && (await Cached(padded)).Page == 1 && fetches == 1, "Equivalent search shares cache");
+await Cached(second); await Cached(different); await Cached(large);
+Check(fetches == 4, "Page, query and page size have different keys");
+clock.Advance(4);
+Check((await Cached(key, true)).Page == 5 && fetches == 5, "Manual refresh fetches");
+Check((await Cached(key, true)).Page == 5 && fetches == 5, "Cooldown prevents duplicate refresh");
+clock.Advance(4);
+fail = true;
+try { await Cached(key, true); throw new Exception("Expected refresh failure"); } catch (IOException) {}
+Check((await Cached(key)).Page == 5 && fetches == 6, "Failed refresh keeps successful cache and does not retry");
+clock.Advance(300);
+Check(fetches == 6, "TTL does not cause a background fetch");
+fail = false;
+Check((await Cached(key)).Page == 7 && fetches == 7, "Expired entry fetches only on demand");
+for (int i = 0; i < 32; i++) { clock.Advance(1); await Cached($"fill {i}"); }
+await Cached(key);
+Check(fetches == 40, "Cache has a bounded number of entries");
+
 const string marker = "<center>検索結果が表示されています。</center>";
 const string detailHref = "./search.cgi?SEARCH_MODE=DETAIL&amp;TITLE=%A4%BF%A4%CE%A4%B7%A4%A4";
 string query = AdventureGuildClient.BuildSearchBody(new(Title:"たのしい", Author:"A&+", Tags:"店 探索",
@@ -60,4 +94,12 @@ if (args.Contains("--live"))
     Check(realDetail.Title==match.Title && realDetail.Author==match.Author && realDetail.Description.Length>0,
         "Live Japanese result/detail mismatch");
     Console.WriteLine("Official Guild Japanese search and detail passed.");
+}
+
+sealed class FakeTime : TimeProvider
+{
+    private long ticks;
+    public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+    public override long GetTimestamp() => ticks;
+    public void Advance(int seconds) => ticks += TimeSpan.FromSeconds(seconds).Ticks;
 }

@@ -53,9 +53,16 @@ internal static class AdventureGuildClient
         new(pattern, RegexOptions.IgnoreCase | RegexOptions.Singleline | RegexOptions.CultureInvariant,
             TimeSpan.FromSeconds(1));
 
-    public static async Task<GuildPage> SearchAsync(GuildSearch query, CancellationToken cancellation)
+    private static readonly GuildListingCache Listings = new(TimeProvider.System);
+
+    public static Task<GuildPage> SearchAsync(GuildSearch query, CancellationToken cancellation, bool refresh = false)
     {
         string form = BuildSearchBody(query);
+        return Listings.GetAsync(form, refresh, token => FetchListingAsync(form, token), cancellation);
+    }
+
+    private static async Task<GuildPage> FetchListingAsync(string form, CancellationToken cancellation)
+    {
         using var request = new HttpRequestMessage(HttpMethod.Post, SearchUrl)
         {
             Content = new StringContent(form, Encoding.ASCII, "application/x-www-form-urlencoded"),
