@@ -10,7 +10,8 @@ namespace IWA;
 
 internal static class StatusBar
 {
-    internal static Border ForInn(InnView inn, bool camping, Action<bool> changeMode, Func<Task> showSettings)
+    internal static Border ForInn(InnView inn, bool camping, Action<bool> changeMode, Func<Task> showSettings,
+        Func<Task>? editFunds)
     {
         bool hasParty = inn.Members.Length > 0;
         var camp = ModeButton("キャンプ");
@@ -40,7 +41,20 @@ internal static class StatusBar
         var modes = new StackPanel { Spacing = 4, Orientation = Orientation.Horizontal };
         modes.Children.Add(camp);
         modes.Children.Add(table);
-        return Create(modes, InnBalances(inn), SettingsButton(showSettings));
+        var balances = InnBalances(inn);
+        if (editFunds is not null && PartyFundsDialog.IsAvailable(inn))
+        {
+            var allocation = Button("振り分け", ButtonRole.Standard, accessibleName: "資金の振り分け");
+            allocation.Margin = new Thickness(12, 0, 0, 0);
+            allocation.Click += async (_, _) =>
+            {
+                allocation.IsEnabled = false;
+                try { await editFunds(); }
+                finally { allocation.IsEnabled = true; }
+            };
+            balances.Children.Add(allocation);
+        }
+        return Create(modes, balances, SettingsButton(showSettings));
     }
 
     internal static Button SettingsButton(Func<Task> showSettings)

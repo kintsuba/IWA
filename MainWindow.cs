@@ -516,11 +516,33 @@ internal sealed class MainWindow : WindowEx
             }
             finally { resuming = false; }
         }
-        void OpenInventory()
+        void OpenInventory(bool storage = false)
         {
             if (SelectedInn is not { } inn) return;
-            Title = "CardWirth REIWA · 荷物袋";
-            ShowScreen(new InventoryScreen(inn.Path, inn.View, () => ReloadAndOpenInnAsync(inn)), showStatusBar: false);
+            Title = "CardWirth REIWA · " + (storage ? "カード置場" : "荷物袋");
+            ShowScreen(new InventoryScreen(inn.Path, inn.View, () => ReloadAndOpenInnAsync(inn), storage), showStatusBar: false);
+        }
+
+        async Task EditInnFundsAsync()
+        {
+            if (SelectedInn is not { } inn || _layout.XamlRoot is not { } root) return;
+            int? amount = await PartyFundsDialog.ShowAsync(root, inn.View);
+            if (amount is not int money) return;
+            try
+            {
+                var view = await UpdateInnAsync(inn.Path, _ => EngineClient.SetPartyMoneyAsync(inn.Path, inn.View.Revision, money));
+                ReplaceInn(inn, view, -1);
+                OpenInn();
+            }
+            catch (InnConflictException error)
+            {
+                OpenInn();
+                ShowNotice("資金を振り分けられませんでした", error.Message, InfoBarSeverity.Warning);
+            }
+            catch (Exception error)
+            {
+                ShowNotice("資金を振り分けられませんでした", error.Message, InfoBarSeverity.Warning);
+            }
         }
 
         async Task ReloadAndOpenInnAsync(InnEntry inn, bool reportCheckpoint = false)
@@ -548,8 +570,8 @@ internal sealed class MainWindow : WindowEx
             Title = "CardWirth REIWA · " + (SelectedInn?.View.Name ?? "冒険者の宿");
             var screen = new InnScreen(SelectedInn?.View, innCamp, showCamp => innCamp = showCamp,
                 WithCardSound(OpenFormationFromInn), slot => { _audio.PlaySystemEffect("Click"); OpenParty(slot); },
-                WithCardSound(OpenScenarioBoard), WithCardSound(OpenInventory),
-                WithCardSound(ResumeAdventure), WithCardSound(OpenPicker), ShowSettingsAsync);
+                WithCardSound(OpenScenarioBoard), WithCardSound(() => OpenInventory()), WithCardSound(() => OpenInventory(storage: true)),
+                WithCardSound(ResumeAdventure), WithCardSound(OpenPicker), ShowSettingsAsync, EditInnFundsAsync);
             ShowScreen(new HeightFitViewport(screen, compactWidth: screen.CompactWidth), bottomBar: screen.BottomBar);
         }
         void OpenTitle()

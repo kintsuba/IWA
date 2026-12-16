@@ -5,7 +5,7 @@ namespace IWA;
 
 internal sealed record InnView(string Name, string[] Members, bool HasCheckpoint, string Revision,
     AdventurerView[] Adventurers, bool SupportsRoster, string?[] MemberPortraits, int SharedMoney, int PartyMoney,
-    bool SupportsDismissAdventurer);
+    bool SupportsDismissAdventurer, bool SupportsSharedStorage = false, int? MaxMoney = null);
 internal sealed record AdventurerView(long Id, string Name, int Level, AdventurerDraft? Profile);
 
 internal static class EngineClient
@@ -94,6 +94,19 @@ internal static class EngineClient
         ["kind"] = card.Kind, ["card_index"] = card.Index,
     }).ConfigureAwait(ConfigureAwaitOptions.ForceYielding));
 
+    internal static async Task<InventoryView> MoveStorageCardAsync(string path, string revision, InventoryCard card, bool fromStorage) =>
+        ReadInventory(await RequestAsync(new()
+        {
+            ["command"] = "inn_move_storage_cards", ["inn_path"] = path, ["revision"] = revision,
+            ["source"] = fromStorage ? "storage" : "backpack",
+            ["moves"] = new JsonArray(new JsonObject {
+                ["kind"] = card.Kind, ["card_index"] = card.Index, ["quantity"] = 1
+            })
+        }).ConfigureAwait(ConfigureAwaitOptions.ForceYielding));
+
+    internal static Task<InnView> SetPartyMoneyAsync(string path, string revision, int money) =>
+        SendAsync(path, new() { ["command"] = "inn_set_party_money", ["revision"] = revision, ["money"] = money });
+
     internal static InventoryView ReadInventory(JsonNode result)
     {
         static InventoryCard[] ReadCards(JsonNode? cards) => cards!.AsArray().Select(card => new InventoryCard(
@@ -104,7 +117,8 @@ internal static class EngineClient
             card["skill_level"]?.GetValue<int>(), card["rarity"]?.GetValue<string>(), card.AsObject().ContainsKey("rarity"),
             card["max_uses"]?.GetValue<uint>(), card["recycle"]?.GetValue<bool>() == true)).ToArray();
         return new(result["revision"]?.GetValue<string>() ?? "", result["has_checkpoint"]?.GetValue<bool>() ?? false,
-            ReadCards(result["backpack"]), result["pockets"]!.AsArray().Select(ReadCards).ToArray());
+            ReadCards(result["backpack"]), result["pockets"]!.AsArray().Select(ReadCards).ToArray(),
+            result["storage"] is JsonArray storage ? ReadCards(storage) : null);
     }
 
     private static async Task<InnView> SendAsync(string path, JsonObject request)
@@ -118,7 +132,8 @@ internal static class EngineClient
             result["adventurers"]?.AsArray().Select(ReadAdventurer).ToArray() ?? [], result["adventurers"] is JsonArray,
             result["members"]!.AsArray().Select(member => member?["profile"]?["portrait"]?.GetValue<string>()).ToArray(),
             result["shared_money"]?.GetValue<int>() ?? 0, result["money"]!.GetValue<int>(),
-            result["supports_dismiss_adventurer"]?.GetValue<bool>() ?? false);
+            result["supports_dismiss_adventurer"]?.GetValue<bool>() ?? false,
+            result["supports_shared_storage"]?.GetValue<bool>() ?? false, result["max_money"]?.GetValue<int>());
     }
 
     private static async Task<JsonNode> RequestAsync(JsonObject request, CancellationToken cancellation = default)

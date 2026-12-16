@@ -15,8 +15,8 @@ internal sealed class InnScreen : Grid
     private readonly Action<double> _arrangeCards;
 
     public InnScreen(InnView? inn, bool camping, Action<bool> changeMode,
-        Action openFormation, Action<int> openParty, Action openBoard, Action openInventory, Action resume, Action leave,
-        Func<Task> showSettings)
+        Action openFormation, Action<int> openParty, Action openBoard, Action openInventory, Action openStorage,
+        Action resume, Action leave, Func<Task> showSettings, Func<Task> editFunds)
     {
         bool party = inn?.Members.Length > 0;
         camping &= party;
@@ -32,7 +32,7 @@ internal sealed class InnScreen : Grid
             commands.Children.Add(CardFace.Command("アルバム", "COMMAND3", null));
             commands.Children.Add(CardFace.Command("冒険の再開", "COMMAND4", inn.HasCheckpoint ? resume : null));
             commands.Children.Add(CardFace.Command("貼紙を見る", "COMMAND6", openBoard));
-            commands.Children.Add(CardFace.Command("カード置場", "COMMAND5", null));
+            commands.Children.Add(CardFace.Command("カード置場", "COMMAND5", inn.SupportsSharedStorage ? openStorage : null));
             if (party)
             {
                 commands.Children.Add(CardFace.Command("荷物袋", "COMMAND7", openInventory));
@@ -110,7 +110,7 @@ internal sealed class InnScreen : Grid
             {
                 ShowMode(showCamp);
                 changeMode(showCamp);
-            }, showSettings);
+            }, showSettings, editFunds);
         }
         var cover = Cover(Page(page), width: coverWidth, height: double.PositiveInfinity);
         cover.VerticalAlignment = VerticalAlignment.Center;

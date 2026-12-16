@@ -18,7 +18,8 @@ internal sealed record InventoryCard(int Index, string Kind, string Name, string
 {
     internal CardUses Uses => new(Kind, Remaining, MaxUses, Recycle);
 }
-internal sealed record InventoryView(string Revision, bool HasCheckpoint, InventoryCard[] Backpack, InventoryCard[][] Pockets);
+internal sealed record InventoryView(string Revision, bool HasCheckpoint, InventoryCard[] Backpack, InventoryCard[][] Pockets,
+    InventoryCard[]? Storage = null);
 
 internal sealed class InventoryScreen : Grid
 {
@@ -35,11 +36,21 @@ internal sealed class InventoryScreen : Grid
 
     private readonly Func<Task<(InnView Inn, InventoryView Inventory)>> _read;
     private readonly Func<DraggedCard, int, Task<InventoryView>>? _move;
+    private readonly Func<DraggedCard, Task<InventoryView>>? _moveStorage;
+    private readonly Func<string, int, Task<InnView>>? _setMoney;
     private InnView _inn;
     private readonly TextBlock _status = Text("", 15, Muted, role: FontRole.Status);
     private readonly Button _back;
     private readonly Pane _bag;
     private readonly Pane _pocket;
+    private readonly Pane _storage;
+    private readonly Grid _funds = new();
+    private readonly TextBlock _storageCount = Text("", 17, Muted);
+    private readonly Button _storageView;
+    private readonly Button _pocketRight;
+    private readonly Button _storageRight;
+    private readonly Action _arrange;
+    private bool _showStorage;
     private readonly Grid _members = new() { ColumnSpacing = 5 };
     private readonly Grid _kinds = new() { ColumnSpacing = 5 };
     private readonly Grid _narrowOwner = new() { ColumnSpacing = 6 };
@@ -67,23 +78,29 @@ internal sealed class InventoryScreen : Grid
         }
     }
 
-    public InventoryScreen(string path, InnView inn, Func<Task> leave)
+    public InventoryScreen(string path, InnView inn, Func<Task> leave, bool startStorage = false)
         : this(inn, leave, () => EngineClient.GetInnInventoryAsync(path),
             (source, slot) => EngineClient.MoveCardAsync(path, source.Revision, source.Card, source.Owner, slot),
-            "宿へ戻る") { }
+            "宿へ戻る", startStorage, source => EngineClient.MoveStorageCardAsync(path, source.Revision, source.Card, source.FromStorage),
+            (revision, money) => EngineClient.SetPartyMoneyAsync(path, revision, money)) { }
 
     internal InventoryScreen(InnView inn, Action leave, InventoryView inventory)
         : this(inn, () => { leave(); return Task.CompletedTask; },
             () => Task.FromResult((inn, inventory)), null, "キャンプへ戻る") { }
 
     private InventoryScreen(InnView inn, Func<Task> leave, Func<Task<(InnView Inn, InventoryView Inventory)>> read,
-        Func<DraggedCard, int, Task<InventoryView>>? move, string backLabel)
+        Func<DraggedCard, int, Task<InventoryView>>? move, string backLabel, bool startStorage = false,
+        Func<DraggedCard, Task<InventoryView>>? moveStorage = null, Func<string, int, Task<InnView>>? setMoney = null)
     {
         _read = read;
         _move = move;
+        _moveStorage = moveStorage;
+        _setMoney = setMoney;
+        _showStorage = _showPocket = startStorage;
         _inn = inn;
         _bag = new Pane("荷物袋", shared: true, _cardSize, () => DrawCards(_bag!, null));
         _pocket = new Pane("所有カード", shared: false, _cardSize, () => DrawCards(_pocket!, _member));
+        _storage = new Pane("カード置場", shared: true, _cardSize, () => DrawCards(_storage!, null));
         _back = CompactIconButton(Symbol.Back, backLabel);
         _back.Click += async (_, _) =>
         {
@@ -109,18 +126,27 @@ internal sealed class InventoryScreen : Grid
             if (args.KeyModifiers.HasFlag(Windows.System.VirtualKeyModifiers.Shift)) WheelMember(args);
         }), true);
 
-        var panes = new Grid { ColumnSpacing = 20, RowSpacing = 12 };
+        var storageTitle = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8,
+            Children = { Text("宿のカード置場", 22, Ink, role: FontRole.Heading), _storageCount } };
+        _storage.Header.Children.Add(storageTitle);
+        var rightTabs = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
+        var rightPane = new Grid();
+        rightPane.Children.Add(_pocket.Root);
+        rightPane.Children.Add(_storage.Root);
+        var panes = new Grid { ColumnSpacing = 20 };
         panes.Children.Add(_bag.Root);
-        panes.Children.Add(_pocket.Root);
-        var body = new Grid();
-        body.RowDefinitions.Add(new() { Height = GridLength.Auto });
-        body.RowDefinitions.Add(new());
-        body.RowDefinitions.Add(new() { Height = GridLength.Auto });
+        panes.Children.Add(rightPane);
+        var body = new Grid { RowSpacing = 6 };
+        body.RowDefinitions.Add(new() { Height = GridLength.Auto }); // heading
+        body.RowDefinitions.Add(new() { Height = GridLength.Auto }); // narrow tabs
+        body.RowDefinitions.Add(new() { Height = GridLength.Auto }); // funds
+        body.RowDefinitions.Add(new()); // cards
+        body.RowDefinitions.Add(new() { Height = GridLength.Auto }); // feedback
         var heading = new Grid { ColumnSpacing = 8 };
         heading.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
         heading.ColumnDefinitions.Add(new());
         heading.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
-        var title = Heading("荷物袋", 28);
+        var title = Heading(startStorage ? "カード置場" : "荷物袋", 28);
         heading.Children.Add(_back);
         SetColumn(title, 1);
         heading.Children.Add(title);
@@ -130,56 +156,82 @@ internal sealed class InventoryScreen : Grid
             _cardSize = CardSizes[size.SelectedIndex];
             _bag.SetCardSize(_cardSize);
             _pocket.SetCardSize(_cardSize);
+            _storage.SetCardSize(_cardSize);
             DrawCards(_bag, null);
             DrawCards(_pocket, _member);
+            DrawCards(_storage, null);
         };
         SetColumn(size, 2);
         body.Children.Add(heading);
         _bagView = Button("荷物袋", ButtonRole.Standard, () => SelectPane(showPocket: false), "共有の荷物袋");
-        _pocketView = Button("所有カード", ButtonRole.Standard, () => SelectPane(showPocket: true), "仲間の所有カード");
-        _narrowOwner.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
-        _narrowOwner.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
-        _bagView.CornerRadius = _pocketView.CornerRadius = new CornerRadius(18);
-        _narrowOwner.Children.Add(_bagView);
-        _narrowOwner.Children.Add(_pocketView);
-        SetColumn(_pocketView, 1);
-        SetColumn(_narrowOwner, 1);
-        heading.Children.Add(_narrowOwner);
+        _pocketView = Button("所有カード", ButtonRole.Standard, () => SelectPane(showPocket: true, storage: false), "仲間の所有カード");
+        _storageView = Button("カード置場", ButtonRole.Standard, () => SelectPane(showPocket: true, storage: true), "宿のカード置場");
+        _pocketRight = Button("所有カード", ButtonRole.Standard, () => SelectPane(showPocket: true, storage: false), "仲間の所有カード");
+        _storageRight = Button("カード置場", ButtonRole.Standard, () => SelectPane(showPocket: true, storage: true), "宿のカード置場");
+        rightTabs.Children.Add(_pocketRight);
+        rightTabs.Children.Add(_storageRight);
+        foreach (var button in new[] { _bagView, _pocketView, _storageView })
+        {
+            SetColumn(button, _narrowOwner.Children.Count);
+            _narrowOwner.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
+            _narrowOwner.Children.Add(button);
+        }
+        SetRow(_narrowOwner, 1);
+        body.Children.Add(_narrowOwner);
         heading.Children.Add(size);
-        panes.Margin = new Thickness(0, 6, 0, 0);
-        SetRow(panes, 1);
+        var ownerBar = new Grid { ColumnSpacing = 20 };
+        ownerBar.ColumnDefinitions.Add(new());
+        ownerBar.ColumnDefinitions.Add(new());
+        ownerBar.Children.Add(_funds);
+        SetColumn(rightTabs, 1);
+        ownerBar.Children.Add(rightTabs);
+        SetRow(ownerBar, 2);
+        body.Children.Add(ownerBar);
+        SetRow(panes, 3);
         body.Children.Add(panes);
         _status.TextWrapping = TextWrapping.Wrap;
         _status.Margin = new Thickness(0, 6, 0, 0);
         AutomationProperties.SetLiveSetting(_status, AutomationLiveSetting.Polite);
         Status = "";
-        SetRow(_status, 2);
+        SetRow(_status, 4);
         body.Children.Add(_status);
 
-        void SelectPane(bool showPocket)
+        void SelectPane(bool showPocket, bool? storage = null)
         {
+            if (_busy) return;
             CancelClick();
             DismissDetail();
             _showPocket = showPocket;
+            if (storage is bool selected) _showStorage = selected;
             ArrangePanes(body.ActualWidth);
         }
 
         void ArrangePanes(double width)
         {
-            bool sideBySide = width >= 790;
+            bool hasParty = _inn.Members.Length > 0;
+            bool hasStorage = _moveStorage is not null && _inventory?.Storage is not null;
+            bool noPartyStorage = hasStorage && !hasParty;
+            bool sideBySide = width >= 790 && !noPartyStorage;
             if (panes.ColumnDefinitions.Count != (sideBySide ? 2 : 1))
             {
                 panes.ColumnDefinitions.Clear();
                 panes.ColumnDefinitions.Add(new());
                 if (sideBySide) panes.ColumnDefinitions.Add(new());
-                SetColumn(_pocket.Root, sideBySide ? 1 : 0);
+                SetColumn(rightPane, sideBySide ? 1 : 0);
             }
-            _narrowOwner.Visibility = sideBySide ? Visibility.Collapsed : Visibility.Visible;
-            title.Visibility = bagTitle.Visibility = pocketTitle.Visibility = sideBySide ? Visibility.Visible : Visibility.Collapsed;
-            _bag.Root.Visibility = sideBySide || !_showPocket ? Visibility.Visible : Visibility.Collapsed;
-            _pocket.Root.Visibility = sideBySide || _showPocket ? Visibility.Visible : Visibility.Collapsed;
+            _narrowOwner.Visibility = sideBySide || noPartyStorage ? Visibility.Collapsed : Visibility.Visible;
+            _storageView!.Visibility = hasStorage ? Visibility.Visible : Visibility.Collapsed;
+            bool showRightTabs = sideBySide && hasStorage && hasParty;
+            rightTabs.Visibility = showRightTabs ? Visibility.Visible : Visibility.Collapsed;
+            SetColumnSpan(_funds, showRightTabs ? 1 : 2);
+            bagTitle.Visibility = pocketTitle.Visibility = sideBySide ? Visibility.Visible : Visibility.Collapsed;
+            _bag.Root.Visibility = !noPartyStorage && (sideBySide || !_showPocket) ? Visibility.Visible : Visibility.Collapsed;
+            rightPane.Visibility = noPartyStorage || sideBySide || _showPocket ? Visibility.Visible : Visibility.Collapsed;
+            _pocket.Root.Visibility = noPartyStorage || (_showStorage && hasStorage) ? Visibility.Collapsed : Visibility.Visible;
+            _storage.Root.Visibility = (_showStorage || noPartyStorage) && hasStorage ? Visibility.Visible : Visibility.Collapsed;
             UpdatePaneButtons();
         }
+        _arrange = () => ArrangePanes(body.ActualWidth);
         body.SizeChanged += (_, args) => ArrangePanes(args.NewSize.Width);
         ArrangePanes(0);
         Children.Add(Cover(Page(body), width: 1420, height: double.PositiveInfinity));
@@ -196,15 +248,21 @@ internal sealed class InventoryScreen : Grid
 
     private void UpdatePaneButtons()
     {
-        _bagView.Background = _showPocket ? Clear : Selection;
-        _pocketView.Background = _showPocket ? Selection : Clear;
-        _bagView.BorderBrush = _showPocket ? Edge : AccentText;
-        _pocketView.BorderBrush = _showPocket ? AccentText : Edge;
-        AutomationProperties.SetItemStatus(_bagView, _showPocket ? "" : "表示中");
-        AutomationProperties.SetItemStatus(_pocketView, _showPocket ? "表示中" : "");
+        Mark(_bagView, !_showPocket);
+        Mark(_pocketView, _showPocket && !_showStorage);
+        Mark(_storageView, _showPocket && _showStorage);
+        Mark(_pocketRight, !_showStorage);
+        Mark(_storageRight, _showStorage);
+
+        static void Mark(Button button, bool active)
+        {
+            button.Background = active ? Selection : Clear;
+            button.BorderBrush = active ? AccentText : Edge;
+            AutomationProperties.SetItemStatus(button, active ? "表示中" : "");
+        }
     }
 
-    private async Task ReloadAsync(string? notice = null)
+    private async Task ReloadAsync(string? notice = null, bool resetMember = true)
     {
         try
         {
@@ -213,12 +271,14 @@ internal sealed class InventoryScreen : Grid
             if (inventory.Pockets.Length != inn.Members.Length)
                 throw new InvalidOperationException("パーティの人数と所有カードの一覧数が一致しません。");
             _inn = inn;
-            _member = 0;
-            if (inventory.Pockets.FirstOrDefault() is { Length: > 0 } firstPocket)
+            _member = resetMember ? 0 : Math.Clamp(_member, 0, Math.Max(0, inn.Members.Length - 1));
+            if (resetMember && inventory.Pockets.FirstOrDefault() is { Length: > 0 } firstPocket)
                 _kind = Math.Max(0, Array.IndexOf(Kinds, firstPocket[0].Kind));
             Apply(inventory);
             var availability = _move is null ? "冒険中のカード移動には未対応です。"
-                : inventory.HasCheckpoint ? "冒険を中断している間はカードを移せません。" : null;
+                : inventory.HasCheckpoint ? "冒険を中断している間はカードや資金を移せません。"
+                : inventory.Storage is not null && inn.Members.Length == 0 ? "パーティがいないため、カード置場は閲覧のみです。"
+                : null;
             Status = string.Join(" ", new[] { notice, availability }.OfType<string>());
         }
         catch (InnConflictException error) { Status = error.Message; }
@@ -234,15 +294,64 @@ internal sealed class InventoryScreen : Grid
         if (inventory.Pockets.Length != _inn.Members.Length)
             throw new InvalidOperationException("The inn's party has changed.");
         _inventory = inventory;
-        bool canShowMetadata = inventory.Backpack.Concat(inventory.Pockets.SelectMany(cards => cards)).Any(card => card.HasRarity);
+        if (inventory.Storage is null)
+        {
+            _showStorage = false;
+            if (_inn.Members.Length == 0) _showPocket = false;
+        }
+        bool canShowMetadata = inventory.Backpack.Concat(inventory.Pockets.SelectMany(cards => cards))
+            .Concat(inventory.Storage ?? []).Any(card => card.HasRarity);
         _bag.SetMetadataAvailable(canShowMetadata);
         _pocket.SetMetadataAvailable(canShowMetadata);
+        _storage.SetMetadataAvailable(canShowMetadata);
+        _storageCount.Text = $"{(inventory.Storage ?? []).Sum(card => (long)card.Quantity)}枚";
         _bagCount.Text = $"{inventory.Backpack.Sum(card => (long)card.Quantity)}枚";
         _bagView.Content = $"荷物袋 {_bagCount.Text}";
         AutomationProperties.SetHelpText(_bagView, _bagCount.Text);
         DrawSelectors();
         DrawCards(_bag, null);
         DrawCards(_pocket, _member);
+        DrawCards(_storage, null);
+        DrawFunds();
+        _arrange();
+    }
+
+    private void DrawFunds()
+    {
+        _funds.Children.Clear();
+        _funds.Visibility = _setMoney is not null && _inn.MaxMoney is not null ? Visibility.Visible : Visibility.Collapsed;
+        if (_funds.Visibility == Visibility.Collapsed) return;
+        var balances = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12 };
+        balances.Children.Add(Text($"共有資金 {StatusBar.FormatMoney(_inn.SharedMoney)}", 15, Ink));
+        if (_inn.Members.Length > 0)
+            balances.Children.Add(Text($"所持金 {StatusBar.FormatMoney(_inn.PartyMoney)}", 15, Ink));
+        if (PartyFundsDialog.IsAvailable(_inn))
+        {
+            var button = Button("振り分け", ButtonRole.Standard, accessibleName: "資金の振り分け");
+            button.Click += async (_, _) => await EditFundsAsync();
+            balances.Children.Add(button);
+        }
+        _funds.Children.Add(balances);
+    }
+
+    private async Task EditFundsAsync()
+    {
+        if (_busy || _setMoney is null || XamlRoot is not { } root || _inventory is null) return;
+        _busy = true;
+        _back.IsEnabled = false;
+        try
+        {
+            int? selected = await PartyFundsDialog.ShowAsync(root, _inn);
+            if (selected is not int amount) return;
+            _inn = await _setMoney(_inventory.Revision, amount);
+            await ReloadAsync("資金を振り分けました。", resetMember: false);
+        }
+        catch (InnConflictException)
+        {
+            await ReloadAsync("他の操作で宿が更新されたため、資金を読み直しました。金額を選び直してください。", resetMember: false);
+        }
+        catch (Exception error) { Status = $"資金を振り分けられませんでした。 {error.Message}"; }
+        finally { _busy = false; _back.IsEnabled = true; }
     }
 
     private void DrawSelectors()
@@ -337,9 +446,11 @@ internal sealed class InventoryScreen : Grid
         DismissDetail();
         pane.Cards.Children.Clear();
         if (_inventory is null) return;
-        var sourceCards = owner is int slot
-            ? (_inventory.Pockets.ElementAtOrDefault(slot) ?? []).Where(card => card.Kind == Kinds[_kind]).ToArray()
-            : _inventory.Backpack;
+        bool fromStorage = pane == _storage;
+        var sourceCards = fromStorage ? _inventory.Storage ?? []
+            : owner is int slot
+                ? (_inventory.Pockets.ElementAtOrDefault(slot) ?? []).Where(card => card.Kind == Kinds[_kind]).ToArray()
+                : _inventory.Backpack;
         pane.SetEmptySource(sourceCards.Length == 0);
         IEnumerable<InventoryCard> cards = sourceCards;
         string query = pane.Search.Text.Trim();
@@ -361,7 +472,7 @@ internal sealed class InventoryScreen : Grid
         };
         string revision = _inventory.Revision;
         foreach (var card in cards)
-            pane.Cards.Children.Add(CreateCard(card, owner, revision, _cardSize));
+            pane.Cards.Children.Add(CreateCard(card, owner, revision, _cardSize, fromStorage));
         pane.Empty.Text = sourceCards.Length == 0 ? "カードがありません。"
             : pane.Cards.Children.Count == 0 ? "一致するカードがありません。" : "";
         pane.ArrangeCards();
@@ -372,7 +483,7 @@ internal sealed class InventoryScreen : Grid
     private static bool IsDepleted(InventoryCard card, int? owner) =>
         card.Remaining == 0 && (card.Kind is "item" or "beast" || (card.Kind == "skill" && owner is not null));
 
-    private Grid CreateCard(InventoryCard card, int? owner, string revision, double size)
+    private Grid CreateCard(InventoryCard card, int? owner, string revision, double size, bool fromStorage)
     {
         bool depleted = IsDepleted(card, owner);
         var face = new CardFace(card.Name, CreateCardArt(card), status: depleted ? "使用不可" : "",
@@ -380,8 +491,9 @@ internal sealed class InventoryScreen : Grid
         face.SetState(unavailable: depleted);
         var button = face.CreateButton();
         AutomationProperties.SetItemStatus(button, depleted ? "使用不可" : card.Uses.Description);
-        AutomationProperties.SetAutomationId(button, $"inventory-{(owner is null ? "bag" : $"member-{owner}")}-{card.Kind}-{card.Index}");
-        var source = new DraggedCard(card, owner, revision);
+        string location = fromStorage ? "storage" : owner is null ? "bag" : $"member-{owner}";
+        AutomationProperties.SetAutomationId(button, $"inventory-{location}-{card.Kind}-{card.Index}");
+        var source = new DraggedCard(card, owner, revision, fromStorage);
         var menu = CreateCardMenu(button, source);
         button.ContextFlyout = menu;
         button.AddHandler(RightTappedEvent, new RightTappedEventHandler((_, args) =>
@@ -446,7 +558,7 @@ internal sealed class InventoryScreen : Grid
             putBack.Click += async (_, _) => await MoveAsync(source, null);
             move = putBack;
         }
-        else if (_move is not null && _inn.Members.Length > 0)
+        else if (_move is not null && _inn.Members.Length > 0 && !source.FromStorage)
         {
             var destinations = new MenuFlyoutSubItem { Text = "仲間に渡す" };
             foreach (var (name, slot) in _inn.Members.Select((name, slot) => (name, slot)))
@@ -457,16 +569,21 @@ internal sealed class InventoryScreen : Grid
             }
             move = destinations;
         }
-        if (move is not null)
+        MenuFlyoutItem? storageMove = null;
+        if (OffersStorageMove(source))
         {
-            menu.Items.Add(new MenuFlyoutSeparator());
-            menu.Items.Add(move);
+            storageMove = new MenuFlyoutItem { Text = StorageMoveLabel(source) };
+            storageMove.Click += async (_, _) => await MoveStorageAsync(source);
         }
+        if (move is not null || storageMove is not null) menu.Items.Add(new MenuFlyoutSeparator());
+        if (move is not null) menu.Items.Add(move);
+        if (storageMove is not null) menu.Items.Add(storageMove);
         menu.Opening += (_, _) =>
         {
             CancelClick();
             DismissDetail();
             if (move is not null) move.IsEnabled = CanMove(source);
+            if (storageMove is not null) storageMove.IsEnabled = CanMoveStorage(source);
         };
         return menu;
     }
@@ -520,7 +637,23 @@ internal sealed class InventoryScreen : Grid
         move.Click += async (_, _) => await MoveAsync(source, target);
         var stack = new StackPanel { Width = Math.Min(250, Math.Max(125, ActualWidth - 55)), Spacing = 7,
             Children = { name, caption, textScroll } };
-        if (_move is not null) stack.Children.Add(move);
+        if (OffersStorageMove(source))
+        {
+            var storageMove = Button(StorageMoveLabel(source), primary: source.FromStorage || _showStorage);
+            storageMove.IsEnabled = CanMoveStorage(source);
+            storageMove.Click += async (_, _) => await MoveStorageAsync(source);
+            stack.Children.Add(storageMove);
+            if (!storageMove.IsEnabled)
+            {
+                string reason = _inn.Members.Length == 0 ? "パーティがいないため引き出せません。"
+                    : _inventory?.HasCheckpoint == true ? "冒険を中断している間はカードを移せません。"
+                    : "このカードは移せません。";
+                var unavailable = Text(reason, 14, Muted);
+                unavailable.TextWrapping = TextWrapping.Wrap;
+                stack.Children.Add(unavailable);
+            }
+        }
+        if (_move is not null && !source.FromStorage && !(source.Owner is null && _showStorage)) stack.Children.Add(move);
         var flyout = new Flyout { Content = stack, OverlayInputPassThroughElement = this };
         var style = new Style(typeof(FlyoutPresenter));
         style.Setters.Add(new Setter(Control.BackgroundProperty, PopupPaper));
@@ -533,8 +666,9 @@ internal sealed class InventoryScreen : Grid
         var point = button.TransformToVisual(this).TransformPoint(new Point(0, 0));
         double popupWidth = stack.Width + 30;
         bool narrow = _narrowOwner.Visibility == Visibility.Visible;
-        double leftEdge = !narrow && source.Owner is not null ? ActualWidth / 2 : 0;
-        double rightEdge = !narrow && source.Owner is null ? ActualWidth / 2 : ActualWidth;
+        bool rightCard = source.FromStorage || source.Owner is not null;
+        double leftEdge = !narrow && rightCard && _inn.Members.Length > 0 ? ActualWidth / 2 : 0;
+        double rightEdge = !narrow && !rightCard ? ActualWidth / 2 : ActualWidth;
         double availableRight = rightEdge - point.X - button.ActualWidth;
         double availableLeft = point.X - leftEdge;
         flyout.Placement = availableRight >= popupWidth ? FlyoutPlacementMode.RightEdgeAlignedTop
@@ -546,7 +680,7 @@ internal sealed class InventoryScreen : Grid
     private Point TrackDrag(PointerRoutedEventArgs args)
     {
         var position = args.GetCurrentPoint(this).Position;
-        if (_press is not { } press || press.PointerId != args.Pointer.PointerId) return position;
+        if (_press is not { } press || press.PointerId != args.Pointer.PointerId || press.Source.FromStorage) return position;
         if (!press.Dragging && Math.Max(Math.Abs(position.X - press.Start.X), Math.Abs(position.Y - press.Start.Y)) >= 6)
         {
             press.Dragging = true;
@@ -590,7 +724,10 @@ internal sealed class InventoryScreen : Grid
         CancelClick();
         if (doubleClick)
         {
-            await MoveAsync(press.Source, press.Source.Owner is null ? _member : null);
+            if (press.Source.FromStorage || (press.Source.Owner is null && _showStorage))
+                ShowDetail(press.Button, press.Source);
+            else
+                await MoveAsync(press.Source, press.Source.Owner is null ? _member : null);
             return;
         }
         using var click = new CancellationTokenSource();
@@ -608,9 +745,44 @@ internal sealed class InventoryScreen : Grid
         }
     }
 
-    private bool CanMove(DraggedCard source) => _move is not null && !_busy &&
+    private bool CanMove(DraggedCard source) => _move is not null && !_busy && !source.FromStorage &&
         _inn.Members.Length > 0 && source.Card.Movable && _inventory is { HasCheckpoint: false } inventory
         && inventory.Revision == source.Revision;
+
+    private bool OffersStorageMove(DraggedCard source) =>
+        _moveStorage is not null && source.Owner is null && _inventory?.Storage is not null;
+
+    private bool CanMoveStorage(DraggedCard source) => OffersStorageMove(source) && !_busy &&
+        _inn.Members.Length > 0 && source.Card.Movable && _inventory is { HasCheckpoint: false } inventory
+        && inventory.Revision == source.Revision;
+
+    private static string StorageMoveLabel(DraggedCard source) => source.FromStorage
+        ? (source.Card.Quantity > 1 ? "荷物袋へ1枚引き出す" : "荷物袋へ引き出す")
+        : (source.Card.Quantity > 1 ? "カード置場に1枚預ける" : "カード置場に預ける");
+
+    private async Task MoveStorageAsync(DraggedCard source)
+    {
+        CancelClick();
+        DismissDetail();
+        if (_moveStorage is null || !CanMoveStorage(source)) return;
+        _busy = true;
+        _back.IsEnabled = false;
+        try
+        {
+            Apply(await _moveStorage(source));
+            Status = source.FromStorage ? $"「{source.Card.Name}」を荷物袋へ引き出しました。"
+                : $"「{source.Card.Name}」をカード置場に預けました。";
+        }
+        catch (InnConflictException)
+        {
+            await ReloadAsync("他の操作で宿が更新されたため、一覧を読み直しました。移すカードを選び直してください。", resetMember: false);
+        }
+        catch (Exception error)
+        {
+            Status = $"カードを移せませんでした。 {error.Message}";
+        }
+        finally { _busy = false; _back.IsEnabled = true; }
+    }
 
     private DropTarget? DropTargetAt(DraggedCard source, Point position)
     {
@@ -643,7 +815,7 @@ internal sealed class InventoryScreen : Grid
         CancelClick();
         DismissDetail();
         if (_busy || _inventory?.Revision != source.Revision) return false;
-        if (_move is null) return false;
+        if (_move is null || source.FromStorage) return false;
         if (!source.Card.Movable || _inventory.HasCheckpoint)
         {
             Status = "このカードは移せません。";
@@ -668,9 +840,10 @@ internal sealed class InventoryScreen : Grid
             _kinds.Children.Clear();
             _bagView.Content = "荷物袋";
             AutomationProperties.SetHelpText(_bagView, "");
-            _bagCount.Text = _bag.Empty.Text = _pocket.Empty.Text = "";
+            _bagCount.Text = _bag.Empty.Text = _pocket.Empty.Text = _storage.Empty.Text = "";
             DrawCards(_bag, null);
             DrawCards(_pocket, _member);
+            DrawCards(_storage, null);
             await ReloadAsync("他の操作で宿が更新されたため、荷物袋を読み直しました。移動先を選び直してください。");
             return false;
         }
@@ -690,7 +863,7 @@ internal sealed class InventoryScreen : Grid
         _detail = null;
     }
 
-    private sealed record DraggedCard(InventoryCard Card, int? Owner, string Revision);
+    private sealed record DraggedCard(InventoryCard Card, int? Owner, string Revision, bool FromStorage);
     private sealed record DropTarget(FrameworkElement Element, Func<int>? Member);
 
     private sealed record CardPress(DraggedCard Source, Button Button, uint PointerId, Point Start, Action ReleaseClick)
