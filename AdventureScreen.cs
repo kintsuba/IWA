@@ -677,6 +677,33 @@ internal sealed class AdventureScreen : Grid
         await _returnToInn(true);
     }
 
+    private async void AcceptDefeat()
+    {
+        if (_busy || _disconnected || _closing is not null || XamlRoot is null) return;
+        bool accepted = false;
+        await RunCampActionAsync(async cancellation =>
+        {
+            var details = new TextBlock
+            {
+                Text = "パーティは解散し、冒険者はアルバムに記録されます。パーティの所持金と持ち物は失われます。この操作は取り消せません。",
+                TextWrapping = TextWrapping.Wrap
+            };
+            var confirmation = new ContentDialog
+            {
+                XamlRoot = XamlRoot, Title = "全滅の結果を受け入れますか？", Content = details,
+                PrimaryButtonText = "受け入れる", CloseButtonText = "キャンセル",
+                DefaultButton = ContentDialogButton.Close
+            };
+            if (await confirmation.ShowAsync() != ContentDialogResult.Primary) return;
+            var result = await _engine.RequestAsync(new() { ["command"] = "accept_defeat" }, cancellation);
+            accepted = result["inn_saved"]?.GetValue<bool>() == true;
+            if (!accepted) SetStatus("全滅の結果を保存できませんでした。");
+        });
+        if (!accepted || _closing is not null) return;
+        await CloseAsync();
+        await _returnToInn(false);
+    }
+
     private void ApplyMessageFont()
     {
         var settings = _settings();
@@ -768,6 +795,20 @@ internal sealed class AdventureScreen : Grid
                 _choices.Children.Add(button);
                 if (phase == "message" && choices.Count == 1) advanceMessage = Choose;
             }
+        }
+        if (finished && result["can_accept_defeat"]?.GetValue<bool>() == true)
+        {
+            _leave.Content = "結果を取り消して宿に戻る";
+            _choices.HorizontalAlignment = HorizontalAlignment.Center;
+            _choices.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
+            var accept = Button("結果を受け入れて宿に戻る", ButtonRole.Standard);
+            accept.Content = new TextBlock
+            {
+                Text = "結果を受け入れて宿に戻る", Foreground = Ivory, TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center
+            };
+            AutomationProperties.SetName(accept, "結果を受け入れて宿に戻る");
+            accept.Click += (_, _) => AcceptDefeat();
+            _choices.Children.Add(accept);
         }
         _dialog.Visibility = portrait is not null || (phase != "battle" && message.Text.Length > 0) || _choices.Children.Count > 0
             ? Visibility.Visible : Visibility.Collapsed;
