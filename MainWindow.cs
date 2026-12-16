@@ -38,6 +38,8 @@ internal sealed class MainWindow : WindowEx
     private List<InnEntry> _inns = [];
     private bool _busy;
     private bool _openingFormation;
+    private InnEditing? _innEditing;
+    private string? EditIdFor(string path) => _innEditing is { } active && active.Path == path ? active.Id : null;
     private readonly KeyboardAccelerator _fullScreen = new() { Key = Windows.System.VirtualKey.F11 };
     private readonly CardScreenLayout _layout = new();
     private readonly HeightFitViewport _viewport;
@@ -63,11 +65,40 @@ internal sealed class MainWindow : WindowEx
 
     private async Task ShowSettingsAsync()
     {
-        if (_settingsOpen || _layout.XamlRoot is null) return;
+        if (_settingsOpen || _busy || _layout.XamlRoot is not { } root) return;
         _settingsOpen = true;
+        bool previousAutoSave = _settings.InnAutoSave;
         try
         {
-            _settings = await SettingsDialog.ShowAsync(_layout, _settings, _audio, _discord.IsAvailable);
+            _settings = await SettingsDialog.ShowAsync(_layout, _settings, _audio, _discord.IsAvailable,
+                SelectedInn?.View.SupportsInnEditSessions == true);
+            if (!previousAutoSave && _settings.InnAutoSave && _innEditing is not null)
+                await InnEditing.NotifyAsync(root, "宿のオートセーブをオンにしました",
+                    "今の作業は保存しません。次に保存するか、宿を閉じた後から有効になります。");
+            if (previousAutoSave && !_settings.InnAutoSave && SelectedInn is { } current)
+            {
+                if (_screenHost.Child is AdventureScreen || current.View.HasCheckpoint)
+                    await InnEditing.NotifyAsync(root, "宿のオートセーブをオフにしました",
+                        "現在の冒険は元の保存方式で続きます。オフになるのは帰宿後です。");
+                else if (_screenHost.Child is HeightFitViewport)
+                {
+                    // Do not allow the open inn to continue using committed storage while OFF is being prepared.
+                    _busy = true;
+                    _screenHost.Visibility = Visibility.Collapsed;
+                    try { await PrepareInnEditingAsync(current); }
+                    catch (Exception error)
+                    {
+                        _settings = _settings with { InnAutoSave = previousAutoSave };
+                        try { _settings.Save(); }
+                        catch (Exception saveError) when (saveError is IOException or UnauthorizedAccessException)
+                        {
+                            System.Diagnostics.Trace.TraceWarning("Could not restore previous autosave preference: {0}", saveError);
+                        }
+                        await InnEditing.NotifyAsync(root, "宿のオートセーブを変更できませんでした", error.Message);
+                    }
+                    finally { _screenHost.Visibility = Visibility.Visible; _busy = false; UpdateControls(); }
+                }
+            }
             if (_screenHost.Child is TitleScreen title) title.SetMidiNotice(_audio.SoundFont.FallbackNotice);
             _discord.SetEnabled(_settings.ShareDiscordActivity);
         }
@@ -346,6 +377,8 @@ internal sealed class MainWindow : WindowEx
         Title = "CardWirth REIWA";
         bool innCamp = false;
         bool closing = false;
+        bool openingInn = false;
+        bool closingApproved = false;
         Action WithCardSound(Action action) => () =>
         {
             _audio.PlaySystemEffect("Click");
@@ -389,7 +422,7 @@ internal sealed class MainWindow : WindowEx
                 try
                 {
                     view = await UpdateInnAsync(inn.Path,
-                        _ => EngineClient.ReorderAsync(inn.Path, order, inn.View.Revision));
+                        _ => EngineClient.ReorderAsync(inn.Path, order, inn.View.Revision, EditIdFor(inn.Path)));
                 }
                 catch (InnConflictException error)
                 {
@@ -404,16 +437,16 @@ internal sealed class MainWindow : WindowEx
             ShowScreen(new PartyFormationScreen(inn.View, selectedId, selectedSlot, confirmation,
                 OpenInn, OpenRegistration,
                 adventurer => UpdateFormation(
-                    () => EngineClient.EnlistAsync(inn.Path, adventurer.Id, inn.View.Revision),
+                    () => EngineClient.EnlistAsync(inn.Path, adventurer.Id, inn.View.Revision, EditIdFor(inn.Path)),
                     inn.View.Members.Length, _ => null, $"「{adventurer.Name}」をパーティに編入しました。"),
                 ReorderFormation,
                 slot => UpdateFormation(
-                    () => EngineClient.DismissAsync(inn.Path, slot, inn.View.Revision),
+                    () => EngineClient.DismissAsync(inn.Path, slot, inn.View.Revision, EditIdFor(inn.Path)),
                     slot, view => view.Adventurers.FirstOrDefault(adventurer =>
                         !inn.View.Adventurers.Any(previous => previous.Id == adventurer.Id))?.Id,
                     $"「{inn.View.Members[slot]}」が待機中の冒険者に戻りました。", slot),
                 () => UpdateFormation(
-                    () => EngineClient.DissolveAsync(inn.Path, inn.View.Revision),
+                    () => EngineClient.DissolveAsync(inn.Path, inn.View.Revision, EditIdFor(inn.Path)),
                     -1, _ => null, "パーティを解散しました。")),
                 inn.View);
         }
@@ -424,7 +457,7 @@ internal sealed class MainWindow : WindowEx
             ShowScreen(new RegistrationScreen(() => OpenFormation(selectedId, selectedSlot), async draft =>
             {
                 InnView view = await UpdateInnAsync(inn.Path,
-                    current => EngineClient.RegisterAsync(current.Path, draft, current.View.Revision));
+                    current => EngineClient.RegisterAsync(current.Path, draft, current.View.Revision, EditIdFor(current.Path)));
                 ReplaceInn(inn, view, -1);
                 OpenFormation(view.Adventurers.LastOrDefault()?.Id, selectedSlot);
             }, _statusHost), inn.View);
@@ -437,7 +470,7 @@ internal sealed class MainWindow : WindowEx
             string? errorMessage = null;
             try
             {
-                InnView view = await EngineClient.GetAsync(inn.Path);
+                InnView view = await EngineClient.GetAsync(inn.Path, EditIdFor(inn.Path));
                 if (_screenHost.Child == previousScreen) ReplaceInn(inn, view, -1);
             }
             catch (Exception error)
@@ -475,6 +508,7 @@ internal sealed class MainWindow : WindowEx
                 {
                     ["command"] = work is null ? "resume" : "start", ["inn_path"] = inn.Path
                 };
+                EngineClient.WithEdit(request, EditIdFor(inn.Path));
                 if (work is not null) request["path"] = work.Path;
                 var arrival = await engine.RequestAsync(request, cancellation);
                 cancellation.ThrowIfCancellationRequested();
@@ -523,11 +557,39 @@ internal sealed class MainWindow : WindowEx
             }
             finally { resuming = false; }
         }
+        async void DiscardEditedAdventure()
+        {
+            if (_busy || SelectedInn is not { View.HasCheckpoint: true } inn ||
+                EditIdFor(inn.Path) is not { } editId || _layout.XamlRoot is not { } root) return;
+            _busy = true;
+            try
+            {
+                var confirmation = new PartyFundsDialog.LedgerConfirmationDialog
+                {
+                    XamlRoot = root, RequestedTheme = DisplayTheme, Background = FooterPaper, BorderBrush = Edge,
+                    Title = Text("中断した冒険を破棄しますか？", 22, AccentText, role: FontRole.Heading),
+                    Content = Text("中断した冒険は再開できなくなります。ほかの宿の変更はそのまま残ります。",
+                        16, Ink, role: FontRole.Dialog),
+                    PrimaryButtonText = "破棄する", CloseButtonText = "キャンセル", DefaultButton = ContentDialogButton.Close
+                };
+                confirmation.Resources["ContentDialogTopOverlay"] = PopupPaper;
+                confirmation.Resources["ContentDialogSeparatorBorderBrush"] = Edge;
+                if (await confirmation.ShowAsync() != ContentDialogResult.Primary) return;
+                await EngineClient.DiscardAdventureAsync(inn.Path, editId);
+                await ReloadAndOpenInnAsync(inn);
+            }
+            catch (Exception error)
+            {
+                await InnEditing.NotifyAsync(root, "中断した冒険を破棄できませんでした", error.Message);
+            }
+            finally { _busy = false; UpdateControls(); }
+        }
+
         void OpenInventory(bool storage = false)
         {
             if (SelectedInn is not { } inn) return;
             Title = "CardWirth REIWA · " + (storage ? "カード置場" : "荷物袋");
-            ShowScreen(new InventoryScreen(inn.Path, inn.View, () => ReloadAndOpenInnAsync(inn), storage), showStatusBar: false);
+            ShowScreen(new InventoryScreen(inn.Path, inn.View, () => ReloadAndOpenInnAsync(inn), storage, EditIdFor(inn.Path)), showStatusBar: false);
         }
 
         async Task EditInnFundsAsync()
@@ -537,7 +599,7 @@ internal sealed class MainWindow : WindowEx
             if (amount is not int money) return;
             try
             {
-                var view = await UpdateInnAsync(inn.Path, _ => EngineClient.SetPartyMoneyAsync(inn.Path, inn.View.Revision, money));
+                var view = await UpdateInnAsync(inn.Path, _ => EngineClient.SetPartyMoneyAsync(inn.Path, inn.View.Revision, money, EditIdFor(inn.Path)));
                 ReplaceInn(inn, view, -1);
                 OpenInn();
             }
@@ -558,7 +620,7 @@ internal sealed class MainWindow : WindowEx
             string? notice = null;
             try
             {
-                var view = await EngineClient.GetAsync(inn.Path);
+                var view = await EngineClient.GetAsync(inn.Path, EditIdFor(inn.Path));
                 ReplaceInn(inn, view, -1);
                 if (reportCheckpoint)
                     notice = view.HasCheckpoint ? "中断データがあります。「冒険の再開」を選んでください。"
@@ -602,7 +664,8 @@ internal sealed class MainWindow : WindowEx
                     {
                         if (load)
                         {
-                            if (!await InnSnapshotScreen.ConfirmLoadAsync(root, slot)) return;
+                            if (!await screen.ConfirmLoadAsync(root, slot)) return;
+                            if (!await FinishEditingForExitAsync(ownedBusy: true)) return;
                             if (closing || _screenHost.Child != screen) return;
                             var names = await ReadInnNamesAsync();
                             if (closing || _screenHost.Child != screen) return;
@@ -623,13 +686,53 @@ internal sealed class MainWindow : WindowEx
 
                         if (slot.Exists && !await InnSnapshotScreen.ConfirmOverwriteAsync(root, slot)) return;
                         if (closing || _screenHost.Child != screen) return;
-                        if (!multiSlot && await EngineClient.SnapshotStatusAsync(source.Path) != slot)
+                        bool justCommitted = false;
+                        if (_innEditing is { } edit && edit.Path == source.Path)
+                        {
+                            var work = await edit.StatusAsync();
+                            var preflight = (await ListAsync()).FirstOrDefault(item => item.Slot == slot.Slot && item.Exists);
+                            if (preflight?.Revision != slot.Revision || (preflight is not null) != slot.Exists)
+                                throw new InnConflictException("セーブ枠が更新されたため保存しませんでした。");
+                            var commit = await edit.CommitAsync(work.Inn!.Revision);
+                            if (!commit.Committed || commit.Inn is not { } committed)
+                                throw new InvalidOperationException("宿の進行を保存できませんでした。");
+                            justCommitted = true;
+                            current = committed;
+                            ReplaceInn(source, committed, -1);
+                            if (commit.Closed)
+                            {
+                                edit.Forget();
+                                edit.Dispose();
+                                _innEditing = null;
+                            }
+                            else
+                                throw new InvalidOperationException("宿の進行は保存済みですが、作業を閉じられなかったため、枠には記録していません。");
+                        }
+                        else if (!multiSlot && await EngineClient.SnapshotStatusAsync(source.Path) != slot)
                             throw new InnConflictException("別の操作で手動保存点が更新されました。内容を確認してからやり直してください。");
-                        var saved = await EngineClient.SaveSnapshotAsync(source.Path, current.Revision, slot, multiSlot);
+
+                        InnSnapshot saved;
+                        try { saved = await EngineClient.SaveSnapshotAsync(source.Path, current.Revision, slot, multiSlot); }
+                        catch (Exception error) when (justCommitted)
+                        {
+                            string feedback = $"宿の進行は保存済みです。選んだ枠への記録は確認できませんでした。{error.Message}";
+                            try
+                            {
+                                snapshots = await ListAsync();
+                                if (!closing && _screenHost.Child == screen)
+                                    screen.Update(snapshots, slot.Slot, feedback, true, AutosaveOf(source.Path, current));
+                            }
+                            catch (Exception)
+                            {
+                                if (!closing && _screenHost.Child == screen) screen.Feedback(feedback, true);
+                            }
+                            return;
+                        }
+
                         if (!closing && _screenHost.Child == screen)
                         {
                             snapshots = [.. snapshots.Where(previous => previous.Slot != saved.Slot), saved];
-                            screen.Update(snapshots, slot.Slot, $"{InnSnapshotScreen.SlotNumber(slot.Slot)} にセーブしました。", false);
+                            screen.Update(snapshots, slot.Slot, $"{InnSnapshotScreen.SlotNumber(slot.Slot)} にセーブしました。", false, AutosaveOf(source.Path, current));
                         }
                     }
                     catch (Exception error)
@@ -641,7 +744,7 @@ internal sealed class MainWindow : WindowEx
                             var latest = await EngineClient.GetAsync(source.Path);
                             if (closing || _screenHost.Child != screen) return;
                             current = latest;
-                            ReplaceInn(source, latest, -1);
+                            ReplaceInn(source, EditIdFor(source.Path) is { } editId ? await EngineClient.GetAsync(source.Path, editId) : latest, -1);
                             if (latest.HasCheckpoint || !latest.SupportsInnSnapshots) { OpenInn(); return; }
                             snapshots = await ListAsync();
                             if (!closing && _screenHost.Child == screen)
@@ -656,7 +759,7 @@ internal sealed class MainWindow : WindowEx
                 }
 
                 Title = $"CardWirth REIWA · {current.Name}のセーブ・ロード";
-                ShowScreen(new InnSnapshotScreen(current.Name, snapshots, AutosaveOf(source.Path, current), multiSlot, OpenInn, ExecuteAsync), current);
+                ShowScreen(new InnSnapshotScreen(current.Name, snapshots, AutosaveOf(source.Path, current), multiSlot, OpenInn, ExecuteAsync, _settings.InnAutoSave && _innEditing is null), SelectedInn?.View);
             }
             catch (Exception error)
             {
@@ -670,15 +773,37 @@ internal sealed class MainWindow : WindowEx
             }
         }
 
-        void OpenInn()
+        async void LeaveInn()
         {
+            if (_busy || openingInn || _settingsOpen) return;
+            if (await FinishEditingForExitAsync()) OpenPicker();
+        }
+
+        async void OpenInn()
+        {
+            if (openingInn || closing) return;
+            openingInn = true;
+            _screenHost.IsHitTestVisible = false;
+            try
+            {
+                if (SelectedInn is { } opening) await PrepareInnEditingAsync(opening);
+            }
+            catch (Exception error)
+            {
+                OpenTitle();
+                if (_layout.XamlRoot is { } root) await InnEditing.NotifyAsync(root, "宿の作業を開けませんでした", error.Message);
+                return;
+            }
+            finally { openingInn = false; _screenHost.IsHitTestVisible = true; }
+            if (closing) return;
             _audio.PlaySystemMusic("DefInn");
             Title = "CardWirth REIWA · " + (SelectedInn?.View.Name ?? "冒険者の宿");
             var screen = new InnScreen(SelectedInn?.View, innCamp, showCamp => innCamp = showCamp,
                 WithCardSound(OpenFormationFromInn), slot => { _audio.PlaySystemEffect("Click"); OpenParty(slot); },
                 WithCardSound(OpenScenarioBoard), WithCardSound(() => OpenInventory()), WithCardSound(() => OpenInventory(storage: true)),
-                WithCardSound(ResumeAdventure), WithCardSound(OpenPicker),
-                WithCardSound(ShowInnSnapshots), ShowSettingsAsync, EditInnFundsAsync);
+                WithCardSound(ResumeAdventure), WithCardSound(LeaveInn),
+                WithCardSound(ShowInnSnapshots), ShowSettingsAsync, EditInnFundsAsync,
+                _innEditing is not null ? DiscardEditedAdventure : null);
             ShowScreen(new HeightFitViewport(screen, compactWidth: screen.CompactWidth), bottomBar: screen.BottomBar);
         }
         void OpenTitle()
@@ -781,9 +906,28 @@ internal sealed class MainWindow : WindowEx
         };
         returnToInn.Click += (_, _) => { if (!_busy) OpenInn(); };
 
+        AppWindow.Closing += async (_, args) =>
+        {
+            if (closingApproved || _innEditing is null) return;
+            args.Cancel = true;
+            if (_busy || openingInn || _settingsOpen) return;
+            if (_screenHost.Child is AdventureScreen)
+            {
+                if (_layout.XamlRoot is { } root)
+                    await new ContentDialog { XamlRoot = root, Title = "冒険中の宿は閉じられません",
+                        Content = "帰宿するか、冒険を中断してから閉じてください。", CloseButtonText = "戻る" }.ShowAsync();
+                return;
+            }
+            if (await FinishEditingForExitAsync())
+            {
+                closingApproved = true;
+                Close();
+            }
+        };
         Closed += async (_, _) =>
         {
             closing = true;
+            _innEditing?.Dispose();
             _discord.Dispose();
             _audio.Dispose();
             if (_screenHost.Child is AdventureScreen adventure) await adventure.CloseAsync();
@@ -890,6 +1034,57 @@ internal sealed class MainWindow : WindowEx
         }
     }
 
+    private async Task PrepareInnEditingAsync(InnEntry inn)
+    {
+        if (_innEditing is { } active)
+        {
+            if (active.Path == inn.Path) return;
+            throw new InvalidOperationException("先に開いている宿の作業を閉じてください。");
+        }
+        if (!inn.View.SupportsInnEditSessions) return;
+        var (editing, working) = await InnEditing.OpenAsync(inn.Path, inn.View, _settings.InnAutoSave);
+        _innEditing = editing;
+        if (editing is not null) ReplaceInn(inn, working, -1);
+    }
+
+    private async Task<bool> FinishEditingForExitAsync(bool ownedBusy = false)
+    {
+        if (_innEditing is not { } active) return true;
+        if ((_busy && !ownedBusy) || _layout.XamlRoot is not { } root) return false;
+        _busy = true;
+        try
+        {
+            var status = await active.StatusAsync();
+            var working = status.Inn!;
+            if (working.HasCheckpoint)
+            {
+                // The explicit suspension remains reopenable with this marker, even after process exit.
+                active.Dispose();
+                _innEditing = null;
+                return true;
+            }
+            var choice = status.Dirty ? await InnEditing.AskToCloseAsync(root) : ContentDialogResult.Secondary;
+            if (choice == ContentDialogResult.None) return false;
+            var result = choice == ContentDialogResult.Primary ? await active.CommitAsync(working.Revision)
+                : await active.DiscardAsync(working.Revision);
+            if (!result.Closed)
+                throw new InvalidOperationException(result.Committed ? "宿の進行は保存されましたが、作業を閉じられませんでした。"
+                    : "宿の作業を閉じられませんでした。");
+            active.Forget();
+            active.Dispose();
+            _innEditing = null;
+            if (SelectedInn is { } inn && inn.Path == active.Path)
+                ReplaceInn(inn, result.Inn ?? await EngineClient.GetAsync(inn.Path), -1);
+            return true;
+        }
+        catch (Exception error)
+        {
+            await InnSnapshotScreen.ShowErrorAsync(root, error);
+            return false;
+        }
+        finally { _busy = ownedBusy; UpdateControls(); }
+    }
+
     private static InnSnapshot AutosaveOf(string path, InnView current)
     {
         long? savedAt = null;
@@ -940,7 +1135,7 @@ internal sealed class MainWindow : WindowEx
             InnView refreshed;
             try
             {
-                refreshed = await EngineClient.GetAsync(path);
+                refreshed = await EngineClient.GetAsync(path, EditIdFor(path));
             }
             catch (Exception readError)
             {
@@ -991,7 +1186,7 @@ internal sealed class MainWindow : WindowEx
 
         int[] order = MoveOrder(inn.View.Members.Length, current, target);
         InnView view = await UpdateInnAsync(inn.Path,
-            current => EngineClient.ReorderAsync(current.Path, order, current.View.Revision));
+            current => EngineClient.ReorderAsync(current.Path, order, current.View.Revision, EditIdFor(current.Path)));
         ReplaceInn(inn, view, target);
         ShowNotice("パーティの順番を保存しました", string.Empty, InfoBarSeverity.Success);
     }

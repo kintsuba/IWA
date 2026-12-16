@@ -18,7 +18,7 @@ internal sealed record ClientSettings(int Music = 30, int Effects = 30, bool Pla
     string? ScreenshotFolder = null, uint ThemeColor = DefaultThemeColor, bool DarkMode = false,
     bool ShareDiscordActivity = false, DialogueFontMode DialogueFontMode = DialogueFontMode.Author,
     string? DialogueFont = null, string? DialogueMonospaceFont = null, string? MidiSoundFontPath = null,
-    string? MidiOutputId = null, string? MidiOutputName = null, bool? PreferExternalMidi = null)
+    string? MidiOutputId = null, string? MidiOutputName = null, bool? PreferExternalMidi = null, bool InnAutoSave = true)
 {
     private static string DirectoryPath
     {
@@ -79,7 +79,7 @@ internal sealed record ClientSettings(int Music = 30, int Effects = 30, bool Pla
 internal static class SettingsDialog
 {
     internal static async Task<ClientSettings> ShowAsync(FrameworkElement screen, ClientSettings original, GameAudio audio,
-        bool discordAvailable)
+        bool discordAvailable, bool editSupported = false)
     {
         var playMusic = Check("BGMを再生する", original.PlayMusic);
         var music = VolumeSlider("BGM", original.Music, playMusic, out var musicRow);
@@ -277,6 +277,8 @@ internal static class SettingsDialog
                 SettingsRow(colorButton, resetColor)
             }
         };
+        var innAutoSave = Check("宿のオートセーブ", original.InnAutoSave);
+        innAutoSave.Visibility = editSupported ? Visibility.Visible : Visibility.Collapsed;
         var lastInn = Check("起動時に最後に開いた宿に入る", original.OpenLastInn);
         var discordActivity = Check("Discord にプレイ状況を表示する", original.ShareDiscordActivity);
         discordActivity.Visibility = discordAvailable ? Visibility.Visible : Visibility.Collapsed;
@@ -332,7 +334,7 @@ internal static class SettingsDialog
         {
             Items =
             {
-                Tab("一般", lastInn, discordActivity, statusBar, folderSettings),
+                Tab("一般", lastInn, innAutoSave, discordActivity, statusBar, folderSettings),
                 Tab("画面", fullScreen, displaySettings),
                 Tab("会話",
                     Text("会話の表示方針", BodySize, role: FontRole.FieldLabel), dialogueMode,
@@ -409,7 +411,7 @@ internal static class SettingsDialog
             (dialogueFont.SelectedItem as FontOption)?.Family, (monospaceFont.SelectedItem as FontOption)?.Family,
             soundFont.Path, midiMode.SelectedIndex == 1 ? midiDestination.Id : null,
             midiMode.SelectedIndex == 1 && midiDestination.Id is not null ? midiDestination.Label : null,
-            midiMode.SelectedIndex == 1);
+            midiMode.SelectedIndex == 1, editSupported ? innAutoSave.IsChecked == true : original.InnAutoSave);
 
         void SetScreenshotFolder(string? folder)
         {

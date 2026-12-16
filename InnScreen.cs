@@ -16,7 +16,7 @@ internal sealed class InnScreen : Grid
 
     public InnScreen(InnView? inn, bool camping, Action<bool> changeMode,
         Action openFormation, Action<int> openParty, Action openBoard, Action openInventory, Action openStorage,
-        Action resume, Action leave, Action save, Func<Task> showSettings, Func<Task> editFunds)
+        Action resume, Action leave, Action save, Func<Task> showSettings, Func<Task> editFunds, Action? discardCheckpoint = null)
     {
         bool party = inn?.Members.Length > 0;
         camping &= party;
@@ -67,6 +67,12 @@ internal sealed class InnScreen : Grid
         room.Children.Add(commands);
         room.Children.Add(campCommands);
         page.Children.Add(room);
+        if (discardCheckpoint is not null && inn?.HasCheckpoint == true)
+        {
+            var discard = Button("中断した冒険を破棄…", ButtonRole.Subtle, discardCheckpoint);
+            discard.HorizontalAlignment = HorizontalAlignment.Right;
+            page.Children.Add(discard);
+        }
 
         if (inn is not null && party)
         {

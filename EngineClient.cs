@@ -5,7 +5,8 @@ namespace IWA;
 
 internal sealed record InnView(string Name, string[] Members, bool HasCheckpoint, string Revision,
     AdventurerView[] Adventurers, bool SupportsRoster, string?[] MemberPortraits, int SharedMoney, int PartyMoney,
-    bool SupportsDismissAdventurer, bool SupportsSharedStorage = false, int? MaxMoney = null, bool SupportsDissolveParty = false, bool SupportsInnSnapshots = false, bool SupportsInnSnapshotSlots = false);
+    bool SupportsDismissAdventurer, bool SupportsSharedStorage = false, int? MaxMoney = null, bool SupportsDissolveParty = false, bool SupportsInnSnapshots = false, bool SupportsInnSnapshotSlots = false, bool SupportsInnEditSessions = false);
+internal sealed record InnEditStatus(InnView? Inn, bool Dirty, bool Conflict, bool Closed, bool Committed);
 internal sealed record AdventurerView(long Id, string Name, int Level, AdventurerDraft? Profile);
 
 internal sealed record InnSnapshot(bool Exists, long? SavedAtUnix, string? Revision, int Slot = 1,
@@ -26,8 +27,11 @@ internal static class EngineClient
     public static Task<InnView> CreateAsync(string path, string name) =>
         SendAsync(path, new() { ["command"] = "inn_create", ["name"] = name, ["initial_shared_money"] = 4000 });
 
-    public static Task<InnView> GetAsync(string path) =>
-        SendAsync(path, new() { ["command"] = "inn_get" });
+    public static Task<InnView> GetAsync(string path, string? editId = null) =>
+        SendAsync(path, new() { ["command"] = "inn_get" }, editId);
+
+    internal static async Task DiscardAdventureAsync(string path, string editId) =>
+        await RequestAsync(WithEdit(new() { ["command"] = "discard_adventure", ["inn_path"] = path }, editId));
 
     public static Task<InnView> DuplicateAsync(string source, string destination, string name, string revision) =>
         SendAsync(source, new() { ["command"] = "inn_duplicate", ["destination"] = destination, ["name"] = name, ["revision"] = revision });
@@ -35,26 +39,26 @@ internal static class EngineClient
     public static Task<InnView> DeleteAsync(string path, string revision) =>
         SendAsync(path, new() { ["command"] = "inn_delete", ["revision"] = revision });
 
-    public static Task<InnView> AddMemberAsync(string path, string name, string revision) =>
-        SendAsync(path, new() { ["command"] = "inn_add_member", ["name"] = name, ["revision"] = revision });
+    public static Task<InnView> AddMemberAsync(string path, string name, string revision, string? editId = null) =>
+        SendAsync(path, new() { ["command"] = "inn_add_member", ["name"] = name, ["revision"] = revision }, editId);
 
-    public static Task<InnView> RegisterAsync(string path, AdventurerDraft draft, string revision) =>
+    public static Task<InnView> RegisterAsync(string path, AdventurerDraft draft, string revision, string? editId = null) =>
         SendAsync(path, new() {
             ["command"] = "inn_register_adventurer", ["revision"] = revision, ["name"] = draft.Name,
             ["profile"] = new JsonObject {
                 ["sex"] = draft.Sex, ["age"] = draft.Age, ["aptitude"] = draft.Aptitude,
                 ["traits"] = JsonSerializer.SerializeToNode(draft.Traits), ["portrait"] = draft.Portrait
             }
-        });
+        }, editId);
 
-    public static Task<InnView> EnlistAsync(string path, long id, string revision) =>
-        SendAsync(path, new() { ["command"] = "inn_enlist_adventurer", ["revision"] = revision, ["adventurer_id"] = id });
+    public static Task<InnView> EnlistAsync(string path, long id, string revision, string? editId = null) =>
+        SendAsync(path, new() { ["command"] = "inn_enlist_adventurer", ["revision"] = revision, ["adventurer_id"] = id }, editId);
 
-    public static Task<InnView> DismissAsync(string path, int slot, string revision) =>
-        SendAsync(path, new() { ["command"] = "inn_dismiss_adventurer", ["revision"] = revision, ["member_slot"] = slot });
+    public static Task<InnView> DismissAsync(string path, int slot, string revision, string? editId = null) =>
+        SendAsync(path, new() { ["command"] = "inn_dismiss_adventurer", ["revision"] = revision, ["member_slot"] = slot }, editId);
 
-    public static Task<InnView> DissolveAsync(string path, string revision) =>
-        SendAsync(path, new() { ["command"] = "inn_dissolve_party", ["revision"] = revision });
+    public static Task<InnView> DissolveAsync(string path, string revision, string? editId = null) =>
+        SendAsync(path, new() { ["command"] = "inn_dissolve_party", ["revision"] = revision }, editId);
 
     internal static Task<InnSnapshot> SnapshotStatusAsync(string path) =>
         SnapshotAsync(path, new() { ["command"] = "inn_snapshot_status" });
@@ -108,8 +112,8 @@ internal static class EngineClient
                 profile["portrait"]?.GetValue<string>()) : null);
     }
 
-    public static Task<InnView> ReorderAsync(string path, int[] order, string revision) =>
-        SendAsync(path, new() { ["command"] = "inn_reorder", ["order"] = JsonSerializer.SerializeToNode(order), ["revision"] = revision });
+    public static Task<InnView> ReorderAsync(string path, int[] order, string revision, string? editId = null) =>
+        SendAsync(path, new() { ["command"] = "inn_reorder", ["order"] = JsonSerializer.SerializeToNode(order), ["revision"] = revision }, editId);
 
     public static async Task<ScenarioView[]> ListScenariosAsync(string directory, CancellationToken cancellation)
     {
@@ -129,12 +133,12 @@ internal static class EngineClient
         return result["image"]!.AsArray().Select(value => value!.GetValue<byte>()).ToArray();
     }
 
-    internal static async Task<(InnView Inn, InventoryView Inventory)> GetInnInventoryAsync(string path)
+    internal static async Task<(InnView Inn, InventoryView Inventory)> GetInnInventoryAsync(string path, string? editId = null)
     {
         for (int attempt = 0; attempt < 3; attempt++)
         {
-            var inn = await GetAsync(path).ConfigureAwait(false);
-            var inventory = ReadInventory(await RequestAsync(new() { ["command"] = "inn_inventory", ["inn_path"] = path })
+            var inn = await GetAsync(path, editId).ConfigureAwait(false);
+            var inventory = ReadInventory(await RequestAsync(WithEdit(new() { ["command"] = "inn_inventory", ["inn_path"] = path }, editId))
                 .ConfigureAwait(ConfigureAwaitOptions.ForceYielding));
             if (inn.Revision == inventory.Revision) return (inn, inventory);
         }
@@ -142,25 +146,25 @@ internal static class EngineClient
     }
 
     internal static async Task<InventoryView> MoveCardAsync(string path, string revision,
-        InventoryCard card, int? owner, int member) => ReadInventory(await RequestAsync(new()
+        InventoryCard card, int? owner, int member, string? editId = null) => ReadInventory(await RequestAsync(WithEdit(new()
     {
         ["command"] = "inn_move_card", ["inn_path"] = path, ["revision"] = revision,
         ["source"] = owner is null ? "backpack" : "member", ["member_slot"] = member,
         ["kind"] = card.Kind, ["card_index"] = card.Index,
-    }).ConfigureAwait(ConfigureAwaitOptions.ForceYielding));
+    }, editId)).ConfigureAwait(ConfigureAwaitOptions.ForceYielding));
 
-    internal static async Task<InventoryView> MoveStorageCardAsync(string path, string revision, InventoryCard card, bool fromStorage) =>
-        ReadInventory(await RequestAsync(new()
+    internal static async Task<InventoryView> MoveStorageCardAsync(string path, string revision, InventoryCard card, bool fromStorage, string? editId = null) =>
+        ReadInventory(await RequestAsync(WithEdit(new()
         {
             ["command"] = "inn_move_storage_cards", ["inn_path"] = path, ["revision"] = revision,
             ["source"] = fromStorage ? "storage" : "backpack",
             ["moves"] = new JsonArray(new JsonObject {
                 ["kind"] = card.Kind, ["card_index"] = card.Index, ["quantity"] = 1
             })
-        }).ConfigureAwait(ConfigureAwaitOptions.ForceYielding));
+        }, editId)).ConfigureAwait(ConfigureAwaitOptions.ForceYielding));
 
-    internal static Task<InnView> SetPartyMoneyAsync(string path, string revision, int money) =>
-        SendAsync(path, new() { ["command"] = "inn_set_party_money", ["revision"] = revision, ["money"] = money });
+    internal static Task<InnView> SetPartyMoneyAsync(string path, string revision, int money, string? editId = null) =>
+        SendAsync(path, new() { ["command"] = "inn_set_party_money", ["revision"] = revision, ["money"] = money }, editId);
 
     internal static InventoryView ReadInventory(JsonNode result)
     {
@@ -176,10 +180,31 @@ internal static class EngineClient
             result["storage"] is JsonArray storage ? ReadCards(storage) : null);
     }
 
-    private static async Task<InnView> SendAsync(string path, JsonObject request)
+    internal static async Task<InnEditStatus> EditAsync(string command, string path, string editId, string? revision = null)
+    {
+        var request = new JsonObject { ["command"] = command, ["inn_path"] = path, ["edit_id"] = editId };
+        if (revision is not null) request["revision"] = revision;
+        var result = await RequestAsync(request).ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
+        return new(result["members"] is null ? null : ReadInn(path, result), result["dirty"]?.GetValue<bool>() ?? false,
+            result["conflict"]?.GetValue<bool>() ?? false, result["closed"]?.GetValue<bool>() ?? false,
+            result["committed"]?.GetValue<bool>() ?? false);
+    }
+
+    internal static JsonObject WithEdit(JsonObject request, string? editId)
+    {
+        if (editId is not null) request["edit_id"] = editId;
+        return request;
+    }
+
+    private static async Task<InnView> SendAsync(string path, JsonObject request, string? editId = null)
     {
         request["inn_path"] = path;
-        var result = await RequestAsync(request).ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
+        var result = await RequestAsync(WithEdit(request, editId)).ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
+        return ReadInn(path, result);
+    }
+
+    private static InnView ReadInn(string path, JsonNode result)
+    {
         return new(result["name"]?.GetValue<string>() ?? Path.GetFileNameWithoutExtension(path),
             result["members"]!.AsArray().Select((member, i) =>
                 member?["name"]?.GetValue<string>() ?? $"冒険者 {i + 1}").ToArray(),
@@ -191,7 +216,8 @@ internal static class EngineClient
             result["supports_shared_storage"]?.GetValue<bool>() ?? false, result["max_money"]?.GetValue<int>(),
             result["supports_dissolve_party"]?.GetValue<bool>() ?? false,
             result["supports_inn_snapshots"]?.GetValue<bool>() ?? false,
-            result["supports_inn_snapshot_slots"]?.GetValue<bool>() ?? false);
+            result["supports_inn_snapshot_slots"]?.GetValue<bool>() ?? false,
+            result["supports_inn_edit_sessions"]?.GetValue<bool>() ?? false);
     }
 
     private static async Task<JsonNode> RequestAsync(JsonObject request, CancellationToken cancellation = default)

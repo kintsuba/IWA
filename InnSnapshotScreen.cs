@@ -19,13 +19,15 @@ internal sealed class InnSnapshotScreen : Grid
     private bool _automaticSelected;
     private InnSnapshot[] _slots;
     private readonly bool _multiSlot;
+    private readonly bool _autoSaveEnabled;
     private bool _loading;
     private bool _busy;
 
     internal InnSnapshotScreen(string name, InnSnapshot[] slots, InnSnapshot automatic, bool multiSlot, Action back,
-        Func<InnSnapshotScreen, InnSnapshot, bool, Task> execute)
+        Func<InnSnapshotScreen, InnSnapshot, bool, Task> execute, bool autoSaveEnabled = true)
     {
         _automatic = automatic;
+        _autoSaveEnabled = autoSaveEnabled;
         _slots = slots;
         _multiSlot = multiSlot;
         _save.Width = _load.Width = 84;
@@ -154,7 +156,7 @@ internal sealed class InnSnapshotScreen : Grid
 
     private void UpdateAutomaticRow()
     {
-        string title = "オートセーブ";
+        string title = AutomaticName;
         string detail = DateLabel(_automatic);
         if (!_loading) detail += "　上書き不可";
         else if (_automatic.MemberNames is { Length: > 0 } names)
@@ -218,17 +220,19 @@ internal sealed class InnSnapshotScreen : Grid
         _execute.Content = _loading ? "ロードする" : "セーブする";
         AutomationProperties.SetName(_execute, (string)_execute.Content);
         _execute.IsEnabled = !_busy && Selected is { } slot && CanUse(slot);
-        _selection.Text = _automaticSelected ? "選択中：オートセーブ"
+        _selection.Text = _automaticSelected ? $"選択中：{AutomaticName}"
             : Selected is { } item ? $"選択中：{SlotNumber(item.Slot)}" : "操作できる枠がありません。";
     }
+
+    private string AutomaticName => _autoSaveEnabled ? "オートセーブ" : "最後に保存した宿";
 
     internal static string SlotNumber(int slot) => $"#{slot:00}";
 
     private static string DateLabel(InnSnapshot slot) =>
         slot.SavedAtUnix is long value ? DateTimeOffset.FromUnixTimeSeconds(value).ToLocalTime().ToString("yyyy/MM/dd HH:mm:ss") : "日時不明";
 
-    internal static Task<bool> ConfirmLoadAsync(XamlRoot root, InnSnapshot slot) => ConfirmAsync(root,
-        slot.IsAutomatic ? "オートセーブをロードしますか？" : "このセーブデータをロードしますか？",
+    internal Task<bool> ConfirmLoadAsync(XamlRoot root, InnSnapshot slot) => ConfirmAsync(root,
+        slot.IsAutomatic ? $"{AutomaticName}をロードしますか？" : "このセーブデータをロードしますか？",
         "保存した時点の状態を、新しい宿として開きます。今の宿は上書きされません。", "ロードする");
 
     internal static Task<bool> ConfirmOverwriteAsync(XamlRoot root, InnSnapshot slot) => ConfirmAsync(root,

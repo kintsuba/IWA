@@ -78,11 +78,11 @@ internal sealed class InventoryScreen : Grid
         }
     }
 
-    public InventoryScreen(string path, InnView inn, Func<Task> leave, bool startStorage = false)
-        : this(inn, leave, () => EngineClient.GetInnInventoryAsync(path),
-            (source, slot) => EngineClient.MoveCardAsync(path, source.Revision, source.Card, source.Owner, slot),
-            "宿へ戻る", startStorage, source => EngineClient.MoveStorageCardAsync(path, source.Revision, source.Card, source.FromStorage),
-            (revision, money) => EngineClient.SetPartyMoneyAsync(path, revision, money)) { }
+    public InventoryScreen(string path, InnView inn, Func<Task> leave, bool startStorage = false, string? editId = null)
+        : this(inn, leave, () => EngineClient.GetInnInventoryAsync(path, editId),
+            (source, slot) => EngineClient.MoveCardAsync(path, source.Revision, source.Card, source.Owner, slot, editId),
+            "宿へ戻る", startStorage, source => EngineClient.MoveStorageCardAsync(path, source.Revision, source.Card, source.FromStorage, editId),
+            (revision, money) => EngineClient.SetPartyMoneyAsync(path, revision, money, editId)) { }
 
     internal InventoryScreen(InnView inn, Action leave, InventoryView inventory)
         : this(inn, () => { leave(); return Task.CompletedTask; },
