@@ -159,6 +159,7 @@ internal static class PartyFundsDialog
         {
             base.OnApplyTemplate();
             ApplyAction("PrimaryButton", ButtonRole.Primary);
+            ApplyAction("SecondaryButton", ButtonRole.Standard);
             ApplyAction("CloseButton", ButtonRole.Standard);
         }
 

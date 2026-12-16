@@ -571,6 +571,80 @@ internal sealed class MainWindow : WindowEx
                     CloseButtonText = "閉じる" }.ShowAsync();
         }
 
+        async void ShowInnSnapshots()
+        {
+            if (_busy || SelectedInn is not { View: { SupportsInnSnapshots: true, HasCheckpoint: false } } source ||
+                _screenHost.XamlRoot is not { } root) return;
+            var screen = _screenHost.Child;
+            _busy = true;
+            try
+            {
+                string? feedback = null;
+                bool failed = false;
+                while (!closing && _screenHost.Child == screen)
+                {
+                    var current = await EngineClient.GetAsync(source.Path);
+                    if (closing || _screenHost.Child != screen) return;
+                    if (current.HasCheckpoint || !current.SupportsInnSnapshots)
+                    {
+                        ReplaceInn(source, current, -1);
+                        OpenInn();
+                        return;
+                    }
+                    var snapshot = await EngineClient.SnapshotStatusAsync(source.Path);
+                    if (closing || _screenHost.Child != screen) return;
+                    var action = await InnSnapshotDialog.ChooseAsync(root, snapshot, feedback, failed);
+                    if (action == InnSnapshotAction.Close || closing || _screenHost.Child != screen) return;
+                    feedback = null;
+                    failed = false;
+
+                    try
+                    {
+                        if (action == InnSnapshotAction.Save)
+                        {
+                            if (!await InnSnapshotDialog.ConfirmSaveAsync(root, snapshot, current.Name)) continue;
+                            if (closing || _screenHost.Child != screen) return;
+                            if (await EngineClient.SnapshotStatusAsync(source.Path) != snapshot)
+                                throw new InnConflictException("別の操作で手動保存点が更新されました。内容を確認してからやり直してください。");
+                            await EngineClient.SaveSnapshotAsync(source.Path, current.Revision);
+                            feedback = "手動保存点を保存しました。";
+                        }
+                        else if (snapshot.Revision is { } revision)
+                        {
+                            var names = await ReadInnNamesAsync();
+                            if (closing || _screenHost.Child != screen) return;
+                            var name = await InnSnapshotDialog.ChooseNameAsync(root, current.Name, names);
+                            if (name is null) continue;
+                            if (closing || _screenHost.Child != screen) return;
+                            var latestNames = await ReadInnNamesAsync();
+                            if (closing || _screenHost.Child != screen) return;
+                            if (latestNames.Contains(name))
+                                throw new InvalidOperationException("同じ名前の宿がすでにあります。別の名前を指定してください。");
+                            string path = Path.Combine(EngineClient.InnDirectory, $"{Guid.NewGuid():N}.json");
+                            var restored = await EngineClient.RestoreSnapshotAsync(source.Path, path, name, revision);
+                            SetInns(_inns.Append(new InnEntry(path, restored)), source.Path);
+                            feedback = $"「{restored.Name}」として復元しました。";
+                        }
+                    }
+                    catch (Exception error)
+                    {
+                        feedback = InnSnapshotDialog.ErrorText(error);
+                        failed = true;
+                    }
+                }
+            }
+            catch (Exception error)
+            {
+                if (!closing && _screenHost.Child == screen)
+                    await InnSnapshotDialog.ShowErrorAsync(root, error);
+            }
+            finally
+            {
+                _busy = false;
+                UpdateControls();
+            }
+        }
+
         void OpenInn()
         {
             _audio.PlaySystemMusic("DefInn");
@@ -578,7 +652,8 @@ internal sealed class MainWindow : WindowEx
             var screen = new InnScreen(SelectedInn?.View, innCamp, showCamp => innCamp = showCamp,
                 WithCardSound(OpenFormationFromInn), slot => { _audio.PlaySystemEffect("Click"); OpenParty(slot); },
                 WithCardSound(OpenScenarioBoard), WithCardSound(() => OpenInventory()), WithCardSound(() => OpenInventory(storage: true)),
-                WithCardSound(ResumeAdventure), WithCardSound(OpenPicker), ShowSettingsAsync, EditInnFundsAsync);
+                WithCardSound(ResumeAdventure), WithCardSound(OpenPicker),
+                WithCardSound(ShowInnSnapshots), ShowSettingsAsync, EditInnFundsAsync);
             ShowScreen(new HeightFitViewport(screen, compactWidth: screen.CompactWidth), bottomBar: screen.BottomBar);
         }
         void OpenTitle()
@@ -629,6 +704,7 @@ internal sealed class MainWindow : WindowEx
         }
         async void OpenPicker()
         {
+            if (_busy) return;
             _audio.PlaySystemMusic("DefOpen");
             Title = "CardWirth REIWA · 宿の選択";
             pageContent.Child = selection;
@@ -785,6 +861,17 @@ internal sealed class MainWindow : WindowEx
         {
             ShowNotice("宿を読み込めませんでした", failures[0], InfoBarSeverity.Warning);
         }
+    }
+
+    private async Task<HashSet<string>> ReadInnNamesAsync()
+    {
+        var known = new HashSet<string>(_inns.Select(entry => entry.View.Name), StringComparer.OrdinalIgnoreCase);
+        foreach (string path in Directory.EnumerateFiles(EngineClient.InnDirectory, "*.json"))
+        {
+            try { known.Add((await EngineClient.GetAsync(path)).Name); }
+            catch (InvalidOperationException) { /* An unreadable record has no confirmed name to compare. */ }
+        }
+        return known;
     }
 
     private async Task CreateInnAsync()

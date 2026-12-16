@@ -5,8 +5,10 @@ namespace IWA;
 
 internal sealed record InnView(string Name, string[] Members, bool HasCheckpoint, string Revision,
     AdventurerView[] Adventurers, bool SupportsRoster, string?[] MemberPortraits, int SharedMoney, int PartyMoney,
-    bool SupportsDismissAdventurer, bool SupportsSharedStorage = false, int? MaxMoney = null, bool SupportsDissolveParty = false);
+    bool SupportsDismissAdventurer, bool SupportsSharedStorage = false, int? MaxMoney = null, bool SupportsDissolveParty = false, bool SupportsInnSnapshots = false);
 internal sealed record AdventurerView(long Id, string Name, int Level, AdventurerDraft? Profile);
+
+internal sealed record InnSnapshot(bool Exists, long? SavedAtUnix, string? Revision);
 
 internal static class EngineClient
 {
@@ -46,6 +48,27 @@ internal static class EngineClient
 
     public static Task<InnView> DissolveAsync(string path, string revision) =>
         SendAsync(path, new() { ["command"] = "inn_dissolve_party", ["revision"] = revision });
+
+    internal static Task<InnSnapshot> SnapshotStatusAsync(string path) =>
+        SnapshotAsync(path, new() { ["command"] = "inn_snapshot_status" });
+
+    internal static Task<InnSnapshot> SaveSnapshotAsync(string path, string revision) =>
+        SnapshotAsync(path, new() { ["command"] = "inn_save_snapshot", ["revision"] = revision });
+
+    internal static Task<InnView> RestoreSnapshotAsync(string source, string destination, string name, string snapshotRevision) =>
+        SendAsync(source, new()
+        {
+            ["command"] = "inn_restore_snapshot", ["destination"] = destination,
+            ["name"] = name, ["snapshot_revision"] = snapshotRevision
+        });
+
+    private static async Task<InnSnapshot> SnapshotAsync(string path, JsonObject request)
+    {
+        request["inn_path"] = path;
+        var result = await RequestAsync(request).ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
+        return new(result["exists"]!.GetValue<bool>(), result["saved_at_unix"]?.GetValue<long>(),
+            result["snapshot_revision"]?.GetValue<string>());
+    }
 
     private static AdventurerView ReadAdventurer(JsonNode? item)
     {
@@ -137,7 +160,8 @@ internal static class EngineClient
             result["shared_money"]?.GetValue<int>() ?? 0, result["money"]!.GetValue<int>(),
             result["supports_dismiss_adventurer"]?.GetValue<bool>() ?? false,
             result["supports_shared_storage"]?.GetValue<bool>() ?? false, result["max_money"]?.GetValue<int>(),
-            result["supports_dissolve_party"]?.GetValue<bool>() ?? false);
+            result["supports_dissolve_party"]?.GetValue<bool>() ?? false,
+            result["supports_inn_snapshots"]?.GetValue<bool>() ?? false);
     }
 
     private static async Task<JsonNode> RequestAsync(JsonObject request, CancellationToken cancellation = default)
