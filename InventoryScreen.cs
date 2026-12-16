@@ -83,7 +83,7 @@ internal sealed class InventoryScreen : Grid
         _move = move;
         _inn = inn;
         _bag = new Pane("荷物袋", shared: true, _cardSize, () => DrawCards(_bag!, null));
-        _pocket = new Pane("持ち札", shared: false, _cardSize, () => DrawCards(_pocket!, _member));
+        _pocket = new Pane("所有カード", shared: false, _cardSize, () => DrawCards(_pocket!, _member));
         _back = CompactIconButton(Symbol.Back, backLabel);
         _back.Click += async (_, _) =>
         {
@@ -98,7 +98,7 @@ internal sealed class InventoryScreen : Grid
         bagTitle.Children.Add(_bagCount);
         SetColumn(_bagCount, 1);
         _bag.Header.Children.Add(bagTitle);
-        var pocketTitle = Text("仲間の持ち札", 22, Ink, role: FontRole.Heading);
+        var pocketTitle = Text("仲間の所有カード", 22, Ink, role: FontRole.Heading);
         _pocket.Header.Children.Add(pocketTitle);
         for (int column = 0; column < MemberColumns; column++) _members.ColumnDefinitions.Add(new());
         _pocket.Header.Children.Add(_members);
@@ -124,7 +124,7 @@ internal sealed class InventoryScreen : Grid
         heading.Children.Add(_back);
         SetColumn(title, 1);
         heading.Children.Add(title);
-        var size = Pane.Selector("札の大きさ", ["札 小", "札 中", "札 大"]);
+        var size = Pane.Selector("カードの大きさ", ["カード 小", "カード 中", "カード 大"]);
         size.SelectionChanged += (_, _) =>
         {
             _cardSize = CardSizes[size.SelectedIndex];
@@ -136,7 +136,7 @@ internal sealed class InventoryScreen : Grid
         SetColumn(size, 2);
         body.Children.Add(heading);
         _bagView = Button("荷物袋", ButtonRole.Standard, () => SelectPane(showPocket: false), "共有の荷物袋");
-        _pocketView = Button("持ち札", ButtonRole.Standard, () => SelectPane(showPocket: true), "仲間の持ち札");
+        _pocketView = Button("所有カード", ButtonRole.Standard, () => SelectPane(showPocket: true), "仲間の所有カード");
         _narrowOwner.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
         _narrowOwner.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
         _bagView.CornerRadius = _pocketView.CornerRadius = new CornerRadius(18);
@@ -211,7 +211,7 @@ internal sealed class InventoryScreen : Grid
             Status = "荷物袋を読み込んでいます…";
             var (inn, inventory) = await _read();
             if (inventory.Pockets.Length != inn.Members.Length)
-                throw new InvalidOperationException("パーティと持ち札の人数が一致しません。");
+                throw new InvalidOperationException("パーティの人数と所有カードの一覧数が一致しません。");
             _inn = inn;
             _member = 0;
             if (inventory.Pockets.FirstOrDefault() is { Length: > 0 } firstPocket)

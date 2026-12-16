@@ -352,7 +352,7 @@ internal sealed class BattlePanel : Grid
                 _ => ""
             };
             string? cardTarget = entry["target"]?.GetValue<string>();
-            string category = kind switch { "skill" => "技能", "item" => "道具", "summon" or "beast" => "召喚獣", _ => "アクション" };
+            string category = kind switch { "skill" => "技能カード", "item" => "アイテムカード", "summon" or "beast" => "召喚獣カード", _ => "アクションカード" };
             string targetDetail = cardTarget switch
             {
                 "enemy" => "対象　敵",

@@ -25,7 +25,7 @@ internal sealed class AdventureLog
         AutomationProperties.SetAutomationId(text, "AdventureLogText");
         var scroll = new ScrollViewer { Content = text, Height = Math.Clamp(root.Size.Height * 0.45, 90, 390),
             HorizontalScrollMode = ScrollMode.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
-        var note = Text("冒険を開始・再開してからの会話、選んだ返答、戦闘で使われた札です。", 14);
+        var note = Text("冒険を開始・再開してからの会話、選んだ返答、戦闘で使われたカードです。", 14);
         note.ClearValue(TextBlock.ForegroundProperty);
         var dialog = new ContentDialog
         {
