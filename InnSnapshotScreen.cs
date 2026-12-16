@@ -14,14 +14,18 @@ internal sealed class InnSnapshotScreen : Grid
     private readonly Button _execute = Button("セーブする", ButtonRole.Primary);
     private readonly TextBlock _selection = Text("", 15, Muted, role: FontRole.Status);
     private readonly TextBlock _notice = Text("", 15, Muted, role: FontRole.Status);
+    private readonly Button _autosave = Button("", ButtonRole.Standard);
+    private InnSnapshot _automatic;
+    private bool _automaticSelected;
     private InnSnapshot[] _slots;
     private readonly bool _multiSlot;
     private bool _loading;
     private bool _busy;
 
-    internal InnSnapshotScreen(string name, InnSnapshot[] slots, bool multiSlot, Action back,
+    internal InnSnapshotScreen(string name, InnSnapshot[] slots, InnSnapshot automatic, bool multiSlot, Action back,
         Func<InnSnapshotScreen, InnSnapshot, bool, Task> execute)
     {
+        _automatic = automatic;
         _slots = slots;
         _multiSlot = multiSlot;
         _save.Width = _load.Width = 84;
@@ -43,7 +47,16 @@ internal sealed class InnSnapshotScreen : Grid
         Grid.SetColumn(title, 1);
 
         var tabs = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 7, Children = { _save, _load } };
-        var header = new StackPanel { Spacing = 8, Children = { top, tabs } };
+        var header = new StackPanel { Spacing = 8, Children = { top, tabs, _autosave } };
+        AutomationProperties.SetAutomationId(_autosave, "InnSnapshotAutosave");
+        _autosave.HorizontalAlignment = HorizontalAlignment.Stretch;
+        _autosave.HorizontalContentAlignment = HorizontalAlignment.Stretch;
+        _autosave.Click += (_, _) =>
+        {
+            if (_busy || !_loading) return;
+            SelectAutomatic();
+            UpdateAction();
+        };
         var footer = new Grid { ColumnSpacing = 8 };
         footer.ColumnDefinitions.Add(new ColumnDefinition());
         footer.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -67,7 +80,11 @@ internal sealed class InnSnapshotScreen : Grid
         _back.Click += (_, _) => { if (!_busy) back(); };
         _save.Click += (_, _) => Switch(false);
         _load.Click += (_, _) => Switch(true);
-        _list.SelectionChanged += (_, _) => UpdateAction();
+        _list.SelectionChanged += (_, _) =>
+        {
+            if (_list.SelectedItem is not null) _automaticSelected = false;
+            UpdateAction();
+        };
         _execute.Click += async (_, _) =>
         {
             if (_busy || Selected is not { } slot || !CanUse(slot)) return;
@@ -79,11 +96,12 @@ internal sealed class InnSnapshotScreen : Grid
         Loaded += (_, _) => BringSelectionIntoView();
     }
 
-    private InnSnapshot? Selected => (_list.SelectedItem as ListViewItem)?.Tag as InnSnapshot;
+    private InnSnapshot? Selected => _automaticSelected ? _automatic : (_list.SelectedItem as ListViewItem)?.Tag as InnSnapshot;
 
-    internal void Update(InnSnapshot[] slots, int selectedSlot, string notice, bool failed)
+    internal void Update(InnSnapshot[] slots, int selectedSlot, string notice, bool failed, InnSnapshot? automatic = null)
     {
         _slots = slots;
+        if (automatic is not null) _automatic = automatic;
         Fill(selectedSlot);
         Feedback(notice, failed);
     }
@@ -106,7 +124,7 @@ internal sealed class InnSnapshotScreen : Grid
     }
 
     private bool CanUse(InnSnapshot slot) =>
-        _loading ? slot.Exists && slot.Valid && slot.Revision is not null : !slot.Exists || slot.Revision is not null;
+        _loading ? slot.Exists && slot.Valid && slot.Revision is not null : !slot.IsAutomatic && (!slot.Exists || slot.Revision is not null);
 
     private void Fill(int? retain = null)
     {
@@ -117,12 +135,44 @@ internal sealed class InnSnapshotScreen : Grid
 
         var target = displayed.FirstOrDefault(slot => slot.Slot == retain && CanUse(slot));
         target ??= _loading
-            ? displayed.Where(CanUse).OrderByDescending(slot => slot.SavedAtUnix).ThenBy(slot => slot.Slot).FirstOrDefault()
+            ? displayed.Where(CanUse).Append(_automatic).OrderByDescending(slot => slot.SavedAtUnix)
+                .ThenBy(slot => slot.Slot).FirstOrDefault()
             : displayed.FirstOrDefault(slot => !slot.Exists) ?? displayed.FirstOrDefault(CanUse);
+        _automaticSelected = false;
         _list.ItemsSource = displayed.Select(Row).ToArray();
         _list.SelectedIndex = Array.IndexOf(displayed, target);
+        if (_loading && (retain == InnSnapshot.AutomaticSlot || target?.IsAutomatic == true)) SelectAutomatic();
         BringSelectionIntoView();
         UpdateAction();
+    }
+
+    private void SelectAutomatic()
+    {
+        _list.SelectedIndex = -1;
+        _automaticSelected = true;
+    }
+
+    private void UpdateAutomaticRow()
+    {
+        string title = "オートセーブ";
+        string detail = DateLabel(_automatic);
+        if (!_loading) detail += "　上書き不可";
+        else if (_automatic.MemberNames is { Length: > 0 } names)
+            detail += $"　{names[0]}{(names.Length > 1 ? $" ほか{names.Length - 1}人" : "")}";
+        var content = new Grid { ColumnSpacing = 10 };
+        content.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        content.ColumnDefinitions.Add(new ColumnDefinition());
+        content.Children.Add(Text(title, 16, _loading ? AccentText : Muted, role: FontRole.ListItem));
+        var description = Text(detail, 15, _loading ? Ink : Muted, role: FontRole.ListItem);
+        content.Children.Add(description);
+        Grid.SetColumn(description, 1);
+        _autosave.Content = content;
+        _autosave.IsEnabled = !_busy && _loading && CanUse(_automatic);
+        _autosave.Background = _automaticSelected ? Selection : CaptionPaper;
+        _autosave.Resources["ButtonBackgroundDisabled"] = CaptionPaper;
+        _autosave.Resources["ButtonBackgroundPointerOver"] = _automaticSelected ? SelectionHover : PaperHover;
+        AutomationProperties.SetName(_autosave, $"{title} {detail}");
+        AutomationProperties.SetItemStatus(_autosave, _automaticSelected ? "選択中" : "");
     }
 
     private void BringSelectionIntoView()
@@ -164,10 +214,11 @@ internal sealed class InnSnapshotScreen : Grid
 
     private void UpdateAction()
     {
+        UpdateAutomaticRow();
         _execute.Content = _loading ? "ロードする" : "セーブする";
         AutomationProperties.SetName(_execute, (string)_execute.Content);
         _execute.IsEnabled = !_busy && Selected is { } slot && CanUse(slot);
-        _selection.Text = _loading && _list.Items.Count == 0 ? "セーブデータがありません。"
+        _selection.Text = _automaticSelected ? "選択中：オートセーブ"
             : Selected is { } item ? $"選択中：{SlotNumber(item.Slot)}" : "操作できる枠がありません。";
     }
 
@@ -176,8 +227,8 @@ internal sealed class InnSnapshotScreen : Grid
     private static string DateLabel(InnSnapshot slot) =>
         slot.SavedAtUnix is long value ? DateTimeOffset.FromUnixTimeSeconds(value).ToLocalTime().ToString("yyyy/MM/dd HH:mm:ss") : "日時不明";
 
-    internal static Task<bool> ConfirmLoadAsync(XamlRoot root) => ConfirmAsync(root,
-        "このセーブデータをロードしますか？",
+    internal static Task<bool> ConfirmLoadAsync(XamlRoot root, InnSnapshot slot) => ConfirmAsync(root,
+        slot.IsAutomatic ? "オートセーブをロードしますか？" : "このセーブデータをロードしますか？",
         "保存した時点の状態を、新しい宿として開きます。今の宿は上書きされません。", "ロードする");
 
     internal static Task<bool> ConfirmOverwriteAsync(XamlRoot root, InnSnapshot slot) => ConfirmAsync(root,

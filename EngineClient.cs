@@ -12,6 +12,8 @@ internal sealed record InnSnapshot(bool Exists, long? SavedAtUnix, string? Revis
     bool Valid = true, string[]? MemberNames = null)
 {
     internal const int SlotCount = 100;
+    internal const int AutomaticSlot = 0;
+    internal bool IsAutomatic => Slot == AutomaticSlot;
     internal static InnSnapshot Empty(int slot) => new(false, null, null, slot);
 }
 

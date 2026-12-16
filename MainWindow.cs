@@ -602,14 +602,16 @@ internal sealed class MainWindow : WindowEx
                     {
                         if (load)
                         {
-                            if (!await InnSnapshotScreen.ConfirmLoadAsync(root)) return;
+                            if (!await InnSnapshotScreen.ConfirmLoadAsync(root, slot)) return;
                             if (closing || _screenHost.Child != screen) return;
                             var names = await ReadInnNamesAsync();
                             if (closing || _screenHost.Child != screen) return;
                             string name = $"{current.Name}（復元）";
                             for (int i = 2; names.Contains(name); i++) name = $"{current.Name}（復元 {i}）";
                             string path = Path.Combine(EngineClient.InnDirectory, $"{Guid.NewGuid():N}.json");
-                            var restored = await EngineClient.RestoreSnapshotAsync(source.Path, path, name, slot, multiSlot);
+                            var restored = slot.IsAutomatic
+                                ? await EngineClient.DuplicateAsync(source.Path, path, name, slot.Revision!)
+                                : await EngineClient.RestoreSnapshotAsync(source.Path, path, name, slot, multiSlot);
                             if (closing || _screenHost.Child != screen) return;
                             SetInns(_inns.Append(new InnEntry(path, restored)), path);
                             await RememberInnAsync(path);
@@ -643,7 +645,7 @@ internal sealed class MainWindow : WindowEx
                             if (latest.HasCheckpoint || !latest.SupportsInnSnapshots) { OpenInn(); return; }
                             snapshots = await ListAsync();
                             if (!closing && _screenHost.Child == screen)
-                                screen.Update(snapshots, slot.Slot, feedback, true);
+                                screen.Update(snapshots, slot.Slot, feedback, true, AutosaveOf(source.Path, latest));
                         }
                         catch (Exception)
                         {
@@ -654,7 +656,7 @@ internal sealed class MainWindow : WindowEx
                 }
 
                 Title = $"CardWirth REIWA · {current.Name}のセーブ・ロード";
-                ShowScreen(new InnSnapshotScreen(current.Name, snapshots, multiSlot, OpenInn, ExecuteAsync), current);
+                ShowScreen(new InnSnapshotScreen(current.Name, snapshots, AutosaveOf(source.Path, current), multiSlot, OpenInn, ExecuteAsync), current);
             }
             catch (Exception error)
             {
@@ -886,6 +888,21 @@ internal sealed class MainWindow : WindowEx
         {
             ShowNotice("宿を読み込めませんでした", failures[0], InfoBarSeverity.Warning);
         }
+    }
+
+    private static InnSnapshot AutosaveOf(string path, InnView current)
+    {
+        long? savedAt = null;
+        try
+        {
+            var file = new FileInfo(path);
+            if (file.Exists) savedAt = new DateTimeOffset(file.LastWriteTimeUtc).ToUnixTimeSeconds();
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            // The engine's successful read and revision still allow loading this record.
+        }
+        return new(true, savedAt, current.Revision, InnSnapshot.AutomaticSlot, MemberNames: current.Members);
     }
 
     private async Task<HashSet<string>> ReadInnNamesAsync()
