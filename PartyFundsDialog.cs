@@ -4,6 +4,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
 using static IWA.LedgerTheme;
 
 namespace IWA;
@@ -37,11 +38,50 @@ internal static class PartyFundsDialog
         amount.SelectionHighlightColor = Seal;
         AutomationProperties.SetName(amount, "持ち出すパーティ所持金（SP）");
         AutomationProperties.SetAutomationId(amount, "PartyMoneyInput");
-        var range = new TextBlock
+        var slider = new Slider
         {
-            Text = $"{minimum:N0}〜{upper:N0} SP の範囲で指定できます。",
-            FontFamily = UiFonts.For(FontRole.Dialog), FontSize = 14, Foreground = Muted, TextWrapping = TextWrapping.Wrap
+            Maximum = upper, Minimum = minimum, Value = inn.PartyMoney,
+            StepFrequency = 1, SmallChange = 1,
+            LargeChange = Math.Max(1, Math.Round((upper - minimum) / 20d)),
+            SnapsTo = SliderSnapsTo.StepValues,
+            IsThumbToolTipEnabled = false,
+            IsEnabled = upper > minimum,
+            HorizontalAlignment = HorizontalAlignment.Stretch
         };
+        AutomationProperties.SetName(slider, "持ち出すパーティ所持金を調整（SP）");
+        AutomationProperties.SetAutomationId(slider, "PartyMoneySlider");
+        var sliderAccent = DisplayTheme == ElementTheme.Dark ? AccentText : Seal;
+        slider.Resources["SliderTrackValueFill"] = sliderAccent;
+        slider.Resources["SliderTrackValueFillPointerOver"] = ActionHover;
+        slider.Resources["SliderTrackValueFillPressed"] = ActionPressed;
+        slider.Resources["SliderThumbBackground"] = sliderAccent;
+        slider.Resources["SliderThumbBackgroundPointerOver"] = ActionHover;
+        slider.Resources["SliderThumbBackgroundPressed"] = ActionPressed;
+        slider.Resources["SliderTrackFill"] = Edge;
+        slider.Resources["SliderTrackFillPointerOver"] = Edge;
+        slider.Resources["SliderTrackFillPressed"] = Edge;
+        var range = new Grid
+        {
+            ColumnSpacing = 12,
+            ColumnDefinitions = { new ColumnDefinition(), new ColumnDefinition() }
+        };
+        var low = Text($"最少 {minimum:N0} SP", NoteSize, Muted, role: FontRole.Dialog);
+        var high = Text($"最多 {upper:N0} SP", NoteSize, Muted, role: FontRole.Dialog);
+        high.TextAlignment = TextAlignment.Right;
+        Grid.SetColumn(high, 1);
+        range.Children.Add(low);
+        range.Children.Add(high);
+        var adjustment = new StackPanel();
+        if (slider.IsEnabled)
+        {
+            adjustment.Children.Add(slider);
+            adjustment.Children.Add(range);
+        }
+        else
+        {
+            amount.IsReadOnly = true;
+            adjustment.Children.Add(Text("この残高では資金を振り分けられません。", NoteSize, Muted, role: FontRole.Dialog));
+        }
         var preview = new TextBlock
         {
             FontFamily = UiFonts.For(FontRole.Dialog), FontSize = 17, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap
@@ -49,7 +89,7 @@ internal static class PartyFundsDialog
         AutomationProperties.SetAutomationId(preview, "PartyMoneyPreview");
         AutomationProperties.SetLiveSetting(preview, AutomationLiveSetting.Polite);
         var field = new StackPanel { Spacing = 4, Children = { label, amount } };
-        var content = new StackPanel { Spacing = 12, Children = { field, range, preview } };
+        var content = new StackPanel { Spacing = 12, Children = { field, adjustment, preview } };
         var dialog = new LedgerConfirmationDialog
         {
             XamlRoot = root, RequestedTheme = DisplayTheme, Background = FooterPaper, BorderBrush = Edge,
@@ -80,8 +120,34 @@ internal static class PartyFundsDialog
                 : "範囲内の金額を入力してください。";
         }
 
-        amount.TextChanged += (_, _) => UpdatePreview();
-        dialog.Opened += (_, _) => { amount.Focus(FocusState.Programmatic); amount.SelectAll(); };
+        bool syncing = false;
+        amount.TextChanged += (_, _) =>
+        {
+            if (syncing) return;
+            if (ReadAmount() is int value && slider.Value != value)
+            {
+                syncing = true;
+                slider.Value = value;
+                syncing = false;
+            }
+            UpdatePreview();
+        };
+        slider.ValueChanged += (_, _) =>
+        {
+            if (syncing) return;
+            syncing = true;
+            amount.Text = ((int)slider.Value).ToString(CultureInfo.InvariantCulture);
+            syncing = false;
+            UpdatePreview();
+        };
+        dialog.Opened += (_, _) =>
+        {
+            if (!amount.IsReadOnly)
+            {
+                amount.Focus(FocusState.Programmatic);
+                amount.SelectAll();
+            }
+        };
         UpdatePreview();
         return await dialog.ShowAsync() == ContentDialogResult.Primary ? ReadAmount() : null;
     }
