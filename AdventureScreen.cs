@@ -89,7 +89,7 @@ internal sealed class AdventureScreen : Grid
     private bool _useWsnMessageLayout;
     private bool _authorMonospace;
     private bool _temporaryMonospace;
-    private bool _hasBackgroundText;
+    private bool _hasAuthoredBackgroundContent;
     private int _areaColumns;
 
     internal AdventureScreen(ScenarioView work, InnView inn, EngineConnection engine, JsonNode arrival,
@@ -536,8 +536,8 @@ internal sealed class AdventureScreen : Grid
 
     private void FitSceneLayers(double sceneWidth, double sceneHeight)
     {
-        // Keep authored text and positioned menus inside the viewport; other backdrops can fill it.
-        bool contain = _hasBackgroundText || (_inArea && _positionedCards.Children.Count > 0);
+        // Keep authored text, portraits and positioned menus inside the viewport; other backdrops can fill it.
+        bool contain = _hasAuthoredBackgroundContent || (_inArea && _positionedCards.Children.Count > 0);
         double width = contain ? sceneWidth : ActualWidth;
         double height = contain ? sceneHeight : ActualHeight;
         double scale = contain ? Math.Min(width / SceneWidth, height / SceneHeight)
@@ -919,7 +919,7 @@ internal sealed class AdventureScreen : Grid
     private async Task LoadLayersAsync(JsonNode?[] layers, CancellationToken cancellation)
     {
         var elements = new List<(FrameworkElement Element, bool Foreground)>();
-        bool hasBackgroundText = false;
+        bool hasAuthoredBackgroundContent = false;
         foreach (var layer in layers)
         {
             if (layer is null) continue;
@@ -931,7 +931,31 @@ internal sealed class AdventureScreen : Grid
                 if (AdventureBackgroundText.Create(layer, width, height) is { } textCell)
                 {
                     AddLayer(textCell, layer);
-                    hasBackgroundText = true;
+                    hasAuthoredBackgroundContent = true;
+                }
+                continue;
+            }
+            if (_wsn && layer["kind"]?.GetValue<string>() == "party_portrait")
+            {
+                if (layer["member_slot"] is JsonValue member && member.TryGetValue<int>(out int slot) &&
+                    slot >= 0 && slot < _inn.MemberPortraits.Length &&
+                    _inn.MemberPortraits[slot] is { Length: > 0 } portrait && width >= 1 && height >= 1)
+                {
+                    try
+                    {
+                        // A PCCell selects an inn member; the scenario never supplies a portrait path.
+                        var image = await AdventureBackgroundPortrait.CreateAsync(RegistrationScreen.PortraitFile(portrait),
+                            width, height, layer["expand"]?.GetValue<bool>() == true,
+                            layer["smoothing"]?.GetValue<bool>() != false);
+                        cancellation.ThrowIfCancellationRequested();
+                        AddLayer(image, layer);
+                        hasAuthoredBackgroundContent = true;
+                    }
+                    catch (Exception error) when (error is IOException or UnauthorizedAccessException or
+                        System.Runtime.InteropServices.COMException or ArgumentException or InvalidOperationException)
+                    {
+                        System.Diagnostics.Trace.TraceWarning("Could not load background portrait for party slot {0}.", slot);
+                    }
                 }
                 continue;
             }
@@ -959,7 +983,7 @@ internal sealed class AdventureScreen : Grid
             }
         }
         cancellation.ThrowIfCancellationRequested();
-        _hasBackgroundText = hasBackgroundText;
+        _hasAuthoredBackgroundContent = hasAuthoredBackgroundContent;
         _background.Children.Clear();
         _foreground.Children.Clear();
         foreach (var (element, foreground) in elements)
