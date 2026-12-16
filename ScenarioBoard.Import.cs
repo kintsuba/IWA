@@ -195,6 +195,7 @@ internal sealed partial class ScenarioBoard
 
             _status.Text = "シナリオを取り込んでいます…";
             int imported = 0;
+            bool resultUnknown = false;
             foreach (var entry in candidates)
             {
                 cancellation.ThrowIfCancellationRequested();
@@ -205,16 +206,17 @@ internal sealed partial class ScenarioBoard
                 }
                 catch (Exception error) when (error is not OperationCanceledException)
                 {
+                    resultUnknown |= error is EngineDisconnectedException;
                     failures.Add($"{entry.Name}：{ImportReason(error)}");
                 }
             }
 
-            if (imported > 0) await LoadAsync(preserveFolder: true);
+            if (imported > 0 || resultUnknown) await LoadAsync(preserveFolder: true);
             _status.Text = "";
             _importStatus.Text = imported > 0
                 ? _folder is null ? $"{imported}作品を取り込みましたが、貼り紙を読み直せませんでした。"
                     : $"{imported}作品を取り込みました。"
-                : "取り込めませんでした。";
+                : resultUnknown ? "取り込み結果を確認できませんでした。貼り紙を確認してください。": "取り込めませんでした。";
             if (failures.Count > 0) await ShowImportResultAsync(root, _importStatus.Text, failures);
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
@@ -225,9 +227,17 @@ internal sealed partial class ScenarioBoard
         }
     }
 
-    private static string ImportReason(Exception error) =>
-        error.Message.Contains("unknown command", StringComparison.OrdinalIgnoreCase)
-            ? "このエンジンはシナリオの取り込みに対応していません。" : error.Message;
+    private static string ImportReason(Exception error)
+    {
+        string message = error.Message;
+        if (message.Contains("unknown command", StringComparison.OrdinalIgnoreCase))
+            return "このエンジンはシナリオの取り込みに対応していません。";
+        if (message.Contains("unsupported scenario input", StringComparison.OrdinalIgnoreCase))
+            return "対象外の形式です。フォルダー、Summary.wsm / Summary.xml、WSN、ZIP、CAB、LZH / LHAを選んでください。";
+        if (message.Contains("source changed after inspection", StringComparison.OrdinalIgnoreCase))
+            return "確認後に元の内容が変わりました。もう一度選んでください。";
+        return message;
+    }
 
     private void UpdateImportControls()
     {

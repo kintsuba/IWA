@@ -33,14 +33,14 @@ internal sealed class EngineConnection : IAsyncDisposable
         Task.Run(() => new EngineConnection(), cancellation);
 
     // Callers wait for each reply before sending the next input to this session.
-    internal Task<JsonNode> RequestAsync(JsonObject request, CancellationToken cancellation) =>
-        Task.Run(() => ExchangeAsync(request, cancellation));
+    internal Task<JsonNode> RequestAsync(JsonObject request, CancellationToken cancellation, TimeSpan? operationTimeout = null) =>
+        Task.Run(() => ExchangeAsync(request, cancellation, operationTimeout));
 
-    private async Task<JsonNode> ExchangeAsync(JsonObject request, CancellationToken cancellation)
+    private async Task<JsonNode> ExchangeAsync(JsonObject request, CancellationToken cancellation, TimeSpan? operationTimeout)
     {
         request["version"] = 1;
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
-        timeout.CancelAfter(TimeSpan.FromSeconds(15));
+        timeout.CancelAfter(operationTimeout ?? TimeSpan.FromSeconds(15));
         try
         {
             await _engine.StandardInput.WriteLineAsync(request.ToJsonString().AsMemory(), timeout.Token);

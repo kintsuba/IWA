@@ -128,9 +128,11 @@ internal static class EngineClient
     public static Task<InnView> ReorderAsync(string path, int[] order, string revision, string? editId = null) =>
         SendAsync(path, new() { ["command"] = "inn_reorder", ["order"] = JsonSerializer.SerializeToNode(order), ["revision"] = revision }, editId);
 
+    private static readonly TimeSpan ScenarioImportTimeout = TimeSpan.FromMinutes(3);
+
     public static async Task<ScenarioImportInspection> InspectScenarioImportAsync(string path, CancellationToken cancellation)
     {
-        var result = await RequestAsync(new() { ["command"] = "inspect_scenario_import", ["path"] = path }, cancellation);
+        var result = await RequestAsync(new() { ["command"] = "inspect_scenario_import", ["path"] = path }, cancellation, ScenarioImportTimeout);
         return new(result["source_revision"]!.GetValue<string>(),
             result["scenarios"]!.AsArray().Select(entry => entry!["title"]!.GetValue<string>()).ToArray());
     }
@@ -141,7 +143,7 @@ internal static class EngineClient
         {
             ["command"] = "import_scenario", ["path"] = path, ["source_revision"] = revision,
             ["destination_directory"] = destination
-        }, cancellation);
+        }, cancellation, ScenarioImportTimeout);
         return result["scenarios"]!.AsArray().Count;
     }
 
@@ -251,10 +253,10 @@ internal static class EngineClient
             result["supports_inn_album"]?.GetValue<bool>() ?? false);
     }
 
-    private static async Task<JsonNode> RequestAsync(JsonObject request, CancellationToken cancellation = default)
+    private static async Task<JsonNode> RequestAsync(JsonObject request, CancellationToken cancellation = default, TimeSpan? operationTimeout = null)
     {
         cancellation.ThrowIfCancellationRequested();
         await using var engine = await EngineConnection.StartAsync(cancellation).ConfigureAwait(false);
-        return await engine.RequestAsync(request, cancellation).ConfigureAwait(false);
+        return await engine.RequestAsync(request, cancellation, operationTimeout).ConfigureAwait(false);
     }
 }
