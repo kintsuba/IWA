@@ -15,6 +15,7 @@ internal sealed class AdventureGuildScreen : Grid
 {
     private readonly ListView _results = new();
     private readonly TextBlock _status = Text("", 15, Muted, role: FontRole.Status);
+    private readonly Grid _workHeader = new() { ColumnSpacing = 12, Visibility = Visibility.Collapsed };
     private readonly ScrollViewer _detail = new() { VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
     private readonly Button _returnToList = Button("一覧に戻る", ButtonRole.Subtle);
     private readonly Grid _spread = new() { ColumnSpacing = 8 };
@@ -74,8 +75,12 @@ internal sealed class AdventureGuildScreen : Grid
         var detail = new Grid { RowSpacing = 6 };
         detail.RowDefinitions.Add(new() { Height = GridLength.Auto });
         detail.RowDefinitions.Add(new());
+        detail.RowDefinitions.Insert(1, new() { Height = GridLength.Auto });
+        _workHeader.ColumnDefinitions.Add(new());
+        _workHeader.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
         Put(detail, _returnToList, 0);
-        Put(detail, _detail, 1);
+        Put(detail, _workHeader, 1);
+        Put(detail, _detail, 2);
         _detailPage = Page(detail, right: true);
         Put(_spread, _listPage, 0);
         Put(_spread, _detailPage, 0, 1);
@@ -311,6 +316,8 @@ internal sealed class AdventureGuildScreen : Grid
             _reading = false;
             _results.ItemsSource = page.Entries;
             _results.SelectedItem = null;
+            _workHeader.Visibility = Visibility.Collapsed;
+            _workHeader.Children.Clear();
             _detail.Content = Wrap("一覧からシナリオを選んでください。", 16);
             Arrange();
             if (collapseOptions) ShowOptions(false);
@@ -360,6 +367,15 @@ internal sealed class AdventureGuildScreen : Grid
     {
         _pendingDetail?.Cancel();
         _detail.ChangeView(null, 0, null, disableAnimation: true);
+        _workHeader.Children.Clear();
+        var heading = Wrap(entry.Title, 22, prominent: true);
+        heading.Foreground = AccentText;
+        AutomationProperties.SetHeadingLevel(heading, AutomationHeadingLevel.Level2);
+        Put(_workHeader, heading, 0);
+        var openWork = Button("ギルドで作品を開く", ButtonRole.Primary, () => OpenLink(entry.DetailUrl));
+        openWork.VerticalAlignment = VerticalAlignment.Top;
+        Put(_workHeader, openWork, 0, 1);
+        _workHeader.Visibility = Visibility.Visible;
         if (_details.TryGetValue(entry.DetailUrl, out GuildEntry? cached))
         {
             _detail.Content = DetailContent(cached);
@@ -391,9 +407,7 @@ internal sealed class AdventureGuildScreen : Grid
 
     private FrameworkElement DetailContent(GuildEntry entry, string? notice = null, Action? retry = null)
     {
-        var heading = Wrap(entry.Title, 22, prominent: true);
-        heading.Foreground = AccentText;
-        var body = Stack(9, heading, Wrap(Metadata(entry.Author, entry.Date, entry.Size), 15));
+        var body = Stack(9, Wrap(Metadata(entry.Author, entry.Date, entry.Size), 15));
         body.Margin = new Thickness(0, 0, 12, 12);
         if (entry.IsBroken) body.Children.Add(Wrap("ギルドではリンク切れとされています。", 15));
         string facts = Metadata(
@@ -406,9 +420,6 @@ internal sealed class AdventureGuildScreen : Grid
             summary.FontWeight = FontWeights.SemiBold;
             body.Children.Add(summary);
         }
-        var openWork = Button("ギルドで作品を開く", ButtonRole.Primary, () => OpenLink(entry.DetailUrl));
-        openWork.HorizontalAlignment = HorizontalAlignment.Left;
-        body.Children.Add(openWork);
         if (!string.IsNullOrWhiteSpace(entry.Requirements)) body.Children.Add(Wrap($"前提条件　{entry.Requirements}", 15));
         if (entry.Tags is { Count: > 0 }) body.Children.Add(Wrap(string.Join("　", entry.Tags), 14));
         if (!string.IsNullOrWhiteSpace(entry.Note)) body.Children.Add(Wrap(entry.Note, 15));
