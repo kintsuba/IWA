@@ -575,72 +575,91 @@ internal sealed class MainWindow : WindowEx
         {
             if (_busy || SelectedInn is not { View: { SupportsInnSnapshots: true, HasCheckpoint: false } } source ||
                 _screenHost.XamlRoot is not { } root) return;
-            var screen = _screenHost.Child;
+            var originScreen = _screenHost.Child;
             _busy = true;
             try
             {
-                string? feedback = null;
-                bool failed = false;
-                while (!closing && _screenHost.Child == screen)
+                var current = await EngineClient.GetAsync(source.Path);
+                if (closing || _screenHost.Child != originScreen) return;
+                ReplaceInn(source, current, -1);
+                if (current.HasCheckpoint || !current.SupportsInnSnapshots)
                 {
-                    var current = await EngineClient.GetAsync(source.Path);
-                    if (closing || _screenHost.Child != screen) return;
-                    if (current.HasCheckpoint || !current.SupportsInnSnapshots)
-                    {
-                        ReplaceInn(source, current, -1);
-                        OpenInn();
-                        return;
-                    }
-                    bool multiSlot = current.SupportsInnSnapshotSlots;
-                    var snapshots = multiSlot ? await EngineClient.ListSnapshotsAsync(source.Path) :
-                        new[] { await EngineClient.SnapshotStatusAsync(source.Path) };
-                    if (closing || _screenHost.Child != screen) return;
-                    var action = await InnSnapshotDialog.ChooseAsync(root, snapshots, multiSlot, feedback, failed);
-                    if (action == InnSnapshotAction.Close || closing || _screenHost.Child != screen) return;
-                    feedback = null;
-                    failed = false;
+                    OpenInn();
+                    return;
+                }
 
+                bool multiSlot = current.SupportsInnSnapshotSlots;
+                Task<InnSnapshot[]> ListAsync() => multiSlot ? EngineClient.ListSnapshotsAsync(source.Path) : LegacySlotAsync();
+                async Task<InnSnapshot[]> LegacySlotAsync() => [await EngineClient.SnapshotStatusAsync(source.Path)];
+                var snapshots = await ListAsync();
+                if (closing || _screenHost.Child != originScreen) return;
+
+                async Task ExecuteAsync(InnSnapshotScreen screen, InnSnapshot slot, bool load)
+                {
+                    if (_busy || closing || _screenHost.Child != screen) return;
+                    _busy = true;
                     try
                     {
-                        var selected = multiSlot ? await InnSnapshotDialog.ChooseSlotAsync(root, snapshots, action) : snapshots[0];
-                        if (selected is not { } slot || closing || _screenHost.Child != screen) continue;
-                        if (action == InnSnapshotAction.Save)
+                        if (load)
                         {
-                            if (slot.Exists && !await InnSnapshotDialog.ConfirmSaveAsync(root, slot, current.Name)) continue;
+                            if (!await InnSnapshotScreen.ConfirmLoadAsync(root)) return;
                             if (closing || _screenHost.Child != screen) return;
-                            if (!multiSlot && await EngineClient.SnapshotStatusAsync(source.Path) != slot)
-                                throw new InnConflictException("別の操作で手動保存点が更新されました。内容を確認してからやり直してください。");
-                            await EngineClient.SaveSnapshotAsync(source.Path, current.Revision, slot, multiSlot);
-                            feedback = multiSlot ? $"{InnSnapshotDialog.SlotNumber(slot.Slot)} にセーブしました。" : "手動保存点を保存しました。";
-                        }
-                        else if (slot.Valid && slot.Revision is not null)
-                        {
                             var names = await ReadInnNamesAsync();
                             if (closing || _screenHost.Child != screen) return;
-                            var name = await InnSnapshotDialog.ChooseNameAsync(root, current.Name, names, multiSlot ? slot : null);
-                            if (name is null) continue;
-                            if (closing || _screenHost.Child != screen) return;
-                            var latestNames = await ReadInnNamesAsync();
-                            if (closing || _screenHost.Child != screen) return;
-                            if (latestNames.Contains(name))
-                                throw new InvalidOperationException("同じ名前の宿がすでにあります。別の名前を指定してください。");
+                            string name = $"{current.Name}（復元）";
+                            for (int i = 2; names.Contains(name); i++) name = $"{current.Name}（復元 {i}）";
                             string path = Path.Combine(EngineClient.InnDirectory, $"{Guid.NewGuid():N}.json");
                             var restored = await EngineClient.RestoreSnapshotAsync(source.Path, path, name, slot, multiSlot);
-                            SetInns(_inns.Append(new InnEntry(path, restored)), source.Path);
-                            feedback = $"「{restored.Name}」としてロードしました。";
+                            if (closing || _screenHost.Child != screen) return;
+                            SetInns(_inns.Append(new InnEntry(path, restored)), path);
+                            await RememberInnAsync(path);
+                            if (closing || _screenHost.Child != screen) return;
+                            innCamp = false;
+                            OpenInn();
+                            return;
+                        }
+
+                        if (slot.Exists && !await InnSnapshotScreen.ConfirmOverwriteAsync(root, slot)) return;
+                        if (closing || _screenHost.Child != screen) return;
+                        if (!multiSlot && await EngineClient.SnapshotStatusAsync(source.Path) != slot)
+                            throw new InnConflictException("別の操作で手動保存点が更新されました。内容を確認してからやり直してください。");
+                        var saved = await EngineClient.SaveSnapshotAsync(source.Path, current.Revision, slot, multiSlot);
+                        if (!closing && _screenHost.Child == screen)
+                        {
+                            snapshots = [.. snapshots.Where(previous => previous.Slot != saved.Slot), saved];
+                            screen.Update(snapshots, slot.Slot, $"{InnSnapshotScreen.SlotNumber(slot.Slot)} にセーブしました。", false);
                         }
                     }
                     catch (Exception error)
                     {
-                        feedback = InnSnapshotDialog.ErrorText(error);
-                        failed = true;
+                        if (closing || _screenHost.Child != screen) return;
+                        string feedback = InnSnapshotScreen.ErrorText(error);
+                        try
+                        {
+                            var latest = await EngineClient.GetAsync(source.Path);
+                            if (closing || _screenHost.Child != screen) return;
+                            current = latest;
+                            ReplaceInn(source, latest, -1);
+                            if (latest.HasCheckpoint || !latest.SupportsInnSnapshots) { OpenInn(); return; }
+                            snapshots = await ListAsync();
+                            if (!closing && _screenHost.Child == screen)
+                                screen.Update(snapshots, slot.Slot, feedback, true);
+                        }
+                        catch (Exception)
+                        {
+                            if (!closing && _screenHost.Child == screen) screen.Feedback(feedback, true);
+                        }
                     }
+                    finally { _busy = false; UpdateControls(); }
                 }
+
+                Title = $"CardWirth REIWA · {current.Name}のセーブ・ロード";
+                ShowScreen(new InnSnapshotScreen(current.Name, snapshots, multiSlot, OpenInn, ExecuteAsync), current);
             }
             catch (Exception error)
             {
-                if (!closing && _screenHost.Child == screen)
-                    await InnSnapshotDialog.ShowErrorAsync(root, error);
+                if (!closing && _screenHost.Child == originScreen)
+                    await InnSnapshotScreen.ShowErrorAsync(root, error);
             }
             finally
             {
@@ -754,11 +773,7 @@ internal sealed class MainWindow : WindowEx
             innCamp = false;
             await WithPickerLoadingAsync($"「{inn.View.Name}」を開いています…", async () =>
             {
-                try
-                {
-                    await Task.Run(() => File.WriteAllText(LastInnFile, Path.GetFileName(inn.Path)));
-                }
-                catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
+                await RememberInnAsync(inn.Path);
                 if (!closing) OpenInn();
             });
         };
@@ -818,6 +833,12 @@ internal sealed class MainWindow : WindowEx
     }
 
     private static string LastInnFile => Path.Combine(EngineClient.InnDirectory, "last-inn.txt");
+
+    private static async Task RememberInnAsync(string path)
+    {
+        try { await Task.Run(() => File.WriteAllText(LastInnFile, Path.GetFileName(path))); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
+    }
 
     private static string? ReadLastInnPath()
     {
