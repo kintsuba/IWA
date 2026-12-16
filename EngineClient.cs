@@ -5,10 +5,15 @@ namespace IWA;
 
 internal sealed record InnView(string Name, string[] Members, bool HasCheckpoint, string Revision,
     AdventurerView[] Adventurers, bool SupportsRoster, string?[] MemberPortraits, int SharedMoney, int PartyMoney,
-    bool SupportsDismissAdventurer, bool SupportsSharedStorage = false, int? MaxMoney = null, bool SupportsDissolveParty = false, bool SupportsInnSnapshots = false);
+    bool SupportsDismissAdventurer, bool SupportsSharedStorage = false, int? MaxMoney = null, bool SupportsDissolveParty = false, bool SupportsInnSnapshots = false, bool SupportsInnSnapshotSlots = false);
 internal sealed record AdventurerView(long Id, string Name, int Level, AdventurerDraft? Profile);
 
-internal sealed record InnSnapshot(bool Exists, long? SavedAtUnix, string? Revision);
+internal sealed record InnSnapshot(bool Exists, long? SavedAtUnix, string? Revision, int Slot = 1,
+    bool Valid = true, string[]? MemberNames = null)
+{
+    internal const int SlotCount = 100;
+    internal static InnSnapshot Empty(int slot) => new(false, null, null, slot);
+}
 
 internal static class EngineClient
 {
@@ -52,24 +57,46 @@ internal static class EngineClient
     internal static Task<InnSnapshot> SnapshotStatusAsync(string path) =>
         SnapshotAsync(path, new() { ["command"] = "inn_snapshot_status" });
 
-    internal static Task<InnSnapshot> SaveSnapshotAsync(string path, string revision) =>
-        SnapshotAsync(path, new() { ["command"] = "inn_save_snapshot", ["revision"] = revision });
+    internal static Task<InnSnapshot> SaveSnapshotAsync(string path, string revision, InnSnapshot slot, bool multiSlot)
+    {
+        var request = new JsonObject { ["command"] = "inn_save_snapshot", ["revision"] = revision };
+        if (multiSlot)
+        {
+            request["slot"] = slot.Slot;
+            request["snapshot_revision"] = slot.Revision;
+        }
+        return SnapshotAsync(path, request);
+    }
 
-    internal static Task<InnView> RestoreSnapshotAsync(string source, string destination, string name, string snapshotRevision) =>
-        SendAsync(source, new()
+    internal static Task<InnView> RestoreSnapshotAsync(string source, string destination, string name, InnSnapshot slot, bool multiSlot)
+    {
+        var request = new JsonObject
         {
             ["command"] = "inn_restore_snapshot", ["destination"] = destination,
-            ["name"] = name, ["snapshot_revision"] = snapshotRevision
-        });
+            ["name"] = name, ["snapshot_revision"] = slot.Revision
+        };
+        if (multiSlot) request["slot"] = slot.Slot;
+        return SendAsync(source, request);
+    }
+
+    internal static async Task<InnSnapshot[]> ListSnapshotsAsync(string path)
+    {
+        var result = await RequestAsync(new() { ["command"] = "inn_snapshot_list", ["inn_path"] = path })
+            .ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
+        return result["slots"]!.AsArray().Select(item => ReadSnapshot(item!, exists: true)).ToArray();
+    }
 
     private static async Task<InnSnapshot> SnapshotAsync(string path, JsonObject request)
     {
         request["inn_path"] = path;
         var result = await RequestAsync(request).ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
-        return new(result["exists"]!.GetValue<bool>(), result["saved_at_unix"]?.GetValue<long>(),
-            result["snapshot_revision"]?.GetValue<string>());
+        return ReadSnapshot(result, result["exists"]!.GetValue<bool>());
     }
 
+    private static InnSnapshot ReadSnapshot(JsonNode result, bool exists) =>
+        new(exists, result["saved_at_unix"]?.GetValue<long>(), result["snapshot_revision"]?.GetValue<string>(),
+            result["slot"]?.GetValue<int>() ?? 1, result["valid"]?.GetValue<bool>() ?? true,
+            result["member_names"]?.Deserialize<string[]>());
     private static AdventurerView ReadAdventurer(JsonNode? item)
     {
         string name = item!["name"]?.GetValue<string>() ?? "冒険者";
@@ -161,7 +188,8 @@ internal static class EngineClient
             result["supports_dismiss_adventurer"]?.GetValue<bool>() ?? false,
             result["supports_shared_storage"]?.GetValue<bool>() ?? false, result["max_money"]?.GetValue<int>(),
             result["supports_dissolve_party"]?.GetValue<bool>() ?? false,
-            result["supports_inn_snapshots"]?.GetValue<bool>() ?? false);
+            result["supports_inn_snapshots"]?.GetValue<bool>() ?? false,
+            result["supports_inn_snapshot_slots"]?.GetValue<bool>() ?? false);
     }
 
     private static async Task<JsonNode> RequestAsync(JsonObject request, CancellationToken cancellation = default)

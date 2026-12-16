@@ -591,29 +591,33 @@ internal sealed class MainWindow : WindowEx
                         OpenInn();
                         return;
                     }
-                    var snapshot = await EngineClient.SnapshotStatusAsync(source.Path);
+                    bool multiSlot = current.SupportsInnSnapshotSlots;
+                    var snapshots = multiSlot ? await EngineClient.ListSnapshotsAsync(source.Path) :
+                        new[] { await EngineClient.SnapshotStatusAsync(source.Path) };
                     if (closing || _screenHost.Child != screen) return;
-                    var action = await InnSnapshotDialog.ChooseAsync(root, snapshot, feedback, failed);
+                    var action = await InnSnapshotDialog.ChooseAsync(root, snapshots, multiSlot, feedback, failed);
                     if (action == InnSnapshotAction.Close || closing || _screenHost.Child != screen) return;
                     feedback = null;
                     failed = false;
 
                     try
                     {
+                        var selected = multiSlot ? await InnSnapshotDialog.ChooseSlotAsync(root, snapshots, action) : snapshots[0];
+                        if (selected is not { } slot || closing || _screenHost.Child != screen) continue;
                         if (action == InnSnapshotAction.Save)
                         {
-                            if (!await InnSnapshotDialog.ConfirmSaveAsync(root, snapshot, current.Name)) continue;
+                            if (slot.Exists && !await InnSnapshotDialog.ConfirmSaveAsync(root, slot, current.Name)) continue;
                             if (closing || _screenHost.Child != screen) return;
-                            if (await EngineClient.SnapshotStatusAsync(source.Path) != snapshot)
+                            if (!multiSlot && await EngineClient.SnapshotStatusAsync(source.Path) != slot)
                                 throw new InnConflictException("別の操作で手動保存点が更新されました。内容を確認してからやり直してください。");
-                            await EngineClient.SaveSnapshotAsync(source.Path, current.Revision);
-                            feedback = "手動保存点を保存しました。";
+                            await EngineClient.SaveSnapshotAsync(source.Path, current.Revision, slot, multiSlot);
+                            feedback = multiSlot ? $"{InnSnapshotDialog.SlotNumber(slot.Slot)} にセーブしました。" : "手動保存点を保存しました。";
                         }
-                        else if (snapshot.Revision is { } revision)
+                        else if (slot.Valid && slot.Revision is not null)
                         {
                             var names = await ReadInnNamesAsync();
                             if (closing || _screenHost.Child != screen) return;
-                            var name = await InnSnapshotDialog.ChooseNameAsync(root, current.Name, names);
+                            var name = await InnSnapshotDialog.ChooseNameAsync(root, current.Name, names, multiSlot ? slot : null);
                             if (name is null) continue;
                             if (closing || _screenHost.Child != screen) return;
                             var latestNames = await ReadInnNamesAsync();
@@ -621,9 +625,9 @@ internal sealed class MainWindow : WindowEx
                             if (latestNames.Contains(name))
                                 throw new InvalidOperationException("同じ名前の宿がすでにあります。別の名前を指定してください。");
                             string path = Path.Combine(EngineClient.InnDirectory, $"{Guid.NewGuid():N}.json");
-                            var restored = await EngineClient.RestoreSnapshotAsync(source.Path, path, name, revision);
+                            var restored = await EngineClient.RestoreSnapshotAsync(source.Path, path, name, slot, multiSlot);
                             SetInns(_inns.Append(new InnEntry(path, restored)), source.Path);
-                            feedback = $"「{restored.Name}」として復元しました。";
+                            feedback = $"「{restored.Name}」としてロードしました。";
                         }
                     }
                     catch (Exception error)

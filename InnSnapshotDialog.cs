@@ -9,10 +9,16 @@ internal enum InnSnapshotAction { Close, Save, Restore }
 
 internal static class InnSnapshotDialog
 {
-    internal static async Task<InnSnapshotAction> ChooseAsync(XamlRoot root, InnSnapshot snapshot, string? feedback, bool failed)
+    internal static string SlotNumber(int slot) => $"#{slot:00}";
+
+    internal static async Task<InnSnapshotAction> ChooseAsync(XamlRoot root, InnSnapshot[] slots, bool multiSlot,
+        string? feedback, bool failed)
     {
-        var status = Text(snapshot.Exists ? $"手動保存点：{DateLabel(snapshot)}" : "手動保存点はまだありません。",
-            17, Ink, role: FontRole.Dialog);
+        int used = slots.Count(slot => slot.Exists);
+        string summary = used == 0 ? "手動セーブはまだありません。"
+            : multiSlot ? $"使用済み：{used} / {InnSnapshot.SlotCount} 枠"
+            : $"手動保存点：{DateLabel(slots[0])}";
+        var status = Text(summary, 17, Ink, role: FontRole.Dialog);
         AutomationProperties.SetAutomationId(status, "InnSnapshotStatus");
         var body = new StackPanel { Spacing = 12, Children = { status } };
         if (!string.IsNullOrWhiteSpace(feedback))
@@ -22,8 +28,9 @@ internal static class InnSnapshotDialog
             body.Children.Add(notice);
         }
 
-        var dialog = Create(root, "宿のセーブ", body, snapshot.Exists ? "上書き…" : "保存点を作る…", "閉じる");
-        if (snapshot.Revision is not null) dialog.SecondaryButtonText = "別の宿として復元";
+        var dialog = Create(root, "宿のセーブ", body, multiSlot ? "セーブ枠を選ぶ" :
+            used > 0 ? "上書き…" : "保存点を作る…", "閉じる");
+        if (used > 0) dialog.SecondaryButtonText = "ロード";
         return await dialog.ShowAsync() switch
         {
             ContentDialogResult.Primary => InnSnapshotAction.Save,
@@ -32,31 +39,101 @@ internal static class InnSnapshotDialog
         };
     }
 
+    internal static async Task<InnSnapshot?> ChooseSlotAsync(XamlRoot root, InnSnapshot[] slots, InnSnapshotAction action)
+    {
+        bool saving = action == InnSnapshotAction.Save;
+        var byNumber = slots.ToDictionary(slot => slot.Slot);
+        int vacant = Enumerable.Range(1, InnSnapshot.SlotCount).FirstOrDefault(number => !byNumber.ContainsKey(number));
+        var body = new StackPanel { Spacing = 8, MinWidth = 260 };
+        var rows = new StackPanel { Spacing = 5, Padding = new Thickness(4, 4, 8, 4) };
+        var scroll = new ScrollViewer
+        {
+            Content = rows, MaxHeight = 252,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto
+        };
+        AutomationProperties.SetAutomationId(scroll, "InnSnapshotSlotList");
+        var dialog = Create(root, saving ? "セーブする枠を選ぶ" : "ロードする枠を選ぶ",
+            body, saving && vacant > 0 ? $"空き枠に保存（{SlotNumber(vacant)}）" : "", "戻る");
+        if (saving)
+        {
+            var showAll = new CheckBox { Content = Text("全枠", 16, Ink, role: FontRole.Dialog) };
+            AutomationProperties.SetName(showAll, "全枠");
+            showAll.Checked += (_, _) => Fill(true);
+            showAll.Unchecked += (_, _) => Fill(false);
+            body.Children.Add(showAll);
+            if (vacant == 0)
+                body.Children.Add(Text("空き枠がありません。上書きする枠を選んでください。", NoteSize, Muted));
+        }
+        body.Children.Add(scroll);
+        InnSnapshot? chosen = null;
+
+        void Fill(bool all)
+        {
+            rows.Children.Clear();
+            var shown = all
+                ? Enumerable.Range(1, InnSnapshot.SlotCount)
+                    .Select(number => byNumber.TryGetValue(number, out var slot) ? slot : InnSnapshot.Empty(number))
+                : slots.OrderBy(slot => slot.Slot);
+            foreach (var slot in shown)
+            {
+                string summary = !slot.Exists ? "空き" : !slot.Valid ? $"{DateLabel(slot)} ・ データ破損" : DateLabel(slot);
+                if (slot is { Valid: true, MemberNames.Length: > 0 })
+                    summary += $"　{slot.MemberNames[0]}{(slot.MemberNames.Length > 1 ? $" ほか{slot.MemberNames.Length - 1}人" : "")}";
+                string number = SlotNumber(slot.Slot);
+                var row = Button("", ButtonRole.Standard, accessibleName: $"{number} {summary}");
+                row.HorizontalAlignment = HorizontalAlignment.Stretch;
+                row.HorizontalContentAlignment = HorizontalAlignment.Stretch;
+                var content = new Grid { ColumnSpacing = 10 };
+                content.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(36) });
+                content.ColumnDefinitions.Add(new ColumnDefinition());
+                var description = Text(summary, 15, !slot.Exists ? Muted : slot.Valid ? Ink : LedgerTheme.ErrorText, role: FontRole.Dialog);
+                content.Children.Add(Text(number, 15, AccentText, role: FontRole.Dialog));
+                content.Children.Add(description);
+                Grid.SetColumn(description, 1);
+                row.Content = content;
+                row.IsEnabled = saving ? !slot.Exists || slot.Revision is not null : slot.Valid;
+                AutomationProperties.SetAutomationId(row, $"InnSnapshotSlot{slot.Slot}");
+                row.Click += (_, _) => { chosen = slot; dialog.Hide(); };
+                rows.Children.Add(row);
+            }
+            if (rows.Children.Count == 0)
+                rows.Children.Add(Text("使用済みの枠はありません。", NoteSize, Muted));
+            scroll.ChangeView(null, 0, null, disableAnimation: true);
+        }
+
+        Fill(false);
+        var result = await dialog.ShowAsync();
+        return chosen ?? (result == ContentDialogResult.Primary && vacant > 0 ? InnSnapshot.Empty(vacant) : null);
+    }
+
     internal static async Task<bool> ConfirmSaveAsync(XamlRoot root, InnSnapshot snapshot, string name)
     {
         string title = snapshot.Exists ? "手動保存点を上書きしますか？" : "手動保存点を作りますか？";
         string message = snapshot.Exists
-            ? $"前の保存点（{DateLabel(snapshot)}）を、今の「{name}」の状態に置き換えます。"
+            ? $"{SlotNumber(snapshot.Slot)} のセーブデータ（{DateLabel(snapshot)}）を、今の「{name}」の状態に置き換えます。"
             : $"今の「{name}」の状態を手動保存点に保存します。";
         return await Create(root, title, Text(message, 17, Ink, role: FontRole.Dialog),
             snapshot.Exists ? "上書きする" : "保存する", "キャンセル").ShowAsync() == ContentDialogResult.Primary;
     }
 
-    internal static async Task<string?> ChooseNameAsync(XamlRoot root, string source, HashSet<string> names)
+    internal static async Task<string?> ChooseNameAsync(XamlRoot root, string source, HashSet<string> names, InnSnapshot? slot)
     {
         string suggested = source + "（復元）";
         for (int i = 2; names.Contains(suggested); i++) suggested = $"{source}（復元 {i}）";
         var name = new CenteredEntry { Text = suggested };
         StyleEntry(name, 19);
-        AutomationProperties.SetName(name, "復元する宿の名前");
+        AutomationProperties.SetName(name, "新しい宿の名前");
         AutomationProperties.SetAutomationId(name, "RestoredInnName");
         var error = Text("", NoteSize, LedgerTheme.ErrorText, role: FontRole.Dialog);
         var body = new StackPanel
         {
-            Spacing = 8, Children = { Text("元の宿はそのまま残ります。", 16, Ink, role: FontRole.Dialog),
-                Text("復元する宿の名前", 16, Ink, role: FontRole.Dialog), name, error }
+            Spacing = 8, Children = { Text("保存した時点の状態を、新しい宿として開きます。今の宿は上書きされません。", 16, Ink, role: FontRole.Dialog),
+                Text("新しい宿の名前", 16, Ink, role: FontRole.Dialog), name, error }
         };
-        var dialog = Create(root, "別の宿として復元", body, "復元する", "キャンセル");
+        if (slot is not null)
+            body.Children.Insert(0, Text($"{SlotNumber(slot.Slot)}　{DateLabel(slot)}", NoteSize, Muted, role: FontRole.Dialog));
+        var dialog = Create(root, "このセーブデータをロードしますか？", body, "ロードする", "キャンセル");
         void Validate()
         {
             string value = name.Text.Trim();
