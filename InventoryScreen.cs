@@ -913,8 +913,8 @@ internal sealed class InventoryScreen : Grid
             Root.RowDefinitions.Add(new() { Height = GridLength.Auto });
             Root.RowDefinitions.Add(new());
             Root.Children.Add(Header);
-            Search = new TextBox { PlaceholderText = "カード名で検索", FontFamily = UiFonts.For(FontRole.Body),
-                FontSize = UiFonts.Size(FontRole.Body, 15), MinWidth = 0 };
+            Search = new CenteredEntry { PlaceholderText = "カード名で検索", FontFamily = UiFonts.For(FontRole.Body),
+                FontSize = UiFonts.Size(FontRole.Body, 15), MinWidth = 0, Padding = new Thickness(10, 6, 10, 2) };
             AutomationProperties.SetName(Search, $"{name}を検索");
             _sortOptions = shared ? ["入手順", "名前順", "種類順"] : ["入手順", "名前順"];
             Sort = Selector($"{name}の並べ替え", _sortOptions);
@@ -1026,7 +1026,8 @@ internal sealed class InventoryScreen : Grid
         {
             var selector = new ComboBox { ItemsSource = options, SelectedIndex = 0, MinWidth = 0,
                 FontFamily = UiFonts.For(FontRole.Button), FontSize = UiFonts.Size(FontRole.Button, 14),
-                Background = CaptionPaper, BorderBrush = Edge };
+                Background = CaptionPaper, BorderBrush = Edge,
+                Padding = new Thickness(11, 5, 0, 1), VerticalContentAlignment = VerticalAlignment.Center };
             AutomationProperties.SetName(selector, name);
             return selector;
         }

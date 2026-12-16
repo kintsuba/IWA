@@ -113,7 +113,7 @@ internal sealed class BattlePanel : Grid
         {
             HorizontalAlignment = HorizontalAlignment.Center,
             Background = Brush(0x342B3D), BorderBrush = Brush(0xAD8F6B), BorderThickness = new Thickness(0, 0, 0, 1),
-            Padding = new Thickness(14, 5, 14, 5), Child = heading
+            Padding = new Thickness(14, 8, 14, 2), Child = heading
         };
         _heading.TextAlignment = _report.TextAlignment = TextAlignment.Center;
         _board = new Grid { RowSpacing = 5, Margin = new Thickness(14, 4, 14, 7) };
@@ -534,7 +534,7 @@ internal sealed class BattlePanel : Grid
         var label = IntentLine("", Ivory, 14);
         var intent = new Border
         {
-            Height = IntentHeight - 4, Margin = new Thickness(0, 4, 0, 0), Padding = new Thickness(3, 0, 3, 0),
+            Height = IntentHeight - 4, Margin = new Thickness(0, 4, 0, 0), Padding = new Thickness(3, 6, 3, 0),
             Background = Brush(0x2D263A), BorderThickness = new Thickness(0, 0, 0, 2),
             BorderBrush = Brush(0xAF8C61),
             Child = label

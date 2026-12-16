@@ -13,11 +13,11 @@ namespace IWA;
 
 internal sealed class ScenarioBoard : Grid
 {
-    private readonly TextBox _search = new() { PlaceholderText = "作品名・作者で検索" };
+    private readonly CenteredEntry _search = new() { PlaceholderText = "作品名・作者で検索" };
     private readonly ComboBox _sort = Menu("並び順");
     private readonly ComboBox _collection = Menu("表示する作品");
     private readonly ComboBox _level = Menu("対象レベルで絞り込み");
-    private readonly TextBox _targetLevel = new() { PlaceholderText = "レベルを入力", MaxLength = 10,
+    private readonly CenteredEntry _targetLevel = new() { PlaceholderText = "レベルを入力", MaxLength = 10,
         MinWidth = 0, Visibility = Visibility.Collapsed, InputScope = new InputScope
         { Names = { new InputScopeName { NameValue = InputScopeNameValue.Number } } } };
     private readonly ListView _entries = new();
@@ -51,7 +51,7 @@ internal sealed class ScenarioBoard : Grid
     {
         _startProblem = startProblem;
         StyleEntry(_search, 19);
-        _search.Padding = new Thickness(36, 4, 4, 3);
+        _search.Padding = new Thickness(36, 8, 4, 2);
         StyleList(_entries);
         _entries.ItemContainerStyle.Setters.Add(new Setter(Control.HorizontalContentAlignmentProperty, HorizontalAlignment.Stretch));
         _entries.ItemTemplate = (DataTemplate)XamlReader.Load("""
@@ -104,7 +104,7 @@ internal sealed class ScenarioBoard : Grid
         var searchIcon = Icon(Symbol.Find);
         searchIcon.Foreground = Muted;
         searchIcon.HorizontalAlignment = HorizontalAlignment.Left;
-        searchIcon.Margin = new Thickness(8, 0, 0, 10);
+        searchIcon.Margin = new Thickness(8, 0, 0, 4);
         var searchField = new Grid();
         searchField.Children.Add(_search);
         searchField.Children.Add(searchIcon);
@@ -629,7 +629,7 @@ internal sealed class ScenarioBoard : Grid
         actions = buttons;
         var earlier = Button("↑", ButtonRole.Subtle, accessibleName: "手動順で前へ");
         var later = Button("↓", ButtonRole.Subtle, accessibleName: "手動順で後ろへ");
-        var tags = new TextBox { Text = string.Join("、", entry.Tags ?? []), PlaceholderText = "タグ（読点で区切る）", MinWidth = 0 };
+        var tags = new CenteredEntry { Text = string.Join("、", entry.Tags ?? []), PlaceholderText = "タグ（読点で区切る）", MinWidth = 0 };
         StyleEntry(tags, 16);
         AutomationProperties.SetName(tags, "作品のタグ");
         var saveTags = Button("タグを保存", ButtonRole.Standard);
@@ -724,6 +724,8 @@ internal sealed class ScenarioBoard : Grid
         var combo = new ComboBox
         {
             MinHeight = 44,
+            Padding = new Thickness(12, 7, 0, 1),
+            VerticalContentAlignment = VerticalAlignment.Center,
             FontFamily = UiFonts.For(FontRole.Button),
             FontSize = UiFonts.Size(FontRole.Button, 16),
             VerticalAlignment = VerticalAlignment.Center,
@@ -732,7 +734,7 @@ internal sealed class ScenarioBoard : Grid
                 Setters =
                 {
                     new Setter(FrameworkElement.MinHeightProperty, 44d),
-                    new Setter(Control.PaddingProperty, new Thickness(18, 0, 18, 0)),
+                    new Setter(Control.PaddingProperty, new Thickness(18, 3, 18, 0)),
                     new Setter(Control.VerticalContentAlignmentProperty, VerticalAlignment.Center),
                     new Setter(Control.CornerRadiusProperty, new CornerRadius(2))
                 }
