@@ -89,6 +89,7 @@ internal sealed class AdventureScreen : Grid
     private bool _useWsnMessageLayout;
     private bool _authorMonospace;
     private bool _temporaryMonospace;
+    private bool _hasBackgroundText;
     private int _areaColumns;
 
     internal AdventureScreen(ScenarioView work, InnView inn, EngineConnection engine, JsonNode arrival,
@@ -535,8 +536,8 @@ internal sealed class AdventureScreen : Grid
 
     private void FitSceneLayers(double sceneWidth, double sceneHeight)
     {
-        // Positioned menus must fit the same logical scene as their art. Other phases retain backdrop cover.
-        bool contain = _inArea && _positionedCards.Children.Count > 0;
+        // Keep authored text and positioned menus inside the viewport; other backdrops can fill it.
+        bool contain = _hasBackgroundText || (_inArea && _positionedCards.Children.Count > 0);
         double width = contain ? sceneWidth : ActualWidth;
         double height = contain ? sceneHeight : ActualHeight;
         double scale = contain ? Math.Min(width / SceneWidth, height / SceneHeight)
@@ -917,14 +918,25 @@ internal sealed class AdventureScreen : Grid
 
     private async Task LoadLayersAsync(JsonNode?[] layers, CancellationToken cancellation)
     {
-        var pictures = new List<(Image Image, bool Foreground)>();
+        var elements = new List<(FrameworkElement Element, bool Foreground)>();
+        bool hasBackgroundText = false;
         foreach (var layer in layers)
         {
             if (layer is null) continue;
-            string? asset = layer["image_path"]?.GetValue<string>();
             double width = layer["width"]?.GetValue<double>() ?? SceneWidth;
             double height = layer["height"]?.GetValue<double>() ?? SceneHeight;
-            if (width <= 0 || height <= 0 || string.IsNullOrWhiteSpace(asset)) continue;
+            if (!double.IsFinite(width) || !double.IsFinite(height) || width <= 0 || height <= 0) continue;
+            if (layer["kind"]?.GetValue<string>() == "text")
+            {
+                if (AdventureBackgroundText.Create(layer, width, height) is { } textCell)
+                {
+                    AddLayer(textCell, layer);
+                    hasBackgroundText = true;
+                }
+                continue;
+            }
+            string? asset = layer["image_path"]?.GetValue<string>();
+            if (string.IsNullOrWhiteSpace(asset)) continue;
             string? path = AssetPath(asset, useClassicTable: true);
             if (path is null)
             {
@@ -938,10 +950,7 @@ internal sealed class AdventureScreen : Grid
                 var source = new BitmapImage();
                 await source.SetSourceAsync(stream);
                 cancellation.ThrowIfCancellationRequested();
-                var image = new Image { Source = source, Width = width, Height = height, Stretch = Stretch.Fill };
-                Canvas.SetLeft(image, layer["x"]?.GetValue<double>() ?? 0);
-                Canvas.SetTop(image, layer["y"]?.GetValue<double>() ?? 0);
-                pictures.Add((image, layer["foreground"]?.GetValue<bool>() ?? false));
+                AddLayer(new Image { Source = source, Width = width, Height = height, Stretch = Stretch.Fill }, layer);
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Runtime.InteropServices.COMException)
             {
@@ -950,10 +959,18 @@ internal sealed class AdventureScreen : Grid
             }
         }
         cancellation.ThrowIfCancellationRequested();
+        _hasBackgroundText = hasBackgroundText;
         _background.Children.Clear();
         _foreground.Children.Clear();
-        foreach (var (image, foreground) in pictures)
-            (foreground ? _foreground : _background).Children.Add(image);
+        foreach (var (element, foreground) in elements)
+            (foreground ? _foreground : _background).Children.Add(element);
+
+        void AddLayer(FrameworkElement element, JsonNode layer)
+        {
+            Canvas.SetLeft(element, layer["x"]?.GetValue<double>() ?? 0);
+            Canvas.SetTop(element, layer["y"]?.GetValue<double>() ?? 0);
+            elements.Add((element, layer["foreground"]?.GetValue<bool>() ?? false));
+        }
     }
 
     private string? AssetPath(string? relativePath) => AssetPath(relativePath, useClassicTable: false);
