@@ -191,3 +191,22 @@ powershell.exe -NoProfile -File .\Test-IWA-Formation.ps1 -Executable $iwa
 [CardWirthRE](https://github.com/kintsuba/CardWirthRE) · [宿と編成の完了条件](https://github.com/kintsuba/CardWirthRE/issues/2)
 
 エンジンの `references/CardWirthPy/Data/Skin/Classic` があれば、セット版の `ClassicTitle` に画面やカードの素材、`ClassicTable` に背景画像、`ClassicAudio` に音声を取り込みます。冒険中に指定された背景画像がシナリオ内にない場合は、`ClassicTable` から同名の画像を `.png`、`.bmp`、`.gif`、`.jpg` の順に探します。別の Classic 素材を使う場合は、`Build-REIWA.ps1` の `-ClassicSkinRoot` で `Data/Skin/Classic` を指定します。画像素材がない場合、宿やタイトルのメニューカードにはアイコンが表示されます。シナリオに同梱された音声は Classic 素材の有無にかかわらず再生できます。
+
+## 謝辞
+
+CardWirth REIWA の開発にあたって、原作と先行エンジンの仕様や挙動を参考にしています。
+
+- [CardWirth](https://cardwirth.net/office/message.php) の groupAsk の皆さん
+- [CardWirthNext](https://lyna.space/cardwirth/) の Lyna さん
+- [CardWirthPy](https://github.com/shiwano/cwpy/blob/master/ReadMe.txt) の logの中の人さんと開発に携わった皆さん
+- [CardWirthPy Reboot](https://github.com/k4nagatsuki/CardWirthPy-Reboot) の長月さんとコントリビューターの皆さん
+- [CardWirthPy_C](https://github.com/kaadowaasu/CardWirthPy_C) の kaadowaasu さんとコントリビューターの皆さん
+
+CardWirth を作り、遊び続けられるように手を入れてきた皆さんに感謝します。シナリオ作者、検証や情報整理に携わってきた皆さんにも、ありがとうございます。
+
+## ライセンス
+
+IWA の自作コードとドキュメントは [MIT License](LICENSE) です。
+依存ライブラリ、同梱の [SoundFont](Audio/SoundFont.txt)、原作の画像・音声、フォント、第三者のシナリオには、それぞれの利用条件が適用されます。IWA の MIT License は、それらの再配布を許諾するものではありません。
+
+権利を確認していない Classic 素材やシナリオを配布物に持ち込まないよう、配布用のセット版は `Build-REIWA.ps1 -WithoutReferenceAssets` で作ります。この指定は参照用素材とテストシナリオを除外するもので、同梱ライブラリや SoundFont の条件は別途確認してください。

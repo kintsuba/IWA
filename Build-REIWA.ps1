@@ -49,6 +49,18 @@ if ($LASTEXITCODE) { throw 'CardWirthRE のビルドに失敗しました。' }
 dotnet publish (Join-Path $PSScriptRoot 'IWA.csproj') -c Release -r win-x64 --self-contained true -o $output | Out-Host
 if ($LASTEXITCODE) { throw 'IWA のビルドに失敗しました。' }
 Copy-Item -LiteralPath (Join-Path $target 'release/cardwirth-engine.exe') -Destination $output
+# Older engine checkouts predate the project license. Do not invent a license
+# for those binaries; use the notices that ship with the selected checkout.
+$licenseFiles = @{
+    'LICENSE' = 'LICENSE-CardWirthRE.txt'
+    'THIRD-PARTY-SOURCE.txt' = 'THIRD-PARTY-SOURCE-RE.txt'
+}
+foreach ($file in $licenseFiles.GetEnumerator()) {
+    $source = Join-Path $engine $file.Key
+    if (Test-Path -LiteralPath $source -PathType Leaf) {
+        Copy-Item -LiteralPath $source -Destination (Join-Path $output $file.Value)
+    }
+}
 if ($hasNotices) {
     Copy-Item -LiteralPath $notices -Destination (Join-Path $output 'THIRD-PARTY-NOTICES-RE.txt')
 }
