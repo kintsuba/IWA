@@ -1,7 +1,8 @@
-param(
+﻿param(
     [Parameter(Mandatory)][string]$EngineRoot,
     [string]$ClassicSkinRoot,
-    [string]$TestScenarioRoot
+    [string]$TestScenarioRoot,
+    [switch]$WithoutReferenceAssets
 )
 $ErrorActionPreference = 'Stop'
 $engine = (Resolve-Path -LiteralPath $EngineRoot).Path
@@ -14,6 +15,24 @@ $skin = if ($ClassicSkinRoot) { (Resolve-Path -LiteralPath $ClassicSkinRoot).Pat
 $testScenarios = if ($TestScenarioRoot) { Get-Item -LiteralPath $TestScenarioRoot }
 $askScenarios = Join-Path $py 'Scenario/Ask'
 if ($testScenarios -and !$testScenarios.PSIsContainer) { throw 'TestScenarioRoot にはフォルダーを指定してください。' }
+
+$lockPath = Join-Path $engine 'Cargo.lock'
+$notices = Join-Path $engine 'THIRD-PARTY-NOTICES.txt'
+$archiveDependencies = (Get-Content -LiteralPath $lockPath -Raw) -match '(?m)^name = "(cab|delharc)"\s*$'
+$hasNotices = Test-Path -LiteralPath $notices -PathType Leaf
+if (!$hasNotices -and $archiveDependencies) {
+    throw 'Missing CardWirthRE THIRD-PARTY-NOTICES.txt; no package was built.'
+}
+if ($hasNotices) {
+    $noticeHeader = (Get-Content -LiteralPath $notices -Encoding utf8 -TotalCount 20) -join "`n"
+    $lockText = [IO.File]::ReadAllText($lockPath).Replace("`r`n", "`n")
+    $sha256 = [Security.Cryptography.SHA256]::Create()
+    try { $locked = [BitConverter]::ToString($sha256.ComputeHash([Text.Encoding]::UTF8.GetBytes($lockText))).Replace('-', '') }
+    finally { $sha256.Dispose() }
+    if ($noticeHeader -notmatch '(?im)^Cargo\.lock SHA-256: ([0-9a-f]{64})\s*$' -or $Matches[1] -ne $locked) {
+        throw 'CardWirthRE third-party notices do not match this Cargo.lock; no package was built.'
+    }
+}
 
 function Get-SourceVersion($repository) {
     $revision = git -C $repository rev-parse HEAD
@@ -30,7 +49,10 @@ if ($LASTEXITCODE) { throw 'CardWirthRE のビルドに失敗しました。' }
 dotnet publish (Join-Path $PSScriptRoot 'IWA.csproj') -c Release -r win-x64 --self-contained true -o $output | Out-Host
 if ($LASTEXITCODE) { throw 'IWA のビルドに失敗しました。' }
 Copy-Item -LiteralPath (Join-Path $target 'release/cardwirth-engine.exe') -Destination $output
-if (Test-Path -LiteralPath $skin -PathType Container) {
+if ($hasNotices) {
+    Copy-Item -LiteralPath $notices -Destination (Join-Path $output 'THIRD-PARTY-NOTICES-RE.txt')
+}
+if (!$WithoutReferenceAssets -and (Test-Path -LiteralPath $skin -PathType Container)) {
     powershell.exe -NoProfile -File (Join-Path $PSScriptRoot 'Import-ClassicTitle.ps1') -SkinRoot $skin -AppDirectory $output
     if ($LASTEXITCODE) { throw 'Classic の画像素材を取り込めませんでした。' }
     $tableOutput = Join-Path $output 'ClassicTable'
@@ -39,7 +61,7 @@ if (Test-Path -LiteralPath $skin -PathType Container) {
         Where-Object { $_.Extension -in '.png', '.bmp', '.gif', '.jpg' } |
         Copy-Item -Destination $tableOutput
 }
-if ($testScenarios -or (Test-Path -LiteralPath $askScenarios -PathType Container)) {
+if (!$WithoutReferenceAssets -and ($testScenarios -or (Test-Path -LiteralPath $askScenarios -PathType Container))) {
     $scenarioOutput = Join-Path $output 'Scenario'
     New-Item -ItemType Directory -Path $scenarioOutput | Out-Null
     if ($testScenarios) {
@@ -60,6 +82,7 @@ $audioFiles = @{
 }
 $audioOutput = Join-Path $output 'ClassicAudio'
 foreach ($file in $audioFiles.GetEnumerator()) {
+    if ($WithoutReferenceAssets) { break }
     $source = Join-Path $skin $file.Value
     if (Test-Path -LiteralPath $source -PathType Leaf) {
         New-Item -ItemType Directory -Force -Path $audioOutput | Out-Null

@@ -59,7 +59,7 @@ $iwa = .\Build-REIWA.ps1 -EngineRoot ..\CardWirthRE
 
 ビルドのたびに `out/reiwa-builds/<ID>/REIWA` に新しいセット版を発行します。スクリプトは成功時に `IWA.exe` の絶対パスを返します。実行ファイルと同じ場所にある `versions.json` に、両リポジトリのコミットとビルド開始時の未コミット変更の有無を記録します。
 
-エンジンの参照用 CardWirthPy に `Scenario/Ask` があれば、テスト用にセット版の `Scenario/Ask` にコピーします。初期設定のまま「貼紙を見る」を開けば、「ゴブリンの洞窟」「交易都市リューン」を選べます。別のテスト作品を同梱する場合は、ビルド時に `-TestScenarioRoot` で作品を収めたフォルダーを指定します。
+エンジンの参照用 CardWirthPy に `Scenario/Ask` があれば、テスト用にセット版の `Scenario/Ask` にコピーします。初期設定のまま「貼紙を見る」を開けば、「ゴブリンの洞窟」「交易都市リューン」を選べます。別のテスト作品を同梱する場合は、ビルド時に `-TestScenarioRoot` で作品を収めたフォルダーを指定します。 参照用の画像・音声・サンプルを含めないセットを作る場合は `-WithoutReferenceAssets` を指定します。CAB/LZH対応エンジンのセットには、エンジンの依存関係に対応する `THIRD-PARTY-NOTICES-RE.txt` が含まれます。
 
 開発時は `CARDWIRTHRE_ENGINE` 環境変数にビルド済みの `cardwirth-engine.exe` の絶対パスを指定して接続先を切り替えられます。通信には UTF-8 の JSON Lines を使用します。
 
