@@ -1,0 +1,435 @@
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Automation.Peers;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Markup;
+using Windows.System;
+using static IWA.LedgerTheme;
+
+namespace IWA;
+
+/// <summary>A native, read-only view of the Adventurer's GUILD listing.</summary>
+internal sealed class AdventureGuildScreen : Grid
+{
+    private readonly ListView _results = new();
+    private readonly TextBlock _status = Text("", 15, Muted, role: FontRole.Status);
+    private readonly ScrollViewer _detail = new() { VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+    private readonly Button _returnToList = Button("一覧に戻る", ButtonRole.Subtle);
+    private readonly Grid _spread = new() { ColumnSpacing = 8 };
+    private LedgerPage? _listPage;
+    private LedgerPage? _detailPage;
+    private bool _reading;
+    private bool _compact;
+    private readonly Action _back;
+    private CancellationTokenSource? _pending;
+
+    internal AdventureGuildScreen(Action back, FrameworkElement statusBar)
+    {
+        _back = back;
+        AutomationProperties.SetName(this, "冒険者のギルド");
+        AutomationProperties.SetName(_results, "ギルドのシナリオ");
+        AutomationProperties.SetLiveSetting(_status, AutomationLiveSetting.Polite);
+        StyleList(_results);
+        _results.ItemContainerStyle.Setters.Add(new Setter(Control.HorizontalContentAlignmentProperty, HorizontalAlignment.Stretch));
+        _results.ItemTemplate = (DataTemplate)XamlReader.Load("""
+            <DataTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation">
+                <ContentPresenter HorizontalContentAlignment="Stretch"/>
+            </DataTemplate>
+            """);
+        _results.ContainerContentChanging += (_, args) =>
+        {
+            if (args.InRecycleQueue || args.Item is not GuildEntry listing) return;
+            ((ContentPresenter)args.ItemContainer.ContentTemplateRoot).Content = BuildResult(listing);
+            AutomationProperties.SetName(args.ItemContainer, listing.Title);
+        };
+        _results.SelectionChanged += (_, _) => ShowSelectedEntry();
+        _results.ItemClick += (_, args) =>
+        {
+            _results.SelectedItem = args.ClickedItem;
+            OpenSelectedEntry();
+        };
+        _results.IsItemClickEnabled = true;
+        _results.KeyDown += (_, args) =>
+        {
+            if (args.Key != VirtualKey.Enter) return;
+            args.Handled = true;
+            OpenSelectedEntry();
+        };
+        _returnToList.HorizontalAlignment = HorizontalAlignment.Left;
+        _returnToList.Click += (_, _) => ReturnToList();
+        _spread.ColumnDefinitions.Add(new() { Width = new GridLength(0.9, GridUnitType.Star) });
+        _spread.ColumnDefinitions.Add(new());
+
+        var list = new Grid { RowSpacing = 6 };
+        list.RowDefinitions.Add(new() { Height = GridLength.Auto });
+        list.RowDefinitions.Add(new());
+        list.RowDefinitions.Add(new() { Height = GridLength.Auto });
+        Put(list, Stack(5, BuildSearch(), _status), 0);
+        Put(list, _results, 1);
+        Put(list, BuildPagination(), 2);
+        _listPage = Page(list);
+        var detail = new Grid { RowSpacing = 6 };
+        detail.RowDefinitions.Add(new() { Height = GridLength.Auto });
+        detail.RowDefinitions.Add(new());
+        Put(detail, _returnToList, 0);
+        Put(detail, _detail, 1);
+        _detailPage = Page(detail, right: true);
+        Put(_spread, _listPage, 0);
+        Put(_spread, _detailPage, 0, 1);
+        _spread.SizeChanged += (_, _) => Arrange();
+
+        var backButton = CompactIconButton(Symbol.Back, "貼り紙へ戻る", _back);
+        var originalSite = Button("ギルドのサイトを開く", ButtonRole.Subtle,
+            () => OpenLink(new Uri("https://cardwirth.net/AdvGuild/")));
+        var board = new Grid();
+        board.RowDefinitions.Add(new() { Height = GridLength.Auto });
+        board.RowDefinitions.Add(new());
+        board.RowDefinitions.Add(new() { Height = GridLength.Auto });
+        Put(board, Page(Text("冒険者のギルド", 23, Ink, role: FontRole.Heading)), 0);
+        Put(board, _spread, 1);
+        Put(board, Footer(Row(backButton, new Grid(), originalSite)), 2);
+        Children.Add(new PageViewport(Cover(board, height: 760), statusBar));
+
+        var escape = new KeyboardAccelerator { Key = VirtualKey.Escape };
+        escape.Invoked += (_, args) =>
+        {
+            args.Handled = true;
+            if (_compact && _reading) ReturnToList();
+            else _back();
+        };
+        KeyboardAcceleratorPlacementMode = KeyboardAcceleratorPlacementMode.Hidden;
+        KeyboardAccelerators.Add(escape);
+        Loaded += async (_, _) =>
+        {
+            if (_loaded) return;
+            _loaded = true;
+            await SearchAsync();
+        };
+        Unloaded += (_, _) => { _pending?.Cancel(); _pendingDetail?.Cancel(); };
+    }
+
+    private void Arrange()
+    {
+        if (_listPage is null || _detailPage is null) return;
+        _compact = _spread.ActualWidth < 720;
+        _spread.ColumnDefinitions[1].Width = _compact ? new GridLength(0) : new GridLength(1, GridUnitType.Star);
+        SetColumn(_detailPage, _compact ? 0 : 1);
+        _detailPage.SetGutter(_compact);
+        _listPage.Visibility = _compact && _reading ? Visibility.Collapsed : Visibility.Visible;
+        _detailPage.Visibility = !_compact || _reading ? Visibility.Visible : Visibility.Collapsed;
+        _returnToList.Visibility = _compact ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void ReturnToList()
+    {
+        _reading = false;
+        Arrange();
+        _results.Focus(FocusState.Programmatic);
+    }
+
+    private void OpenSelectedEntry()
+    {
+        if (_results.SelectedItem is not GuildEntry) return;
+        _reading = true;
+        Arrange();
+        if (_compact)
+        {
+            _returnToList.Focus(FocusState.Programmatic);
+            if (_results.SelectedItem is GuildEntry entry) LoadDetail(entry);
+        }
+    }
+
+    private static TextBlock Wrap(string value, double size, bool prominent = false)
+    {
+        var text = Text(value, size, prominent ? Ink : Muted, role: prominent ? FontRole.Heading : FontRole.ListDetail);
+        text.TextWrapping = TextWrapping.Wrap;
+        return text;
+    }
+
+    private async void OpenLink(Uri? url)
+    {
+        if (url?.Scheme is not ("https" or "http")) return;
+        try
+        {
+            if (!await Launcher.LaunchUriAsync(url)) _status.Text = "ブラウザーを開けませんでした。";
+        }
+        catch (Exception) { _status.Text = "ブラウザーを開けませんでした。"; }
+    }
+
+    private readonly CenteredEntry _title = new() { PlaceholderText = "作品名", MaxLength = 120 };
+    private readonly CenteredEntry _author = new() { PlaceholderText = "作者名", MaxLength = 120 };
+    private readonly ComboBox _join = new();
+    private readonly ComboBox _duration = new();
+    private readonly ComboBox _level = new();
+    private readonly ComboBox _sort = new();
+    private readonly ComboBox _pageSize = new();
+    private readonly Button _search = Button("検索", ButtonRole.Primary);
+    private readonly Button _previous = Button("前へ", ButtonRole.Standard);
+    private readonly Button _next = Button("次へ", ButtonRole.Standard);
+
+    private FrameworkElement BuildSearch()
+    {
+        StyleEntry(_title, 16);
+        StyleEntry(_author, 16);
+        foreach (var entry in new[] { _tags, _excludedTags, _keywords }) StyleEntry(entry, 16);
+        AutomationProperties.SetName(_tags, "含めるタグ");
+        AutomationProperties.SetName(_excludedTags, "除外するタグ");
+        AutomationProperties.SetName(_keywords, "紹介文のキーワード");
+        Options(_join, "すべて", "いずれか");
+        Options(_keywordJoin, "すべて", "いずれか");
+        Options(_duration, "指定なし", "不定", "10分以下", "30分程度", "1時間未満", "1時間以上");
+        Options(_level, ["指定なし", "レベルなし", ..Enumerable.Range(1, 9).Select(n => $"Lv {n}〜"), "Lv 10"]);
+        Options(_sort, "新しい順", "古い順");
+        _pageSize.ItemsSource = new[] { 10, 20, 30 };
+        _pageSize.SelectedIndex = 0;
+        AutomationProperties.SetName(_title, "ギルドの作品名");
+        AutomationProperties.SetName(_author, "ギルドの作者名");
+        var fields = new Grid { ColumnSpacing = 8 };
+        fields.ColumnDefinitions.Add(new());
+        fields.ColumnDefinitions.Add(new());
+        fields.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
+        Put(fields, _title, 0);
+        Put(fields, _author, 0, 1);
+        Put(fields, _search, 0, 2);
+        _search.Click += async (_, _) => await SearchAsync();
+        foreach (var field in new[] { _title, _author, _tags, _excludedTags, _keywords }) field.KeyDown += async (_, args) =>
+        {
+            if (args.Key != VirtualKey.Enter) return;
+            args.Handled = true;
+            await SearchAsync();
+        };
+
+        var detail = new StackPanel { Spacing = 6 };
+        detail.Children.Add(_excludedTags);
+        detail.Children.Add(Pair(_tags, Choice(_join, "タグの一致")));
+        detail.Children.Add(Pair(_keywords, Choice(_keywordJoin, "紹介文の一致")));
+        detail.Children.Add(Pair(Choice(_duration, "所要時間"), Choice(_level, "対象レベル")));
+        detail.Children.Add(Pair(Choice(_sort, "並び順"), Choice(_pageSize, "表示件数")));
+        var apply = Button("条件で検索", ButtonRole.Primary);
+        apply.Click += async (_, _) => await SearchAsync();
+        detail.Children.Add(Row(_hideBroken, new Grid(), apply));
+        _options = new ScrollViewer
+        {
+            MaxHeight = 270, Content = detail, Visibility = Visibility.Collapsed,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto
+        };
+        _optionsButton.HorizontalAlignment = HorizontalAlignment.Left;
+        _optionsButton.Click += (_, _) => ShowOptions(_options.Visibility != Visibility.Visible);
+        ShowOptions(false);
+        return Stack(4, fields, _optionsButton, _options);
+    }
+
+    private void ShowOptions(bool open)
+    {
+        if (_options is null) return;
+        _options.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
+        _optionsButton.Content = open ? "詳しい条件 ▴" : "詳しい条件 ▾";
+        AutomationProperties.SetName(_optionsButton, "詳しい条件");
+        AutomationProperties.SetHelpText(_optionsButton, open ? "条件を閉じる" : "条件を開く");
+    }
+
+    private static void Options(ComboBox combo, params string[] options)
+    {
+        combo.ItemsSource = options;
+        combo.SelectedIndex = 0;
+    }
+
+    private static Grid Pair(FrameworkElement first, FrameworkElement second)
+    {
+        var pair = new Grid { ColumnSpacing = 8 };
+        pair.ColumnDefinitions.Add(new());
+        pair.ColumnDefinitions.Add(new());
+        Put(pair, first, 0);
+        Put(pair, second, 0, 1);
+        return pair;
+    }
+
+    private static FrameworkElement Choice(ComboBox combo, string name)
+    {
+        StylePaperComboBox(combo);
+        AutomationProperties.SetName(combo, name);
+        combo.HorizontalAlignment = HorizontalAlignment.Stretch;
+        combo.MinWidth = 0;
+        return Stack(3, Wrap(name, 14), combo);
+    }
+
+    private FrameworkElement BuildPagination()
+    {
+        _previous.IsEnabled = _next.IsEnabled = false;
+        _previous.Click += async (_, _) => await SearchPageAsync(previous: true);
+        _next.Click += async (_, _) => await SearchPageAsync(previous: false);
+        return Row(_previous, new Grid(), _next);
+    }
+
+
+    private readonly CenteredEntry _tags = new() { PlaceholderText = "含めるタグ", MaxLength = 160 };
+    private readonly CenteredEntry _excludedTags = new() { PlaceholderText = "除外するタグ", MaxLength = 160 };
+    private readonly CenteredEntry _keywords = new() { PlaceholderText = "紹介文のキーワード", MaxLength = 160 };
+    private readonly ComboBox _keywordJoin = new();
+    private readonly CheckBox _hideBroken = new() { Content = "リンク切れを除く" };
+    private readonly Button _optionsButton = Button("詳しい条件", ButtonRole.Subtle);
+    private ScrollViewer? _options;
+    private GuildSearch? _activeQuery;
+    private GuildPage? _activePage;
+    private CancellationTokenSource? _pendingDetail;
+    private readonly Dictionary<Uri, GuildEntry> _details = new();
+    private bool _loaded;
+
+    private GuildSearch CurrentQuery() => new(
+        Title: _title.Text.Trim(), Author: _author.Text.Trim(),
+        Tags: _tags.Text.Trim(), ExcludedTags: _excludedTags.Text.Trim(), Keywords: _keywords.Text.Trim(),
+        TagsAny: _join.SelectedIndex == 1, KeywordsAny: _keywordJoin.SelectedIndex == 1,
+        Duration: _duration.SelectedIndex > 0 ? _duration.SelectedIndex - 1 : null,
+        Level: _level.SelectedIndex > 0 ? _level.SelectedIndex - 1 : null,
+        NewestFirst: _sort.SelectedIndex != 1, HideBroken: _hideBroken.IsChecked == true,
+        PageSize: (int)(_pageSize.SelectedItem ?? 10));
+
+    private Task SearchAsync() => LoadAsync(CurrentQuery(), collapseOptions: true);
+
+    private Task SearchPageAsync(bool previous) =>
+        _activeQuery is { } query && _activePage is { } page
+            ? LoadAsync(query with { Page = page.Page + (previous ? -1 : 1) })
+            : Task.CompletedTask;
+
+    private async Task LoadAsync(GuildSearch query, bool collapseOptions = false)
+    {
+        _pending?.Cancel();
+        _pendingDetail?.Cancel();
+        var source = new CancellationTokenSource();
+        _pending = source;
+        _previous.IsEnabled = _next.IsEnabled = false;
+        _status.Text = "ギルドを読み込んでいます…";
+        try
+        {
+            GuildPage page = await AdventureGuildClient.SearchAsync(query, source.Token);
+            if (source.IsCancellationRequested) return;
+            _activeQuery = query;
+            _activePage = page;
+            _reading = false;
+            _results.ItemsSource = page.Entries;
+            _results.SelectedItem = null;
+            _detail.Content = Wrap("一覧からシナリオを選んでください。", 16);
+            Arrange();
+            if (collapseOptions) ShowOptions(false);
+            _status.Text = page.Entries.Count == 0 ? "条件に合うシナリオはありません。"
+                : $"{page.Page:N0} / {Math.Max(page.PageCount, page.Page):N0} ページ";
+        }
+        catch (OperationCanceledException) when (source.IsCancellationRequested) { }
+        catch (ArgumentException error)
+        {
+            if (!source.IsCancellationRequested) _status.Text = error.Message;
+        }
+        catch (Exception)
+        {
+            if (!source.IsCancellationRequested)
+                _status.Text = _activePage is null ? "ギルドに接続できませんでした。時間をおいて再度検索してください。"
+                    : "ギルドを読み込めませんでした。前の結果を表示しています。";
+        }
+        finally
+        {
+            if (ReferenceEquals(_pending, source))
+            {
+                _pending = null;
+                _previous.IsEnabled = _activePage is { Page: > 1 };
+                _next.IsEnabled = _activePage is { } page && page.Page < page.PageCount;
+            }
+            source.Dispose();
+        }
+    }
+
+    private static FrameworkElement BuildResult(GuildEntry entry)
+    {
+        var title = Wrap(entry.Title, 17, prominent: true);
+        var metadata = Wrap(Metadata(entry.Author, entry.Date, entry.Size, entry.IsBroken ? "リンク切れ" : ""), 13);
+        return Stack(2, title, metadata);
+    }
+
+    private static string Metadata(params string[] fields) =>
+        string.Join("  ·  ", fields.Where(value => !string.IsNullOrWhiteSpace(value)));
+
+    private void ShowSelectedEntry()
+    {
+        if (_results.SelectedItem is not GuildEntry entry) return;
+        if (!_compact || _reading) LoadDetail(entry);
+    }
+
+    private async void LoadDetail(GuildEntry entry)
+    {
+        _pendingDetail?.Cancel();
+        _detail.ChangeView(null, 0, null, disableAnimation: true);
+        if (_details.TryGetValue(entry.DetailUrl, out GuildEntry? cached))
+        {
+            _detail.Content = DetailContent(cached);
+            return;
+        }
+        var source = new CancellationTokenSource();
+        _pendingDetail = source;
+        _detail.Content = DetailContent(entry, "紹介を読み込んでいます…");
+        try
+        {
+            GuildEntry loaded = await AdventureGuildClient.DetailAsync(entry.DetailUrl, source.Token);
+            loaded = loaded with { AuthorUrl = loaded.AuthorUrl ?? entry.AuthorUrl };
+            if (source.IsCancellationRequested) return;
+            _details[entry.DetailUrl] = loaded;
+            _detail.Content = DetailContent(loaded);
+        }
+        catch (OperationCanceledException) when (source.IsCancellationRequested) { }
+        catch (Exception)
+        {
+            if (!source.IsCancellationRequested)
+                _detail.Content = DetailContent(entry, "紹介を読み込めませんでした。", () => LoadDetail(entry));
+        }
+        finally
+        {
+            if (ReferenceEquals(_pendingDetail, source)) _pendingDetail = null;
+            source.Dispose();
+        }
+    }
+
+    private FrameworkElement DetailContent(GuildEntry entry, string? notice = null, Action? retry = null)
+    {
+        var body = Stack(9, Wrap(entry.Title, 24, prominent: true), Wrap(Metadata(entry.Author, entry.Date, entry.Size), 15));
+        body.Margin = new Thickness(0, 0, 12, 12);
+        if (entry.IsBroken) body.Children.Add(Wrap("ギルドではリンク切れとされています。", 15));
+        string facts = Metadata(
+            string.IsNullOrWhiteSpace(entry.Level) ? "" : $"対象レベル {entry.Level}",
+            string.IsNullOrWhiteSpace(entry.Duration) ? "" : $"所要時間 {entry.Duration}");
+        if (facts.Length > 0) body.Children.Add(Wrap(facts, 15));
+        if (!string.IsNullOrWhiteSpace(entry.Requirements)) body.Children.Add(Wrap($"前提条件　{entry.Requirements}", 15));
+        if (entry.Tags is { Count: > 0 }) body.Children.Add(Wrap(string.Join("　", entry.Tags), 14));
+        if (!string.IsNullOrWhiteSpace(entry.Note)) body.Children.Add(Wrap(entry.Note, 15));
+        if (!string.IsNullOrWhiteSpace(entry.Description))
+        {
+            var description = Wrap(entry.Description, 16);
+            description.Foreground = Ink;
+            description.IsTextSelectionEnabled = true;
+            body.Children.Add(description);
+        }
+        else if (notice is null) body.Children.Add(Wrap("紹介文はありません。", 15));
+        if (notice is not null) body.Children.Add(Wrap(notice, 15));
+        if (retry is not null) body.Children.Add(Button("再読み込み", ButtonRole.Standard, retry));
+        body.Children.Add(Button("ギルドで作品を開く", ButtonRole.Standard, () => OpenLink(entry.DetailUrl)));
+        if (entry.AuthorUrl is { } author) body.Children.Add(Button("作者のサイトを開く", ButtonRole.Subtle, () => OpenLink(author)));
+        return body;
+    }
+
+    private static Grid Row(FrameworkElement left, FrameworkElement center, FrameworkElement right)
+    {
+        var row = new Grid { ColumnSpacing = 8 };
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        row.ColumnDefinitions.Add(new ColumnDefinition());
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        Put(row, left, 0, 0);
+        Put(row, center, 0, 1);
+        Put(row, right, 0, 2);
+        return row;
+    }
+
+    private static void Put(Grid grid, FrameworkElement element, int row, int column = 0)
+    {
+        Grid.SetRow(element, row);
+        Grid.SetColumn(element, column);
+        grid.Children.Add(element);
+    }
+}

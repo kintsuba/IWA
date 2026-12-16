@@ -490,7 +490,14 @@ internal sealed class MainWindow : WindowEx
             string? startProblem = inn.View.HasCheckpoint ? "この宿には中断中の冒険があります。"
                 : inn.View.Members.Length == 0 ? "「パーティ編成」で冒険者を編入してください。" : null;
             ShowScreen(new ScenarioBoard(OpenInn, (work, cancellation) => OpenAdventureAsync(inn, work, cancellation),
-                startProblem, _statusHost), inn.View);
+                startProblem, _statusHost, OpenGuild), inn.View);
+        }
+
+        void OpenGuild()
+        {
+            if (SelectedInn is not { } inn) return;
+            Title = "CardWirth REIWA · 冒険者のギルド";
+            ShowScreen(new AdventureGuildScreen(OpenScenarioBoard, _statusHost), inn.View);
         }
 
         async Task OpenAdventureAsync(InnEntry inn, ScenarioView? work, CancellationToken cancellation)
