@@ -33,6 +33,28 @@ internal static class CardMotion
         return motion;
     }
 
+    internal static Storyboard Encounter(FrameworkElement overlay, FrameworkElement card)
+    {
+        var motion = new Storyboard();
+        var scale = new ScaleTransform();
+        card.RenderTransform = scale;
+        card.RenderTransformOrigin = new(.5, .5);
+        Add(motion, scale, nameof(ScaleTransform.ScaleX), .68, 1, 125);
+        Add(motion, scale, nameof(ScaleTransform.ScaleY), .84, 1, 125);
+
+        var opacity = new DoubleAnimationUsingKeyFrames { FillBehavior = FillBehavior.Stop };
+        foreach (var (milliseconds, value) in new[] { (0, 0d), (70, 1d), (175, 1d), (285, 0d) })
+            opacity.KeyFrames.Add(new LinearDoubleKeyFrame
+            {
+                KeyTime = KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(milliseconds)),
+                Value = value
+            });
+        Storyboard.SetTarget(opacity, overlay);
+        Storyboard.SetTargetProperty(opacity, nameof(UIElement.Opacity));
+        motion.Children.Add(opacity);
+        return motion;
+    }
+
     private static void Add(Storyboard motion, DependencyObject target, string property,
         double from, double to, int milliseconds)
     {

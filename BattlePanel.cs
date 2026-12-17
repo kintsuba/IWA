@@ -6,6 +6,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Media.Animation;
 using static IWA.LedgerTheme;
 
 namespace IWA;
@@ -38,6 +39,8 @@ internal sealed class BattlePanel : Grid
     private readonly Border _banner;
     private readonly Border _shelf;
     private readonly ContentControl _content;
+    private readonly Grid _entryCue = new() { Visibility = Visibility.Collapsed, Opacity = 0, IsHitTestVisible = false };
+    private Storyboard? _entryMotion;
     private readonly Grid _board;
     private readonly Grid _table;
     private readonly ScrollViewer _handScroll;
@@ -128,6 +131,16 @@ internal sealed class BattlePanel : Grid
         _board.Children.Add(allies);
         SetRowSpan(_targetLines, 2);
         _board.Children.Add(_targetLines);
+        var cue = new CardFace("戦闘開始", Icon(Symbol.Flag)).Frame(width: 86);
+        cue.HorizontalAlignment = HorizontalAlignment.Center;
+        cue.VerticalAlignment = VerticalAlignment.Center;
+        foreach (var label in cue.Children)
+            AutomationProperties.SetAccessibilityView(label, AccessibilityView.Raw);
+        AutomationProperties.SetAccessibilityView(cue, AccessibilityView.Raw);
+        AutomationProperties.SetAccessibilityView(_entryCue, AccessibilityView.Raw);
+        _entryCue.Children.Add(cue);
+        SetRowSpan(_entryCue, 2);
+        _board.Children.Add(_entryCue);
         _board.LayoutUpdated += (_, _) => _targetLines.Refresh();
         enemies.ViewChanged += (_, _) => _targetLines.Refresh();
         allies.ViewChanged += (_, _) => _targetLines.Refresh();
@@ -171,7 +184,11 @@ internal sealed class BattlePanel : Grid
         _tipDelay.Tick += (_, _) => ShowFighterTip();
         _tableScroll.ViewChanged += (_, _) => HideFighterTip();
         SizeChanged += (_, _) => HideFighterTip();
-        Unloaded += (_, _) => HideFighterTip();
+        Unloaded += (_, _) =>
+        {
+            HideFighterTip();
+            EndEntryCue();
+        };
         AddHandler(PointerPressedEvent, new PointerEventHandler((_, _) => HideFighterTip()), true);
 
         KeyDown += (_, args) =>
@@ -214,10 +231,24 @@ internal sealed class BattlePanel : Grid
     private JsonNode?[] Members => Values(_view?["skill_members"]);
     private JsonNode?[] Hand(int slot) => Values(Element(_view?["battle_hands"], slot));
 
-    internal void SetInputEnabled(bool enabled) => _content.IsEnabled = enabled;
-
-    internal async Task DisplayAsync(JsonNode result, Func<JsonObject, Task<ImageSource?>> readArt, CancellationToken cancellation)
+    internal void SetInputEnabled(bool enabled)
     {
+        _content.IsEnabled = enabled;
+        if (!enabled) EndEntryCue();
+    }
+
+    private void EndEntryCue()
+    {
+        _entryMotion?.Stop();
+        _entryMotion = null;
+        _entryCue.Visibility = Visibility.Collapsed;
+    }
+
+    internal async Task DisplayAsync(JsonNode result, Func<JsonObject, Task<ImageSource?>> readArt,
+        CancellationToken cancellation, bool resumed = false)
+    {
+        bool wasVisible = Visibility == Visibility.Visible;
+        EndEntryCue();
         _view = result;
         _pendingCard = null;
         _confirmEscape = false;
@@ -234,6 +265,7 @@ internal sealed class BattlePanel : Grid
         }
 
         int? id = result["battle"]?["id"]?.GetValue<int>();
+        bool entered = !resumed && (!wasVisible || id != _battleId) && result["finished"]?.GetValue<bool>() != true;
         if (id != _battleId)
         {
             _battleId = id;
@@ -268,6 +300,17 @@ internal sealed class BattlePanel : Grid
         RebuildFighters();
         RebuildHand();
         RefreshSelection();
+        if (entered && CardMotion.Enabled)
+        {
+            _entryCue.Visibility = Visibility.Visible;
+            var motion = CardMotion.Encounter(_entryCue, (Grid)_entryCue.Children[0]);
+            _entryMotion = motion;
+            motion.Completed += (_, _) =>
+            {
+                if (ReferenceEquals(_entryMotion, motion)) EndEntryCue();
+            };
+            motion.Begin();
+        }
     }
 
     internal bool ApplyOrders(JsonNode result)

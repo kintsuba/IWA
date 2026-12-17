@@ -114,7 +114,7 @@ internal sealed class AdventureScreen : Grid
 
     internal AdventureScreen(ScenarioView work, InnView inn, EngineConnection engine, JsonNode arrival,
         GameAudio audio, Action toggleFullScreen, Func<Task> showSettings, Func<ClientSettings> getSettings,
-        Func<bool, Task> returnToInn, Window window)
+        Func<bool, Task> returnToInn, Window window, bool resumed)
     {
         _engine = engine;
         _inn = inn;
@@ -348,7 +348,7 @@ internal sealed class AdventureScreen : Grid
             else
                 await LeaveAdventureAsync(confirmAbort: !_disconnected && _leaveLabel == "冒険を中止");
         };
-        Loaded += (_, _) => _pending = DisplayArrivalAsync(arrival, _lifetime.Token);
+        Loaded += (_, _) => _pending = DisplayArrivalAsync(arrival, resumed, _lifetime.Token);
         Unloaded += async (_, _) =>
         {
             _partyMotion?.Stop();
@@ -471,7 +471,7 @@ internal sealed class AdventureScreen : Grid
         _lifetime.Dispose();
     }
 
-    private async Task DisplayArrivalAsync(JsonNode result, CancellationToken cancellation)
+    private async Task DisplayArrivalAsync(JsonNode result, bool resumed, CancellationToken cancellation)
     {
         _busy = true;
         RefreshCamp();
@@ -481,7 +481,7 @@ internal sealed class AdventureScreen : Grid
             _audio.ApplyResponse(result, AssetPath, SetStatus);
             var message = new AdventureMessage(result);
             _log.Add(message.Text);
-            await DisplayAsync(result, message, cancellation);
+            await DisplayAsync(result, message, cancellation, resumed);
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
         catch (Exception error) { SetStatus($"冒険の画面を表示できませんでした。{error.Message}"); }
@@ -798,7 +798,7 @@ internal sealed class AdventureScreen : Grid
         _message.FontFamily = UiFonts.ForDialogue(settings, monospace);
     }
 
-    private async Task DisplayAsync(JsonNode result, AdventureMessage message, CancellationToken cancellation)
+    private async Task DisplayAsync(JsonNode result, AdventureMessage message, CancellationToken cancellation, bool resumed = false)
     {
         cancellation.ThrowIfCancellationRequested();
         _advanceMessage = _autoAdvanceMessage = null;
@@ -909,7 +909,7 @@ internal sealed class AdventureScreen : Grid
         }
         _dialog.Visibility = portrait is not null || (phase != "battle" && message.Text.Length > 0) || _choices.Children.Count > 0
             ? Visibility.Visible : Visibility.Collapsed;
-        await _battle.DisplayAsync(result, ReadCardImageAsync, cancellation);
+        await _battle.DisplayAsync(result, ReadCardImageAsync, cancellation, resumed);
         _advanceMessage = advanceMessage;
         _autoAdvanceMessage = autoAdvanceMessage;
         _messageChoice = phase == "message" && !finished && _choices.Children.Count > 0;
