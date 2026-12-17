@@ -519,7 +519,8 @@ internal sealed partial class MainWindow : WindowEx
                 var request = new JsonObject
                 {
                     ["command"] = work is null ? "resume" : "start", ["inn_path"] = inn.Path,
-                    ["visual_playback"] = true
+                    ["visual_playback"] = true,
+                    ["yield_waits"] = true
                 };
                 EngineClient.WithEdit(request, EditIdFor(inn.Path));
                 if (work is not null)

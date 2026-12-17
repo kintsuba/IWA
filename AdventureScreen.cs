@@ -229,6 +229,7 @@ internal sealed partial class AdventureScreen : Grid
         PreviewKeyDown += OnAdventureKeyDown;
         PreviewKeyUp += OnAdventureKeyUp;
         _holdCtrl.Tick += (_, _) => TickCtrlAdvance();
+        _scenarioWaitTimer.Tick += PollScenarioWait;
         void ActiveChanged(object sender, WindowActivatedEventArgs args)
         {
             _active = args.WindowActivationState != WindowActivationState.Deactivated;
@@ -475,6 +476,7 @@ internal sealed partial class AdventureScreen : Grid
     private async Task ReleaseAsync()
     {
         _holdCtrl.Stop();
+        _scenarioWaitTimer.Stop();
         _lifetime.Cancel();
         await _pending;
         await _engine.DisposeAsync();
@@ -509,11 +511,11 @@ internal sealed partial class AdventureScreen : Grid
     private void RunInput(string command, int id, string? reply = null) =>
         RunInput(new JsonObject { ["command"] = command, ["id"] = id }, reply);
 
-    private async void RunInput(JsonObject input, string? reply = null)
+    private async void RunInput(JsonObject input, string? reply = null, bool scriptedWait = false)
     {
-        if (_busy || _disconnected || _closing is not null) return;
+        if (_busy || _disconnected || _closing is not null || _waitingForScenario != scriptedWait) return;
         bool selectingOrder = input["command"]?.GetValue<string>() == "set_battle_action";
-        _audio.PlaySystemEffect("Click");
+        if (!scriptedWait) _audio.PlaySystemEffect("Click");
         _busy = true;
         _leave.IsEnabled = false;
         _area.IsEnabled = false;
@@ -534,9 +536,9 @@ internal sealed partial class AdventureScreen : Grid
         }
         _busy = false;
         _leave.IsEnabled = true;
-        _area.IsEnabled = !_disconnected;
-        _positionedCards.IsHitTestVisible = !_disconnected;
-        _battle.SetInputEnabled(!_disconnected);
+        _area.IsEnabled = !_disconnected && !_waitingForScenario;
+        _positionedCards.IsHitTestVisible = !_disconnected && !_waitingForScenario;
+        _battle.SetInputEnabled(!_disconnected && !_waitingForScenario);
         _battle.SelectionLocked = false;
         RefreshCamp();
         foreach (var choice in _choices.Children.OfType<Button>()) choice.IsEnabled = !_disconnected;
@@ -546,7 +548,7 @@ internal sealed partial class AdventureScreen : Grid
 
     private async Task<bool> AdvanceAsync(JsonObject input, string? choice, bool selectingOrder, CancellationToken cancellation)
     {
-        if (!selectingOrder) SetStatus("");
+        if (!selectingOrder && !_waitingForScenario) SetStatus("");
         try
         {
             var result = await _engine.RequestAsync(input, cancellation);
@@ -595,7 +597,7 @@ internal sealed partial class AdventureScreen : Grid
 
     private async Task RunCampActionAsync(Func<CancellationToken, Task> action)
     {
-        if (_busy || _disconnected || _closing is not null) return;
+        if (_busy || _waitingForScenario || _disconnected || _closing is not null) return;
         _busy = true;
         SetStatus("");
         RefreshCamp();
@@ -629,7 +631,7 @@ internal sealed partial class AdventureScreen : Grid
     {
         // Keep authored text, portraits and positioned menus inside the viewport; other backdrops can fill it.
         bool contain = _hasAuthoredBackgroundContent || _menuPlaybackHost.Visibility == Visibility.Visible ||
-            (_inArea && _positionedCards.Children.Count > 0);
+            ((_inArea || _waitingForScenario) && _positionedCards.Children.Count > 0);
         double width = contain ? sceneWidth : ActualWidth;
         double height = contain ? sceneHeight : ActualHeight;
         double scale = contain ? Math.Min(width / SceneWidth, height / SceneHeight)
@@ -651,8 +653,9 @@ internal sealed partial class AdventureScreen : Grid
         _table.IsEnabled = !_busy && !_disconnected;
         _areaModes.Visibility = _inArea && !_disconnected ? Visibility.Visible : Visibility.Collapsed;
         bool showCamp = _inArea && _camping && !_disconnected;
-        _area.Visibility = _inArea && !showCamp && _areaCards.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
-        _positionedHost.Visibility = _inArea && !showCamp && _positionedCards.Children.Count > 0
+        bool showTable = (_inArea || _waitingForScenario) && !showCamp && !_disconnected;
+        _area.Visibility = showTable && _areaCards.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        _positionedHost.Visibility = showTable && _positionedCards.Children.Count > 0
             ? Visibility.Visible : Visibility.Collapsed;
         FitSceneLayers(_scene.ActualWidth, _sceneViewportHeight);
         _campShade.Visibility = _campCards.Visibility = showCamp ? Visibility.Visible : Visibility.Collapsed;
@@ -697,7 +700,7 @@ internal sealed partial class AdventureScreen : Grid
 
     private void OpenPartyInfo()
     {
-        if (_busy || _disconnected || _closing is not null) return;
+        if (_busy || _waitingForScenario || _disconnected || _closing is not null) return;
         var detail = new StackPanel { Spacing = 10, Children = { Heading("パーティ情報") } };
         if (_money.Text.Length > 0)
             detail.Children.Add(Text($"パーティ所持金　{_money.Text}", 17, Ink, role: FontRole.Status));
@@ -824,6 +827,13 @@ internal sealed partial class AdventureScreen : Grid
         cancellation.ThrowIfCancellationRequested();
         _advanceMessage = _autoAdvanceMessage = null;
         _messageChoice = false;
+        _scenarioWaitTimer.Stop();
+        _scenarioWaitId = null;
+        string? phase = result["phase"]?.GetValue<string>();
+        _waitingForScenario = phase == "wait";
+        if (!_waitingForScenario && _status.Text == ScriptedWaitStatus) SetStatus("");
+        _area.IsEnabled = !_waitingForScenario;
+        _positionedCards.IsHitTestVisible = !_waitingForScenario;
         var scenes = result["background_layers"] is JsonArray layers
             ? layers.ToArray() : [result["background"]];
         await LoadLayersAsync(scenes, cancellation);
@@ -833,12 +843,11 @@ internal sealed partial class AdventureScreen : Grid
         if (result["money"]?.GetValue<int>() is int money) _money.Text = StatusBar.FormatMoney(money);
         if (inBattle && _money.Text.Length == 0) _money.Text = StatusBar.FormatMoney(_inn.PartyMoney);
         _sharedBalance.Visibility = inBattle ? Visibility.Collapsed : Visibility.Visible;
-        string? phase = result["phase"]?.GetValue<string>();
         bool finished = result["finished"]?.GetValue<bool>() == true;
         _inArea = !finished && phase == "area";
         _campAllowed = _inArea && result["restrictions"]?["camp"]?.GetValue<bool>() != true;
         _backpackAllowed = result["restrictions"]?["backpack"]?.GetValue<bool>() != true;
-        _canSave = !finished && result["can_save"]?.GetValue<bool>() == true;
+        _canSave = !finished && !_waitingForScenario && result["can_save"]?.GetValue<bool>() == true;
         _camping = _campAllowed && result["camp_open"]?.GetValue<bool>() == true;
         if (_next)
         {
@@ -852,10 +861,13 @@ internal sealed partial class AdventureScreen : Grid
             // Remember its cards so dismissing the cover does not deal them a second time.
             _visibleAreaCards = restoredCards.OfType<JsonObject>().Select(AreaCardKey).ToHashSet();
         }
-        await DisplayAreaAsync(_inArea ? result["cards"] as JsonArray : null, cancellation, animateNew: !resumed);
+        var areaCards = _waitingForScenario && !inBattle
+            ? (result["scene_cards"] ?? result["cards"]) as JsonArray
+            : _inArea ? result["cards"] as JsonArray : null;
+        await DisplayAreaAsync(areaCards, cancellation, animateNew: !resumed);
         if (_inArea) FillCampCards();
         RefreshCamp();
-        _leaveLabel = _inArea || inBattle ? "冒険を中止" : "宿へ戻る";
+        _leaveLabel = _inArea || inBattle || _waitingForScenario ? "冒険を中止" : "宿へ戻る";
         RefreshCamp();
         var portrait = phase == "message" ? await ReadSpeakerPortraitAsync(result) : null;
         cancellation.ThrowIfCancellationRequested();
@@ -865,7 +877,7 @@ internal sealed partial class AdventureScreen : Grid
         _authorMonospace = message.Monospace;
         ApplyMessageFont();
         FitMessageBody();
-        if (phase == "battle")
+        if (phase == "battle" || _waitingForScenario)
         {
             _message.Inlines.Clear();
             AutomationProperties.SetName(_message, "");
@@ -880,7 +892,7 @@ internal sealed partial class AdventureScreen : Grid
         Action? advanceMessage = null, autoAdvanceMessage = null;
         int? automaticChoice = result["auto_advance_choice"] is JsonValue marker &&
             marker.TryGetValue<int>(out int automaticId) ? automaticId : null;
-        if (!finished && result["choices"] is JsonArray { Count: > 0 } choices)
+        if (!finished && !_waitingForScenario && result["choices"] is JsonArray { Count: > 0 } choices)
         {
             uint? requestedColumns = result["selection_columns"]?.GetValue<uint>();
             int columns = (int)Math.Clamp(requestedColumns ?? (uint)choices.Count, 1, (uint)choices.Count);
@@ -939,14 +951,17 @@ internal sealed partial class AdventureScreen : Grid
             accept.Click += (_, _) => AcceptDefeat();
             _choices.Children.Add(accept);
         }
-        _dialog.Visibility = portrait is not null || (phase != "battle" && message.Text.Length > 0) || _choices.Children.Count > 0
+        _dialog.Visibility = !_waitingForScenario &&
+            (portrait is not null || (phase != "battle" && message.Text.Length > 0) || _choices.Children.Count > 0)
             ? Visibility.Visible : Visibility.Collapsed;
+        if (_waitingForScenario) _battle.SetInputEnabled(false);
         await _battle.DisplayAsync(result, ReadCardImageAsync, cancellation, resumed);
         _advanceMessage = advanceMessage;
         _autoAdvanceMessage = autoAdvanceMessage;
         _messageChoice = phase == "message" && !finished && _choices.Children.Count > 0;
         if (_autoAdvanceMessage is null) _holdCtrl.Stop();
-        if (finished) SetStatus("冒険が終了しました。");
+        if (_waitingForScenario) StartScenarioWait(result);
+        else if (finished) SetStatus("冒険が終了しました。");
         else if (result["battle_result"]?.GetValue<string>() == "victory") SetStatus("戦闘に勝利しました。");
         else if (result["battle_escape"]?.GetValue<string>() == "success") SetStatus("戦闘から逃れました。");
         else if (!_inArea && phase is not ("battle" or "message" or "member_selection" or "skill_learning"))
@@ -956,7 +971,8 @@ internal sealed partial class AdventureScreen : Grid
 
     private void FocusCurrentAction()
     {
-        if (_choices.Children.FirstOrDefault() is Button choice) choice.Focus(FocusState.Programmatic);
+        if (_waitingForScenario) _leave.Focus(FocusState.Programmatic);
+        else if (_choices.Children.FirstOrDefault() is Button choice) choice.Focus(FocusState.Programmatic);
         else if (_battle.Visibility == Visibility.Visible) _battle.FocusCurrentAction();
         else if (_camping) _camp.Focus(FocusState.Programmatic);
         else if (_positionedHost.Visibility == Visibility.Visible &&
@@ -978,9 +994,11 @@ internal sealed partial class AdventureScreen : Grid
     private static bool IsCtrl(VirtualKey key) =>
         key is VirtualKey.Control or VirtualKey.LeftControl or VirtualKey.RightControl;
 
-    private bool KeyboardBlocked => !_active || _overlayOpen || _disconnected || _closing is not null ||
-        _panel.Visibility == Visibility.Visible || XamlRoot is not { } root ||
+    private bool GameOverlayOpen => _overlayOpen || _panel.Visibility == Visibility.Visible ||
+        XamlRoot is not { } root ||
         VisualTreeHelper.GetOpenPopupsForXamlRoot(root).Any(popup => popup.IsOpen && popup.Child is not ToolTip);
+
+    private bool KeyboardBlocked => !_active || _disconnected || _closing is not null || GameOverlayOpen;
 
     private static bool InTree(DependencyObject? source, DependencyObject owner)
     {
@@ -1145,7 +1163,8 @@ internal sealed partial class AdventureScreen : Grid
                 var (id, label, _) = key;
                 var art = await ReadAreaArtAsync(item);
                 cancellation.ThrowIfCancellationRequested();
-                var card = CardFace.Command(label, "", () => RunInput("click", id), art ?? Icon(Symbol.MapPin));
+                var card = CardFace.Command(label, "", _waitingForScenario ? null : () => RunInput("click", id),
+                    art ?? Icon(Symbol.MapPin));
                 var view = new Viewbox { Child = card, StretchDirection = StretchDirection.DownOnly };
                 if (atTable)
                 {
