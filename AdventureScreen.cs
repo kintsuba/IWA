@@ -7,6 +7,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Media.Animation;
 using Microsoft.UI.Xaml.Media.Imaging;
 using Windows.Graphics.Imaging;
 using Microsoft.UI.Input;
@@ -38,6 +39,9 @@ internal sealed class AdventureScreen : Grid
     private readonly Canvas _background = new() { Width = SceneWidth, Height = SceneHeight };
     private readonly Canvas _foreground = new() { Width = SceneWidth, Height = SceneHeight, IsHitTestVisible = false };
     private readonly PartyRow _party;
+    private readonly TranslateTransform _partyMotionOffset = new();
+    private Storyboard? _partyMotion;
+    private bool _partyVisible;
     private readonly BattlePanel _battle;
     private readonly StackPanel _dialog = new() { Spacing = 8, MaxWidth = 600, VerticalAlignment = VerticalAlignment.Center,
         Margin = new Thickness(16, 10, 16, 6) };
@@ -57,6 +61,7 @@ internal sealed class AdventureScreen : Grid
     private readonly ScrollViewer _choiceScroll = new() { VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
     private readonly StackPanel _areaRows = new() { Spacing = CardGap };
     private readonly List<Viewbox> _areaCards = [];
+    private HashSet<(int Id, string Label, string? ImagePath)> _visibleAreaCards = [];
     private readonly Canvas _positionedCards = new() { Width = SceneWidth, Height = SceneHeight };
     private readonly Canvas _positionedHost = new() { Visibility = Visibility.Collapsed };
     private readonly CompositeTransform _scenePosition = new();
@@ -141,6 +146,7 @@ internal sealed class AdventureScreen : Grid
         _party = new PartyRow(inn)
         {
             MaxWidth = PartyCoverWidth - 2 * innInset,
+            RenderTransform = _partyMotionOffset,
             Margin = new Thickness(CardInset, 0, CardInset, 10)
         };
         Grid.SetRow(_party, 1);
@@ -189,7 +195,7 @@ internal sealed class AdventureScreen : Grid
                 return;
             }
             if (!CanSwitchCamp(!_camping)) return;
-            if (_party.Visibility == Visibility.Visible)
+            if (_partyVisible)
             {
                 var position = args.GetPosition(_party);
                 foreach (var card in _party.Children.OfType<Viewbox>())
@@ -343,7 +349,12 @@ internal sealed class AdventureScreen : Grid
                 await LeaveAdventureAsync(confirmAbort: !_disconnected && _leaveLabel == "冒険を中止");
         };
         Loaded += (_, _) => _pending = DisplayArrivalAsync(arrival, _lifetime.Token);
-        Unloaded += async (_, _) => await CloseAsync();
+        Unloaded += async (_, _) =>
+        {
+            _partyMotion?.Stop();
+            _partyMotion = null;
+            await CloseAsync();
+        };
     }
 
     private async Task LeaveAdventureAsync(bool confirmAbort)
@@ -797,7 +808,7 @@ internal sealed class AdventureScreen : Grid
         await LoadLayersAsync(scenes, cancellation);
 
         bool inBattle = result["battle"] is JsonObject;
-        _party.Visibility = inBattle || result["party_visible"]?.GetValue<bool>() == false ? Visibility.Collapsed : Visibility.Visible;
+        SetPartyVisible(!inBattle && result["party_visible"]?.GetValue<bool>() != false, immediate: inBattle);
         if (result["money"]?.GetValue<int>() is int money) _money.Text = StatusBar.FormatMoney(money);
         if (inBattle && _money.Text.Length == 0) _money.Text = StatusBar.FormatMoney(_inn.PartyMoney);
         _sharedBalance.Visibility = inBattle ? Visibility.Collapsed : Visibility.Visible;
@@ -808,6 +819,7 @@ internal sealed class AdventureScreen : Grid
         _backpackAllowed = result["restrictions"]?["backpack"]?.GetValue<bool>() != true;
         _canSave = !finished && result["can_save"]?.GetValue<bool>() == true;
         _camping = _campAllowed && result["camp_open"]?.GetValue<bool>() == true;
+        if (inBattle || finished) _visibleAreaCards.Clear();
         await DisplayAreaAsync(_inArea ? result["cards"] as JsonArray : null, cancellation);
         if (_inArea) FillCampCards();
         RefreshCamp();
@@ -1046,10 +1058,44 @@ internal sealed class AdventureScreen : Grid
     private void FitMessageBody() =>
         _messageBody.MinHeight = _useWsnMessageLayout ? Math.Min(96, _messageScroll.MaxHeight) : 0;
 
+    private void SetPartyVisible(bool visible, bool immediate)
+    {
+        if (visible == _partyVisible && (!immediate || _partyMotion is null)) return;
+        _partyVisible = visible;
+        _party.IsHitTestVisible = visible;
+
+        bool wasDisplayed = _party.Visibility == Visibility.Visible;
+        double startOffset = wasDisplayed ? _partyMotionOffset.Y : 24;
+        double startOpacity = wasDisplayed ? _party.Opacity : 0;
+        _partyMotion?.Stop();
+        _partyMotion = null;
+
+        // Battle draws its own party, so never move a duplicate through that screen.
+        if (immediate || _party.Children.Count == 0 || !CardMotion.Enabled)
+        {
+            _party.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+            return;
+        }
+
+        _party.Visibility = Visibility.Visible;
+        var motion = CardMotion.SlideParty(_party, _partyMotionOffset, startOffset, startOpacity, visible);
+        _partyMotion = motion;
+        motion.Completed += (_, _) =>
+        {
+            if (!ReferenceEquals(_partyMotion, motion)) return;
+            _partyMotion = null;
+            if (!visible) _party.Visibility = Visibility.Collapsed;
+        };
+        motion.Begin();
+    }
+
     private async Task DisplayAreaAsync(JsonArray? cards, CancellationToken cancellation)
     {
         var display = new List<Viewbox>();
         var positioned = new List<Viewbox>();
+        var current = new HashSet<(int Id, string Label, string? ImagePath)>();
+        var newlyVisible = new List<Viewbox>();
+        bool atTable = _inArea && !_camping;
         if (cards is not null)
         {
             foreach (var item in cards.OfType<JsonObject>())
@@ -1060,6 +1106,12 @@ internal sealed class AdventureScreen : Grid
                 cancellation.ThrowIfCancellationRequested();
                 var card = CardFace.Command(label, "", () => RunInput("click", id), art ?? Icon(Symbol.MapPin));
                 var view = new Viewbox { Child = card, StretchDirection = StretchDirection.DownOnly };
+                if (atTable)
+                {
+                    var key = (id, label, item["image_path"]?.GetValue<string>());
+                    current.Add(key);
+                    if (!_visibleAreaCards.Contains(key)) newlyVisible.Add(view);
+                }
                 // RE supplies resolved x/y both for author positions and its own auto arrangement.
                 if (item["x"] is JsonValue x && x.TryGetValue<double>(out double left) && double.IsFinite(left) &&
                     item["y"] is JsonValue y && y.TryGetValue<double>(out double top) && double.IsFinite(top))
@@ -1084,6 +1136,12 @@ internal sealed class AdventureScreen : Grid
         _areaColumns = 0;
         ArrangeAreaCards(_area.ActualWidth);
         _area.ChangeView(null, 0, null, true);
+        // Dialogue and camp cover the table; returning to it must not re-deal the same cards.
+        if (atTable)
+        {
+            _visibleAreaCards = current;
+            CardMotion.Deal(newlyVisible);
+        }
     }
 
     private void ArrangeAreaCards(double width)

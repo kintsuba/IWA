@@ -21,6 +21,7 @@ internal sealed class BattlePanel : Grid
     private readonly Action<JsonObject> _send;
     private readonly Dictionary<int, ImageSource?> _enemyArt = [];
     private readonly Dictionary<int, CardView> _enemyCards = [];
+    private HashSet<(int Id, int? Cast)> _visibleEnemies = [];
     private readonly Dictionary<int, CardView> _memberCards = [];
     private readonly Dictionary<int, CardView> _handCards = [];
     private readonly Dictionary<int, IntentView> _intents = [];
@@ -227,6 +228,7 @@ internal sealed class BattlePanel : Grid
             _targetLines.SetRoutes([]);
             _battleId = null;
             _enemyArt.Clear();
+            _visibleEnemies.Clear();
             _report.Text = "";
             return;
         }
@@ -236,6 +238,7 @@ internal sealed class BattlePanel : Grid
         {
             _battleId = id;
             _enemyArt.Clear();
+            _visibleEnemies.Clear();
             _member = 0;
             _report.Text = "";
             _tableScroll.ChangeView(null, 0, null, disableAnimation: true);
@@ -324,16 +327,22 @@ internal sealed class BattlePanel : Grid
         _enemyCards.Clear();
         _memberCards.Clear();
         _intents.Clear();
+        var current = new HashSet<(int Id, int? Cast)>();
+        var newlyVisible = new List<Grid>();
         foreach (var enemy in Enemies.OfType<JsonObject>())
         {
             int id = enemy["id"]!.GetValue<int>();
-            _enemyArt.TryGetValue(enemy["cast_id"]?.GetValue<int>() ?? -1, out var art);
+            int? cast = enemy["cast_id"]?.GetValue<int>();
+            _enemyArt.TryGetValue(cast ?? -1, out var art);
             var enemyArt = enemy["portrait_slot"]?.GetValue<int>() is int portrait ? Portrait(portrait) :
                 art is null ? Icon(Symbol.Flag) : new Image { Source = art, Stretch = Stretch.UniformToFill };
             var card = Fighter(enemy, BattleEnemyName(id), "敵", enemyArt, $"BattleEnemy{id}", () => ChooseTarget("enemy_id", id), enemy: true);
             card.Update(Ready, false, false);
             _enemyCards.Add(id, card);
             _enemies.Children.Add(card.Host);
+            var key = (id, cast);
+            current.Add(key);
+            if (!_visibleEnemies.Contains(key)) newlyVisible.Add(card.Host);
             WatchFighter(card);
         }
         foreach (var (member, slot) in Members.Select((member, slot) => (member, slot)))
@@ -359,6 +368,8 @@ internal sealed class BattlePanel : Grid
             WatchFighter(card);
         }
         FitFighterCards();
+        _visibleEnemies = current;
+        CardMotion.Deal(newlyVisible);
     }
 
     private void RebuildHand()
