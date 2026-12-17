@@ -1,0 +1,212 @@
+using System.Runtime.InteropServices.WindowsRuntime;
+using System.Text.Json.Nodes;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Media.Imaging;
+using Windows.Foundation;
+using static IWA.LedgerTheme;
+
+namespace IWA;
+
+internal sealed partial class AdventureScreen
+{
+    private async Task<JsonNode> ResolveStageCapturesAsync(JsonNode result, CancellationToken cancellation)
+    {
+        const int maxCapturesPerInput = 32;
+        for (int count = 0; String(result["phase"]) == "capture_stage"; count++)
+        {
+            ApplyEffectBoosterEpoch(result);
+            cancellation.ThrowIfCancellationRequested();
+            if (count >= maxCapturesPerInput ||
+                result["capture_id"] is not JsonValue captureId || !captureId.TryGetValue<ulong>(out ulong id) ||
+                Integer(result["capture_mode"]) is not (1 or 2))
+                return result; // Fail closed; display the current scene so the player can still abort.
+
+            _audio.ApplyResponse(result, AssetPath, SetStatus);
+            await PlayVisualTimelineAsync(result, cancellation);
+            EndNextMenuPlayback();
+            try
+            {
+                string rgba = await CaptureLogicalStageAsync(result, cancellation);
+                cancellation.ThrowIfCancellationRequested();
+                result = await _engine.RequestAsync(new JsonObject
+                {
+                    ["command"] = "ack_capture",
+                    ["capture_id"] = JsonValue.Create(id),
+                    ["width"] = (int)SceneWidth,
+                    ["height"] = (int)SceneHeight,
+                    ["rgba_b64"] = rgba
+                }, cancellation);
+            }
+            catch (Exception error) when (error is InvalidOperationException or ArgumentException or
+                System.Runtime.InteropServices.COMException)
+            {
+                System.Diagnostics.Trace.TraceWarning("EffectBooster stage capture failed: {0}", error.Message);
+                return result;
+            }
+        }
+        ApplyEffectBoosterEpoch(result);
+        return result;
+    }
+
+    private async Task<string> CaptureLogicalStageAsync(JsonNode snapshot, CancellationToken cancellation)
+    {
+        // This stage is built only from the game view. Neither the actual window nor any of
+        // its UI, dialogue, transient selection effects, or other apps are a capture source.
+        var stage = new Canvas
+        {
+            Width = SceneWidth, Height = SceneHeight,
+            Background = Brush(0x000000),
+            IsHitTestVisible = false,
+            Clip = new RectangleGeometry { Rect = new Rect(0, 0, SceneWidth, SceneHeight) }
+        };
+        var layers = snapshot["background_layers"] is JsonArray authored
+            ? authored.ToArray() : new[] { snapshot["background"] };
+        var (elements, _) = await CreateBackgroundLayersAsync(layers, cancellation,
+            reportErrors: false, requireEffectBooster: true);
+        foreach (var (element, foreground) in elements)
+            if (!foreground) stage.Children.Add(element);
+
+        bool inBattle = snapshot["battle"] is JsonObject;
+        if (inBattle && snapshot["battle"]?["enemies"] is JsonArray enemies)
+            await AddStageCardsAsync(stage, enemies, cancellation, battlefield: true);
+        else if ((snapshot["scene_cards"] ?? snapshot["cards"]) is JsonArray scenery)
+            await AddStageCardsAsync(stage, scenery, cancellation, battlefield: false);
+
+        if (inBattle || snapshot["party_visible"]?.GetValue<bool>() != false)
+        {
+            for (int slot = 0; slot < Math.Min(_inn.Members.Length, 6); slot++)
+            {
+                if (inBattle && snapshot["skill_members"] is JsonArray members && slot < members.Count &&
+                    members[slot]?["vanished"]?.GetValue<bool>() == true)
+                    continue;
+                var portrait = await StagePortraitAsync(slot, cancellation);
+                AddStageCard(stage, _inn.Members[slot], portrait, 19 + slot * 104, 302, 80);
+            }
+        }
+        foreach (var (element, foreground) in elements)
+            if (foreground) stage.Children.Add(element);
+        cancellation.ThrowIfCancellationRequested();
+
+        // RenderTargetBitmap requires a connected element. The offscreen host belongs to
+        // this adventure but is never shown and cannot receive input. Capture only stage.
+        var offscreenHost = new Canvas
+        {
+            Width = 0, Height = 0, HorizontalAlignment = HorizontalAlignment.Left,
+            VerticalAlignment = VerticalAlignment.Top, IsHitTestVisible = false
+        };
+        Canvas.SetLeft(stage, -SceneWidth - 16);
+        offscreenHost.Children.Add(stage);
+        Children.Insert(0, offscreenHost);
+        try
+        {
+            UpdateLayout();
+            var bitmap = new RenderTargetBitmap();
+            await bitmap.RenderAsync(stage, (int)SceneWidth, (int)SceneHeight);
+            cancellation.ThrowIfCancellationRequested();
+            if (bitmap.PixelWidth != (int)SceneWidth || bitmap.PixelHeight != (int)SceneHeight)
+                throw new InvalidOperationException("Unexpected logical stage image dimensions.");
+            var pixels = (await bitmap.GetPixelsAsync()).ToArray();
+            cancellation.ThrowIfCancellationRequested();
+            if (pixels.Length != (int)(SceneWidth * SceneHeight * 4) || pixels[3] != 255)
+                throw new InvalidOperationException("The game stage was not rendered.");
+            for (int index = 0; index < pixels.Length; index += 4)
+            {
+                byte alpha = pixels[index + 3];
+                (pixels[index], pixels[index + 2]) = (pixels[index + 2], pixels[index]);
+                if (alpha is > 0 and < 255)
+                {
+                    for (int channel = 0; channel < 3; channel++)
+                        pixels[index + channel] = (byte)Math.Min(255,
+                            (pixels[index + channel] * 255 + alpha / 2) / alpha);
+                }
+            }
+            return Convert.ToBase64String(pixels);
+        }
+        finally { Children.Remove(offscreenHost); }
+    }
+
+    private async Task AddStageCardsAsync(Canvas stage, JsonArray cards, CancellationToken cancellation, bool battlefield)
+    {
+        int count = Math.Min(cards.Count, 64);
+        for (int index = 0; index < count; index++)
+        {
+            if (cards[index] is not JsonObject card) continue;
+            var source = await ReadCardImageAsync(card);
+            cancellation.ThrowIfCancellationRequested();
+            if (source is null && IsEffectBoosterAlias(String(card["image_path"])))
+                throw new InvalidOperationException("A required virtual card image is unavailable.");
+            FrameworkElement art = Integer(card["portrait_slot"]) is int slot
+                ? await StagePortraitAsync(slot, cancellation)
+                : source is null ? Icon(battlefield ? Symbol.Flag : Symbol.MapPin)
+                : new Image { Source = source, Stretch = Stretch.Uniform };
+            double width = 80 * Math.Clamp(Number(card["scale"]) ?? 100, 1, 1000) / 100;
+            double x = Number(card["x"]) ?? (SceneWidth / (count + 1) * (index + 1) - width / 2);
+            double y = Number(card["y"]) ?? (battlefield ? 62 : 124);
+            string label = String(card["label"]) ?? String(card["name"]) ?? "";
+            AddStageCard(stage, label, art, x, y, width);
+        }
+    }
+
+    private async Task<FrameworkElement> StagePortraitAsync(int slot, CancellationToken cancellation)
+    {
+        if (slot >= 0 && slot < _inn.MemberPortraits.Length &&
+            _inn.MemberPortraits[slot] is { Length: > 0 } portrait)
+        {
+            try
+            {
+                var image = await AdventureBackgroundPortrait.CreateAsync(RegistrationScreen.PortraitFile(portrait),
+                    74, 94, expand: true, smooth: true);
+                cancellation.ThrowIfCancellationRequested();
+                return image;
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException or
+                InvalidOperationException or System.Runtime.InteropServices.COMException)
+            {
+                System.Diagnostics.Trace.TraceWarning("Could not load game stage portrait for slot {0}.", slot);
+            }
+        }
+        return Icon(Symbol.Contact);
+    }
+
+    private static void AddStageCard(Canvas stage, string label, FrameworkElement art,
+        double x, double y, double width)
+    {
+        var card = new CardFace(label, art);
+        var tile = new Viewbox
+        {
+            Child = card.Frame(), Width = width, Height = width * 11 / 8,
+            StretchDirection = StretchDirection.Both,
+            IsHitTestVisible = false
+        };
+        Canvas.SetLeft(tile, x);
+        Canvas.SetTop(tile, y);
+        stage.Children.Add(tile);
+    }
+
+    private static Border? CreateNormalColorLayer(JsonNode layer, double width, double height)
+    {
+        if (Integer(layer["blend"]) != 0 || ReadColor(layer["rgba"]) is not { } start) return null;
+        int gradient = Integer(layer["gradient"]) ?? 0;
+        Brush background = new SolidColorBrush(start);
+        if (gradient is 1 or 2 && ReadColor(layer["end_rgba"]) is { } end)
+        {
+            background = new LinearGradientBrush
+            {
+                StartPoint = new Point(0, 0), EndPoint = gradient == 1 ? new Point(1, 0) : new Point(0, 1),
+                GradientStops = { new GradientStop { Color = start, Offset = 0 }, new GradientStop { Color = end, Offset = 1 } }
+            };
+        }
+        return new Border { Width = width, Height = height, Background = background };
+
+        static Windows.UI.Color? ReadColor(JsonNode? channels)
+        {
+            if (channels is not JsonArray { Count: 4 } values) return null;
+            var components = new byte[4];
+            for (int i = 0; i < components.Length; i++)
+                if (values[i] is not JsonValue channel || !channel.TryGetValue(out components[i])) return null;
+            return Windows.UI.Color.FromArgb(components[3], components[0], components[1], components[2]);
+        }
+    }
+}

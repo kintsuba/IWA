@@ -490,6 +490,7 @@ internal sealed partial class AdventureScreen : Grid
         try
         {
             cancellation.ThrowIfCancellationRequested();
+            result = await ResolveStageCapturesAsync(result, cancellation);
             _audio.ApplyResponse(result, AssetPath, SetStatus);
             var message = new AdventureMessage(result);
             _log.Add(message.Text);
@@ -553,6 +554,7 @@ internal sealed partial class AdventureScreen : Grid
         {
             var result = await _engine.RequestAsync(input, cancellation);
             cancellation.ThrowIfCancellationRequested();
+            result = await ResolveStageCapturesAsync(result, cancellation);
             _audio.ApplyResponse(result, AssetPath, SetStatus);
             if (selectingOrder && _battle.ApplyOrders(result))
             {
@@ -830,7 +832,7 @@ internal sealed partial class AdventureScreen : Grid
         _scenarioWaitTimer.Stop();
         _scenarioWaitId = null;
         string? phase = result["phase"]?.GetValue<string>();
-        _waitingForScenario = phase == "wait";
+        _waitingForScenario = phase is "wait" or "capture_stage";
         if (!_waitingForScenario && _status.Text == ScriptedWaitStatus) SetStatus("");
         _area.IsEnabled = !_waitingForScenario;
         _positionedCards.IsHitTestVisible = !_waitingForScenario;
@@ -960,7 +962,8 @@ internal sealed partial class AdventureScreen : Grid
         _autoAdvanceMessage = autoAdvanceMessage;
         _messageChoice = phase == "message" && !finished && _choices.Children.Count > 0;
         if (_autoAdvanceMessage is null) _holdCtrl.Stop();
-        if (_waitingForScenario) StartScenarioWait(result);
+        if (phase == "wait") StartScenarioWait(result);
+        else if (phase == "capture_stage") SetStatus("演出用の画面を取り込めませんでした。冒険を中止できます。");
         else if (finished) SetStatus("冒険が終了しました。");
         else if (result["battle_result"]?.GetValue<string>() == "victory") SetStatus("戦闘に勝利しました。");
         else if (result["battle_escape"]?.GetValue<string>() == "success") SetStatus("戦闘から逃れました。");
@@ -1243,6 +1246,9 @@ internal sealed partial class AdventureScreen : Grid
     {
         try
         {
+            string? asset = String(card["image_path"]);
+            if (IsEffectBoosterAlias(asset))
+                return await ReadEffectBoosterAsync(asset!, mask: false, _lifetime.Token);
             using Stream? stream = card["image"] is JsonArray { Count: > 0 } image
                 ? new MemoryStream(image.Select(value => value!.GetValue<byte>()).ToArray())
                 : AssetPath(card["image_path"]?.GetValue<string>()) is string path ? File.OpenRead(path) : null;
@@ -1261,6 +1267,9 @@ internal sealed partial class AdventureScreen : Grid
     {
         try
         {
+            string? asset = String(result["portrait"]);
+            if (result["speaker_slot"] is null && IsEffectBoosterAlias(asset))
+                return await ReadEffectBoosterAsync(asset!, mask: false, _lifetime.Token);
             if (result["portrait_image"] is JsonArray { Count: > 0 } image)
             {
                 using var stream = new MemoryStream(image.Select(value => value!.GetValue<byte>()).ToArray());
@@ -1285,6 +1294,19 @@ internal sealed partial class AdventureScreen : Grid
 
     private async Task LoadLayersAsync(JsonNode?[] layers, CancellationToken cancellation)
     {
+        var (elements, hasAuthoredBackgroundContent) = await CreateBackgroundLayersAsync(layers, cancellation);
+        cancellation.ThrowIfCancellationRequested();
+        _hasAuthoredBackgroundContent = hasAuthoredBackgroundContent;
+        _background.Children.Clear();
+        _foreground.Children.Clear();
+        foreach (var (element, foreground) in elements)
+            (foreground ? _foreground : _background).Children.Add(element);
+    }
+
+    private async Task<(List<(FrameworkElement Element, bool Foreground)> Elements, bool HasAuthoredContent)>
+        CreateBackgroundLayersAsync(JsonNode?[] layers, CancellationToken cancellation, bool reportErrors = true,
+            bool requireEffectBooster = false)
+    {
         var elements = new List<(FrameworkElement Element, bool Foreground)>();
         bool hasAuthoredBackgroundContent = false;
         foreach (var layer in layers)
@@ -1293,6 +1315,11 @@ internal sealed partial class AdventureScreen : Grid
             double width = layer["width"]?.GetValue<double>() ?? SceneWidth;
             double height = layer["height"]?.GetValue<double>() ?? SceneHeight;
             if (!double.IsFinite(width) || !double.IsFinite(height) || width <= 0 || height <= 0) continue;
+            if (layer["kind"]?.GetValue<string>() == "color")
+            {
+                if (CreateNormalColorLayer(layer, width, height) is { } color) AddLayer(color, layer);
+                continue;
+            }
             if (layer["kind"]?.GetValue<string>() == "text")
             {
                 if (AdventureBackgroundText.Create(layer, width, height) is { } textCell)
@@ -1329,7 +1356,7 @@ internal sealed partial class AdventureScreen : Grid
             string? asset = layer["image_path"]?.GetValue<string>();
             if (string.IsNullOrWhiteSpace(asset)) continue;
             string extension = Path.GetExtension(asset).ToLowerInvariant();
-            if (extension is ".jpy1" or ".jptx")
+            if (extension is ".jpy1" or ".jptx" or ".jpdc" || IsEffectBoosterAlias(asset))
             {
                 var effectImage = await ReadEffectBoosterAsync(asset, layer["mask"]?.GetValue<bool>() == true, cancellation);
                 cancellation.ThrowIfCancellationRequested();
@@ -1338,13 +1365,14 @@ internal sealed partial class AdventureScreen : Grid
                     AddLayer(new Image { Source = effectImage, Width = width, Height = height, Stretch = Stretch.Fill }, layer);
                     hasAuthoredBackgroundContent = true;
                 }
+                else if (requireEffectBooster)
+                    throw new InvalidOperationException("A required EffectBooster stage layer is unavailable.");
                 continue;
             }
-            if (extension is ".jpdc") continue; // Dynamic stage capture is not part of static composition.
             string? path = AssetPath(asset, useClassicTable: true);
             if (path is null)
             {
-                SetStatus("背景画像のファイルが見つかりません。");
+                if (reportErrors) SetStatus("背景画像のファイルが見つかりません。");
                 continue;
             }
             try
@@ -1359,15 +1387,11 @@ internal sealed partial class AdventureScreen : Grid
             catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Runtime.InteropServices.COMException)
             {
                 System.Diagnostics.Trace.TraceWarning("Could not load adventure background: {0}", error.Message);
-                SetStatus("背景画像を表示できませんでした。");
+                if (reportErrors) SetStatus("背景画像を表示できませんでした。");
             }
         }
         cancellation.ThrowIfCancellationRequested();
-        _hasAuthoredBackgroundContent = hasAuthoredBackgroundContent;
-        _background.Children.Clear();
-        _foreground.Children.Clear();
-        foreach (var (element, foreground) in elements)
-            (foreground ? _foreground : _background).Children.Add(element);
+        return (elements, hasAuthoredBackgroundContent);
 
         void AddLayer(FrameworkElement element, JsonNode layer)
         {

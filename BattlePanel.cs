@@ -231,6 +231,8 @@ internal sealed class BattlePanel : Grid
     private JsonNode?[] Members => Values(_view?["skill_members"]);
     private JsonNode?[] Hand(int slot) => Values(Element(_view?["battle_hands"], slot));
 
+    internal void InvalidateImageCache() => _enemyArt.Clear();
+
     internal void SetInputEnabled(bool enabled)
     {
         _content.IsEnabled = enabled;

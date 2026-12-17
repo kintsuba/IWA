@@ -15,6 +15,30 @@ internal sealed partial class AdventureScreen
     private readonly Queue<(string Path, bool Mask)> _effectBoosterOrder = new();
     private int _effectBoosterCacheBytes;
     private bool _effectBoosterUnavailable;
+    private ulong _effectBoosterEpoch;
+    private readonly HashSet<string> _effectBoosterAliases = new(StringComparer.OrdinalIgnoreCase);
+
+    private bool IsEffectBoosterAlias(string? path) =>
+        path is { Length: > 0 and <= 1024 } && _effectBoosterAliases.Contains(path.Replace('\\', '/'));
+
+    private void ApplyEffectBoosterEpoch(JsonNode result)
+    {
+        if (result["effect_booster_epoch"] is not JsonValue value || !value.TryGetValue<ulong>(out ulong epoch) ||
+            epoch <= _effectBoosterEpoch) return;
+        _effectBoosterEpoch = epoch;
+        _effectBoosterAliases.Clear();
+        if (result["effect_booster_aliases"] is JsonArray aliases)
+        {
+            foreach (var alias in aliases.Take(128))
+                if (alias is JsonValue entry && entry.TryGetValue<string>(out var path) &&
+                    path is { Length: > 0 and <= 1024 })
+                    _effectBoosterAliases.Add(path.Replace('\\', '/'));
+        }
+        _battle.InvalidateImageCache();
+        _effectBoosterPng.Clear();
+        _effectBoosterOrder.Clear();
+        _effectBoosterCacheBytes = 0;
+    }
 
     private async Task<BitmapImage?> ReadEffectBoosterAsync(string asset, bool mask, CancellationToken cancellation)
     {
