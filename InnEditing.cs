@@ -71,6 +71,80 @@ internal sealed class InnEditing(string path, string id, FileStream lease) : IDi
         if (File.Exists(marker) && File.ReadAllText(marker).Trim() == Id) File.Delete(marker);
     }
 
+    internal enum ExitChoice { Cancel, Save, Discard }
+
+    internal sealed class Coordinator : IDisposable
+    {
+        private InnEditing? _active;
+        internal bool IsActive => _active is not null;
+        internal string? IdFor(string path) => _active is { } edit && edit.Path == path ? edit.Id : null;
+
+        internal async Task<InnView?> PrepareAsync(string path, InnView committed, bool autoSave)
+        {
+            if (_active is { } active)
+            {
+                if (active.Path == path) return null;
+                throw new InvalidOperationException("先に開いている宿の作業を閉じてください。");
+            }
+            if (!committed.SupportsInnEditSessions) return null;
+            var (editing, working) = await OpenAsync(path, committed, autoSave);
+            _active = editing;
+            return editing is null ? null : working;
+        }
+
+        internal async Task<bool> FinishAsync(Func<Task<ExitChoice>> confirm,
+            Func<string, InnView?, Task> closed)
+        {
+            if (_active is not { } active) return true;
+            var status = await active.StatusAsync();
+            var working = status.Inn!;
+            if (working.HasCheckpoint)
+            {
+                // Keep the recovery marker for the explicitly suspended adventure.
+                Release(active, forget: false);
+                return true;
+            }
+            var choice = status.Dirty ? await confirm() : ExitChoice.Discard;
+            if (choice == ExitChoice.Cancel) return false;
+            var result = choice == ExitChoice.Save ? await active.CommitAsync(working.Revision)
+                : await active.DiscardAsync(working.Revision);
+            if (!result.Closed)
+                throw new InvalidOperationException(result.Committed ? "宿の進行は保存されましたが、作業を閉じられませんでした。"
+                    : "宿の作業を閉じられませんでした。");
+            Release(active, forget: true);
+            await closed(active.Path, result.Inn);
+            return true;
+        }
+
+        internal async Task<bool> CommitForSnapshotAsync(string path, InnSnapshot slot,
+            Func<Task<InnSnapshot[]>> list, Action<InnView> committed)
+        {
+            if (_active is not { } active || active.Path != path) return false;
+            var work = await active.StatusAsync();
+            var preflight = (await list()).FirstOrDefault(item => item.Slot == slot.Slot && item.Exists);
+            if (preflight?.Revision != slot.Revision || (preflight is not null) != slot.Exists)
+                throw new InnConflictException("セーブ枠が更新されたため保存しませんでした。");
+            var result = await active.CommitAsync(work.Inn!.Revision);
+            if (!result.Committed || result.Inn is not { } view)
+                throw new InvalidOperationException("宿の進行を保存できませんでした。");
+            // Publish the committed view even when the edit could not close.
+            committed(view);
+            if (!result.Closed)
+                throw new InvalidOperationException("宿の進行は保存済みですが、作業を閉じられなかったため、枠には記録していません。");
+            Release(active, forget: true);
+            return true;
+        }
+
+        private void Release(InnEditing active, bool forget)
+        {
+            if (forget) active.Forget();
+            active.Dispose();
+            _active = null;
+        }
+
+        public void Dispose() => _active?.Dispose();
+    }
+
     internal static async Task NotifyAsync(XamlRoot root, string title, string message)
     {
         var dialog = new ContentDialog
