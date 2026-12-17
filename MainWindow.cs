@@ -520,7 +520,8 @@ internal sealed partial class MainWindow : WindowEx
                 {
                     ["command"] = work is null ? "resume" : "start", ["inn_path"] = inn.Path,
                     ["visual_playback"] = true,
-                    ["yield_waits"] = true, ["capture_stage"] = true, ["effect_booster_playback"] = true
+                    ["yield_waits"] = true, ["capture_stage"] = true, ["effect_booster_playback"] = true,
+                    ["effect_booster_blend_capture"] = true
                 };
                 EngineClient.WithEdit(request, EditIdFor(inn.Path));
                 if (work is not null)

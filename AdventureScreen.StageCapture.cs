@@ -20,7 +20,8 @@ internal sealed partial class AdventureScreen
             cancellation.ThrowIfCancellationRequested();
             if (count >= maxCapturesPerInput ||
                 result["capture_id"] is not JsonValue captureId || !captureId.TryGetValue<ulong>(out ulong id) ||
-                Integer(result["capture_mode"]) is not (1 or 2))
+                Integer(result["capture_mode"]) is not (1 or 2) ||
+                !IsKnownStageCapture(result))
                 return result; // Fail closed; display the current scene so the player can still abort.
 
             _audio.ApplyResponse(result, AssetPath, SetStatus);
@@ -54,6 +55,14 @@ internal sealed partial class AdventureScreen
         return result;
     }
 
+    private static bool IsKnownStageCapture(JsonNode snapshot) =>
+        snapshot["capture_kind"] is null ||
+        IsEffectBoosterBackdrop(snapshot) &&
+            Integer(snapshot["capture_mode"]) == 1 && snapshot["capture_paths"] is JsonArray { Count: 0 };
+
+    private static bool IsEffectBoosterBackdrop(JsonNode snapshot) =>
+        String(snapshot["capture_kind"]) == "effect_booster_backdrop";
+
     private async Task<string> CaptureLogicalStageAsync(JsonNode snapshot, CancellationToken cancellation)
     {
         // This stage is built only from the game view. Neither the actual window nor any of
@@ -61,7 +70,9 @@ internal sealed partial class AdventureScreen
         var stage = new Canvas
         {
             Width = SceneWidth, Height = SceneHeight,
-            Background = Brush(0x000000),
+            // Blend must sample the displayed base underneath transparent authored layers.
+            // Preserve the original JPDC backing color for legacy capture recipes.
+            Background = IsEffectBoosterBackdrop(snapshot) ? this.Background : Brush(0x000000),
             IsHitTestVisible = false,
             Clip = new RectangleGeometry { Rect = new Rect(0, 0, SceneWidth, SceneHeight) }
         };
