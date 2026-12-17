@@ -1,0 +1,157 @@
+using System.Buffers.Binary;
+using System.Diagnostics;
+using System.Runtime.InteropServices.WindowsRuntime;
+using System.Text.Json.Nodes;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Media.Imaging;
+using Windows.Foundation;
+using static IWA.LedgerTheme;
+
+namespace IWA;
+
+internal sealed partial class AdventureScreen
+{
+    private const string EffectBoosterPlaybackPhase = "effect_booster_playback";
+    private const string EffectBoosterClickStatus = "演出を続けるには操作してください。";
+    private readonly Canvas _effectBoosterTop = new()
+    {
+        Width = SceneWidth, Height = SceneHeight, IsHitTestVisible = false,
+        Clip = new RectangleGeometry { Rect = new Rect(0, 0, SceneWidth, SceneHeight) }
+    };
+    private readonly Button _effectBoosterContinue = Button("続ける", primary: true, accessibleName: "演出を続ける");
+    private readonly DispatcherTimer _effectBoosterWaitTimer = new();
+    private FrozenEffectBoosterOverlay? _frozenEffectBoosterOverlay;
+    private ulong? _effectBoosterFrameId;
+    private bool _effectBoosterRequiresClick;
+    private ulong _effectBoosterWaitMilliseconds;
+    private long _effectBoosterWaitStarted;
+
+    private sealed record FrozenEffectBoosterOverlay(BitmapImage Source, double X, double Y,
+        double Width, double Height)
+    {
+        internal void AddTo(Canvas canvas)
+        {
+            var image = new Image { Source = Source, Width = Width, Height = Height, Stretch = Stretch.Fill,
+                IsHitTestVisible = false };
+            Canvas.SetLeft(image, X);
+            Canvas.SetTop(image, Y);
+            canvas.Children.Add(image);
+        }
+    }
+
+    private void ResetEffectBoosterInput()
+    {
+        _effectBoosterFrameId = null;
+        _effectBoosterRequiresClick = false;
+        _effectBoosterContinue.Visibility = Visibility.Collapsed;
+        _effectBoosterWaitTimer.Stop();
+    }
+
+    private void ClearEffectBoosterOverlay()
+    {
+        _frozenEffectBoosterOverlay = null;
+        _effectBoosterTop.Children.Clear();
+    }
+
+    private async Task<bool> ShowEffectBoosterFrameAsync(JsonNode view, CancellationToken cancellation)
+    {
+        if (view["effect_booster_clear_overlay"]?.GetValue<bool>() == true) ClearEffectBoosterOverlay();
+        if (view["effect_booster_overlay"] is not JsonObject overlay) return true;
+
+        ClearEffectBoosterOverlay();
+        try
+        {
+            if (Number(overlay["x"]) is not double x || Number(overlay["y"]) is not double y ||
+                Number(overlay["width"]) is not double width || Number(overlay["height"]) is not double height ||
+                width is < 1 or > 2048 || height is < 1 or > 2048 ||
+                String(overlay["png_b64"]) is not string encoded || encoded.Length > 4 * 1024 * 1024 ||
+                !ReadFrozenOverlayPng(encoded, out byte[] pixels))
+                return false;
+            using var file = new MemoryStream(pixels, writable: false);
+            using var stream = file.AsRandomAccessStream();
+            var image = new BitmapImage();
+            await image.SetSourceAsync(stream);
+            cancellation.ThrowIfCancellationRequested();
+            _frozenEffectBoosterOverlay = new(image, x, y, width, height);
+            _frozenEffectBoosterOverlay.AddTo(_effectBoosterTop);
+            return true;
+        }
+        catch (Exception error) when (error is InvalidOperationException or ArgumentException or
+            FormatException or System.Runtime.InteropServices.COMException)
+        {
+            Trace.TraceWarning("EffectBooster overlay could not be rendered: {0}", error.Message);
+            return false;
+        }
+    }
+
+    private static bool ReadFrozenOverlayPng(string encoded, out byte[] png)
+    {
+        png = Convert.FromBase64String(encoded);
+        if (png.Length is < 33 or > 2 * 1024 * 1024 ||
+            !png.AsSpan(0, 8).SequenceEqual(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 }) ||
+            !png.AsSpan(12, 4).SequenceEqual("IHDR"u8)) return false;
+        uint width = BinaryPrimitives.ReadUInt32BigEndian(png.AsSpan(16, 4));
+        uint height = BinaryPrimitives.ReadUInt32BigEndian(png.AsSpan(20, 4));
+        return width is > 0 and <= 2048 && height is > 0 and <= 2048 && (ulong)width * height <= 1024 * 1024;
+    }
+
+    private void StartEffectBoosterPlayback(JsonNode view, bool overlayReady)
+    {
+        ulong duration = 0;
+        if (!overlayReady || view["effect_booster_frame_id"] is not JsonValue frameId ||
+            !frameId.TryGetValue<ulong>(out ulong id) ||
+            (view["effect_booster_wait_ms"] is { } wait &&
+             (wait is not JsonValue waitMs || !waitMs.TryGetValue(out duration))))
+        {
+            SetStatus("演出を表示できませんでした。冒険を中止できます。");
+            return;
+        }
+        _effectBoosterFrameId = id;
+        _effectBoosterRequiresClick = view["effect_booster_wait_requires_click"]?.GetValue<bool>() == true;
+        _effectBoosterWaitMilliseconds = duration;
+        _effectBoosterWaitStarted = Stopwatch.GetTimestamp();
+        if (_effectBoosterRequiresClick)
+        {
+            _effectBoosterContinue.Visibility = Visibility.Visible;
+            SetStatus(EffectBoosterClickStatus);
+        }
+        else
+        {
+            // Yield a UI frame even for zero-delay commands so presentation and abort remain responsive.
+            _effectBoosterWaitTimer.Interval = TimeSpan.FromMilliseconds(Math.Clamp(duration, 16UL, 100UL));
+            SetStatus(ScriptedWaitStatus);
+            _effectBoosterWaitTimer.Start();
+        }
+    }
+
+    private bool AcknowledgeEffectBoosterFrame(bool userClick)
+    {
+        if (_effectBoosterFrameId is not ulong id || _effectBoosterRequiresClick != userClick ||
+            _busy || _disconnected || _closing is not null || GameOverlayOpen)
+            return false;
+
+        _effectBoosterFrameId = null; // Consume the frame token before dispatching.
+        _effectBoosterWaitTimer.Stop();
+        _effectBoosterContinue.IsEnabled = false;
+        RunInput(new JsonObject
+        {
+            ["command"] = "ack_effect_booster_frame",
+            ["effect_booster_frame_id"] = JsonValue.Create(id),
+            ["effect_booster_clicked"] = userClick
+        }, scriptedWait: true);
+        return true;
+    }
+
+    private void PollEffectBoosterPlayback(object? sender, object args)
+    {
+        if (_effectBoosterFrameId is null || _disconnected || _closing is not null)
+        {
+            _effectBoosterWaitTimer.Stop();
+            return;
+        }
+        if (Stopwatch.GetElapsedTime(_effectBoosterWaitStarted).TotalMilliseconds >= _effectBoosterWaitMilliseconds)
+            AcknowledgeEffectBoosterFrame(userClick: false);
+    }
+}

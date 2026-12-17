@@ -178,6 +178,7 @@ internal sealed partial class AdventureScreen : Grid
         _menuPlaybackCards.RenderTransform = _scenePosition;
         _menuPlaybackHost.Children.Add(_menuPlaybackCards);
         _scene.Children.Add(_menuPlaybackHost);
+        AddLayers(_scene, _effectBoosterTop, 2);
         _scene.AddHandler(PointerPressedEvent, new PointerEventHandler((_, args) =>
         {
             if (_menuPlayback is null) return;
@@ -197,6 +198,11 @@ internal sealed partial class AdventureScreen : Grid
         };
         _scene.RightTapped += (_, args) =>
         {
+            if (AcknowledgeEffectBoosterFrame(userClick: true))
+            {
+                args.Handled = true;
+                return;
+            }
             if (!_busy && !_disconnected && _closing is null &&
                 _battle.TryCancelTargetFromBlank(args.OriginalSource as DependencyObject))
             {
@@ -230,6 +236,9 @@ internal sealed partial class AdventureScreen : Grid
         PreviewKeyUp += OnAdventureKeyUp;
         _holdCtrl.Tick += (_, _) => TickCtrlAdvance();
         _scenarioWaitTimer.Tick += PollScenarioWait;
+        _effectBoosterWaitTimer.Tick += PollEffectBoosterPlayback;
+        _effectBoosterContinue.Visibility = Visibility.Collapsed;
+        _effectBoosterContinue.Click += (_, _) => AcknowledgeEffectBoosterFrame(userClick: true);
         void ActiveChanged(object sender, WindowActivatedEventArgs args)
         {
             _active = args.WindowActivationState != WindowActivationState.Deactivated;
@@ -329,7 +338,8 @@ internal sealed partial class AdventureScreen : Grid
         reading.Flyout = documents;
         var right = StatusBar.AdventureActions(_leave, reading, settings);
         var balances = StatusBar.Balances(inn.SharedMoney, "AdventureSharedMoney", _money, out _sharedBalance);
-        _footer = StatusBar.Create(_areaModes, balances, right);
+        var modeActions = new Grid { Children = { _areaModes, _effectBoosterContinue } };
+        _footer = StatusBar.Create(modeActions, balances, right);
         _notice = new Border
         {
             Child = _status, Background = Brush(0x211A22), Padding = new Thickness(12, 4, 12, 4),
@@ -477,6 +487,8 @@ internal sealed partial class AdventureScreen : Grid
     {
         _holdCtrl.Stop();
         _scenarioWaitTimer.Stop();
+        ResetEffectBoosterInput();
+        ClearEffectBoosterOverlay();
         _lifetime.Cancel();
         await _pending;
         await _engine.DisposeAsync();
@@ -632,7 +644,8 @@ internal sealed partial class AdventureScreen : Grid
     private void FitSceneLayers(double sceneWidth, double sceneHeight)
     {
         // Keep authored text, portraits and positioned menus inside the viewport; other backdrops can fill it.
-        bool contain = _hasAuthoredBackgroundContent || _menuPlaybackHost.Visibility == Visibility.Visible ||
+        bool contain = _hasAuthoredBackgroundContent || _frozenEffectBoosterOverlay is not null ||
+            _menuPlaybackHost.Visibility == Visibility.Visible ||
             ((_inArea || _waitingForScenario) && _positionedCards.Children.Count > 0);
         double width = contain ? sceneWidth : ActualWidth;
         double height = contain ? sceneHeight : ActualHeight;
@@ -640,7 +653,7 @@ internal sealed partial class AdventureScreen : Grid
             : Math.Max(width / SceneWidth, height / SceneHeight);
         double x = (width - SceneWidth * scale) / 2;
         double y = (height - SceneHeight * scale) / 2;
-        foreach (var layer in new[] { _background, _foreground })
+        foreach (var layer in new[] { _background, _foreground, _effectBoosterTop })
             layer.RenderTransform = new CompositeTransform { ScaleX = scale, ScaleY = scale, TranslateX = x, TranslateY = y };
         _scenePosition.ScaleX = _scenePosition.ScaleY = scale;
         _scenePosition.TranslateX = x;
@@ -649,6 +662,7 @@ internal sealed partial class AdventureScreen : Grid
 
     private void RefreshCamp()
     {
+        _effectBoosterContinue.IsEnabled = !_busy && !_disconnected && _effectBoosterFrameId is not null;
         _camp.IsChecked = _camping;
         _table.IsChecked = !_camping;
         _camp.IsEnabled = !_busy && !_disconnected && _campAllowed;
@@ -832,13 +846,17 @@ internal sealed partial class AdventureScreen : Grid
         _scenarioWaitTimer.Stop();
         _scenarioWaitId = null;
         string? phase = result["phase"]?.GetValue<string>();
-        _waitingForScenario = phase is "wait" or "capture_stage";
-        if (!_waitingForScenario && _status.Text == ScriptedWaitStatus) SetStatus("");
+        ResetEffectBoosterInput();
+        _waitingForScenario = phase is "wait" or "capture_stage" or EffectBoosterPlaybackPhase;
+        if (phase is not ("capture_stage" or EffectBoosterPlaybackPhase)) ClearEffectBoosterOverlay();
+        if (!_waitingForScenario && _status.Text is ScriptedWaitStatus or EffectBoosterClickStatus) SetStatus("");
         _area.IsEnabled = !_waitingForScenario;
         _positionedCards.IsHitTestVisible = !_waitingForScenario;
         var scenes = result["background_layers"] is JsonArray layers
             ? layers.ToArray() : [result["background"]];
         await LoadLayersAsync(scenes, cancellation);
+        bool effectBoosterFrameReady = phase != EffectBoosterPlaybackPhase ||
+            await ShowEffectBoosterFrameAsync(result, cancellation);
 
         bool inBattle = result["battle"] is JsonObject;
         SetPartyVisible(!inBattle && result["party_visible"]?.GetValue<bool>() != false, immediate: inBattle || resumed);
@@ -963,6 +981,7 @@ internal sealed partial class AdventureScreen : Grid
         _messageChoice = phase == "message" && !finished && _choices.Children.Count > 0;
         if (_autoAdvanceMessage is null) _holdCtrl.Stop();
         if (phase == "wait") StartScenarioWait(result);
+        else if (phase == EffectBoosterPlaybackPhase) StartEffectBoosterPlayback(result, effectBoosterFrameReady);
         else if (phase == "capture_stage") SetStatus("演出用の画面を取り込めませんでした。冒険を中止できます。");
         else if (finished) SetStatus("冒険が終了しました。");
         else if (result["battle_result"]?.GetValue<string>() == "victory") SetStatus("戦闘に勝利しました。");
@@ -974,7 +993,9 @@ internal sealed partial class AdventureScreen : Grid
 
     private void FocusCurrentAction()
     {
-        if (_waitingForScenario) _leave.Focus(FocusState.Programmatic);
+        if (_waitingForScenario)
+            (_effectBoosterContinue.Visibility == Visibility.Visible ? _effectBoosterContinue : _leave)
+                .Focus(FocusState.Programmatic);
         else if (_choices.Children.FirstOrDefault() is Button choice) choice.Focus(FocusState.Programmatic);
         else if (_battle.Visibility == Visibility.Visible) _battle.FocusCurrentAction();
         else if (_camping) _camp.Focus(FocusState.Programmatic);

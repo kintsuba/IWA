@@ -28,6 +28,10 @@ internal sealed partial class AdventureScreen
             EndNextMenuPlayback();
             try
             {
+                if ((Integer(result["capture_mode"]) == 2 ||
+                        result["effect_booster_clear_overlay"]?.GetValue<bool>() == true) &&
+                    !await ShowEffectBoosterFrameAsync(result, cancellation))
+                    throw new InvalidOperationException("The requested transient stage image could not be rendered.");
                 string rgba = await CaptureLogicalStageAsync(result, cancellation);
                 cancellation.ThrowIfCancellationRequested();
                 result = await _engine.RequestAsync(new JsonObject
@@ -87,6 +91,7 @@ internal sealed partial class AdventureScreen
         }
         foreach (var (element, foreground) in elements)
             if (foreground) stage.Children.Add(element);
+        if (Integer(snapshot["capture_mode"]) == 2) _frozenEffectBoosterOverlay?.AddTo(stage);
         cancellation.ThrowIfCancellationRequested();
 
         // RenderTargetBitmap requires a connected element. The offscreen host belongs to
