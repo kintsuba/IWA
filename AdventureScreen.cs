@@ -828,7 +828,7 @@ internal sealed partial class AdventureScreen : Grid
         await LoadLayersAsync(scenes, cancellation);
 
         bool inBattle = result["battle"] is JsonObject;
-        SetPartyVisible(!inBattle && result["party_visible"]?.GetValue<bool>() != false, immediate: inBattle);
+        SetPartyVisible(!inBattle && result["party_visible"]?.GetValue<bool>() != false, immediate: inBattle || resumed);
         if (result["money"]?.GetValue<int>() is int money) _money.Text = StatusBar.FormatMoney(money);
         if (inBattle && _money.Text.Length == 0) _money.Text = StatusBar.FormatMoney(_inn.PartyMoney);
         _sharedBalance.Visibility = inBattle ? Visibility.Collapsed : Visibility.Visible;
@@ -845,7 +845,13 @@ internal sealed partial class AdventureScreen : Grid
             else if ((result["cards"] ?? result["scene_cards"]) is JsonArray table) _lastNextTable = table;
         }
         if (inBattle || finished) _visibleAreaCards.Clear();
-        await DisplayAreaAsync(_inArea ? result["cards"] as JsonArray : null, cancellation);
+        else if (resumed && (result["cards"] ?? result["scene_cards"]) is JsonArray restoredCards)
+        {
+            // A restored message or camp can cover a table that has already been seen.
+            // Remember its cards so dismissing the cover does not deal them a second time.
+            _visibleAreaCards = restoredCards.OfType<JsonObject>().Select(AreaCardKey).ToHashSet();
+        }
+        await DisplayAreaAsync(_inArea ? result["cards"] as JsonArray : null, cancellation, animateNew: !resumed);
         if (_inArea) FillCampCards();
         RefreshCamp();
         _leaveLabel = _inArea || inBattle ? "冒険を中止" : "宿へ戻る";
@@ -1120,7 +1126,10 @@ internal sealed partial class AdventureScreen : Grid
         motion.Begin();
     }
 
-    private async Task DisplayAreaAsync(JsonArray? cards, CancellationToken cancellation)
+    private static (int Id, string Label, string? ImagePath) AreaCardKey(JsonObject item) =>
+        (item["id"]!.GetValue<int>(), item["label"]!.GetValue<string>(), item["image_path"]?.GetValue<string>());
+
+    private async Task DisplayAreaAsync(JsonArray? cards, CancellationToken cancellation, bool animateNew = true)
     {
         var display = new List<Viewbox>();
         var positioned = new List<Viewbox>();
@@ -1131,17 +1140,16 @@ internal sealed partial class AdventureScreen : Grid
         {
             foreach (var item in cards.OfType<JsonObject>())
             {
-                int id = item["id"]!.GetValue<int>();
-                string label = item["label"]!.GetValue<string>();
+                var key = AreaCardKey(item);
+                var (id, label, _) = key;
                 var art = await ReadAreaArtAsync(item);
                 cancellation.ThrowIfCancellationRequested();
                 var card = CardFace.Command(label, "", () => RunInput("click", id), art ?? Icon(Symbol.MapPin));
                 var view = new Viewbox { Child = card, StretchDirection = StretchDirection.DownOnly };
                 if (atTable)
                 {
-                    var key = (id, label, item["image_path"]?.GetValue<string>());
                     current.Add(key);
-                    if (!_visibleAreaCards.Contains(key)) newlyVisible.Add(view);
+                    if (animateNew && !_visibleAreaCards.Contains(key)) newlyVisible.Add(view);
                 }
                 // RE supplies resolved x/y both for author positions and its own auto arrangement.
                 if (item["x"] is JsonValue x && x.TryGetValue<double>(out double left) && double.IsFinite(left) &&

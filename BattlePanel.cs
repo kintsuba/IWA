@@ -297,7 +297,7 @@ internal sealed class BattlePanel : Grid
         SetTargetingLayout(false);
         _shelf.Visibility = Ready ? Visibility.Visible : Visibility.Collapsed;
         IsHitTestVisible = Ready;
-        RebuildFighters();
+        RebuildFighters(animateNew: !resumed);
         RebuildHand();
         RefreshSelection();
         if (entered && CardMotion.Enabled)
@@ -362,7 +362,7 @@ internal sealed class BattlePanel : Grid
             _ => null
         })?.Element;
 
-    private void RebuildFighters()
+    private void RebuildFighters(bool animateNew)
     {
         HideFighterTip();
         _hoveredFighter = _focusedFighter = null;
@@ -420,7 +420,7 @@ internal sealed class BattlePanel : Grid
         }
         FitFighterCards();
         _visibleEnemies = current;
-        CardMotion.Deal(newlyVisible);
+        if (animateNew) CardMotion.Deal(newlyVisible);
     }
 
     private void RebuildHand()
