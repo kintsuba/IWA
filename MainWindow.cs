@@ -447,7 +447,10 @@ internal sealed class MainWindow : WindowEx
                     $"「{inn.View.Members[slot]}」が待機中の冒険者に戻りました。", slot),
                 () => UpdateFormation(
                     () => EngineClient.DissolveAsync(inn.Path, inn.View.Revision, EditIdFor(inn.Path)),
-                    -1, _ => null, "パーティを解散しました。")),
+                    -1, _ => null, "パーティを解散しました。"),
+                index => UpdateFormation(
+                    () => EngineClient.SwitchPartyAsync(inn.Path, index, inn.View.Revision, EditIdFor(inn.Path)),
+                    -1, _ => null, index is null ? "パーティを待機させました。別のパーティを編成できます。" : "パーティを切り替えました。")),
                 inn.View);
         }
         void OpenRegistration(long? selectedId, int selectedSlot)

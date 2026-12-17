@@ -5,7 +5,9 @@ namespace IWA;
 
 internal sealed record InnView(string Name, string[] Members, bool HasCheckpoint, string Revision,
     AdventurerView[] Adventurers, bool SupportsRoster, string?[] MemberPortraits, int SharedMoney, int PartyMoney,
-    bool SupportsDismissAdventurer, bool SupportsSharedStorage = false, int? MaxMoney = null, bool SupportsDissolveParty = false, bool SupportsInnSnapshots = false, bool SupportsInnSnapshotSlots = false, bool SupportsInnEditSessions = false, bool SupportsInnAlbum = false);
+    bool SupportsDismissAdventurer, bool SupportsSharedStorage = false, int? MaxMoney = null, bool SupportsDissolveParty = false, bool SupportsInnSnapshots = false, bool SupportsInnSnapshotSlots = false, bool SupportsInnEditSessions = false, bool SupportsInnAlbum = false,
+    WaitingParty[]? WaitingParties = null);
+internal sealed record WaitingParty(string? Name, string[] Members, int Money);
 internal sealed record InnEditStatus(InnView? Inn, bool Dirty, bool Conflict, bool Closed, bool Committed);
 internal sealed record AlbumEntry(string Name, int Level, AdventurerDraft? Profile, IReadOnlyDictionary<string, int> Coupons);
 internal sealed record AdventurerView(long Id, string Name, int Level, AdventurerDraft? Profile);
@@ -68,6 +70,10 @@ internal static class EngineClient
 
     public static Task<InnView> DismissAsync(string path, int slot, string revision, string? editId = null) =>
         SendAsync(path, new() { ["command"] = "inn_dismiss_adventurer", ["revision"] = revision, ["member_slot"] = slot }, editId);
+
+    public static Task<InnView> SwitchPartyAsync(string path, int? index, string revision, string? editId) =>
+        SendAsync(path, new() { ["command"] = index is null ? "inn_park_party" : "inn_switch_party",
+            ["party_index"] = index, ["revision"] = revision }, editId);
 
     public static Task<InnView> DissolveAsync(string path, string revision, string? editId = null) =>
         SendAsync(path, new() { ["command"] = "inn_dissolve_party", ["revision"] = revision }, editId);
@@ -250,7 +256,11 @@ internal static class EngineClient
             result["supports_inn_snapshots"]?.GetValue<bool>() ?? false,
             result["supports_inn_snapshot_slots"]?.GetValue<bool>() ?? false,
             result["supports_inn_edit_sessions"]?.GetValue<bool>() ?? false,
-            result["supports_inn_album"]?.GetValue<bool>() ?? false);
+            result["supports_inn_album"]?.GetValue<bool>() ?? false,
+            result["waiting_parties"]?.AsArray().Select(p => new WaitingParty(
+                p!["name"]?.GetValue<string>(),
+                p["members"]!.AsArray().Select((m, i) => m?.GetValue<string>() ?? $"冒険者 {i + 1}").ToArray(),
+                p["money"]!.GetValue<int>())).ToArray());
     }
 
     private static async Task<JsonNode> RequestAsync(JsonObject request, CancellationToken cancellation = default, TimeSpan? operationTimeout = null)
