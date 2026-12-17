@@ -143,7 +143,7 @@ internal sealed partial class AdventureScreen : Grid
         }
         AddLayers(this, _background, 3);
         const double innInset = CoverContentInset + PageContentInset;
-        _party = new PartyRow(inn)
+        _party = new PartyRow(inn, inspectMember: OpenMemberInspector)
         {
             MaxWidth = PartyCoverWidth - 2 * innInset,
             RenderTransform = _partyMotionOffset,
@@ -172,7 +172,11 @@ internal sealed partial class AdventureScreen : Grid
         _campCards.MaxWidth = 4 * CardFace.DefaultWidth + 3 * CardGap;
         _campCards.VerticalAlignment = VerticalAlignment.Top;
         _scene.Children.Add(_campCards);
-        _battle = new BattlePanel(inn, request => RunInput(request));
+        _battle = new BattlePanel(inn, request => RunInput(request))
+        {
+            InspectMember = OpenMemberInspector,
+            InspectHandArt = InspectorHandArt
+        };
         Grid.SetRowSpan(_battle, 2);
         _scene.Children.Add(_battle);
         _menuPlaybackCards.RenderTransform = _scenePosition;
@@ -720,7 +724,8 @@ internal sealed partial class AdventureScreen : Grid
             inventory = EngineClient.ReadInventory(result);
         });
         if (inventory is not null && _closing is null)
-            ShowPanel(new InventoryScreen(_inn, ClosePanel, inventory), showStatusBar: false);
+            ShowPanel(new InventoryScreen(_inn, ClosePanel, inventory,
+                (anchor, slot) => OpenMemberInspector(anchor, slot, inventory)), showStatusBar: false);
     }
 
     private void OpenPartyInfo()
@@ -850,6 +855,7 @@ internal sealed partial class AdventureScreen : Grid
     private async Task DisplayAsync(JsonNode result, AdventureMessage message, CancellationToken cancellation, bool resumed = false)
     {
         cancellation.ThrowIfCancellationRequested();
+        _inspectView = result;
         _advanceMessage = _autoAdvanceMessage = null;
         _messageChoice = false;
         _scenarioWaitTimer.Stop();
@@ -1045,7 +1051,7 @@ internal sealed partial class AdventureScreen : Grid
     private static bool IsCtrl(VirtualKey key) =>
         key is VirtualKey.Control or VirtualKey.LeftControl or VirtualKey.RightControl;
 
-    private bool GameOverlayOpen => _overlayOpen || _panel.Visibility == Visibility.Visible ||
+    private bool GameOverlayOpen => DetailInspector.IsOpen(this) || _overlayOpen || _panel.Visibility == Visibility.Visible ||
         XamlRoot is not { } root ||
         VisualTreeHelper.GetOpenPopupsForXamlRoot(root).Any(popup => popup.IsOpen && popup.Child is not ToolTip);
 

@@ -14,7 +14,7 @@ namespace IWA;
 
 internal sealed record InventoryCard(int Index, string Kind, string Name, string Description,
     uint Quantity, uint? Remaining, bool Movable, byte[]? Image, int? SkillLevel, string? Rarity, bool HasRarity,
-    uint? MaxUses, bool Recycle)
+    uint? MaxUses, bool Recycle, string? Scenario = null, string? Author = null)
 {
     internal CardUses Uses => new(Kind, Remaining, MaxUses, Recycle);
 }
@@ -55,6 +55,7 @@ internal sealed class InventoryScreen : Grid
     private readonly Grid _kinds = new() { ColumnSpacing = 5 };
     private readonly Grid _narrowOwner = new() { ColumnSpacing = 6 };
     private readonly Button _bagView;
+    private readonly Func<FrameworkElement, int, bool>? _inspectMember;
     private readonly Button _pocketView;
     private bool _showPocket;
     private double _cardSize = CardSizes[0];
@@ -84,15 +85,18 @@ internal sealed class InventoryScreen : Grid
             "宿へ戻る", startStorage, source => EngineClient.MoveStorageCardAsync(path, source.Revision, source.Card, source.FromStorage, editId),
             (revision, money) => EngineClient.SetPartyMoneyAsync(path, revision, money, editId)) { }
 
-    internal InventoryScreen(InnView inn, Action leave, InventoryView inventory)
+    internal InventoryScreen(InnView inn, Action leave, InventoryView inventory,
+        Func<FrameworkElement, int, bool>? inspectMember = null)
         : this(inn, () => { leave(); return Task.CompletedTask; },
-            () => Task.FromResult((inn, inventory)), null, "キャンプへ戻る") { }
+            () => Task.FromResult((inn, inventory)), null, "キャンプへ戻る", inspectMember: inspectMember) { }
 
     private InventoryScreen(InnView inn, Func<Task> leave, Func<Task<(InnView Inn, InventoryView Inventory)>> read,
         Func<DraggedCard, int, Task<InventoryView>>? move, string backLabel, bool startStorage = false,
-        Func<DraggedCard, Task<InventoryView>>? moveStorage = null, Func<string, int, Task<InnView>>? setMoney = null)
+        Func<DraggedCard, Task<InventoryView>>? moveStorage = null, Func<string, int, Task<InnView>>? setMoney = null,
+        Func<FrameworkElement, int, bool>? inspectMember = null)
     {
         _read = read;
+        _inspectMember = inspectMember;
         _move = move;
         _moveStorage = moveStorage;
         _setMoney = setMoney;
@@ -389,6 +393,8 @@ internal sealed class InventoryScreen : Grid
             button.HorizontalAlignment = HorizontalAlignment.Stretch;
             SetColumn(button, slot);
             _members.Children.Add(button);
+            DetailInspector.Bind(button, () => !_busy && (_inspectMember is { } open ? open(button, target)
+                : InspectorData.ShowInn(button, _inn, target, existing: _inventory)));
             _dropTargets.Add(new(button, () => target));
         }
         _dropTargets.Add(new(_pocketView, () => _member));
@@ -480,8 +486,9 @@ internal sealed class InventoryScreen : Grid
             _ => cards
         };
         string revision = _inventory.Revision;
-        foreach (var card in cards)
-            pane.Cards.Children.Add(CreateCard(card, owner, revision, _cardSize, fromStorage));
+        var visibleCards = cards.ToArray();
+        for (int i = 0; i < visibleCards.Length; i++)
+            pane.Cards.Children.Add(CreateCard(visibleCards[i], owner, revision, _cardSize, fromStorage, visibleCards, i));
         pane.Empty.Text = sourceCards.Length == 0 ? "カードがありません。"
             : pane.Cards.Children.Count == 0 ? "一致するカードがありません。" : "";
         pane.ArrangeCards();
@@ -489,10 +496,11 @@ internal sealed class InventoryScreen : Grid
 
     private static int RarityRank(InventoryCard card) => Array.IndexOf(Rarities, card.Rarity);
 
-    private static bool IsDepleted(InventoryCard card, int? owner) =>
+    internal static bool IsDepleted(InventoryCard card, int? owner) =>
         card.Remaining == 0 && (card.Kind is "item" or "beast" || (card.Kind == "skill" && owner is not null));
 
-    private Grid CreateCard(InventoryCard card, int? owner, string revision, double size, bool fromStorage)
+    private Grid CreateCard(InventoryCard card, int? owner, string revision, double size, bool fromStorage,
+        InventoryCard[] visibleCards, int selected)
     {
         bool depleted = IsDepleted(card, owner);
         var face = new CardFace(card.Name, CreateCardArt(card), status: depleted ? "使用不可" : "",
@@ -504,12 +512,9 @@ internal sealed class InventoryScreen : Grid
         AutomationProperties.SetAutomationId(button, $"inventory-{location}-{card.Kind}-{card.Index}");
         var source = new DraggedCard(card, owner, revision, fromStorage);
         var menu = CreateCardMenu(button, source);
-        button.ContextFlyout = menu;
-        button.AddHandler(RightTappedEvent, new RightTappedEventHandler((_, args) =>
-        {
-            args.Handled = true;
-            menu.ShowAt(button, new FlyoutShowOptions { Position = args.GetPosition(button) });
-        }), true);
+        DetailInspector.Bind(button, () => !_busy && _inventory?.Revision == revision &&
+            DetailInspector.ShowCards(button, visibleCards.Select((item, i) => InspectorData.Card(item, owner,
+                i == selected ? () => menu.ShowAt(button) : null)).ToArray(), selected));
         bool pointerClick = false;
         button.AddHandler(PointerPressedEvent, new PointerEventHandler((_, args) =>
         {
@@ -597,7 +602,7 @@ internal sealed class InventoryScreen : Grid
         return menu;
     }
 
-    private static FrameworkElement CreateCardArt(InventoryCard card)
+    internal static FrameworkElement CreateCardArt(InventoryCard card)
     {
         var art = new Grid();
         var symbol = Icon(card.Kind switch { "skill" => Symbol.Tag, "beast" => Symbol.Favorite, _ => Symbol.ShowBcc });

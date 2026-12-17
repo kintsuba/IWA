@@ -22,7 +22,8 @@ internal sealed class PartyRow : Grid
     private int _selected = -1;
 
     internal PartyRow(InnView inn, Action<int>? openMember = null,
-        (Button Previous, Button Next, Button Remove)? actions = null)
+        (Button Previous, Button Next, Button Remove)? actions = null,
+        Func<FrameworkElement, int, bool>? inspectMember = null)
     {
         _actions = actions;
         bool selectMember = actions.HasValue;
@@ -63,6 +64,8 @@ internal sealed class PartyRow : Grid
                 StretchDirection = StretchDirection.DownOnly,
                 HorizontalAlignment = selectMember ? HorizontalAlignment.Center : HorizontalAlignment.Left
             };
+            if (inspectMember is not null) DetailInspector.Bind(frame,
+                () => inspectMember(button is not null ? button : frame, slot));
             Children.Add(card);
             _cards.Add(new MemberCard(slot, card, frame, button, face, name, portrait));
         }

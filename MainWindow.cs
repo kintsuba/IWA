@@ -43,6 +43,7 @@ internal sealed partial class MainWindow : WindowEx
     private readonly KeyboardAccelerator _fullScreen = new() { Key = Windows.System.VirtualKey.F11 };
     private readonly CardScreenLayout _layout = new();
     private readonly HeightFitViewport _viewport;
+    private readonly DetailInspector _inspector;
     private readonly Border _screenHost = new();
     private readonly Border _statusHost = new();
     private readonly GameAudio _audio;
@@ -54,6 +55,7 @@ internal sealed partial class MainWindow : WindowEx
 
     private void ShowScreen(FrameworkElement screen, InnView? inn = null, bool showStatusBar = true, Border? bottomBar = null)
     {
+        _inspector.Close(restoreFocus: false);
         _layout.CardNames.Clear();
         _viewport.SetMinimumHeight(screen is PartyFormationScreen ? PartyFormationScreen.MinimumLayoutHeight : MinimumLayoutHeight);
         _screenHost.Child = screen;
@@ -147,7 +149,8 @@ internal sealed partial class MainWindow : WindowEx
         fullCardName.Invoked += (_, args) => _layout.CardNames.ShowFullName(args);
         _layout.KeyboardAccelerators.Add(fullCardName);
         _viewport = new HeightFitViewport(_layout, minimumHeight: MinimumLayoutHeight);
-        Content = _viewport;
+        _inspector = new DetailInspector(_viewport);
+        Content = _inspector;
         SystemBackdrop = new Microsoft.UI.Xaml.Media.MicaBackdrop();
 
         AutomationProperties.SetName(_innList, "宿を選択");
@@ -452,7 +455,9 @@ internal sealed partial class MainWindow : WindowEx
                     -1, _ => null, "パーティを解散しました。"),
                 index => UpdateFormation(
                     () => EngineClient.SwitchPartyAsync(inn.Path, index, inn.View.Revision, EditIdFor(inn.Path)),
-                    -1, _ => null, index is null ? "パーティを待機させました。別のパーティを編成できます。" : "パーティを切り替えました。")),
+                    -1, _ => null, index is null ? "パーティを待機させました。別のパーティを編成できます。" : "パーティを切り替えました。"),
+                () => EngineClient.GetInnInventoryAsync(inn.Path, EditIdFor(inn.Path)),
+                id => EngineClient.InspectInnAdventurerAsync(inn.Path, id, EditIdFor(inn.Path))),
                 inn.View);
         }
         void OpenRegistration(long? selectedId, int selectedSlot)
@@ -737,7 +742,8 @@ internal sealed partial class MainWindow : WindowEx
                 WithCardSound(OpenScenarioBoard), WithCardSound(OpenGuild), WithCardSound(() => OpenInventory()), WithCardSound(() => OpenInventory(storage: true)),
                 WithCardSound(ResumeAdventure), WithCardSound(LeaveInn),
                 WithCardSound(ShowInnSnapshots), ShowSettingsAsync, EditInnFundsAsync,
-                SelectedInn?.View.HasCheckpoint == true ? DiscardSuspendedAdventure : null, WithCardSound(OpenAlbum));
+                SelectedInn?.View.HasCheckpoint == true ? DiscardSuspendedAdventure : null, WithCardSound(OpenAlbum), SelectedInn is { } inspectionInn
+                    ? () => EngineClient.GetInnInventoryAsync(inspectionInn.Path, EditIdFor(inspectionInn.Path)) : null);
             ShowScreen(new HeightFitViewport(screen, compactWidth: screen.CompactWidth), bottomBar: screen.BottomBar);
         }
         void OpenTitle()

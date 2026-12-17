@@ -6,11 +6,11 @@ namespace IWA;
 internal sealed record InnView(string Name, string[] Members, bool HasCheckpoint, string Revision,
     AdventurerView[] Adventurers, bool SupportsRoster, string?[] MemberPortraits, int SharedMoney, int PartyMoney,
     bool SupportsDismissAdventurer, bool SupportsSharedStorage = false, int? MaxMoney = null, bool SupportsDissolveParty = false, bool SupportsInnSnapshots = false, bool SupportsInnSnapshotSlots = false, bool SupportsInnEditSessions = false, bool SupportsInnAlbum = false,
-    WaitingParty[]? WaitingParties = null);
+    WaitingParty[]? WaitingParties = null, InspectorPerson[]? InspectorMembers = null);
 internal sealed record WaitingParty(string? Name, string[] Members, int Money);
 internal sealed record InnEditStatus(InnView? Inn, bool Dirty, bool Conflict, bool Closed, bool Committed);
 internal sealed record AlbumEntry(string Name, int Level, AdventurerDraft? Profile, IReadOnlyDictionary<string, int> Coupons, string? SourcePortrait = null);
-internal sealed record AdventurerView(long Id, string Name, int Level, AdventurerDraft? Profile, string? SourcePortrait = null, string? Description = null)
+internal sealed record AdventurerView(long Id, string Name, int Level, AdventurerDraft? Profile, string? SourcePortrait = null, string? Description = null, InspectorPerson? Inspector = null)
 {
     public string? Portrait => Profile?.Portrait ?? SourcePortrait;
 }
@@ -128,7 +128,8 @@ internal static class EngineClient
     {
         string name = item!["name"]?.GetValue<string>() ?? "冒険者";
         return new(item["id"]!.GetValue<long>(), name, item["level"]!.GetValue<int>(), ReadProfile(name, item["profile"]),
-            CachePortrait(item["portrait_image"]), item["description"]?.GetValue<string>());
+            CachePortrait(item["portrait_image"]), item["description"]?.GetValue<string>(),
+            InspectorData.ReadPerson(item, name, item["profile"]?["portrait"]?.GetValue<string>() ?? CachePortrait(item["portrait_image"])));
     }
 
     private static AdventurerDraft? ReadProfile(string name, JsonNode? profile) =>
@@ -217,6 +218,14 @@ internal static class EngineClient
         return result["image"]!.AsArray().Select(value => value!.GetValue<byte>()).ToArray();
     }
 
+    internal static async Task<InspectorCard[]> InspectInnAdventurerAsync(string path, long id,
+        string? editId = null)
+    {
+        var result = await RequestAsync(WithEdit(new() { ["command"] = "inn_inspect_member", ["inn_path"] = path,
+            ["adventurer_id"] = id }, editId)).ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
+        return ReadCards(result["cards"]).Select(card => InspectorData.Card(card)).ToArray();
+    }
+
     internal static async Task<(InnView Inn, InventoryView Inventory)> GetInnInventoryAsync(string path, string? editId = null)
     {
         for (int attempt = 0; attempt < 3; attempt++)
@@ -252,17 +261,19 @@ internal static class EngineClient
 
     internal static InventoryView ReadInventory(JsonNode result)
     {
-        static InventoryCard[] ReadCards(JsonNode? cards) => cards!.AsArray().Select(card => new InventoryCard(
+        return new(result["revision"]?.GetValue<string>() ?? "", result["has_checkpoint"]?.GetValue<bool>() ?? false,
+            ReadCards(result["backpack"]), result["pockets"]!.AsArray().Select(ReadCards).ToArray(),
+            result["storage"] is JsonArray storage ? ReadCards(storage) : null);
+    }
+
+    internal static InventoryCard[] ReadCards(JsonNode? cards) => cards!.AsArray().Select(card => new InventoryCard(
             card!["index"]!.GetValue<int>(), card["kind"]!.GetValue<string>(), card["name"]!.GetValue<string>(),
             card["description"]!.GetValue<string>(), card["quantity"]!.GetValue<uint>(),
             card["remaining_uses"]?.GetValue<uint>(), card["movable"]!.GetValue<bool>(),
             card["image"]?.AsArray().Select(value => value!.GetValue<byte>()).ToArray(),
             card["skill_level"]?.GetValue<int>(), card["rarity"]?.GetValue<string>(), card.AsObject().ContainsKey("rarity"),
-            card["max_uses"]?.GetValue<uint>(), card["recycle"]?.GetValue<bool>() == true)).ToArray();
-        return new(result["revision"]?.GetValue<string>() ?? "", result["has_checkpoint"]?.GetValue<bool>() ?? false,
-            ReadCards(result["backpack"]), result["pockets"]!.AsArray().Select(ReadCards).ToArray(),
-            result["storage"] is JsonArray storage ? ReadCards(storage) : null);
-    }
+            card["max_uses"]?.GetValue<uint>(), card["recycle"]?.GetValue<bool>() == true,
+            card["scenario"]?.GetValue<string>(), card["author"]?.GetValue<string>())).ToArray();
 
     internal static async Task<InnEditStatus> EditAsync(string command, string path, string editId, string? revision = null)
     {
@@ -306,7 +317,9 @@ internal static class EngineClient
             result["waiting_parties"]?.AsArray().Select(p => new WaitingParty(
                 p!["name"]?.GetValue<string>(),
                 p["members"]!.AsArray().Select((m, i) => m?.GetValue<string>() ?? $"冒険者 {i + 1}").ToArray(),
-                p["money"]!.GetValue<int>())).ToArray());
+                p["money"]!.GetValue<int>())).ToArray(),
+            result["members"]!.AsArray().Select((member, i) => InspectorData.ReadPerson(member, $"冒険者 {i + 1}",
+                member?["profile"]?["portrait"]?.GetValue<string>() ?? CachePortrait(member?["portrait_image"]))).ToArray());
     }
 
     private static async Task<JsonNode> RequestAsync(JsonObject request, CancellationToken cancellation = default, TimeSpan? operationTimeout = null)

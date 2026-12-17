@@ -16,7 +16,7 @@ internal sealed class InnScreen : Grid
 
     public InnScreen(InnView? inn, bool camping, Action<bool> changeMode,
         Action openFormation, Action<int> openParty, Action openBoard, Action openGuild, Action openInventory, Action openStorage,
-        Action resume, Action leave, Action save, Func<Task> showSettings, Func<Task> editFunds, Action? discardCheckpoint = null, Action? openAlbum = null)
+        Action resume, Action leave, Action save, Func<Task> showSettings, Func<Task> editFunds, Action? discardCheckpoint = null, Action? openAlbum = null, Func<Task<(InnView Inn, InventoryView Inventory)>>? loadInventory = null)
     {
         bool party = inn?.Members.Length > 0;
         camping &= party;
@@ -78,7 +78,8 @@ internal sealed class InnScreen : Grid
         if (inn is not null && party)
         {
             page.Children.Add(new Border { Height = 1, Background = Edge, Margin = new Thickness(0, 0, 0, 2) });
-            page.Children.Add(new PartyRow(inn, openParty));
+            page.Children.Add(new PartyRow(inn, openParty, inspectMember: (anchor, slot) =>
+                InspectorData.ShowInn(anchor, inn, slot, loadInventory)));
         }
 
         int preferredColumns = Math.Max(2, (commands.Children.Count + 1) / 2);

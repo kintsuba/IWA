@@ -408,6 +408,7 @@ internal sealed class BattlePanel : Grid
                     else ChooseTarget("target_member_slot", slot);
                 });
             card.Update(Ready, false, false);
+            DetailInspector.Bind(card.Host, () => !SelectionLocked && InspectMember?.Invoke(card.Host, slot) == true);
             _memberCards.Add(slot, card);
             var unit = new StackPanel { Width = _fighterWidth, Children = { card.Host } };
             if (Ready)
@@ -425,12 +426,19 @@ internal sealed class BattlePanel : Grid
         if (animateNew) CardMotion.Deal(newlyVisible);
     }
 
+    internal Func<FrameworkElement, int, bool>? InspectMember { get; set; }
+    internal Func<JsonObject, string, int, FrameworkElement>? InspectHandArt { get; set; }
+
     private void RebuildHand()
     {
         _hand.Children.Clear();
         _handCards.Clear();
         if (!Ready) return;
         var hand = Hand(_member);
+        int owner = _member;
+        var detailCards = hand.OfType<JsonObject>().Select(card => InspectorData.BattleCard(card,
+            InspectHandArt is { } artFor ? (entry, kind) => artFor(entry, kind, owner) : null)).ToArray();
+        int detailIndex = 0;
         foreach (var (card, handIndex) in hand.Select((card, index) => (card, index)))
         {
             if (card is not JsonObject entry) continue;
@@ -465,7 +473,9 @@ internal sealed class BattlePanel : Grid
             FrameworkElement art = ClassicPictures.HasPicture(picture)
                 ? ClassicPictures.Picture(picture, Microsoft.UI.Composition.CompositionStretch.Uniform) : Icon(icon);
             var view = BattleCard(name, details, art, $"BattleCard{handIndex}",
-                cardTarget is not null ? () => SelectCard(handIndex, cardTarget) : null, _handWidth, status: status, uses: uses);
+                cardTarget is not null ? () => SelectCard(handIndex, cardTarget) : null, _handWidth, status: status, uses: uses, legacyDetails: false);
+            int selected = detailIndex++;
+            DetailInspector.Bind(view.Host, () => !SelectionLocked && DetailInspector.ShowCards(view.Host, detailCards, selected));
             _handCards.Add(handIndex, view);
             _hand.Children.Add(view.Host);
         }
@@ -843,6 +853,7 @@ internal sealed class BattlePanel : Grid
             fighter["active"]?.GetValue<bool>() == false && hp != 0 ? "行動不可" : "";
         string summary = string.Join("　", new[] { category, injury, condition }.Where(line => line.Length > 0));
         var view = BattleCard(name, summary, art, id, click, _fighterWidth, portrait: true, effects: effects,
+            legacyDetails: enemy || InspectMember is null,
             hasTip: effects.Count > 0 || injury.Length > 0 || condition.Length > 0);
         view.Face.ShowHealth(injury, hp, max, effects);
         return view;
@@ -850,7 +861,7 @@ internal sealed class BattlePanel : Grid
 
     private static CardView BattleCard(string name, string details, FrameworkElement art, string id, Action? click,
         double width, bool portrait = false, string status = "", CardUses uses = default,
-        IReadOnlyList<BattleEffect>? effects = null, bool hasTip = false)
+        IReadOnlyList<BattleEffect>? effects = null, bool hasTip = false, bool legacyDetails = true)
     {
         var face = new CardFace(name, art, portrait, status, uses: uses);
         Button? button = null;
@@ -862,7 +873,7 @@ internal sealed class BattlePanel : Grid
         var host = face.Frame(button, width);
         FrameworkElement element = button is null ? face : button;
         AutomationProperties.SetAutomationId(element, id);
-        AttachCardDetails(host, name, details, effects);
+        if (legacyDetails) AttachCardDetails(host, name, details, effects);
         if (effects is { Count: > 0 })
             details = string.Join("\n", effects.Select(effect => effect.Detail).Prepend(details));
         var view = new CardView(host, element, face, details, hasTip);

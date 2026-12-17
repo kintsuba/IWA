@@ -1,0 +1,85 @@
+using System.Text.Json.Nodes;
+using Microsoft.UI.Xaml;
+
+namespace IWA;
+
+internal static class InspectorData
+{
+    internal static string? Text(JsonNode? value) => value is JsonValue v && v.TryGetValue<string>(out var text) ? text : null;
+    private static int? Number(JsonNode? value) => value is JsonValue v && v.TryGetValue<int>(out var i) ? i : null;
+    private static string[] Strings(JsonNode? node) => node is JsonArray list ? list.Select(Text).OfType<string>().ToArray() : [];
+    internal static bool HasVanished(JsonNode? member) =>
+        member?["vanished"] is JsonValue v && v.TryGetValue<bool>(out bool gone) && gone;
+
+    internal static InspectorPerson ReadPerson(JsonNode? member, string fallbackName, string? portrait)
+    {
+        var details = member?["details"];
+        var profile = member?["profile"];
+        string name = Text(details?["name"]) ?? Text(member?["name"]) ?? fallbackName;
+        string traits = string.Join(" ・ ", new[] {
+            Text(details?["age"]) ?? Text(profile?["age"]),
+            Text(details?["sex"]) ?? Text(profile?["sex"]),
+            Text(details?["aptitude"]) ?? Text(profile?["aptitude"]),
+        }.Where(s => !string.IsNullOrWhiteSpace(s)));
+        var titles = Strings(details?["titles"]).Where(t => t.Length > 0 && t[0] is not ('＠' or '＿' or '：' or '；' or '@' or '_')).ToArray();
+        string? injury = Text(member?["injury"]) switch
+        {
+            "unconscious" => "意識不明", "heavy" => "重傷", "injured" => "負傷", _ => null,
+        };
+        var conditions = Strings(details?["conditions"]).Select(Condition).OfType<string>().Distinct().ToArray();
+        if (injury is not null && !conditions.Contains(injury)) conditions = [injury, .. conditions];
+        return new(name, Number(details?["level"]) ?? Number(member?["level"]),
+            Text(details?["description"]) ?? Text(member?["description"]) ?? "", traits,
+            portrait, titles, conditions, [], Number(details?["ep"]),
+            Strings(profile?["traits"]) is { Length: > 0 } names ? string.Join(" ・ ", names) : null);
+    }
+
+    private static string? Condition(string key) => key switch
+    {
+        "unconscious" => "意識不明", "heavy_injured" => "重傷", "injured" => "負傷",
+        "petrified" => "石化", "paralyzed" => "麻痺", "poisoned" => "中毒",
+        "bind" => "呪縛", "silence" => "沈黙", "face_up" => "暴露", "antimagic" => "魔法無効化",
+        "sleep" => "睡眠", "confuse" => "混乱", "overheat" => "激昂", "brave" => "勇敢", "panic" => "恐慌",
+        _ => null,
+    };
+
+    internal static string CardKind(string? value) => value switch
+    {
+        "skill" => "技能カード", "item" => "アイテムカード", "summon" or "beast" => "召喚獣カード",
+        "action" => "アクションカード", _ => "カード",
+    };
+
+    internal static InspectorCard BattleCard(JsonObject raw, Func<JsonObject, string, FrameworkElement>? makeArt)
+    {
+        var kind = Text(raw["kind"]) ?? "";
+        return new(Text(raw["name"]) ?? "カード", CardKind(kind), Text(raw["description"]) ?? "",
+            makeArt is null ? null : () => makeArt(raw, kind), Text(raw["scenario"]), Text(raw["author"]),
+            raw["target"] is null ? "使用不可" : null);
+    }
+
+    internal static InspectorCard Card(InventoryCard entry, int? owner = null, Action? operations = null) =>
+        new(entry.Name, CardKind(entry.Kind), entry.Description, () => InventoryScreen.CreateCardArt(entry),
+            entry.Scenario, entry.Author, InventoryScreen.IsDepleted(entry, owner) ? "使用不可" : null, operations);
+
+    internal static bool ShowInn(FrameworkElement anchor, InnView inn, int slot,
+        Func<Task<(InnView Inn, InventoryView Inventory)>>? load = null, InventoryView? existing = null)
+    {
+        var people = inn.Members.Select((name, index) =>
+        {
+            var person = inn.InspectorMembers?.ElementAtOrDefault(index) ??
+                ReadPerson(null, name, inn.MemberPortraits.ElementAtOrDefault(index));
+            if (existing is not null)
+                return person with { Cards = (existing.Pockets.ElementAtOrDefault(index) ?? []).Select(c => Card(c, index)).ToArray() };
+            return load is null ? person : person with
+            {
+                LoadCards = async () =>
+                {
+                    var current = await load();
+                    if (current.Inn.Revision != inn.Revision) return [];
+                    return (current.Inventory.Pockets.ElementAtOrDefault(index) ?? []).Select(c => Card(c, index)).ToArray();
+                }
+            };
+        }).ToArray();
+        return DetailInspector.ShowPeople(anchor, people, slot);
+    }
+}

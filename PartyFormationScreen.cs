@@ -25,7 +25,9 @@ internal sealed class PartyFormationScreen : Grid
 
     public PartyFormationScreen(InnView inn, long? selectedId, int selectedSlot, string? confirmation,
         Action back, Action<long?, int> create, Func<AdventurerView, Task> enlist,
-        Func<int, int, Task<bool>> move, Func<int, Task> dismiss, Func<Task> dissolve, Func<int?, Task> switchParty)
+        Func<int, int, Task<bool>> move, Func<int, Task> dismiss, Func<Task> dissolve, Func<int?, Task> switchParty,
+        Func<Task<(InnView Inn, InventoryView Inventory)>>? loadInventory = null,
+        Func<long, Task<InspectorCard[]>>? inspectAdventurer = null)
     {
         StyleList(_roster);
 
@@ -87,7 +89,7 @@ internal sealed class PartyFormationScreen : Grid
         {
             slot = memberSlot;
             UpdateControls();
-        }, (up, down, remove));
+        }, (up, down, remove), (anchor, selected) => !_busy && InspectorData.ShowInn(anchor, inn, selected, loadInventory));
         row.SelectSlot(slot);
         void UpdateControls()
         {
@@ -323,6 +325,13 @@ internal sealed class PartyFormationScreen : Grid
                 };
                 AutomationProperties.SetName(item, adventurer.Name);
                 AutomationProperties.SetAutomationId(item, $"roster-adventurer-{adventurer.Id}");
+                DetailInspector.Bind(item, () => !_busy && DetailInspector.ShowPeople(item,
+                    inn.Adventurers.Select(a =>
+                    {
+                        var person = a.Inspector ?? InspectorData.ReadPerson(null, a.Name, a.Portrait);
+                        return inspectAdventurer is null ? person : person with { LoadCards = () => inspectAdventurer(a.Id) };
+                    }).ToArray(),
+                    Array.FindIndex(inn.Adventurers, a => a.Id == adventurer.Id)));
                 gestures.AttachWaiting(item, adventurer);
                 return item;
             });
