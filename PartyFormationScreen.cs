@@ -293,7 +293,7 @@ internal sealed class PartyFormationScreen : Grid
 
             var entries = inn.Adventurers.ToDictionary(adventurer => adventurer.Id, adventurer =>
             {
-                var thumbnail = RegistrationScreen.PortraitPicture(adventurer.Profile?.Portrait);
+                var thumbnail = RegistrationScreen.PortraitPicture(adventurer.Portrait);
                 thumbnail.Width = 40;
                 thumbnail.Height = 46;
                 var name = Text(adventurer.Name, SectionTitleSize, display: true, role: FontRole.RosterName);
@@ -415,13 +415,15 @@ internal sealed class PartyFormationScreen : Grid
         }
 
         var name = Text(adventurer.Name, SectionTitleSize, display: true, role: FontRole.ProfileName);
-        var portrait = RegistrationScreen.PortraitPicture(adventurer.Profile?.Portrait);
+        var portrait = RegistrationScreen.PortraitPicture(adventurer.Portrait);
         portrait.Width = 64;
         portrait.Height = 70;
         if (adventurer.Profile is not { } profile)
         {
-            _detail.Content = ProfileCard(name, portrait,
-                Text($"レベル {adventurer.Level}", NoteSize, Muted, role: FontRole.ProfileDetail), compact: true);
+            var level = Text($"レベル {adventurer.Level}", NoteSize, Muted, role: FontRole.ProfileDetail);
+            _detail.Content = ProfileCard(name, portrait, string.IsNullOrEmpty(adventurer.Description) ? level :
+                Stack(6, level, new ScrollViewer { MaxHeight = 160, Content =
+                    Text(adventurer.Description, BodySize, role: FontRole.ProfileDetail) }), compact: true);
             return;
         }
         var traits = Text(profile.Traits.Length == 0 ? "なし" : string.Join("、", profile.Traits), BodySize,

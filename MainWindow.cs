@@ -17,7 +17,7 @@ using static IWA.LedgerTheme;
 
 namespace IWA;
 
-internal sealed class MainWindow : WindowEx
+internal sealed partial class MainWindow : WindowEx
 {
     private const int MaxPartySize = 6;
     private const double MinimumLayoutHeight = 640;
@@ -329,7 +329,9 @@ internal sealed class MainWindow : WindowEx
         actions.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         actions.ColumnDefinitions.Add(new ColumnDefinition());
         actions.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        actions.Children.Add(newInn);
+        var importInn = Button("取込", ButtonRole.Standard, accessibleName: "宿をインポート");
+        importInn.MinHeight = newInn.MinHeight;
+        actions.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { newInn, importInn } });
         actions.Children.Add(_creationResult);
         actions.Children.Add(selectedActions);
         Grid.SetColumn(_creationResult, 1);
@@ -933,6 +935,14 @@ internal sealed class MainWindow : WindowEx
             if (SelectedInn is null) newInn.Focus(FocusState.Programmatic);
             else enter.Focus(FocusState.Programmatic);
         }
+        importInn.Click += async (_, _) => await RunAsync(async () =>
+        {
+            if (await ImportInnAsync(picker.XamlRoot))
+            {
+                Preview();
+                ShowSelection();
+            }
+        });
         newInn.Click += (_, _) =>
         {
             if (_busy) return;

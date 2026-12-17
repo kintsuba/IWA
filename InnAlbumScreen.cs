@@ -78,7 +78,7 @@ internal sealed class InnAlbumScreen : Grid
 
     private static StackPanel Detail(AlbumEntry entry)
     {
-        var portrait = RegistrationScreen.PortraitPicture(entry.Profile?.Portrait);
+        var portrait = RegistrationScreen.PortraitPicture(entry.Profile?.Portrait ?? entry.SourcePortrait);
         portrait.Width = 94;
         portrait.Height = 108;
         var identity = new StackPanel

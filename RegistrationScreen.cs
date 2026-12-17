@@ -567,9 +567,11 @@ internal sealed class RegistrationScreen : Grid
             : Path.IsPathFullyQualified(portrait) ? portrait : Path.Combine(PortraitDirectory, Path.GetFileName(portrait));
     }
 
-    private static async Task<BitmapImage> LoadPortraitAsync(string path)
+    private static async Task<ImageSource> LoadPortraitAsync(string path)
     {
         using var file = File.OpenRead(path);
+        if (path.EndsWith(".cwkey", StringComparison.Ordinal))
+            return await ScenarioImages.ReadCardArtAsync(file, 264);
         using var stream = file.AsRandomAccessStream();
         var bitmap = new BitmapImage();
         await bitmap.SetSourceAsync(stream);

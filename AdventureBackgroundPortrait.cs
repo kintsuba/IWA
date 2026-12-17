@@ -15,7 +15,8 @@ internal static class AdventureBackgroundPortrait
     internal static async Task<Image> CreateAsync(string path, double width, double height, bool expand, bool smooth)
     {
         using var file = File.OpenRead(path);
-        bool colorKey = file.ReadByte() == 'B' && file.ReadByte() == 'M';
+        bool colorKey = path.EndsWith(".cwkey", StringComparison.Ordinal)
+            || (file.ReadByte() == 'B' && file.ReadByte() == 'M');
         file.Position = 0;
         using var stream = file.AsRandomAccessStream();
         var decoder = await BitmapDecoder.CreateAsync(stream);

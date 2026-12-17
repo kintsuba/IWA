@@ -9,8 +9,11 @@ internal sealed record InnView(string Name, string[] Members, bool HasCheckpoint
     WaitingParty[]? WaitingParties = null);
 internal sealed record WaitingParty(string? Name, string[] Members, int Money);
 internal sealed record InnEditStatus(InnView? Inn, bool Dirty, bool Conflict, bool Closed, bool Committed);
-internal sealed record AlbumEntry(string Name, int Level, AdventurerDraft? Profile, IReadOnlyDictionary<string, int> Coupons);
-internal sealed record AdventurerView(long Id, string Name, int Level, AdventurerDraft? Profile);
+internal sealed record AlbumEntry(string Name, int Level, AdventurerDraft? Profile, IReadOnlyDictionary<string, int> Coupons, string? SourcePortrait = null);
+internal sealed record AdventurerView(long Id, string Name, int Level, AdventurerDraft? Profile, string? SourcePortrait = null, string? Description = null)
+{
+    public string? Portrait => Profile?.Portrait ?? SourcePortrait;
+}
 
 internal sealed record InnSnapshot(bool Exists, long? SavedAtUnix, string? Revision, int Slot = 1,
     bool Valid = true, string[]? MemberNames = null)
@@ -43,7 +46,7 @@ internal static class EngineClient
         {
             string name = entry!["name"]?.GetValue<string>() ?? $"冒険者 {index + 1}";
             return new AlbumEntry(name, entry["level"]!.GetValue<int>(), ReadProfile(name, entry["profile"]),
-                entry["coupons"]!.Deserialize<Dictionary<string, int>>()!);
+                entry["coupons"]!.Deserialize<Dictionary<string, int>>()!, CachePortrait(entry["source_profile"]?["portraits"]?.AsArray().FirstOrDefault()));
         }).ToArray();
     }
 
@@ -124,7 +127,8 @@ internal static class EngineClient
     private static AdventurerView ReadAdventurer(JsonNode? item)
     {
         string name = item!["name"]?.GetValue<string>() ?? "冒険者";
-        return new(item["id"]!.GetValue<long>(), name, item["level"]!.GetValue<int>(), ReadProfile(name, item["profile"]));
+        return new(item["id"]!.GetValue<long>(), name, item["level"]!.GetValue<int>(), ReadProfile(name, item["profile"]),
+            CachePortrait(item["portrait_image"]), item["description"]?.GetValue<string>());
     }
 
     private static AdventurerDraft? ReadProfile(string name, JsonNode? profile) =>
@@ -133,6 +137,48 @@ internal static class EngineClient
 
     public static Task<InnView> ReorderAsync(string path, int[] order, string revision, string? editId = null) =>
         SendAsync(path, new() { ["command"] = "inn_reorder", ["order"] = JsonSerializer.SerializeToNode(order), ["revision"] = revision }, editId);
+
+    private static string? CachePortrait(JsonNode? image)
+    {
+        if (image is not JsonArray { Count: > 0 and <= 2097152 } pixels) return null;
+        byte[] data = pixels.Select(p => p!.GetValue<byte>()).ToArray();
+        string key = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(data));
+        string directory = Path.GetFullPath(Path.Combine(InnDirectory, "..", "ImportedPortraits"));
+        // Py uses a color key on images without their own transparency.
+        bool mask = data.AsSpan().StartsWith("BM"u8) ||
+            (data.Length > 25 && data[0] == 137 && data.AsSpan(1).StartsWith("PNG"u8)
+                && data[25] is 0 or 2 or 3 && data.AsSpan().IndexOf("tRNS"u8) < 0);
+        string file = Path.Combine(directory, key + (mask ? ".cwkey" : ".img"));
+        try
+        {
+            if (!File.Exists(file))
+            {
+                Directory.CreateDirectory(directory);
+                string temp = Path.Combine(directory, $"{Guid.NewGuid():N}.tmp");
+                try
+                {
+                    File.WriteAllBytes(temp, data);
+                    File.Move(temp, file, overwrite: true);
+                }
+                finally { File.Delete(temp); }
+            }
+            return file;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return null; }
+    }
+
+    internal static Task<JsonNode> InspectInnImportAsync(string source) =>
+        RequestAsync(new() { ["command"] = "inspect_inn_import", ["source_path"] = source }, default, ScenarioImportTimeout);
+
+    internal static async Task<InnView> ImportInnAsync(string source, string path, string revision, bool partial)
+    {
+        var result = await RequestAsync(new()
+        {
+            ["command"] = "import_inn", ["source_path"] = source, ["inn_path"] = path,
+            ["revision"] = revision, ["allow_partial"] = partial
+        }, default, ScenarioImportTimeout).ConfigureAwait(false);
+        return ReadInn(path, result);
+    }
 
     private static readonly TimeSpan ScenarioImportTimeout = TimeSpan.FromMinutes(3);
 
@@ -248,7 +294,7 @@ internal static class EngineClient
                 member?["name"]?.GetValue<string>() ?? $"冒険者 {i + 1}").ToArray(),
             result["has_checkpoint"]!.GetValue<bool>(), result["revision"]!.GetValue<string>(),
             result["adventurers"]?.AsArray().Select(ReadAdventurer).ToArray() ?? [], result["adventurers"] is JsonArray,
-            result["members"]!.AsArray().Select(member => member?["profile"]?["portrait"]?.GetValue<string>()).ToArray(),
+            result["members"]!.AsArray().Select(member => member?["profile"]?["portrait"]?.GetValue<string>() ?? CachePortrait(member?["portrait_image"])).ToArray(),
             result["shared_money"]?.GetValue<int>() ?? 0, result["money"]!.GetValue<int>(),
             result["supports_dismiss_adventurer"]?.GetValue<bool>() ?? false,
             result["supports_shared_storage"]?.GetValue<bool>() ?? false, result["max_money"]?.GetValue<int>(),

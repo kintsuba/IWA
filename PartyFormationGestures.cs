@@ -117,7 +117,7 @@ internal sealed class PartyFormationGestures
     private void ShowPreview(Source source)
     {
         var (name, portrait) = source.Adventurer is { } waiting
-            ? (waiting.Name, waiting.Profile?.Portrait)
+            ? (waiting.Name, waiting.Portrait)
             : _members.AdventurerFor((Button)source.Element);
         const double width = 88;
         var face = new CardFace(name, RegistrationScreen.PortraitPicture(portrait, Stretch.UniformToFill), portrait: true);

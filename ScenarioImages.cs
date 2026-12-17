@@ -12,7 +12,7 @@ internal static class ScenarioImages
         bool bitmap = stream.ReadByte() == 'B' && stream.ReadByte() == 'M';
         stream.Position = 0;
         using var source = stream.AsRandomAccessStream();
-        if (bitmap)
+        if (bitmap || stream is FileStream file && file.Name.EndsWith(".cwkey", StringComparison.Ordinal))
         {
             var decoder = await BitmapDecoder.CreateAsync(source);
             if ((ulong)decoder.PixelWidth * decoder.PixelHeight > 8_000_000)
