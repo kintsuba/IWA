@@ -50,7 +50,8 @@ internal sealed partial class MainWindow
         string source = path.Text.Trim().Trim('"');
         var preview = await EngineClient.InspectInnImportAsync(source);
         var warnings = preview["warnings"]!.AsArray();
-        bool partial = warnings.Count > 0;
+        bool needsConsent = warnings.Count > 0;
+        bool partial = warnings.Any(w => w!["kind"]?.GetValue<string>() != "merge_personal_backpack");
         string sourceFormat = preview["format"]!.GetValue<string>();
         string format = sourceFormat == "CardWirthPy"
             ? "Py-Reboot" : $"{sourceFormat}（データ版 {preview["version"]}・試験対応）";
@@ -58,9 +59,9 @@ internal sealed partial class MainWindow
             Text($"「{preview["name"]}」　{format}", 18, role: FontRole.Dialog),
             Text($"冒険者 {preview["adventurers"]}人　パーティ {preview["parties"]}組\nカード {preview["cards"]}枚　アルバム {preview["album"]}人", 16, role: FontRole.Dialog),
             Text("元の宿は変更しません。", 15, role: FontRole.Dialog));
-        if (partial)
+        if (needsConsent)
         {
-            body.Children.Add(Text($"移行できない項目　{warnings.Count}件（除外カード {preview["skipped_cards"]}枚）", 16, AccentText, role: FontRole.Dialog));
+            body.Children.Add(Text($"移行時の注意事項　{warnings.Count}件（除外カード {preview["skipped_cards"]}枚）", 16, AccentText, role: FontRole.Dialog));
             var details = new TextBlock
             {
                 Text = string.Join("\n\n", warnings.Select(w => $"{w!["target"]}\n{w["reason"]}")),
@@ -68,11 +69,11 @@ internal sealed partial class MainWindow
             };
             body.Children.Add(new ScrollViewer { MaxHeight = 155, Content = details });
         }
-        var confirm = Dialog("取り込み内容の確認", body, partial ? "一部を除いて取り込む" : "取り込む");
+        var confirm = Dialog("取り込み内容の確認", body, partial ? "一部を除いて取り込む" : needsConsent ? "統合して取り込む" : "取り込む");
         if (await confirm.ShowAsync() != ContentDialogResult.Primary) return false;
 
         string destination = Path.Combine(EngineClient.InnDirectory, $"{Guid.NewGuid():N}.json");
-        var view = await EngineClient.ImportInnAsync(source, destination, preview["revision"]!.GetValue<string>(), partial);
+        var view = await EngineClient.ImportInnAsync(source, destination, preview["revision"]!.GetValue<string>(), needsConsent);
         SetInns(_inns.Append(new InnEntry(destination, view)), destination);
         _creationResult.Text = "取込完了";
         return true;
