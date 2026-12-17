@@ -16,7 +16,7 @@ internal sealed record InspectorPerson(string Name, int? Level, string Descripti
     string? Portrait, string[] History, string[] Conditions, InspectorCard[] Cards, int? Ep = null,
     string? Notes = null, Func<Task<InspectorCard[]>>? LoadCards = null, bool LoadingCards = false, bool CardsFailed = false);
 
-internal sealed class DetailInspector : Grid
+internal sealed partial class DetailInspector : Grid
 {
     private const double DrawerWidth = 415;
     private const double WideBreakpoint = 760;
@@ -29,15 +29,11 @@ internal sealed class DetailInspector : Grid
     private readonly Border _closeFooter = new() { Visibility = Visibility.Collapsed };
     private readonly StackPanel _links = new() { Orientation = Orientation.Horizontal, Spacing = 8 };
     private readonly Button _close;
-    private readonly Button _back;
     private readonly Button _previous;
     private readonly Button _next;
     private InspectorPerson[]? _people;
-    private InspectorCard[]? _cards;
-    private int _person, _card, _tab;
+    private int _person, _tab;
     private FrameworkElement? _source;
-    private uint _version;
-    private double _personScroll;
     private Button[] _tabs = [];
 
     internal DetailInspector(FrameworkElement game)
@@ -56,21 +52,19 @@ internal sealed class DetailInspector : Grid
         _overlay.Children.Add(_sheet);
         Children.Add(_overlay);
         _close = Button("閉じる", ButtonRole.Standard, Close);
-        _back = Button("‹ 冒険者に戻る", ButtonRole.Subtle, Back);
         _previous = Button("‹", ButtonRole.Standard, () => Move(-1));
         _next = Button("›", ButtonRole.Standard, () => Move(1));
         AutomationProperties.SetName(_previous, "前へ");
         AutomationProperties.SetName(_next, "次へ");
         AutomationProperties.SetAutomationId(_overlay, "DetailInspector");
         AutomationProperties.SetAutomationId(_close, "InspectorClose");
-        AutomationProperties.SetAutomationId(_back, "InspectorBack");
         AutomationProperties.SetAutomationId(_previous, "InspectorPrevious");
         AutomationProperties.SetAutomationId(_next, "InspectorNext");
         _overlay.PreviewKeyDown += (_, e) =>
         {
             if (e.Key != VirtualKey.Escape) return;
             e.Handled = true;
-            if (_cards is not null && _people is not null) Back(); else Close();
+            Close();
         };
         _overlay.AddHandler(RightTappedEvent, new RightTappedEventHandler((_, e) =>
         {
@@ -92,6 +86,7 @@ internal sealed class DetailInspector : Grid
         _pane.Children.Add(_closeFooter);
         SetRow(_closeFooter, 2);
         SizeChanged += (_, _) => Fit();
+        InitializeCardTooltip();
     }
 
     private void Fit()
@@ -134,7 +129,8 @@ internal sealed class DetailInspector : Grid
         return null;
     }
 
-    internal static bool IsOpen(DependencyObject? source) => Find(source)?._overlay.Visibility == Visibility.Visible;
+    internal static bool IsOpen(DependencyObject? source) => Find(source) is { } host &&
+        (host._overlay.Visibility == Visibility.Visible || host._tooltipCards is not null);
 
     internal static void Bind(FrameworkElement target, Func<bool> open)
     {
@@ -155,24 +151,14 @@ internal sealed class DetailInspector : Grid
         if (Find(anchor) is not { } host || selected < 0 || selected >= people.Count) return false;
         host._people = people.ToArray();
         host._person = selected;
-        host._cards = null;
         host._tab = 0;
-        host.Show(anchor);
-        return true;
-    }
-
-    internal static bool ShowCards(FrameworkElement anchor, IReadOnlyList<InspectorCard> cards, int selected)
-    {
-        if (Find(anchor) is not { } host || selected < 0 || selected >= cards.Count) return false;
-        host._people = null;
-        host._cards = cards.ToArray();
-        host._card = selected;
         host.Show(anchor);
         return true;
     }
 
     private void Show(FrameworkElement anchor)
     {
+        DismissCardTooltip(restoreFocus: false);
         _source = FocusManager.GetFocusedElement(anchor.XamlRoot) as FrameworkElement ?? anchor;
         Fit();
         _overlay.Visibility = Visibility.Visible;
@@ -185,36 +171,27 @@ internal sealed class DetailInspector : Grid
 
     internal void Close(bool restoreFocus)
     {
+        DismissCardTooltip(restoreFocus && _overlay.Visibility != Visibility.Visible);
         if (_overlay.Visibility != Visibility.Visible) return;
         _overlay.Visibility = Visibility.Collapsed;
         _game.IsHitTestVisible = true;
         _scroll.Content = null;
         _people = null;
-        _cards = null;
         _tabs = [];
         if (restoreFocus && _source is Control { IsLoaded: true } target) target.Focus(FocusState.Programmatic);
         _source = null;
-        _version++;
-    }
-
-    private void Back()
-    {
-        _cards = null;
-        Render(_personScroll);
-        _tabs.ElementAtOrDefault(_tab)?.Focus(FocusState.Programmatic);
     }
 
     private void Move(int delta)
     {
-        if (_cards is { } cards) _card = Math.Clamp(_card + delta, 0, cards.Length - 1);
-        else if (_people is { } people) _person = Math.Clamp(_person + delta, 0, people.Length - 1);
+        if (_people is { } people) _person = Math.Clamp(_person + delta, 0, people.Length - 1);
         Render();
         var focus = delta < 0 ? _previous : _next;
         var alternative = delta < 0 ? _next : _previous;
         if (_links.Children.Contains(focus) && focus.IsEnabled) focus.Focus(FocusState.Programmatic);
         else if (_links.Children.Contains(alternative) && alternative.IsEnabled) alternative.Focus(FocusState.Programmatic);
         else _close.Focus(FocusState.Programmatic);
-        if (_cards is null && _tab == 2) FetchCards();
+        if (_tab == 2) FetchCards();
     }
 
     private async void FetchCards()
@@ -235,30 +212,26 @@ internal sealed class DetailInspector : Grid
             result = person with { CardsFailed = true };
         }
         people[index] = result;
-        if (ReferenceEquals(_people, people) && _person == index && _cards is null && _tab == 2)
+        if (ReferenceEquals(_people, people) && _person == index && _tab == 2)
         {
             Render();
             _tabs[2].Focus(FocusState.Programmatic);
         }
     }
 
-    private void Render(double offset = 0)
+    private void Render()
     {
         _links.Children.Clear();
-        if (_cards is not null && _people is not null) _links.Children.Add(_back);
-        else if ((_cards?.Length ?? _people?.Length ?? 0) > 1)
+        var people = _people!;
+        if (people.Length > 1)
         {
-            int selected = _cards is not null ? _card : _person;
-            int count = _cards?.Length ?? _people!.Length;
-            _previous.IsEnabled = selected > 0;
-            _next.IsEnabled = selected + 1 < count;
+            _previous.IsEnabled = _person > 0;
+            _next.IsEnabled = _person + 1 < people.Length;
             _links.Children.Add(_previous);
             _links.Children.Add(_next);
         }
-        _scroll.Content = _cards is not null ? RenderCard(_cards[_card]) : RenderPerson(_people![_person]);
-        uint version = ++_version;
+        _scroll.Content = RenderPerson(people[_person]);
         _scroll.ChangeView(null, 0, null, true);
-        if (offset > 0) DispatcherQueue.TryEnqueue(() => { if (version == _version) _scroll.ChangeView(null, offset, null, true); });
     }
 
     private StackPanel RenderPerson(InspectorPerson person)
@@ -309,6 +282,7 @@ internal sealed class DetailInspector : Grid
                 body.Children.Add(Button("再試行", ButtonRole.Standard, FetchCards));
             }
             else if (person.Cards.Length == 0) body.Children.Add(Line("表示できる所有カードはありません。", 15, Muted));
+            var anchors = new FrameworkElement?[person.Cards.Length];
             for (int i = 0; i < person.Cards.Length; )
             {
                 var kind = person.Cards[i].Kind;
@@ -319,39 +293,17 @@ internal sealed class DetailInspector : Grid
                     var card = person.Cards[selected];
                     var row = Button(card.Name + "  ›", ButtonRole.Standard, () =>
                     {
-                        _personScroll = _scroll.VerticalOffset;
-                        _cards = person.Cards;
-                        _card = selected;
-                        Render();
-                        _back.Focus(FocusState.Programmatic);
+                        if (anchors[selected] is { } anchor)
+                            OpenCardTooltip(anchor, person.Cards, selected, index => anchors[index]);
                     });
                     row.HorizontalAlignment = HorizontalAlignment.Stretch;
                     row.HorizontalContentAlignment = HorizontalAlignment.Left;
                     row.Content = Line(card.Name + "  ›", 16, Ink);
+                    anchors[selected] = row;
                     body.Children.Add(row);
                 } while (i < person.Cards.Length && person.Cards[i].Kind == kind);
             }
         }
-        return body;
-    }
-
-    private StackPanel RenderCard(InspectorCard card)
-    {
-        var body = new StackPanel { Spacing = 12 };
-        string summary = string.Join("　", new[] { card.Kind, card.Availability ?? "" }.Where(value => value.Length > 0));
-        body.Children.Add(Header(card.Name, summary, card.Art?.Invoke() ?? Icon(Symbol.Library), true));
-        if (_people is not null && _cards is { Length: > 1 } cards)
-        {
-            var previous = Button("‹ 前のカード", ButtonRole.Subtle, () => Move(-1));
-            var next = Button("次のカード ›", ButtonRole.Subtle, () => Move(1));
-            previous.IsEnabled = _card > 0;
-            next.IsEnabled = _card + 1 < cards.Length;
-            body.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { previous, next } });
-        }
-        body.Children.Add(Line(string.IsNullOrWhiteSpace(card.Description) ? "解説はありません。" : card.Description, 16, Ink));
-        var source = string.Join("　／　", new[] { card.Scenario, card.Author }.Where(value => !string.IsNullOrWhiteSpace(value)));
-        if (source.Length > 0) body.Children.Add(Line(source, 14, Muted));
-        if (card.Operations is { } operations) body.Children.Add(Button("カードの操作", ButtonRole.Standard, () => { Close(); operations(); }));
         return body;
     }
 
@@ -360,13 +312,13 @@ internal sealed class DetailInspector : Grid
         var row = new Grid { ColumnSpacing = 13 };
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         row.ColumnDefinitions.Add(new ColumnDefinition());
-        row.Children.Add(card ? new CardFace(name, art).Frame(null, 76) : new Border
+        row.Children.Add(card ? new CardFace(name, art).Frame(null, 52) : new Border
         {
             Width = 70, Height = 70, Child = art, Padding = new Thickness(3),
             Background = FooterPaper, BorderBrush = Edge, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(4)
         });
         var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Spacing = 4 };
-        var heading = Line(name, 25, Ink);
+        var heading = Line(name, card ? 21 : 25, Ink);
         AutomationProperties.SetAutomationId(heading, "InspectorTitle");
         text.Children.Add(heading);
         if (subtitle.Length > 0) text.Children.Add(Line(subtitle, 15, Muted));

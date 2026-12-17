@@ -438,6 +438,7 @@ internal sealed class BattlePanel : Grid
         int owner = _member;
         var detailCards = hand.OfType<JsonObject>().Select(card => InspectorData.BattleCard(card,
             InspectHandArt is { } artFor ? (entry, kind) => artFor(entry, kind, owner) : null)).ToArray();
+        var detailAnchors = new List<FrameworkElement>();
         int detailIndex = 0;
         foreach (var (card, handIndex) in hand.Select((card, index) => (card, index)))
         {
@@ -475,7 +476,9 @@ internal sealed class BattlePanel : Grid
             var view = BattleCard(name, details, art, $"BattleCard{handIndex}",
                 cardTarget is not null ? () => SelectCard(handIndex, cardTarget) : null, _handWidth, status: status, uses: uses, legacyDetails: false);
             int selected = detailIndex++;
-            DetailInspector.Bind(view.Host, () => !SelectionLocked && DetailInspector.ShowCards(view.Host, detailCards, selected));
+            detailAnchors.Add(view.Host);
+            DetailInspector.Bind(view.Host, () => !SelectionLocked &&
+                DetailInspector.ShowCards(view.Host, detailCards, selected, i => detailAnchors.ElementAtOrDefault(i)));
             _handCards.Add(handIndex, view);
             _hand.Children.Add(view.Host);
         }

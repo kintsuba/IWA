@@ -487,8 +487,9 @@ internal sealed class InventoryScreen : Grid
         };
         string revision = _inventory.Revision;
         var visibleCards = cards.ToArray();
+        var visibleAnchors = new FrameworkElement?[visibleCards.Length];
         for (int i = 0; i < visibleCards.Length; i++)
-            pane.Cards.Children.Add(CreateCard(visibleCards[i], owner, revision, _cardSize, fromStorage, visibleCards, i));
+            pane.Cards.Children.Add(CreateCard(visibleCards[i], owner, revision, _cardSize, fromStorage, visibleCards, visibleAnchors, i));
         pane.Empty.Text = sourceCards.Length == 0 ? "カードがありません。"
             : pane.Cards.Children.Count == 0 ? "一致するカードがありません。" : "";
         pane.ArrangeCards();
@@ -500,7 +501,7 @@ internal sealed class InventoryScreen : Grid
         card.Remaining == 0 && (card.Kind is "item" or "beast" || (card.Kind == "skill" && owner is not null));
 
     private Grid CreateCard(InventoryCard card, int? owner, string revision, double size, bool fromStorage,
-        InventoryCard[] visibleCards, int selected)
+        InventoryCard[] visibleCards, FrameworkElement?[] visibleAnchors, int selected)
     {
         bool depleted = IsDepleted(card, owner);
         var face = new CardFace(card.Name, CreateCardArt(card), status: depleted ? "使用不可" : "",
@@ -512,9 +513,10 @@ internal sealed class InventoryScreen : Grid
         AutomationProperties.SetAutomationId(button, $"inventory-{location}-{card.Kind}-{card.Index}");
         var source = new DraggedCard(card, owner, revision, fromStorage);
         var menu = CreateCardMenu(button, source);
+        visibleAnchors[selected] = button;
         DetailInspector.Bind(button, () => !_busy && _inventory?.Revision == revision &&
             DetailInspector.ShowCards(button, visibleCards.Select((item, i) => InspectorData.Card(item, owner,
-                i == selected ? () => menu.ShowAt(button) : null)).ToArray(), selected));
+                i == selected ? () => menu.ShowAt(button) : null)).ToArray(), selected, i => visibleAnchors[i]));
         bool pointerClick = false;
         button.AddHandler(PointerPressedEvent, new PointerEventHandler((_, args) =>
         {

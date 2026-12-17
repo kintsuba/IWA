@@ -1,0 +1,222 @@
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Shapes;
+using Windows.Foundation;
+using Windows.System;
+using static IWA.LedgerTheme;
+
+namespace IWA;
+
+internal sealed partial class DetailInspector
+{
+    private const double TooltipWidth = 315;
+    private const double TooltipHeight = 246;
+    private const double TooltipInset = 10;
+    private const double TooltipGap = 10;
+
+    private readonly Grid _tooltipOverlay = new() { Visibility = Visibility.Collapsed };
+    private readonly Canvas _tooltipLayer = new();
+    private readonly Border _tooltipCard = new();
+    private readonly Polygon _tooltipPointer = new() { IsHitTestVisible = false };
+    private readonly ScrollViewer _tooltipScroll = new() { VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+    private Button _tooltipClose = null!, _tooltipPrevious = null!, _tooltipNext = null!;
+    private InspectorCard[]? _tooltipCards;
+    private Func<int, FrameworkElement?>? _tooltipAnchors;
+    private FrameworkElement? _tooltipOrigin;
+    private Rect _lastAnchor;
+    private (Rect Anchor, double Width, double Height)? _lastPlacement;
+    private int _tooltipSelected;
+
+    private void InitializeCardTooltip()
+    {
+        // Transparent, but clickable: a dismissal must never hit a card or choose a target behind it.
+        var backdrop = new Border { Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent) };
+        backdrop.Tapped += (_, e) => { e.Handled = true; DismissCardTooltip(); };
+        _tooltipOverlay.TabFocusNavigation = KeyboardNavigationMode.Cycle;
+        _tooltipOverlay.Children.Add(backdrop);
+        _tooltipOverlay.Children.Add(_tooltipLayer);
+        _tooltipLayer.Children.Add(_tooltipCard);
+        _tooltipLayer.Children.Add(_tooltipPointer);
+        Children.Add(_tooltipOverlay);
+        AutomationProperties.SetAutomationId(_tooltipCard, "CardTooltip");
+        _tooltipPointer.Fill = PopupPaper;
+        _tooltipPointer.Stroke = Edge;
+        _tooltipPointer.StrokeThickness = 1;
+        _tooltipOverlay.PreviewKeyDown += (_, e) =>
+        {
+            if (e.Key != VirtualKey.Escape) return;
+            e.Handled = true;
+            DismissCardTooltip();
+        };
+        _tooltipOverlay.AddHandler(RightTappedEvent, new RightTappedEventHandler((_, e) =>
+        {
+            e.Handled = true;
+            DismissCardTooltip();
+        }), true);
+
+        _tooltipClose = Button("×", ButtonRole.Standard, () => DismissCardTooltip());
+        _tooltipPrevious = Button("‹", ButtonRole.Standard, () => MoveTooltip(-1));
+        _tooltipNext = Button("›", ButtonRole.Standard, () => MoveTooltip(1));
+        AutomationProperties.SetName(_tooltipClose, "閉じる");
+        AutomationProperties.SetName(_tooltipPrevious, "前のカード");
+        AutomationProperties.SetName(_tooltipNext, "次のカード");
+        AutomationProperties.SetAutomationId(_tooltipClose, "CardTooltipClose");
+        AutomationProperties.SetAutomationId(_tooltipPrevious, "CardTooltipPrevious");
+        AutomationProperties.SetAutomationId(_tooltipNext, "CardTooltipNext");
+        var navigation = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 5,
+            Children = { _tooltipPrevious, _tooltipNext } };
+        var toolbar = new Grid();
+        toolbar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        toolbar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        toolbar.Children.Add(navigation);
+        toolbar.Children.Add(_tooltipClose);
+        SetColumn(_tooltipClose, 1);
+        var body = new Grid { RowSpacing = 8 };
+        body.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        body.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+        body.Children.Add(toolbar);
+        body.Children.Add(_tooltipScroll);
+        SetRow(_tooltipScroll, 1);
+        _tooltipCard.Child = body;
+        _tooltipCard.Padding = new Thickness(12, 9, 12, 10);
+        _tooltipCard.Background = PopupPaper;
+        _tooltipCard.BorderBrush = Edge;
+        _tooltipCard.BorderThickness = new Thickness(1);
+        _tooltipCard.CornerRadius = new CornerRadius(6);
+        // The game and inventory reflow at different widths. Anchor after each arrange, not only at SizeChanged.
+        LayoutUpdated += (_, _) => PlaceCardTooltip();
+    }
+
+    internal static bool ShowCards(FrameworkElement anchor, IReadOnlyList<InspectorCard> cards, int selected,
+        Func<int, FrameworkElement?>? anchors = null)
+    {
+        if (Find(anchor) is not { } host || selected < 0 || selected >= cards.Count) return false;
+        host.OpenCardTooltip(anchor, cards, selected, anchors);
+        return true;
+    }
+
+    private void OpenCardTooltip(FrameworkElement anchor, IReadOnlyList<InspectorCard> cards, int selected,
+        Func<int, FrameworkElement?>? anchors)
+    {
+        _tooltipOrigin = anchor;
+        _tooltipCards = cards.ToArray();
+        _tooltipAnchors = anchors;
+        _tooltipSelected = selected;
+        _lastAnchor = default;
+        _lastPlacement = null;
+        _tooltipOverlay.Visibility = Visibility.Visible;
+        _game.IsHitTestVisible = false;
+        RenderCardTooltip();
+        _tooltipClose.Focus(FocusState.Programmatic);
+    }
+
+    private void DismissCardTooltip(bool restoreFocus = true)
+    {
+        if (_tooltipCards is null) return;
+        _tooltipOverlay.Visibility = Visibility.Collapsed;
+        _tooltipCards = null;
+        _tooltipAnchors = null;
+        _tooltipScroll.Content = null;
+        _lastPlacement = null;
+        if (_overlay.Visibility != Visibility.Visible) _game.IsHitTestVisible = true;
+        bool focused = restoreFocus && _tooltipOrigin is Control { IsLoaded: true } control && control.Focus(FocusState.Programmatic);
+        if (restoreFocus && !focused && _overlay.Visibility == Visibility.Visible)
+        {
+            _tabs.ElementAtOrDefault(_tab)?.Focus(FocusState.Programmatic);
+        }
+        _tooltipOrigin = null;
+    }
+
+    private void MoveTooltip(int amount)
+    {
+        if (_tooltipCards is not { } cards) return;
+        _tooltipSelected = Math.Clamp(_tooltipSelected + amount, 0, cards.Length - 1);
+        RenderCardTooltip();
+        var focus = amount < 0 ? _tooltipPrevious : _tooltipNext;
+        if (!focus.IsEnabled) focus = amount < 0 ? _tooltipNext : _tooltipPrevious;
+        (focus.IsEnabled ? focus : _tooltipClose).Focus(FocusState.Programmatic);
+    }
+
+    private void RenderCardTooltip()
+    {
+        if (_tooltipCards is not { } cards) return;
+        var card = cards[_tooltipSelected];
+        _tooltipPrevious.Visibility = _tooltipNext.Visibility = cards.Length > 1 ? Visibility.Visible : Visibility.Collapsed;
+        _tooltipPrevious.IsEnabled = _tooltipSelected > 0;
+        _tooltipNext.IsEnabled = _tooltipSelected + 1 < cards.Length;
+        var content = new StackPanel { Spacing = 8 };
+        string kind = string.Join("　", new[] { card.Kind, card.Availability ?? "" }.Where(s => s.Length > 0));
+        content.Children.Add(Header(card.Name, kind, card.Art?.Invoke() ?? Icon(Symbol.Library), card: true));
+        content.Children.Add(Line(string.IsNullOrWhiteSpace(card.Description) ? "解説はありません。" : card.Description, 16, Ink));
+        var source = string.Join("　／　", new[] { card.Scenario, card.Author }.Where(s => !string.IsNullOrWhiteSpace(s)));
+        if (source.Length > 0) content.Children.Add(Line(source, 14, Muted));
+        if (card.Operations is { } operations)
+            content.Children.Add(Button("カードの操作", ButtonRole.Standard, () => { DismissCardTooltip(); operations(); }));
+        _tooltipScroll.Content = content;
+        _tooltipScroll.ChangeView(null, 0, null, true);
+        PlaceCardTooltip();
+    }
+
+    private void PlaceCardTooltip()
+    {
+        if (_tooltipCards is null || ActualWidth < 50 || ActualHeight < 50) return;
+        var anchor = _tooltipAnchors?.Invoke(_tooltipSelected) ?? _tooltipOrigin;
+        if (anchor is { IsLoaded: true, ActualWidth: > 0, ActualHeight: > 0 } && anchor.XamlRoot == XamlRoot)
+        {
+            _lastAnchor = anchor.TransformToVisual(this).TransformBounds(new Rect(0, 0, anchor.ActualWidth, anchor.ActualHeight));
+        }
+        double viewWidth = ActualWidth, viewHeight = ActualHeight;
+        Rect bounds = _lastAnchor;
+        if (_lastPlacement is { } old && old.Anchor.Equals(bounds) && old.Width == viewWidth && old.Height == viewHeight) return;
+        _lastPlacement = (bounds, viewWidth, viewHeight);
+        double width = Math.Min(TooltipWidth, viewWidth - TooltipInset * 2);
+        double height = Math.Min(TooltipHeight, viewHeight - TooltipInset * 2);
+        _tooltipCard.Width = width;
+        _tooltipCard.Height = height;
+        double cx = bounds.X + bounds.Width / 2, cy = bounds.Y + bounds.Height / 2;
+        double x = cx - width * 0.35, y;
+        Point start, end, tip;
+        if (bounds.Height > 0 && bounds.Top - TooltipGap - height >= TooltipInset)
+        {
+            y = bounds.Top - TooltipGap - height;
+            x = Math.Clamp(x, TooltipInset, viewWidth - TooltipInset - width);
+            double baseX = Math.Clamp(cx, x + 12, x + width - 12);
+            start = new(baseX - 6, y + height - 1); end = new(baseX + 6, y + height - 1);
+            tip = new(Math.Clamp(cx, TooltipInset, viewWidth - TooltipInset), y + height + 7);
+        }
+        else if (bounds.Height > 0 && bounds.Bottom + TooltipGap + height <= viewHeight - TooltipInset)
+        {
+            y = bounds.Bottom + TooltipGap;
+            x = Math.Clamp(x, TooltipInset, viewWidth - TooltipInset - width);
+            double baseX = Math.Clamp(cx, x + 12, x + width - 12);
+            start = new(baseX - 6, y + 1); end = new(baseX + 6, y + 1);
+            tip = new(Math.Clamp(cx, TooltipInset, viewWidth - TooltipInset), y - 7);
+        }
+        else if (bounds.Width > 0 && (bounds.Right + TooltipGap + width <= viewWidth - TooltipInset ||
+                     bounds.Left - TooltipGap - width >= TooltipInset))
+        {
+            bool right = bounds.Right + TooltipGap + width <= viewWidth - TooltipInset;
+            x = right ? bounds.Right + TooltipGap : bounds.Left - TooltipGap - width;
+            y = Math.Clamp(cy - height * 0.35, TooltipInset, viewHeight - TooltipInset - height);
+            double baseY = Math.Clamp(cy, y + 12, y + height - 12);
+            double edge = right ? x + 1 : x + width - 1;
+            start = new(edge, baseY - 6); end = new(edge, baseY + 6);
+            tip = new(right ? x - 7 : x + width + 7, Math.Clamp(cy, TooltipInset, viewHeight - TooltipInset));
+        }
+        else
+        {
+            // In an unusually small viewport, preserve a scrollable card rather than clip off the close button.
+            x = bounds.Width > 0 ? x : (viewWidth - width) / 2;
+            y = cy >= viewHeight / 2 ? TooltipInset : viewHeight - TooltipInset - height;
+            start = end = tip = default;
+        }
+        Canvas.SetLeft(_tooltipCard, Math.Clamp(x, TooltipInset, viewWidth - TooltipInset - width));
+        Canvas.SetTop(_tooltipCard, Math.Clamp(y, TooltipInset, viewHeight - TooltipInset - height));
+        bool pointed = !start.Equals(end);
+        _tooltipPointer.Visibility = pointed ? Visibility.Visible : Visibility.Collapsed;
+        if (pointed) _tooltipPointer.Points = new PointCollection { start, tip, end };
+    }
+}
