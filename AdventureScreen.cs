@@ -1197,7 +1197,7 @@ internal sealed partial class AdventureScreen : Grid
     }
 
     private static (int Id, string Label, string? ImagePath) AreaCardKey(JsonObject item) =>
-        (item["id"]!.GetValue<int>(), item["label"]!.GetValue<string>(), item["image_path"]?.GetValue<string>());
+        new TableCard(item).RequiredKey;
 
     private async Task DisplayAreaAsync(JsonArray? cards, CancellationToken cancellation, bool animateNew = true)
     {
@@ -1210,12 +1210,13 @@ internal sealed partial class AdventureScreen : Grid
         {
             foreach (var item in cards.OfType<JsonObject>())
             {
-                var key = AreaCardKey(item);
+                var tableCard = new TableCard(item);
+                var key = tableCard.RequiredKey;
                 var (id, label, _) = key;
-                var art = await ReadAreaArtAsync(item);
+                var source = await ReadCardImageAsync(item);
                 cancellation.ThrowIfCancellationRequested();
                 var card = CardFace.Command(label, "", _waitingForScenario ? null : () => RunInput("click", id),
-                    art ?? Icon(Symbol.MapPin));
+                    TableCardArt(source, Symbol.MapPin, withMargin: true));
                 var view = new Viewbox { Child = card, StretchDirection = StretchDirection.DownOnly };
                 if (atTable)
                 {
@@ -1223,17 +1224,14 @@ internal sealed partial class AdventureScreen : Grid
                     if (animateNew && !_visibleAreaCards.Contains(key)) newlyVisible.Add(view);
                 }
                 // RE supplies resolved x/y both for author positions and its own auto arrangement.
-                if (item["x"] is JsonValue x && x.TryGetValue<double>(out double left) && double.IsFinite(left) &&
-                    item["y"] is JsonValue y && y.TryGetValue<double>(out double top) && double.IsFinite(top))
+                if (tableCard.Position is Windows.Foundation.Point position)
                 {
-                    double percentage = item["scale"] is JsonValue size && size.TryGetValue<double>(out double value)
-                        && double.IsFinite(value) && value > 0 ? value : 100;
+                    double percentage = tableCard.LivePercentage;
                     // CardWirth menu coordinates are in logical 80×110 card units.
-                    view.Width = 80 * percentage / 100;
-                    view.Height = 110 * percentage / 100;
+                    view.Width = TableCardWidth * percentage / 100;
+                    view.Height = TableCardHeight * percentage / 100;
                     view.StretchDirection = StretchDirection.Both;
-                    Canvas.SetLeft(view, left);
-                    Canvas.SetTop(view, top);
+                    Place(view, position);
                     positioned.Add(view);
                 }
                 else display.Add(view);
@@ -1282,12 +1280,6 @@ internal sealed partial class AdventureScreen : Grid
         if (usedColumns == 0) return;
         double cardWidth = Math.Clamp((width - (usedColumns - 1) * CardGap) / usedColumns, 1, CardFace.DefaultWidth);
         foreach (var card in _areaCards) card.Width = cardWidth;
-    }
-
-    private async Task<FrameworkElement?> ReadAreaArtAsync(JsonObject card)
-    {
-        ImageSource? source = await ReadCardImageAsync(card);
-        return source is null ? null : new Image { Source = source, Stretch = Stretch.Uniform, Margin = new Thickness(4) };
     }
 
     private async Task<ImageSource?> ReadCardImageAsync(JsonObject card)

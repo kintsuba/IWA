@@ -1,7 +1,5 @@
 using System.Text.Json.Nodes;
 using Microsoft.UI.Xaml;
-using Microsoft.UI.Xaml.Automation;
-using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Animation;
@@ -68,28 +66,22 @@ internal sealed partial class AdventureScreen
                 foreach (var card in cards.OfType<JsonObject>())
                 {
                     token.ThrowIfCancellationRequested();
-                    if (Integer(card["id"]) is not int id || ReadPoint(card) is not Point position) continue;
+                    var tableCard = new TableCard(card);
+                    if (tableCard.Id is not int id || tableCard.Position is not Point position) continue;
                     var move = moving.GetValueOrDefault(id);
                     bool moves = moving.ContainsKey(id);
-                    string label = String(card["label"]) ?? "";
-                    string asset = String(card["image_path"]) ?? "";
+                    string label = tableCard.Label ?? "";
+                    string asset = tableCard.ImagePath ?? "";
                     if (!art.TryGetValue(asset, out var source))
                     {
                         source = asset.Length == 0 ? null : await ReadCardImageAsync(card);
                         art[asset] = source;
                     }
                     token.ThrowIfCancellationRequested();
-                    var artElement = source is null ? Icon(Symbol.MapPin) :
-                        (FrameworkElement)new Image { Source = source, Stretch = Stretch.Uniform, Margin = new Thickness(4) };
-                    var face = new CardFace(label, artElement);
-                    AutomationProperties.SetAccessibilityView(face, AccessibilityView.Raw);
-                    double scale = Math.Clamp(Number(card["scale"]) ?? 100, 1, 1000) / 100;
-                    var tile = new Viewbox
-                    {
-                        Child = face.Frame(), Width = 80 * scale, Height = 110 * scale,
-                        StretchDirection = StretchDirection.Both, IsHitTestVisible = false
-                    };
-                    AutomationProperties.SetAccessibilityView(tile, AccessibilityView.Raw);
+                    var artElement = TableCardArt(source, Symbol.MapPin, withMargin: true);
+                    double scale = tableCard.SnapshotScale;
+                    var tile = CreateSnapshotCard(label, artElement, TableCardWidth * scale,
+                        TableCardHeight * scale, rawAccessibility: true);
                     Place(tile, moves ? move.From : position);
                     if (moves)
                         CardMotion.AddAuthorMove(animation, tile, move.To.X - move.From.X, move.To.Y - move.From.Y,
@@ -164,9 +156,6 @@ internal sealed partial class AdventureScreen
         return result;
     }
 
-    private static Point? ReadPoint(JsonObject? node) =>
-        Number(node?["x"]) is double x && Number(node?["y"]) is double y ? new Point(x, y) : null;
-
     private static int? Integer(JsonNode? node) => node is JsonValue value && value.TryGetValue<int>(out int count) ? count : null;
 
     private static double? Number(JsonNode? node) => node is JsonValue value &&
@@ -175,9 +164,4 @@ internal sealed partial class AdventureScreen
     private static string? String(JsonNode? node) => node is JsonValue value &&
         value.TryGetValue<string>(out string? text) ? text : null;
 
-    private static void Place(Viewbox tile, Point point)
-    {
-        Canvas.SetLeft(tile, point.X);
-        Canvas.SetTop(tile, point.Y);
-    }
 }

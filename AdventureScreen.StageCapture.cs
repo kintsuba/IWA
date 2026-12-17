@@ -109,7 +109,7 @@ internal sealed partial class AdventureScreen
                     members[slot]?["vanished"]?.GetValue<bool>() == true)
                     continue;
                 var portrait = await StagePortraitAsync(slot, cancellation);
-                AddStageCard(stage, _inn.Members[slot], portrait, 19 + slot * 104, 302, 80);
+                AddStageCard(stage, _inn.Members[slot], portrait, 19 + slot * 104, 302, TableCardWidth);
             }
         }
         foreach (var (element, foreground) in elements)
@@ -161,19 +161,19 @@ internal sealed partial class AdventureScreen
         for (int index = 0; index < count; index++)
         {
             if (cards[index] is not JsonObject card) continue;
+            var tableCard = new TableCard(card);
             var source = await ReadCardImageAsync(card);
             cancellation.ThrowIfCancellationRequested();
-            if (source is null && IsEffectBoosterAlias(String(card["image_path"])))
+            if (source is null && IsEffectBoosterAlias(tableCard.ImagePath))
                 throw new InvalidOperationException("A required virtual card image is unavailable.");
-            FrameworkElement art = Integer(card["portrait_slot"]) is int slot
+            FrameworkElement art = tableCard.PortraitSlot is int slot
                 ? await StagePortraitAsync(slot, cancellation)
-                : source is null ? Icon(battlefield ? Symbol.Flag : Symbol.MapPin)
-                : new Image { Source = source, Stretch = Stretch.Uniform };
-            double width = 80 * Math.Clamp(Number(card["scale"]) ?? 100, 1, 1000) / 100;
-            double x = Number(card["x"]) ?? (SceneWidth / (count + 1) * (index + 1) - width / 2);
-            double y = Number(card["y"]) ?? (battlefield ? 62 : 124);
-            string label = String(card["label"]) ?? String(card["name"]) ?? "";
-            AddStageCard(stage, label, art, x, y, width);
+                : TableCardArt(source, battlefield ? Symbol.Flag : Symbol.MapPin, withMargin: false);
+            // Keep the prior operation order for the capture raster's rounding.
+            double width = TableCardWidth * tableCard.SnapshotPercentage / 100;
+            double x = tableCard.X ?? (SceneWidth / (count + 1) * (index + 1) - width / 2);
+            double y = tableCard.Y ?? (battlefield ? 62 : 124);
+            AddStageCard(stage, tableCard.CaptureLabel, art, x, y, width);
         }
     }
 
@@ -201,15 +201,8 @@ internal sealed partial class AdventureScreen
     private static void AddStageCard(Canvas stage, string label, FrameworkElement art,
         double x, double y, double width)
     {
-        var card = new CardFace(label, art);
-        var tile = new Viewbox
-        {
-            Child = card.Frame(), Width = width, Height = width * 11 / 8,
-            StretchDirection = StretchDirection.Both,
-            IsHitTestVisible = false
-        };
-        Canvas.SetLeft(tile, x);
-        Canvas.SetTop(tile, y);
+        var tile = CreateSnapshotCard(label, art, width, width * 11 / 8);
+        Place(tile, new Point(x, y));
         stage.Children.Add(tile);
     }
 

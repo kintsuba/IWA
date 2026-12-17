@@ -1,0 +1,67 @@
+using System.Text.Json.Nodes;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Automation.Peers;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
+using Windows.Foundation;
+using static IWA.LedgerTheme;
+
+namespace IWA;
+
+internal sealed partial class AdventureScreen
+{
+    private const double TableCardWidth = 80;
+    private const double TableCardHeight = 110;
+
+    // The live table requires a valid identity; retrospective draw snapshots are tolerant
+    // and use their own bounds. Keep those policies explicit rather than making either
+    // surface inherit another surface's defaults or failure handling.
+    private readonly record struct TableCard(JsonObject Data)
+    {
+        internal (int Id, string Label, string? ImagePath) RequiredKey =>
+            (Data["id"]!.GetValue<int>(), Data["label"]!.GetValue<string>(), Data["image_path"]?.GetValue<string>());
+
+        internal int? Id => Integer(Data["id"]);
+        internal string? Label => String(Data["label"]);
+        internal string? ImagePath => String(Data["image_path"]);
+        internal string CaptureLabel => Label ?? String(Data["name"]) ?? "";
+        internal int? PortraitSlot => Integer(Data["portrait_slot"]);
+        internal Point? Position => ReadPoint(Data);
+        internal double? X => Number(Data["x"]);
+        internal double? Y => Number(Data["y"]);
+        private double? Percentage => Number(Data["scale"]);
+        internal double LivePercentage => Percentage is double percent && percent > 0 ? percent : 100;
+        internal double SnapshotPercentage => Math.Clamp(Percentage ?? 100, 1, 1000);
+        internal double SnapshotScale => SnapshotPercentage / 100;
+    }
+
+    private static FrameworkElement TableCardArt(ImageSource? source, Symbol placeholder, bool withMargin) =>
+        source is null ? Icon(placeholder) : new Image
+        {
+            Source = source, Stretch = Stretch.Uniform, Margin = new Thickness(withMargin ? 4 : 0)
+        };
+
+    private static Viewbox CreateSnapshotCard(string label, FrameworkElement art, double width, double height,
+        bool rawAccessibility = false)
+    {
+        var face = new CardFace(label, art);
+        if (rawAccessibility) AutomationProperties.SetAccessibilityView(face, AccessibilityView.Raw);
+        var view = new Viewbox
+        {
+            Child = face.Frame(), Width = width, Height = height,
+            StretchDirection = StretchDirection.Both, IsHitTestVisible = false
+        };
+        if (rawAccessibility) AutomationProperties.SetAccessibilityView(view, AccessibilityView.Raw);
+        return view;
+    }
+
+    private static Point? ReadPoint(JsonObject? node) =>
+        Number(node?["x"]) is double x && Number(node?["y"]) is double y ? new Point(x, y) : null;
+
+    private static void Place(Viewbox tile, Point point)
+    {
+        Canvas.SetLeft(tile, point.X);
+        Canvas.SetTop(tile, point.Y);
+    }
+}
