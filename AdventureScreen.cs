@@ -495,6 +495,7 @@ internal sealed partial class AdventureScreen : Grid
             await DisplayAsync(result, message, cancellation, resumed);
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
+        catch (EngineDisconnectedException error) { HandleDisconnect(error); }
         catch (Exception error) { SetStatus($"冒険の画面を表示できませんでした。{error.Message}"); }
         finally
         {
@@ -1308,6 +1309,19 @@ internal sealed partial class AdventureScreen : Grid
             }
             string? asset = layer["image_path"]?.GetValue<string>();
             if (string.IsNullOrWhiteSpace(asset)) continue;
+            string extension = Path.GetExtension(asset).ToLowerInvariant();
+            if (extension is ".jpy1" or ".jptx")
+            {
+                var effectImage = await ReadEffectBoosterAsync(asset, layer["mask"]?.GetValue<bool>() == true, cancellation);
+                cancellation.ThrowIfCancellationRequested();
+                if (effectImage is not null)
+                {
+                    AddLayer(new Image { Source = effectImage, Width = width, Height = height, Stretch = Stretch.Fill }, layer);
+                    hasAuthoredBackgroundContent = true;
+                }
+                continue;
+            }
+            if (extension is ".jpdc") continue; // Dynamic stage capture is not part of static composition.
             string? path = AssetPath(asset, useClassicTable: true);
             if (path is null)
             {
