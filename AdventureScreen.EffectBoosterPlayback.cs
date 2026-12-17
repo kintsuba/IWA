@@ -24,11 +24,13 @@ internal sealed partial class AdventureScreen
     private readonly DispatcherTimer _effectBoosterWaitTimer = new();
     private FrozenEffectBoosterOverlay? _frozenEffectBoosterOverlay;
     private ulong? _effectBoosterFrameId;
+    private ulong? _lastEffectBoosterSoundFrame;
+    private JsonNode? _effectBoosterSceneView;
     private bool _effectBoosterRequiresClick;
     private ulong _effectBoosterWaitMilliseconds;
     private long _effectBoosterWaitStarted;
 
-    private sealed record FrozenEffectBoosterOverlay(BitmapImage Source, double X, double Y,
+    private sealed record FrozenEffectBoosterOverlay(BitmapImage Source, string Encoded, double X, double Y,
         double Width, double Height)
     {
         internal void AddTo(Canvas canvas)
@@ -60,21 +62,27 @@ internal sealed partial class AdventureScreen
         if (view["effect_booster_clear_overlay"]?.GetValue<bool>() == true) ClearEffectBoosterOverlay();
         if (view["effect_booster_overlay"] is not JsonObject overlay) return true;
 
-        ClearEffectBoosterOverlay();
         try
         {
             if (Number(overlay["x"]) is not double x || Number(overlay["y"]) is not double y ||
                 Number(overlay["width"]) is not double width || Number(overlay["height"]) is not double height ||
                 width is < 1 or > 2048 || height is < 1 or > 2048 ||
-                String(overlay["png_b64"]) is not string encoded || encoded.Length > 4 * 1024 * 1024 ||
-                !ReadFrozenOverlayPng(encoded, out byte[] pixels))
+                String(overlay["png_b64"]) is not string encoded || encoded.Length > 4 * 1024 * 1024)
                 return false;
-            using var file = new MemoryStream(pixels, writable: false);
-            using var stream = file.AsRandomAccessStream();
-            var image = new BitmapImage();
-            await image.SetSourceAsync(stream);
+            BitmapImage image;
+            if (_frozenEffectBoosterOverlay is { } previous && previous.Encoded == encoded)
+                image = previous.Source; // Pure movement often reuses the same PNG at a new position.
+            else
+            {
+                if (!ReadFrozenOverlayPng(encoded, out byte[] pixels)) return false;
+                using var file = new MemoryStream(pixels, writable: false);
+                using var stream = file.AsRandomAccessStream();
+                image = new BitmapImage();
+                await image.SetSourceAsync(stream);
+            }
             cancellation.ThrowIfCancellationRequested();
-            _frozenEffectBoosterOverlay = new(image, x, y, width, height);
+            _effectBoosterTop.Children.Clear();
+            _frozenEffectBoosterOverlay = new(image, encoded, x, y, width, height);
             _frozenEffectBoosterOverlay.AddTo(_effectBoosterTop);
             return true;
         }
@@ -97,6 +105,16 @@ internal sealed partial class AdventureScreen
         return width is > 0 and <= 2048 && height is > 0 and <= 2048 && (ulong)width * height <= 1024 * 1024;
     }
 
+    private static readonly string[] EffectBoosterSceneFields =
+    [
+        "background_layers", "background", "scene_cards", "cards", "party_visible",
+        "battle", "battle_round", "battle_result", "battle_actions", "battle_escape", "skill_members",
+        "money", "restrictions", "effect_booster_epoch"
+    ];
+
+    private static bool SameEffectBoosterScene(JsonNode before, JsonNode after) =>
+        EffectBoosterSceneFields.All(key => JsonNode.DeepEquals(before[key], after[key]));
+
     private void StartEffectBoosterPlayback(JsonNode view, bool overlayReady)
     {
         ulong duration = 0;
@@ -112,6 +130,14 @@ internal sealed partial class AdventureScreen
         _effectBoosterRequiresClick = view["effect_booster_wait_requires_click"]?.GetValue<bool>() == true;
         _effectBoosterWaitMilliseconds = duration;
         _effectBoosterWaitStarted = Stopwatch.GetTimestamp();
+        // Engine frame IDs increase within this adventure; a duplicate or stale render
+        // must not restart its cue, including after a newer silent frame.
+        if (_lastEffectBoosterSoundFrame is null || id > _lastEffectBoosterSoundFrame)
+        {
+            _lastEffectBoosterSoundFrame = id;
+            if (view["effect_booster_sound"] is JsonObject sound)
+                _audio.PlayEffectBoosterWave(String(sound["wav_b64"]));
+        }
         if (_effectBoosterRequiresClick)
         {
             _effectBoosterContinue.Visibility = Visibility.Visible;
@@ -119,8 +145,9 @@ internal sealed partial class AdventureScreen
         }
         else
         {
-            // Yield a UI frame even for zero-delay commands so presentation and abort remain responsive.
-            _effectBoosterWaitTimer.Interval = TimeSpan.FromMilliseconds(Math.Clamp(duration, 16UL, 100UL));
+            // Yield to the dispatcher for a zero-delay draw, without adding a frame's
+            // worth of artificial wait to short authored movement steps.
+            _effectBoosterWaitTimer.Interval = TimeSpan.FromMilliseconds(Math.Clamp(duration, 1UL, 100UL));
             SetStatus(ScriptedWaitStatus);
             _effectBoosterWaitTimer.Start();
         }

@@ -489,6 +489,7 @@ internal sealed partial class AdventureScreen : Grid
         _scenarioWaitTimer.Stop();
         ResetEffectBoosterInput();
         ClearEffectBoosterOverlay();
+        _audio.StopEffectBoosterSound();
         _lifetime.Cancel();
         await _pending;
         await _engine.DisposeAsync();
@@ -848,7 +849,23 @@ internal sealed partial class AdventureScreen : Grid
         string? phase = result["phase"]?.GetValue<string>();
         ResetEffectBoosterInput();
         _waitingForScenario = phase is "wait" or "capture_stage" or EffectBoosterPlaybackPhase;
-        if (phase is not ("capture_stage" or EffectBoosterPlaybackPhase)) ClearEffectBoosterOverlay();
+        if (phase == EffectBoosterPlaybackPhase)
+        {
+            if (_effectBoosterSceneView is { } previous && SameEffectBoosterScene(previous, result))
+            {
+                _effectBoosterSceneView = result;
+                bool overlayReady = await ShowEffectBoosterFrameAsync(result, cancellation);
+                FitSceneLayers(_scene.ActualWidth, _sceneViewportHeight);
+                StartEffectBoosterPlayback(result, overlayReady);
+                return;
+            }
+            _effectBoosterSceneView = result;
+        }
+        else
+        {
+            _effectBoosterSceneView = null;
+            if (phase != "capture_stage") ClearEffectBoosterOverlay();
+        }
         if (!_waitingForScenario && _status.Text is ScriptedWaitStatus or EffectBoosterClickStatus) SetStatus("");
         _area.IsEnabled = !_waitingForScenario;
         _positionedCards.IsHitTestVisible = !_waitingForScenario;

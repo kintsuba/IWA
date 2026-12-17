@@ -15,6 +15,7 @@ internal sealed class GameAudio : IDisposable
     private readonly Dictionary<MediaPlayer, Playback> _playing = [];
     private readonly Playback?[] _music = new Playback?[ChannelCount];
     private readonly Playback?[] _scenarioEffects = new Playback?[ChannelCount];
+    private Playback? _effectBoosterSound;
     private AudioVolumes _volumes;
     private ExternalMusic? _externalMusic;
     private Task _externalTask = Task.CompletedTask;
@@ -129,6 +130,29 @@ internal sealed class GameAudio : IDisposable
     {
         if (SystemAudioPath(effect + ".ogg") is { } path)
             PlayFile(path);
+    }
+
+    internal void PlayEffectBoosterWave(string? wavBase64)
+    {
+        // Reboot plays an EffectBooster WAV on normal scenario channel zero, replacing
+        // its previous sound and without delaying the next authored instruction.
+        const int maxWavBytes = 1024 * 1024;
+        if (wavBase64 is null || wavBase64.Length is < 16 or > ((maxWavBytes + 2) / 3 * 4)) return;
+        byte[] data;
+        try { data = Convert.FromBase64String(wavBase64); }
+        catch (FormatException) { return; }
+        if (data.Length is < 12 or > maxWavBytes ||
+            !data.AsSpan(0, 4).SequenceEqual("RIFF"u8) || !data.AsSpan(8, 4).SequenceEqual("WAVE"u8)) return;
+
+        if (_scenarioEffects[0] is { } previous) Remove(previous.Player);
+        if (_volumes.Effects <= 0) return;
+        var playback = Start(() => OpenEmbedded(data), false, 1, 0, 1, null);
+        _scenarioEffects[0] = _effectBoosterSound = playback;
+    }
+
+    internal void StopEffectBoosterSound()
+    {
+        if (_effectBoosterSound is { } playback) Remove(playback.Player);
     }
 
     private static string? SystemAudioPath(string file)
@@ -323,9 +347,11 @@ internal sealed class GameAudio : IDisposable
 
     private static bool IsMidi(string path) => Path.GetExtension(path).ToLowerInvariant() is ".mid" or ".midi" or ".rmi";
 
-    private Playback? OpenEmbedded(JsonArray bytes)
+    private Playback? OpenEmbedded(JsonArray bytes) =>
+        OpenEmbedded(bytes.Select(value => value?.GetValue<byte>() ?? 0).ToArray());
+
+    private Playback? OpenEmbedded(byte[] data)
     {
-        byte[] data = bytes.Select(value => value?.GetValue<byte>() ?? 0).ToArray();
         if (data.AsSpan().StartsWith("MThd"u8) ||
             (data.AsSpan().StartsWith("RIFF"u8) && data.Length >= 12 && data.AsSpan(8, 4).SequenceEqual("RMID"u8)))
         {
@@ -368,6 +394,7 @@ internal sealed class GameAudio : IDisposable
     private void Remove(MediaPlayer player)
     {
         if (!_playing.Remove(player, out var playback)) return;
+        if (ReferenceEquals(_effectBoosterSound, playback)) _effectBoosterSound = null;
         int music = Array.IndexOf(_music, playback);
         if (music >= 0) _music[music] = null;
         int effect = Array.IndexOf(_scenarioEffects, playback);
