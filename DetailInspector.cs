@@ -25,6 +25,8 @@ internal sealed class DetailInspector : Grid
     private readonly Border _sheet;
     private readonly ScrollViewer _scroll = new() { VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
     private readonly Grid _pane = new() { RowSpacing = 12 };
+    private readonly Grid _toolbar = new() { ColumnSpacing = 8 };
+    private readonly Border _closeFooter = new() { Visibility = Visibility.Collapsed };
     private readonly StackPanel _links = new() { Orientation = Orientation.Horizontal, Spacing = 8 };
     private readonly Button _close;
     private readonly Button _back;
@@ -42,9 +44,15 @@ internal sealed class DetailInspector : Grid
     {
         _game = game;
         Children.Add(game);
-        _overlay.Background = new SolidColorBrush(Windows.UI.Color.FromArgb(155, 22, 16, 23));
+        var scrim = new Border { Background = new SolidColorBrush(Windows.UI.Color.FromArgb(155, 22, 16, 23)) };
+        scrim.Tapped += (_, e) =>
+        {
+            e.Handled = true;
+            Close();
+        };
         _overlay.TabFocusNavigation = KeyboardNavigationMode.Cycle;
         _sheet = new Border { BorderBrush = Edge, Background = PopupPaper, Child = _pane };
+        _overlay.Children.Add(scrim);
         _overlay.Children.Add(_sheet);
         Children.Add(_overlay);
         _close = Button("閉じる", ButtonRole.Standard, Close);
@@ -64,19 +72,25 @@ internal sealed class DetailInspector : Grid
             e.Handled = true;
             if (_cards is not null && _people is not null) Back(); else Close();
         };
-        _overlay.Tapped += (_, e) => { if (ReferenceEquals(e.OriginalSource, _overlay)) Close(); };
+        _overlay.AddHandler(RightTappedEvent, new RightTappedEventHandler((_, e) =>
+        {
+            e.Handled = true;
+            Close();
+        }), true);
         _pane.Padding = new Thickness(17, 12, 17, 15);
         _pane.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         _pane.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
-        var toolbar = new Grid { ColumnSpacing = 8 };
-        toolbar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        toolbar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        toolbar.Children.Add(_links);
-        toolbar.Children.Add(_close);
+        _pane.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        _toolbar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        _toolbar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        _toolbar.Children.Add(_links);
+        _toolbar.Children.Add(_close);
         SetColumn(_close, 1);
-        _pane.Children.Add(toolbar);
+        _pane.Children.Add(_toolbar);
         _pane.Children.Add(_scroll);
         SetRow(_scroll, 1);
+        _pane.Children.Add(_closeFooter);
+        SetRow(_closeFooter, 2);
         SizeChanged += (_, _) => Fit();
     }
 
@@ -90,6 +104,27 @@ internal sealed class DetailInspector : Grid
         _sheet.Margin = wide ? new Thickness(0) : new Thickness(10);
         _sheet.CornerRadius = wide ? new CornerRadius(0) : new CornerRadius(6);
         _sheet.BorderThickness = wide ? new Thickness(1, 0, 0, 0) : new Thickness(1);
+        _pane.RowDefinitions[2].Height = wide ? new GridLength(0) : GridLength.Auto;
+
+        // Reuse the same CLOSE control, so changing layout cannot reset the details or its tab.
+        if (_toolbar.Children.Contains(_close) == wide) return;
+        bool restoreCloseFocus = _close.FocusState != FocusState.Unfocused;
+        if (wide)
+        {
+            _closeFooter.Child = null;
+            _closeFooter.Visibility = Visibility.Collapsed;
+            _toolbar.Children.Add(_close);
+            _close.MinHeight = 36;
+        }
+        else
+        {
+            _toolbar.Children.Remove(_close);
+            _closeFooter.Child = _close;
+            _closeFooter.Visibility = Visibility.Visible;
+            _close.MinHeight = 48;
+        }
+        _close.HorizontalAlignment = HorizontalAlignment.Stretch;
+        if (restoreCloseFocus) _close.Focus(FocusState.Programmatic);
     }
 
     private static DetailInspector? Find(DependencyObject? source)
