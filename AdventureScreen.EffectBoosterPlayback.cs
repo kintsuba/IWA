@@ -20,6 +20,12 @@ internal sealed partial class AdventureScreen
         Width = SceneWidth, Height = SceneHeight, IsHitTestVisible = false,
         Clip = new RectangleGeometry { Rect = new Rect(0, 0, SceneWidth, SceneHeight) }
     };
+    private readonly Image _effectBoosterBackdrop = new()
+    {
+        Width = SceneWidth, Height = SceneHeight, Stretch = Stretch.Fill,
+        IsHitTestVisible = false, Visibility = Visibility.Collapsed
+    };
+    private RenderTargetBitmap? _capturedEffectBoosterBackdrop;
     private readonly Button _effectBoosterContinue = Button("続ける", primary: true, accessibleName: "演出を続ける");
     private readonly DispatcherTimer _effectBoosterWaitTimer = new();
     private FrozenEffectBoosterOverlay? _frozenEffectBoosterOverlay;
@@ -55,6 +61,39 @@ internal sealed partial class AdventureScreen
     {
         _frozenEffectBoosterOverlay = null;
         _effectBoosterTop.Children.Clear();
+    }
+
+    private static bool UsesEffectBoosterBackdrop(JsonNode view) =>
+        String(view["phase"]) == EffectBoosterPlaybackPhase &&
+        view["effect_booster_backdrop"]?.GetValue<bool>() == true;
+
+    private bool ShowEffectBoosterBackdrop(JsonNode view)
+    {
+        if (!UsesEffectBoosterBackdrop(view)) return true;
+        if (_capturedEffectBoosterBackdrop is null) return false;
+        if (_effectBoosterBackdrop.Source == _capturedEffectBoosterBackdrop) return true;
+        EndNextMenuPlayback();
+        if (_partyMotion is { } partyMotion)
+        {
+            _partyMotion = null;
+            partyMotion.Stop();
+            _party.Visibility = _partyVisible ? Visibility.Visible : Visibility.Collapsed;
+        }
+        _effectBoosterBackdrop.Source = _capturedEffectBoosterBackdrop;
+        _effectBoosterBackdrop.Visibility = Visibility.Visible;
+        // Delta colors are calculated using this exact raster. The live flow layout may
+        // use different card sizes, so don't leave those controls visible underneath it.
+        _party.Opacity = _area.Opacity = _positionedHost.Opacity = _battle.Opacity = _foreground.Opacity = 0;
+        return true;
+    }
+
+    private void ClearEffectBoosterBackdrop()
+    {
+        _capturedEffectBoosterBackdrop = null;
+        if (_effectBoosterBackdrop.Source is null) return;
+        _effectBoosterBackdrop.Source = null;
+        _effectBoosterBackdrop.Visibility = Visibility.Collapsed;
+        _party.Opacity = _area.Opacity = _positionedHost.Opacity = _battle.Opacity = _foreground.Opacity = 1;
     }
 
     private async Task<bool> ShowEffectBoosterFrameAsync(JsonNode view, CancellationToken cancellation)

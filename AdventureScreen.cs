@@ -130,7 +130,7 @@ internal sealed partial class AdventureScreen : Grid
         RowDefinitions.Add(new RowDefinition());
         RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        void AddLayers(Grid parent, Canvas layers, int rows)
+        void AddLayers(Grid parent, FrameworkElement layers, int rows)
         {
             layers.HorizontalAlignment = HorizontalAlignment.Left;
             layers.VerticalAlignment = VerticalAlignment.Top;
@@ -178,6 +178,7 @@ internal sealed partial class AdventureScreen : Grid
         _menuPlaybackCards.RenderTransform = _scenePosition;
         _menuPlaybackHost.Children.Add(_menuPlaybackCards);
         _scene.Children.Add(_menuPlaybackHost);
+        AddLayers(_scene, _effectBoosterBackdrop, 2);
         AddLayers(_scene, _effectBoosterTop, 2);
         _scene.AddHandler(PointerPressedEvent, new PointerEventHandler((_, args) =>
         {
@@ -488,6 +489,7 @@ internal sealed partial class AdventureScreen : Grid
         _holdCtrl.Stop();
         _scenarioWaitTimer.Stop();
         ResetEffectBoosterInput();
+        ClearEffectBoosterBackdrop();
         ClearEffectBoosterOverlay();
         _audio.StopEffectBoosterSound();
         _lifetime.Cancel();
@@ -633,6 +635,11 @@ internal sealed partial class AdventureScreen : Grid
 
     private void HandleDisconnect(EngineDisconnectedException error)
     {
+        if (_effectBoosterBackdrop.Source is not null)
+        {
+            ClearEffectBoosterBackdrop();
+            ClearEffectBoosterOverlay();
+        }
         _disconnected = true;
         _area.IsEnabled = false;
         _positionedCards.IsHitTestVisible = false;
@@ -646,6 +653,7 @@ internal sealed partial class AdventureScreen : Grid
     {
         // Keep authored text, portraits and positioned menus inside the viewport; other backdrops can fill it.
         bool contain = _hasAuthoredBackgroundContent || _frozenEffectBoosterOverlay is not null ||
+            _effectBoosterBackdrop.Source is not null ||
             _menuPlaybackHost.Visibility == Visibility.Visible ||
             ((_inArea || _waitingForScenario) && _positionedCards.Children.Count > 0);
         double width = contain ? sceneWidth : ActualWidth;
@@ -654,7 +662,7 @@ internal sealed partial class AdventureScreen : Grid
             : Math.Max(width / SceneWidth, height / SceneHeight);
         double x = (width - SceneWidth * scale) / 2;
         double y = (height - SceneHeight * scale) / 2;
-        foreach (var layer in new[] { _background, _foreground, _effectBoosterTop })
+        foreach (var layer in new FrameworkElement[] { _background, _foreground, _effectBoosterBackdrop, _effectBoosterTop })
             layer.RenderTransform = new CompositeTransform { ScaleX = scale, ScaleY = scale, TranslateX = x, TranslateY = y };
         _scenePosition.ScaleX = _scenePosition.ScaleY = scale;
         _scenePosition.TranslateX = x;
@@ -849,12 +857,13 @@ internal sealed partial class AdventureScreen : Grid
         string? phase = result["phase"]?.GetValue<string>();
         ResetEffectBoosterInput();
         _waitingForScenario = phase is "wait" or "capture_stage" or EffectBoosterPlaybackPhase;
+        bool backdropReady = ShowEffectBoosterBackdrop(result);
         if (phase == EffectBoosterPlaybackPhase)
         {
             if (_effectBoosterSceneView is { } previous && SameEffectBoosterScene(previous, result))
             {
                 _effectBoosterSceneView = result;
-                bool overlayReady = await ShowEffectBoosterFrameAsync(result, cancellation);
+                bool overlayReady = backdropReady && await ShowEffectBoosterFrameAsync(result, cancellation);
                 FitSceneLayers(_scene.ActualWidth, _sceneViewportHeight);
                 StartEffectBoosterPlayback(result, overlayReady);
                 return;
@@ -873,10 +882,11 @@ internal sealed partial class AdventureScreen : Grid
             ? layers.ToArray() : [result["background"]];
         await LoadLayersAsync(scenes, cancellation);
         bool effectBoosterFrameReady = phase != EffectBoosterPlaybackPhase ||
-            await ShowEffectBoosterFrameAsync(result, cancellation);
+            (backdropReady && await ShowEffectBoosterFrameAsync(result, cancellation));
 
         bool inBattle = result["battle"] is JsonObject;
-        SetPartyVisible(!inBattle && result["party_visible"]?.GetValue<bool>() != false, immediate: inBattle || resumed);
+        SetPartyVisible(!inBattle && result["party_visible"]?.GetValue<bool>() != false,
+            immediate: inBattle || resumed || _effectBoosterBackdrop.Source is not null);
         if (result["money"]?.GetValue<int>() is int money) _money.Text = StatusBar.FormatMoney(money);
         if (inBattle && _money.Text.Length == 0) _money.Text = StatusBar.FormatMoney(_inn.PartyMoney);
         _sharedBalance.Visibility = inBattle ? Visibility.Collapsed : Visibility.Visible;

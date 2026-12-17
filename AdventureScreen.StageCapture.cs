@@ -17,6 +17,7 @@ internal sealed partial class AdventureScreen
         for (int count = 0; String(result["phase"]) == "capture_stage"; count++)
         {
             ApplyEffectBoosterEpoch(result);
+            ClearEffectBoosterBackdrop();
             cancellation.ThrowIfCancellationRequested();
             if (count >= maxCapturesPerInput ||
                 result["capture_id"] is not JsonValue captureId || !captureId.TryGetValue<ulong>(out ulong id) ||
@@ -33,7 +34,8 @@ internal sealed partial class AdventureScreen
                         result["effect_booster_clear_overlay"]?.GetValue<bool>() == true) &&
                     !await ShowEffectBoosterFrameAsync(result, cancellation))
                     throw new InvalidOperationException("The requested transient stage image could not be rendered.");
-                string rgba = await CaptureLogicalStageAsync(result, cancellation);
+                bool backdrop = IsEffectBoosterBackdrop(result);
+                var (rgba, bitmap) = await CaptureLogicalStageAsync(result, cancellation);
                 cancellation.ThrowIfCancellationRequested();
                 result = await _engine.RequestAsync(new JsonObject
                 {
@@ -43,6 +45,8 @@ internal sealed partial class AdventureScreen
                     ["height"] = (int)SceneHeight,
                     ["rgba_b64"] = rgba
                 }, cancellation);
+                if (backdrop && UsesEffectBoosterBackdrop(result))
+                    _capturedEffectBoosterBackdrop = bitmap;
             }
             catch (Exception error) when (error is InvalidOperationException or ArgumentException or
                 System.Runtime.InteropServices.COMException)
@@ -52,6 +56,13 @@ internal sealed partial class AdventureScreen
             }
         }
         ApplyEffectBoosterEpoch(result);
+        if (!UsesEffectBoosterBackdrop(result))
+        {
+            // A fresh normal timeline can begin with an audio-only frame. The prior
+            // backdrop's delta must not linger over the live scene until the next draw.
+            if (_effectBoosterBackdrop.Source is not null) ClearEffectBoosterOverlay();
+            ClearEffectBoosterBackdrop();
+        }
         return result;
     }
 
@@ -63,7 +74,8 @@ internal sealed partial class AdventureScreen
     private static bool IsEffectBoosterBackdrop(JsonNode snapshot) =>
         String(snapshot["capture_kind"]) == "effect_booster_backdrop";
 
-    private async Task<string> CaptureLogicalStageAsync(JsonNode snapshot, CancellationToken cancellation)
+    private async Task<(string Rgba, RenderTargetBitmap Image)> CaptureLogicalStageAsync(
+        JsonNode snapshot, CancellationToken cancellation)
     {
         // This stage is built only from the game view. Neither the actual window nor any of
         // its UI, dialogue, transient selection effects, or other apps are a capture source.
@@ -138,7 +150,7 @@ internal sealed partial class AdventureScreen
                             (pixels[index + channel] * 255 + alpha / 2) / alpha);
                 }
             }
-            return Convert.ToBase64String(pixels);
+            return (Convert.ToBase64String(pixels), bitmap);
         }
         finally { Children.Remove(offscreenHost); }
     }
