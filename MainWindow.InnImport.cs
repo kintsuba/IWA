@@ -28,7 +28,7 @@ internal sealed partial class MainWindow
         StyleEntry(path, 16);
         AutomationProperties.SetName(path, "移行元の宿フォルダー");
         var browse = Button("フォルダーを選択", ButtonRole.Standard);
-        var explanation = Text("Py-Reboot と Classic（試験対応）の宿を取り込めます。冒険を終えて保存し、Environment.xml または Environment.wyd のあるフォルダーを指定してください。", 16, role: FontRole.Dialog);
+        var explanation = Text("Py-Reboot、Classic、NEXTの宿を取り込めます。ClassicとNEXTは試験対応です。冒険を終えて保存し、Environment.xml または Environment.wyd のあるフォルダーを指定してください。", 16, role: FontRole.Dialog);
         var select = Dialog("宿の取り込み", Stack(explanation, path, browse), "内容を確認");
         select.IsPrimaryButtonEnabled = false;
         path.TextChanged += (_, _) => select.IsPrimaryButtonEnabled = !string.IsNullOrWhiteSpace(path.Text);
@@ -51,8 +51,9 @@ internal sealed partial class MainWindow
         var preview = await EngineClient.InspectInnImportAsync(source);
         var warnings = preview["warnings"]!.AsArray();
         bool partial = warnings.Count > 0;
-        string format = preview["format"]!.GetValue<string>() == "Classic"
-            ? $"Classic（データ版 {preview["version"]}・試験対応）" : "Py-Reboot";
+        string sourceFormat = preview["format"]!.GetValue<string>();
+        string format = sourceFormat == "CardWirthPy"
+            ? "Py-Reboot" : $"{sourceFormat}（データ版 {preview["version"]}・試験対応）";
         var body = Stack(
             Text($"「{preview["name"]}」　{format}", 18, role: FontRole.Dialog),
             Text($"冒険者 {preview["adventurers"]}人　パーティ {preview["parties"]}組\nカード {preview["cards"]}枚　アルバム {preview["album"]}人", 16, role: FontRole.Dialog),
