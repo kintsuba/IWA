@@ -491,7 +491,7 @@ internal sealed partial class AdventureScreen : Grid
             _audio.ApplyResponse(result, AssetPath, SetStatus);
             var message = new AdventureMessage(result);
             _log.Add(message.Text);
-            if (!resumed) await PlayNextMenuMovesAsync(result, cancellation);
+            if (!resumed) await PlayVisualTimelineAsync(result, cancellation);
             await DisplayAsync(result, message, cancellation, resumed);
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
@@ -560,7 +560,7 @@ internal sealed partial class AdventureScreen : Grid
             foreach (string action in _battle.ActionLines(result)) _log.Add(action);
             var message = new AdventureMessage(result);
             _log.Add(message.Text, choice);
-            await PlayNextMenuMovesAsync(result, cancellation);
+            await PlayVisualTimelineAsync(result, cancellation);
             if (result["finished"]?.GetValue<bool>() == true &&
                 result["phase"]?.GetValue<string>() is not ("game_over" or "battle_defeat"))
                 return true;

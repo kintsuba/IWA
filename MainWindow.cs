@@ -524,7 +524,7 @@ internal sealed partial class MainWindow : WindowEx
                 if (work is not null)
                 {
                     request["path"] = work.Path;
-                    if (work.Format == "NEXT") request["visual_playback"] = true;
+                    request["visual_playback"] = true;
                 }
                 var arrival = await engine.RequestAsync(request, cancellation);
                 cancellation.ThrowIfCancellationRequested();

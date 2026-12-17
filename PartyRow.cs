@@ -86,6 +86,9 @@ internal sealed class PartyRow : Grid
         PositionCards();
     }
 
+    internal FrameworkElement? CardForEffect(int slot) =>
+        slot >= 0 && slot < _cards.Count ? _cards[slot].Frame : null;
+
     internal IEnumerable<Button> MemberButtons => _cards.Select(card => card.Button).OfType<Button>();
 
     internal int SlotOf(Button button) => _cards.FindIndex(card => card.Button == button);

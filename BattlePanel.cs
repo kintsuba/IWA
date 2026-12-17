@@ -354,6 +354,14 @@ internal sealed class BattlePanel : Grid
         else _round.Focus(FocusState.Programmatic);
     }
 
+    internal FrameworkElement? CardForEffect(string side, int id) =>
+        (side switch
+        {
+            "party" => _memberCards.GetValueOrDefault(id),
+            "enemy" => _enemyCards.GetValueOrDefault(id),
+            _ => null
+        })?.Element;
+
     private void RebuildFighters()
     {
         HideFighterTip();

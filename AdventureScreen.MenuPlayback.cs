@@ -17,16 +17,17 @@ internal sealed partial class AdventureScreen
     private CancellationTokenSource? _menuPlayback;
     private JsonArray? _lastNextTable;
 
-    private async Task PlayNextMenuMovesAsync(JsonNode result, CancellationToken cancellation)
+    private async Task PlayVisualTimelineAsync(JsonNode result, CancellationToken cancellation)
     {
-        if (!_next || !_active || !CardMotion.Enabled || CtrlDown()) return;
+        if (!_active || !CardMotion.Enabled || CtrlDown()) return;
 
         // The opt-in stream has exact per-command snapshots. Do not replay the same commands
         // from the legacy movement list when the engine already sent the ordered stream.
         bool hasTimeline = result["visual_events"] is JsonArray;
         if ((result["visual_events"] ?? result["movements"]) is not JsonArray stream) return;
         var frames = stream.OfType<JsonObject>()
-            .Where(frame => String(frame["kind"]) == "menu_cards" && frame["cards"] is JsonArray).ToArray();
+            .Where(frame => (_next && String(frame["kind"]) == "menu_cards" && frame["cards"] is JsonArray) ||
+                (hasTimeline && String(frame["kind"]) == "card_effect")).ToArray();
         if (frames.Length == 0) return;
 
         var table = _lastNextTable ?? result["cards"] as JsonArray;
@@ -43,6 +44,15 @@ internal sealed partial class AdventureScreen
             foreach (var frame in frames)
             {
                 token.ThrowIfCancellationRequested();
+                if (String(frame["kind"]) == "card_effect")
+                {
+                    // The current party stays on screen during NEXT menu movement.
+                    // Restore the battle layer if there is a fighter to animate there.
+                    if (_battle.Visibility == Visibility.Visible && _menuPlaybackHost.Visibility == Visibility.Visible)
+                        EndNextMenuPlayback();
+                    await TryPlayCardEffectAsync(frame, duration, token);
+                    continue;
+                }
                 var snapshot = frame["scene"] as JsonObject;
                 // Old checkpoint formats may expose only movement coordinates. Use the last
                 // known table in that case; without a known table there is nothing safe to draw.
