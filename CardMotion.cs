@@ -55,14 +55,55 @@ internal static class CardMotion
         return motion;
     }
 
+    internal static void AddAuthorMove(Storyboard motion, FrameworkElement card, double x, double y,
+        bool flip, int milliseconds)
+    {
+        var transform = new CompositeTransform();
+        card.RenderTransform = transform;
+        card.RenderTransformOrigin = new(.5, .5);
+        if (!flip)
+        {
+            Add(motion, transform, nameof(CompositeTransform.TranslateX), 0, x, milliseconds, FillBehavior.HoldEnd);
+            Add(motion, transform, nameof(CompositeTransform.TranslateY), 0, y, milliseconds, FillBehavior.HoldEnd);
+            return;
+        }
+
+        int midpoint = milliseconds / 2;
+        var width = new DoubleAnimationUsingKeyFrames { FillBehavior = FillBehavior.HoldEnd };
+        width.KeyFrames.Add(new LinearDoubleKeyFrame { Value = 1, KeyTime = At(0) });
+        width.KeyFrames.Add(new LinearDoubleKeyFrame { Value = 0, KeyTime = At(midpoint) });
+        width.KeyFrames.Add(new LinearDoubleKeyFrame { Value = 1, KeyTime = At(milliseconds) });
+        Target(width, nameof(CompositeTransform.ScaleX));
+        TeleportAtMidpoint(x, nameof(CompositeTransform.TranslateX));
+        TeleportAtMidpoint(y, nameof(CompositeTransform.TranslateY));
+
+        static KeyTime At(int time) => KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(time));
+
+        void TeleportAtMidpoint(double offset, string property)
+        {
+            var jump = new DoubleAnimationUsingKeyFrames { FillBehavior = FillBehavior.HoldEnd };
+            jump.KeyFrames.Add(new DiscreteDoubleKeyFrame { Value = 0, KeyTime = At(0) });
+            jump.KeyFrames.Add(new DiscreteDoubleKeyFrame { Value = offset, KeyTime = At(midpoint) });
+            jump.KeyFrames.Add(new DiscreteDoubleKeyFrame { Value = offset, KeyTime = At(milliseconds) });
+            Target(jump, property);
+        }
+
+        void Target(Timeline timeline, string property)
+        {
+            Storyboard.SetTarget(timeline, transform);
+            Storyboard.SetTargetProperty(timeline, property);
+            motion.Children.Add(timeline);
+        }
+    }
+
     private static void Add(Storyboard motion, DependencyObject target, string property,
-        double from, double to, int milliseconds)
+        double from, double to, int milliseconds, FillBehavior fill = FillBehavior.Stop)
     {
         // Animate only rendering, not card dimensions or the flow of play.
         var animation = new DoubleAnimation
         {
             From = from, To = to, Duration = new Duration(TimeSpan.FromMilliseconds(milliseconds)),
-            FillBehavior = FillBehavior.Stop,
+            FillBehavior = fill,
             EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
         };
         Storyboard.SetTarget(animation, target);

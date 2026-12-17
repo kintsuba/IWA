@@ -1,0 +1,173 @@
+using System.Text.Json.Nodes;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Automation.Peers;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Media.Animation;
+using Windows.Foundation;
+using static IWA.LedgerTheme;
+
+namespace IWA;
+
+internal sealed partial class AdventureScreen
+{
+    private readonly Canvas _menuPlaybackHost = new() { Visibility = Visibility.Collapsed, IsHitTestVisible = false };
+    private readonly Canvas _menuPlaybackCards = new() { Width = SceneWidth, Height = SceneHeight };
+    private CancellationTokenSource? _menuPlayback;
+    private JsonArray? _lastNextTable;
+
+    private async Task PlayNextMenuMovesAsync(JsonNode result, CancellationToken cancellation)
+    {
+        if (!_next || !_active || !CardMotion.Enabled || CtrlDown()) return;
+
+        // The opt-in stream has exact per-command snapshots. Do not replay the same commands
+        // from the legacy movement list when the engine already sent the ordered stream.
+        bool hasTimeline = result["visual_events"] is JsonArray;
+        if ((result["visual_events"] ?? result["movements"]) is not JsonArray stream) return;
+        var frames = stream.OfType<JsonObject>()
+            .Where(frame => String(frame["kind"]) == "menu_cards" && frame["cards"] is JsonArray).ToArray();
+        if (frames.Length == 0) return;
+
+        var table = _lastNextTable ?? result["cards"] as JsonArray;
+        var art = new Dictionary<string, ImageSource?>(StringComparer.Ordinal);
+        using var skip = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
+        skip.CancelAfter(TimeSpan.FromSeconds(3));
+        _menuPlayback = skip;
+        var token = skip.Token;
+        Action? settle = null;
+        JsonNode? previousBackground = null;
+        int duration = Math.Clamp(1000 / frames.Length, 45, 175);
+        try
+        {
+            foreach (var frame in frames)
+            {
+                token.ThrowIfCancellationRequested();
+                var snapshot = frame["scene"] as JsonObject;
+                // Old checkpoint formats may expose only movement coordinates. Use the last
+                // known table in that case; without a known table there is nothing safe to draw.
+                var cards = hasTimeline ? snapshot?["cards"] as JsonArray : table;
+                if (cards is null) continue;
+                var moving = ReadCardMoves((JsonArray)frame["cards"]!);
+                if (moving.Count == 0) continue;
+                if (String(frame["animation"]) is not ("slide" or "flip")) continue;
+                bool flip = String(frame["animation"]) == "flip";
+                var views = new List<(Viewbox Tile, Point? Destination)>();
+                var nextTable = hasTimeline ? null : new JsonArray();
+                var animation = new Storyboard();
+                foreach (var card in cards.OfType<JsonObject>())
+                {
+                    token.ThrowIfCancellationRequested();
+                    if (Integer(card["id"]) is not int id || ReadPoint(card) is not Point position) continue;
+                    var move = moving.GetValueOrDefault(id);
+                    bool moves = moving.ContainsKey(id);
+                    string label = String(card["label"]) ?? "";
+                    string asset = String(card["image_path"]) ?? "";
+                    if (!art.TryGetValue(asset, out var source))
+                    {
+                        source = asset.Length == 0 ? null : await ReadCardImageAsync(card);
+                        art[asset] = source;
+                    }
+                    token.ThrowIfCancellationRequested();
+                    var artElement = source is null ? Icon(Symbol.MapPin) :
+                        (FrameworkElement)new Image { Source = source, Stretch = Stretch.Uniform, Margin = new Thickness(4) };
+                    var face = new CardFace(label, artElement);
+                    AutomationProperties.SetAccessibilityView(face, AccessibilityView.Raw);
+                    double scale = Math.Clamp(Number(card["scale"]) ?? 100, 1, 1000) / 100;
+                    var tile = new Viewbox
+                    {
+                        Child = face.Frame(), Width = 80 * scale, Height = 110 * scale,
+                        StretchDirection = StretchDirection.Both, IsHitTestVisible = false
+                    };
+                    AutomationProperties.SetAccessibilityView(tile, AccessibilityView.Raw);
+                    Place(tile, moves ? move.From : position);
+                    if (moves)
+                        CardMotion.AddAuthorMove(animation, tile, move.To.X - move.From.X, move.To.Y - move.From.Y,
+                            flip, duration);
+                    views.Add((tile, moves ? move.To : null));
+                    if (nextTable is not null)
+                    {
+                        var copy = (JsonObject)card.DeepClone();
+                        if (moves) { copy["x"] = move.To.X; copy["y"] = move.To.Y; }
+                        nextTable.Add(copy);
+                    }
+                }
+                if (animation.Children.Count == 0) continue;
+                if (nextTable is not null) table = nextTable;
+
+                var background = snapshot?["background_layers"] ?? snapshot?["background"];
+                if (background is not null && !JsonNode.DeepEquals(background, previousBackground))
+                {
+                    await LoadLayersAsync(background is JsonArray layers ? layers.ToArray() : [background], token);
+                    previousBackground = background;
+                }
+                token.ThrowIfCancellationRequested();
+                _dialog.Visibility = Visibility.Collapsed;
+                _area.Opacity = _positionedHost.Opacity = _campCards.Opacity = _campShade.Opacity = _battle.Opacity = 0;
+                _menuPlaybackCards.Children.Clear();
+                foreach (var (tile, _) in views) _menuPlaybackCards.Children.Add(tile);
+                _menuPlaybackHost.Visibility = Visibility.Visible;
+                FitSceneLayers(_scene.ActualWidth, _sceneViewportHeight);
+                settle = () =>
+                {
+                    foreach (var (tile, destination) in views)
+                        if (destination is Point end) Place(tile, end);
+                    animation.Stop();
+                };
+                animation.Begin();
+                await Task.Delay(duration, token);
+                settle();
+                settle = null;
+                // Keep the completed pose for one frame. A second move in the same reply
+                // starts from this authored destination, not from the first or last screen.
+                await Task.Delay(25, token);
+            }
+        }
+        catch (OperationCanceledException) when (!cancellation.IsCancellationRequested) { }
+        finally
+        {
+            settle?.Invoke();
+            _menuPlayback = null;
+        }
+    }
+
+    private void EndNextMenuPlayback()
+    {
+        if (_menuPlaybackHost.Visibility != Visibility.Visible) return;
+        _menuPlaybackHost.Visibility = Visibility.Collapsed;
+        _menuPlaybackCards.Children.Clear();
+        _area.Opacity = _positionedHost.Opacity = _campCards.Opacity = _campShade.Opacity = _battle.Opacity = 1;
+        FitSceneLayers(_scene.ActualWidth, _sceneViewportHeight);
+    }
+
+    private readonly record struct MenuMove(Point From, Point To);
+
+    private static Dictionary<int, MenuMove> ReadCardMoves(JsonArray cards)
+    {
+        var result = new Dictionary<int, MenuMove>();
+        foreach (var card in cards.OfType<JsonObject>())
+        {
+            if (Integer(card["id"]) is int id && ReadPoint(card["from"] as JsonObject) is Point from &&
+                ReadPoint(card["to"] as JsonObject) is Point to)
+                result[id] = new(from, to);
+        }
+        return result;
+    }
+
+    private static Point? ReadPoint(JsonObject? node) =>
+        Number(node?["x"]) is double x && Number(node?["y"]) is double y ? new Point(x, y) : null;
+
+    private static int? Integer(JsonNode? node) => node is JsonValue value && value.TryGetValue<int>(out int count) ? count : null;
+
+    private static double? Number(JsonNode? node) => node is JsonValue value &&
+        value.TryGetValue<double>(out double count) && double.IsFinite(count) ? count : null;
+
+    private static string? String(JsonNode? node) => node is JsonValue value &&
+        value.TryGetValue<string>(out string? text) ? text : null;
+
+    private static void Place(Viewbox tile, Point point)
+    {
+        Canvas.SetLeft(tile, point.X);
+        Canvas.SetTop(tile, point.Y);
+    }
+}

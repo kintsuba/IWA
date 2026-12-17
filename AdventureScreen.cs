@@ -17,7 +17,7 @@ using static IWA.LedgerTheme;
 
 namespace IWA;
 
-internal sealed class AdventureScreen : Grid
+internal sealed partial class AdventureScreen : Grid
 {
     private const double SceneWidth = 632;
     private const double SceneHeight = 420;
@@ -175,6 +175,15 @@ internal sealed class AdventureScreen : Grid
         _battle = new BattlePanel(inn, request => RunInput(request));
         Grid.SetRowSpan(_battle, 2);
         _scene.Children.Add(_battle);
+        _menuPlaybackCards.RenderTransform = _scenePosition;
+        _menuPlaybackHost.Children.Add(_menuPlaybackCards);
+        _scene.Children.Add(_menuPlaybackHost);
+        _scene.AddHandler(PointerPressedEvent, new PointerEventHandler((_, args) =>
+        {
+            if (_menuPlayback is null) return;
+            _menuPlayback.Cancel();
+            args.Handled = true;
+        }), handledEventsToo: true);
         _scene.Tapped += (_, args) =>
         {
             if (_advanceMessage is not { } advance || _busy || _disconnected || _closing is not null) return;
@@ -227,6 +236,7 @@ internal sealed class AdventureScreen : Grid
             {
                 _holdCtrl.Stop();
                 _captureSpace = false;
+                _menuPlayback?.Cancel();
             }
         }
         window.Activated += ActiveChanged;
@@ -481,11 +491,18 @@ internal sealed class AdventureScreen : Grid
             _audio.ApplyResponse(result, AssetPath, SetStatus);
             var message = new AdventureMessage(result);
             _log.Add(message.Text);
+            if (!resumed) await PlayNextMenuMovesAsync(result, cancellation);
             await DisplayAsync(result, message, cancellation, resumed);
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
         catch (Exception error) { SetStatus($"冒険の画面を表示できませんでした。{error.Message}"); }
-        finally { _busy = false; RefreshCamp(); if (_closing is null) FocusCurrentAction(); }
+        finally
+        {
+            EndNextMenuPlayback();
+            _busy = false;
+            RefreshCamp();
+            if (_closing is null) FocusCurrentAction();
+        }
     }
 
     private void RunInput(string command, int id, string? reply = null) =>
@@ -543,6 +560,7 @@ internal sealed class AdventureScreen : Grid
             foreach (string action in _battle.ActionLines(result)) _log.Add(action);
             var message = new AdventureMessage(result);
             _log.Add(message.Text, choice);
+            await PlayNextMenuMovesAsync(result, cancellation);
             if (result["finished"]?.GetValue<bool>() == true &&
                 result["phase"]?.GetValue<string>() is not ("game_over" or "battle_defeat"))
                 return true;
@@ -551,6 +569,7 @@ internal sealed class AdventureScreen : Grid
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
         catch (EngineDisconnectedException error) { HandleDisconnect(error); }
         catch (Exception error) { SetStatus($"選択を進められませんでした。{error.Message}"); }
+        finally { EndNextMenuPlayback(); }
         return false;
     }
 
@@ -608,7 +627,8 @@ internal sealed class AdventureScreen : Grid
     private void FitSceneLayers(double sceneWidth, double sceneHeight)
     {
         // Keep authored text, portraits and positioned menus inside the viewport; other backdrops can fill it.
-        bool contain = _hasAuthoredBackgroundContent || (_inArea && _positionedCards.Children.Count > 0);
+        bool contain = _hasAuthoredBackgroundContent || _menuPlaybackHost.Visibility == Visibility.Visible ||
+            (_inArea && _positionedCards.Children.Count > 0);
         double width = contain ? sceneWidth : ActualWidth;
         double height = contain ? sceneHeight : ActualHeight;
         double scale = contain ? Math.Min(width / SceneWidth, height / SceneHeight)
@@ -819,6 +839,11 @@ internal sealed class AdventureScreen : Grid
         _backpackAllowed = result["restrictions"]?["backpack"]?.GetValue<bool>() != true;
         _canSave = !finished && result["can_save"]?.GetValue<bool>() == true;
         _camping = _campAllowed && result["camp_open"]?.GetValue<bool>() == true;
+        if (_next)
+        {
+            if (inBattle || finished) _lastNextTable = null;
+            else if ((result["cards"] ?? result["scene_cards"]) is JsonArray table) _lastNextTable = table;
+        }
         if (inBattle || finished) _visibleAreaCards.Clear();
         await DisplayAreaAsync(_inArea ? result["cards"] as JsonArray : null, cancellation);
         if (_inArea) FillCampCards();
@@ -966,6 +991,12 @@ internal sealed class AdventureScreen : Grid
 
     private void OnAdventureKeyDown(object sender, KeyRoutedEventArgs args)
     {
+        if (_menuPlayback is not null && (IsCtrl(args.Key) || args.Key is VirtualKey.Space or VirtualKey.Escape))
+        {
+            _menuPlayback.Cancel();
+            args.Handled = true;
+            return;
+        }
         if (_captureSpace && args.Key == VirtualKey.Space) { args.Handled = true; return; }
         if (OtherModifierDown()) { _holdCtrl.Stop(); return; }
         if (KeyboardBlocked || IsEditing(args.OriginalSource as DependencyObject)) return;

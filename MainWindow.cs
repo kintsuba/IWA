@@ -521,7 +521,11 @@ internal sealed partial class MainWindow : WindowEx
                     ["command"] = work is null ? "resume" : "start", ["inn_path"] = inn.Path
                 };
                 EngineClient.WithEdit(request, EditIdFor(inn.Path));
-                if (work is not null) request["path"] = work.Path;
+                if (work is not null)
+                {
+                    request["path"] = work.Path;
+                    if (work.Format == "NEXT") request["visual_playback"] = true;
+                }
                 var arrival = await engine.RequestAsync(request, cancellation);
                 cancellation.ThrowIfCancellationRequested();
                 if (_screenHost.Child != previous)
