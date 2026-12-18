@@ -263,18 +263,21 @@ internal sealed partial class ScenarioBoard : Grid
             await ChooseDirectoryAsync();
         };
 
-        _importButton.HorizontalAlignment = HorizontalAlignment.Center;
-        var actions = Row(CompactIconButton(Symbol.Back, "宿へ戻る", () => { if (!_importing) back(); }), _importButton, _entryAction);
+        var title = Text("貼り紙", 23, Ink, role: FontRole.Heading);
+        var backButton = CompactIconButton(Symbol.Back, "宿へ戻る", () => { if (!_importing) back(); });
+        var actions = Row(backButton, new Grid(), _entryAction);
         _startStatus.RegisterPropertyChangedCallback(TextBlock.TextProperty, (_, _) =>
             _startStatus.Visibility = _startStatus.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible);
         var footer = Footer(Stack(5, _startStatus, _importStatus, actions));
         footer.Background = FooterPaper;
         var board = new Grid();
+        board.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         board.RowDefinitions.Add(new RowDefinition());
         board.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        Put(board, spread, 0);
-        Put(board, footer, 1);
-        Children.Add(new PageViewport(Cover(board, height: 760), statusBar));
+        Put(board, Page(Row(title, new Grid(), _importButton)), 0);
+        Put(board, spread, 1);
+        Put(board, footer, 2);
+        Children.Add(new PageViewport(Cover(board, width: 1440, height: 1120), statusBar));
 
         var escape = new Microsoft.UI.Xaml.Input.KeyboardAccelerator { Key = Windows.System.VirtualKey.Escape };
         escape.Invoked += (_, args) =>
@@ -583,7 +586,7 @@ internal sealed partial class ScenarioBoard : Grid
             work.Unreadable ? "このシナリオの貼り紙を読み込めませんでした。" :
             string.IsNullOrWhiteSpace(work.Description) ? "概要はありません。" : work.Description, 19);
         description.HorizontalAlignment = HorizontalAlignment.Center;
-        description.MaxWidth = 460;
+        description.MaxWidth = 680;
         description.IsTextSelectionEnabled = true;
         AutomationProperties.SetAutomationId(description, "ScenarioOverview");
         var overview = Stack(12, illustration, description);
