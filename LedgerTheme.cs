@@ -28,7 +28,7 @@ internal static class LedgerTheme
     internal static readonly SolidColorBrush Binding = Brush(0x34212A);
     internal static readonly SolidColorBrush StatusBackground = Brush(0x3D2932);
     internal static readonly SolidColorBrush PopupPaper = Brush(0xF8ECD6);
-    internal static readonly SolidColorBrush InspectorPaper = new(ColorFromRgb(0xF8ECD6)) { Opacity = 0.97 };
+    internal static readonly SolidColorBrush InspectorPaper = new(ColorFromRgb(0xF8ECD6)) { Opacity = 0.95 };
     internal static readonly SolidColorBrush CardPaper = Brush(0xE8D7BB);
     internal static readonly SolidColorBrush CaptionPaper = Brush(0xF2E7D1);
     internal static readonly SolidColorBrush FooterPaper = Brush(0xE4D6C4);
