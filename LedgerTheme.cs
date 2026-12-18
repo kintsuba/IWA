@@ -281,7 +281,7 @@ internal static class LedgerTheme
         entry.CornerRadius = new CornerRadius(0);
         entry.FontFamily = UiFonts.For(FontRole.Input);
         entry.FontSize = UiFonts.Size(FontRole.Input, size);
-        entry.Padding = minHeight == FieldHeight ? new Thickness(4, 2, 4, 2) : new Thickness(4, 4, 4, 3);
+        entry.Padding = minHeight == FieldHeight ? new Thickness(4, 2, 4, 2) : new Thickness(4, 4, 4, 4);
         entry.Resources["TextControlBackgroundPointerOver"] = entry.Background;
         entry.Resources["TextControlBackgroundFocused"] = entry.Background;
         entry.Resources["TextControlBorderBrushFocused"] = Seal;
@@ -586,6 +586,16 @@ internal static class LedgerTheme
         _ => 36
     };
 
+    // The line box is centered; a small downward offset balances the visible glyphs.
+    internal static Thickness ButtonLabelPadding(double horizontal) => new(horizontal, 6, horizontal, 2);
+
+    internal static void CenterButtonContent(Control button, Thickness padding)
+    {
+        button.HorizontalContentAlignment = HorizontalAlignment.Center;
+        button.VerticalContentAlignment = VerticalAlignment.Center;
+        button.Padding = padding;
+    }
+
     internal static double ButtonFontSize(ButtonRole role) =>
         UiFonts.Size(FontRole.Button, role == ButtonRole.Primary ? BodySize : 15);
 
@@ -602,7 +612,7 @@ internal static class LedgerTheme
         bool subtle = role == ButtonRole.Subtle;
         button.MinHeight = ButtonHeight(role);
         button.MinWidth = IconSize;
-        button.Padding = subtle ? new Thickness(9, 3, 9, 2) : new Thickness(primary ? 14 : 9, 5, primary ? 14 : 9, 3);
+        CenterButtonContent(button, subtle ? new Thickness(9, 3, 9, 2) : ButtonLabelPadding(primary ? 14 : 9));
         button.FontSize = ButtonFontSize(role);
         button.FontWeight = primary ? FontWeights.SemiBold : FontWeights.Normal;
         button.Background = primary ? Seal : Clear;
@@ -626,7 +636,7 @@ internal static class LedgerTheme
         button.Background = primary ? Primary : PaperButton;
         button.Foreground = primary ? Ivory : Ink;
         button.BorderBrush = primary ? PrimaryEdge : Brass;
-        button.Padding = new Thickness(14, 9, 14, 5);
+        CenterButtonContent(button, new Thickness(14, 9, 14, 5));
         button.MinHeight = 44;
         button.FontSize = UiFonts.Size(FontRole.Button, 18);
         button.FontWeight = FontWeights.SemiBold;

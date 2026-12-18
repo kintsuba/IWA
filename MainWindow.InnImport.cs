@@ -13,7 +13,7 @@ internal sealed partial class MainWindow
     {
         ContentDialog Dialog(string title, FrameworkElement body, string primary)
         {
-            var dialog = new ContentDialog
+            var dialog = new CenteredActionDialog
             {
                 XamlRoot = root, RequestedTheme = DisplayTheme,
                 Title = Heading(title, 22), Content = body,
@@ -24,7 +24,7 @@ internal sealed partial class MainWindow
             return dialog;
         }
 
-        var path = new TextBox { PlaceholderText = @"例　C:\CardWirthPy\Yado\風の宿" };
+        var path = new CenteredEntry { PlaceholderText = @"例　C:\CardWirthPy\Yado\風の宿" };
         StyleEntry(path, 16);
         AutomationProperties.SetName(path, "移行元の宿フォルダー");
         var browse = Button("フォルダーを選択", ButtonRole.Standard);

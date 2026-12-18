@@ -386,7 +386,7 @@ internal sealed partial class AdventureScreen : Grid
         RefreshCamp();
         if (confirmAbort && XamlRoot is { } root)
         {
-            var confirmation = new ContentDialog
+            var confirmation = new CenteredActionDialog
             {
                 XamlRoot = root,
                 Title = "冒険を中止しますか？",
@@ -413,7 +413,7 @@ internal sealed partial class AdventureScreen : Grid
     {
         if (_busy || _closing is not null || XamlRoot is not { } root) return;
         var includeTitle = new PointerCheckBox { Content = "作品名を画像に入れる", IsChecked = true };
-        if (await new ContentDialog { XamlRoot = root, Title = "スクリーンショット", Content = includeTitle,
+        if (await new CenteredActionDialog { XamlRoot = root, Title = "スクリーンショット", Content = includeTitle,
             PrimaryButtonText = "画像を保存", CloseButtonText = "閉じる" }.ShowAsync() != ContentDialogResult.Primary) return;
         if (_closing is not null) return;
 
@@ -478,7 +478,7 @@ internal sealed partial class AdventureScreen : Grid
         content.Height = Math.Clamp(ActualHeight * 0.55, 100, 440);
         try
         {
-            await new ContentDialog { XamlRoot = XamlRoot, Title = "添付文書",
+            await new CenteredActionDialog { XamlRoot = XamlRoot, Title = "添付文書",
                 Content = content, CloseButtonText = "閉じる" }.ShowAsync();
         }
         finally { cancellation.Cancel(); }
@@ -767,7 +767,7 @@ internal sealed partial class AdventureScreen : Grid
         if (_hasSavedAdventure)
             details.Children.Add(new TextBlock { Text = "前回の冒険の記録に上書きします。", TextWrapping = TextWrapping.Wrap });
 
-        var confirmation = new ContentDialog
+        var confirmation = new CenteredActionDialog
         {
             XamlRoot = XamlRoot, Title = "冒険の保存", Content = details,
             PrimaryButtonText = "保存して続ける", CloseButtonText = "キャンセル",
@@ -786,7 +786,7 @@ internal sealed partial class AdventureScreen : Grid
         bool suspended = false;
         await RunCampActionAsync(async cancellation =>
         {
-            var confirmation = new ContentDialog
+            var confirmation = new CenteredActionDialog
             {
                 XamlRoot = XamlRoot, Title = "冒険を中断しますか？",
                 Content = new TextBlock
@@ -820,7 +820,7 @@ internal sealed partial class AdventureScreen : Grid
                 Text = "パーティは解散し、冒険者はアルバムに記録されます。パーティの所持金と持ち物は失われます。この操作は取り消せません。",
                 TextWrapping = TextWrapping.Wrap
             };
-            var confirmation = new ContentDialog
+            var confirmation = new CenteredActionDialog
             {
                 XamlRoot = XamlRoot, Title = "全滅の結果を受け入れますか？", Content = details,
                 PrimaryButtonText = "受け入れる", CloseButtonText = "キャンセル",

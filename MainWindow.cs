@@ -274,13 +274,10 @@ internal sealed partial class MainWindow : WindowEx
                 Setters =
                 {
                     new Setter(Control.FontFamilyProperty, UiFonts.For(FontRole.Button)),
-                    new Setter(Control.FontSizeProperty, UiFonts.Size(FontRole.Button, 17)),
-                    new Setter(Control.HorizontalContentAlignmentProperty, HorizontalAlignment.Center),
-                    new Setter(Control.VerticalContentAlignmentProperty, VerticalAlignment.Center),
-                    new Setter(Control.PaddingProperty, new Thickness(10, 8, 10, 4))
+                    new Setter(Control.FontSizeProperty, UiFonts.Size(FontRole.Button, 17))
                 }
             };
-            var dialog = new ContentDialog
+            var dialog = new CenteredActionDialog
             {
                 XamlRoot = picker.XamlRoot,
                 RequestedTheme = DisplayTheme,
@@ -686,7 +683,7 @@ internal sealed partial class MainWindow : WindowEx
             catch (Exception error) { notice = L.Format("Error.InnRecordReload", ErrorMessages.Describe(error)); }
             OpenInn();
             if (notice is not null && root is not null)
-                await new ContentDialog { XamlRoot = root, Title = "宿の記録", Content = notice,
+                await new CenteredActionDialog { XamlRoot = root, Title = "宿の記録", Content = notice,
                     CloseButtonText = "閉じる" }.ShowAsync();
         }
 
@@ -862,7 +859,7 @@ internal sealed partial class MainWindow : WindowEx
             if (_screenHost.Child is AdventureScreen)
             {
                 if (_layout.XamlRoot is { } root)
-                    await new ContentDialog { XamlRoot = root, Title = "冒険中の宿は閉じられません",
+                    await new CenteredActionDialog { XamlRoot = root, Title = "冒険中の宿は閉じられません",
                         Content = "帰宿するか、冒険を中断してから閉じてください。", CloseButtonText = "戻る" }.ShowAsync();
                 return;
             }

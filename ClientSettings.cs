@@ -588,21 +588,12 @@ internal static class SettingsDialog
         return row;
     }
 
-    private sealed class SettingsContentDialog : ContentDialog
+    private sealed class SettingsContentDialog : CenteredActionDialog
     {
-        protected override void OnApplyTemplate()
+        protected override void ConfigureAction(Button button, ButtonRole role)
         {
-            base.OnApplyTemplate();
-            SizeButton("PrimaryButton", ButtonRole.Primary);
-            SizeButton("CloseButton", ButtonRole.Standard);
-        }
-
-        private void SizeButton(string part, ButtonRole role)
-        {
-            if (GetTemplateChild(part) is not Button button) return;
             // The dialog applies its accent style to the default button and manages keyboard input.
             if (role == ButtonRole.Standard) StyleButton(button, role);
-            button.MinHeight = ButtonHeight(ButtonRole.Primary);
             button.FontFamily = UiFonts.For(FontRole.Button);
             button.FontSize = ButtonFontSize(role);
             button.BorderThickness = new Thickness(1);

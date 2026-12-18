@@ -7,6 +7,7 @@ param(
     [int]$Width = 955,
     [ValidateSet('Both','Formation','Settings')]
     [string]$Screen = 'Both',
+    [switch]$Light,
     [switch]$KeepOpen
 )
 
@@ -37,7 +38,7 @@ $waiting = @(
 } | ConvertTo-Json -Depth 8), $utf8)
 $settings = Join-Path $run 'settings.json'
 $folder = Join-Path $run 'custom'
-[IO.File]::WriteAllText($settings, (@{ DarkMode = $true; ScreenshotFolder = $folder } | ConvertTo-Json), $utf8)
+[IO.File]::WriteAllText($settings, (@{ DarkMode = !$Light; ScreenshotFolder = $folder } | ConvertTo-Json), $utf8)
 $fonts = Join-Path $run 'fonts.json'
 [IO.File]::WriteAllText($fonts, '{}', $utf8)
 
@@ -170,9 +171,57 @@ function Open-Settings {
     $null = Request wait @{ name = '保存'; type = 'Button' }
 }
 
+function Assert-SettingsActionLabels {
+    $state = Request state @{ bounds = $true }
+    $path = Join-Path $run "settings-actions-$Width.png"
+    $shot = Request screenshot @{ path = $path }
+    $image = [Drawing.Bitmap]::new($path)
+    $offsets = @()
+    $rows = @()
+    try {
+        foreach ($id in 'PrimaryButton', 'CloseButton') {
+            $matches = @($state.controls | Where-Object { $_.type -ceq 'Button' -and $_.id -ceq $id })
+            if ($matches.Count -ne 1 -or !$matches[0].bounds) { throw "Missing bounds for $id." }
+            $b = $matches[0].bounds
+            $x = [int][Math]::Round($b.x - $state.window.x)
+            $y = [int][Math]::Round($b.y - $state.window.y)
+            $w = [int][Math]::Round($b.width)
+            $h = [int][Math]::Round($b.height)
+            $rows += $y + $h / 2
+            # The flat background can differ between the accent and outline buttons.
+            # Detect contrasting glyph pixels, excluding edges and focus rings.
+            $ink = @(
+                for ($row = $y + 5; $row -lt $y + $h - 5; $row++) {
+                    $baseline = $image.GetPixel($x + 10, $row)
+                    for ($column = $x + [int]($w / 4); $column -lt $x + [int]($w * 3 / 4); $column++) {
+                        $pixel = $image.GetPixel($column, $row)
+                        $delta = [Math]::Abs([int]$pixel.R - [int]$baseline.R) +
+                            [Math]::Abs([int]$pixel.G - [int]$baseline.G) + [Math]::Abs([int]$pixel.B - [int]$baseline.B)
+                        if ($delta -gt 105) { $row; break }
+                    }
+                }
+            )
+            if ($ink.Count -lt 5) { throw "$id text was not detected in $path." }
+            $offset = ($ink[0] + $ink[-1] + 1) / 2 - ($y + $h / 2)
+            $offsets += $offset
+            if ([Math]::Abs($offset) -gt 3 * $shot.dpi / 96) {
+                throw "$id text is $offset px off center at $($shot.dpi) DPI. $path"
+            }
+        }
+        if ([Math]::Abs($rows[0] - $rows[1]) -gt 1 -or
+            [Math]::Abs($offsets[0] - $offsets[1]) -gt 2 * $shot.dpi / 96) {
+            throw "Inconsistent settings action alignment: $offsets. $path"
+        }
+        Write-Output "Settings action text offsets: $offsets px ($($shot.dpi) DPI, $path)"
+    } finally {
+        $image.Dispose()
+    }
+}
+
 function Test-Settings {
     foreach ($action in 'キャンセル','保存') {
         Open-Settings
+        if ($action -eq 'キャンセル') { Assert-SettingsActionLabels }
         Push-Button '既定に戻す'
         $null = Request wait @{ name = '既定に戻す'; until = 'disabled' }
         Push-Button $action

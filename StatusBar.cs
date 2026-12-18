@@ -45,7 +45,15 @@ internal static class StatusBar
         if (editFunds is not null && PartyFundsDialog.IsAvailable(inn))
         {
             var allocation = Button("振り分け", ButtonRole.Standard, accessibleName: "資金の振り分け");
+            // The status bar keeps its dark surface even with the light ledger palette.
             allocation.Foreground = Ivory;
+            allocation.Resources["ButtonBackgroundPointerOver"] = Brush(0x584047);
+            allocation.Resources["ButtonBackgroundPressed"] = Brush(0x6B5059);
+            allocation.Resources["ButtonForegroundPointerOver"] = Ivory;
+            allocation.Resources["ButtonForegroundPressed"] = Ivory;
+            allocation.Resources["ButtonBorderBrushPressed"] = Edge;
+            allocation.FocusVisualPrimaryBrush = Ivory;
+            allocation.FocusVisualSecondaryBrush = StatusBackground;
             allocation.Margin = new Thickness(12, 0, 0, 0);
             allocation.Click += async (_, _) =>
             {

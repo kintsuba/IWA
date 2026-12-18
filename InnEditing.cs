@@ -147,7 +147,7 @@ internal sealed class InnEditing(string path, string id, FileStream lease) : IDi
 
     internal static async Task NotifyAsync(XamlRoot root, string title, string message)
     {
-        var dialog = new ContentDialog
+        var dialog = new CenteredActionDialog
         {
             XamlRoot = root, RequestedTheme = DisplayTheme, Background = FooterPaper, BorderBrush = Edge,
             Title = Text(title, 22, AccentText, role: FontRole.Heading),

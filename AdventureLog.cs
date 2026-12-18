@@ -27,7 +27,7 @@ internal sealed class AdventureLog
             HorizontalScrollMode = ScrollMode.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
         var note = Text("冒険を開始・再開してからの会話、選んだ返答、戦闘で使われたカードです。", 14);
         note.ClearValue(TextBlock.ForegroundProperty);
-        var dialog = new ContentDialog
+        var dialog = new CenteredActionDialog
         {
             XamlRoot = root, Title = "会話ログ", Content = new StackPanel { Spacing = 8, Children = { note, scroll } },
             PrimaryButtonText = "テキストに保存…", IsPrimaryButtonEnabled = content.Length > 0, CloseButtonText = "閉じる"
@@ -45,7 +45,7 @@ internal sealed class AdventureLog
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Runtime.InteropServices.COMException)
         {
-            await new ContentDialog { XamlRoot = root, Title = "会話ログを保存できませんでした",
+            await new CenteredActionDialog { XamlRoot = root, Title = "会話ログを保存できませんでした",
                 Content = ErrorMessages.Describe(error), CloseButtonText = "閉じる" }.ShowAsync();
         }
     }

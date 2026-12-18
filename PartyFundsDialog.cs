@@ -153,14 +153,11 @@ internal static class PartyFundsDialog
         return await dialog.ShowAsync() == ContentDialogResult.Primary ? ReadAmount() : null;
     }
 
-    internal sealed class LedgerConfirmationDialog : ContentDialog
+    internal sealed class LedgerConfirmationDialog : CenteredActionDialog
     {
         protected override void OnApplyTemplate()
         {
             base.OnApplyTemplate();
-            ApplyAction("PrimaryButton", ButtonRole.Primary);
-            ApplyAction("SecondaryButton", ButtonRole.Standard);
-            ApplyAction("CloseButton", ButtonRole.Standard);
             if (string.IsNullOrEmpty(PrimaryButtonText) && string.IsNullOrEmpty(SecondaryButtonText) &&
                 GetTemplateChild("CloseButton") is Button { Parent: Grid actions } close)
             {
@@ -171,11 +168,9 @@ internal static class PartyFundsDialog
             }
         }
 
-        private void ApplyAction(string part, ButtonRole role)
+        protected override void ConfigureAction(Button button, ButtonRole role)
         {
-            if (GetTemplateChild(part) is not Button button) return;
             StyleButton(button, role);
-            button.MinHeight = ButtonHeight(ButtonRole.Primary);
             button.FontFamily = UiFonts.For(FontRole.Button);
             button.BorderThickness = new Thickness(1);
             button.CornerRadius = new CornerRadius(2);

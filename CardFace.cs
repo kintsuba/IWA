@@ -62,6 +62,8 @@ internal sealed class CardFace : Grid
         Children.Add(texture);
 
         _caption = Caption(name.Replace("\r\n", " ").Replace('\r', ' ').Replace('\n', ' '));
+        // The line box is centered, but Japanese glyphs sit above its optical center.
+        _caption.RenderTransform = new TranslateTransform { Y = 2 };
         _nameBand = new Border
         {
             Child = _caption, Background = CaptionPaper, BorderBrush = Edge,
