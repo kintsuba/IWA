@@ -73,7 +73,8 @@ internal sealed partial class DetailInspector
         body.Children.Add(row);
         _enemyOwnedShelf = new Border
         {
-            Background = Brush(0x23464B), BorderBrush = Brush(0x82A9A5), BorderThickness = new Thickness(0, 2, 0, 0),
+            Background = new SolidColorBrush(ColorFromRgb(0x23464B)) { Opacity = InspectorBackgroundOpacity },
+            BorderBrush = Brush(0x82A9A5), BorderThickness = new Thickness(0, 2, 0, 0),
             VerticalAlignment = VerticalAlignment.Bottom, HorizontalAlignment = HorizontalAlignment.Left,
             MaxWidth = 1320, Padding = new Thickness(10, 7, 10, 7), Child = body,
         };
