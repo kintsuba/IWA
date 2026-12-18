@@ -17,7 +17,7 @@ internal sealed partial class DetailInspector
 
     private void InitializeEnemyOwnedCards()
     {
-        var backdrop = new Border { Background = new SolidColorBrush(Windows.UI.Color.FromArgb(72, 22, 16, 23)) };
+        var backdrop = new Border { Background = new SolidColorBrush(Windows.UI.Color.FromArgb(110, 22, 16, 23)) };
         backdrop.Tapped += (_, args) => { args.Handled = true; DismissEnemyOwnedCards(); };
         backdrop.RightTapped += (_, args) => { args.Handled = true; DismissEnemyOwnedCards(); };
         _enemyOwnedOverlay.PreviewKeyDown += (_, args) =>
@@ -52,6 +52,7 @@ internal sealed partial class DetailInspector
         heading.TextTrimming = TextTrimming.CharacterEllipsis;
         AutomationProperties.SetAutomationId(heading, "EnemyOwnedShelf");
         _enemyOwnedClose = Button("閉じる", ButtonRole.Standard, () => DismissEnemyOwnedCards());
+        _enemyOwnedClose.Foreground = Ivory;
         AutomationProperties.SetAutomationId(_enemyOwnedClose, "EnemyOwnedClose");
         var body = new Grid { ColumnSpacing = 8, RowSpacing = 5 };
         body.ColumnDefinitions.Add(new ColumnDefinition());

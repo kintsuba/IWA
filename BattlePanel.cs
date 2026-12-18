@@ -878,7 +878,9 @@ internal sealed class BattlePanel : Grid
             CardView? card = null;
             bool Inspect() => card is not null &&
                 DetailInspector.ShowCards(card.Element, details, index, slot => anchors.ElementAtOrDefault(slot));
-            card = BattleCard(detail.Name, detail.Kind, Icon(icon), $"EnemyOwnedCard{i}", () => Inspect(),
+            var art = Icon(icon);
+            art.Foreground = Ink;
+            card = BattleCard(detail.Name, detail.Kind, art, $"EnemyOwnedCard{i}", () => Inspect(),
                 _handWidth, uses: uses, legacyDetails: false);
             anchors.Add(card.Host);
             DetailInspector.Bind(card.Host, Inspect);
