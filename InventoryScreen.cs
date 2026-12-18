@@ -929,7 +929,8 @@ internal sealed class InventoryScreen : Grid
             Root.RowDefinitions.Add(new());
             Root.Children.Add(Header);
             Search = new CenteredEntry { PlaceholderText = "カード名で検索", FontFamily = UiFonts.For(FontRole.Body),
-                FontSize = UiFonts.Size(FontRole.Body, 15), MinWidth = 0, Padding = new Thickness(10, 6, 10, 2) };
+                FontSize = UiFonts.Size(FontRole.Body, 15), MinWidth = 0, Padding = new Thickness(10, 6, 10, 2),
+                EditorOpticalOffset = -1.5 };
             AutomationProperties.SetName(Search, $"{name}を検索");
             _sortOptions = shared ? ["入手順", "名前順", "種類順"] : ["入手順", "名前順"];
             Sort = Selector($"{name}の並べ替え", _sortOptions);

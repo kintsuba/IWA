@@ -13,7 +13,11 @@ namespace IWA;
 
 internal sealed partial class ScenarioBoard : Grid
 {
-    private readonly CenteredEntry _search = new() { PlaceholderText = "作品名・作者で検索" };
+    private readonly CenteredEntry _search = new()
+    {
+        PlaceholderText = "作品名・作者で検索",
+        EditorOpticalOffset = -2, PlaceholderOpticalOffset = 1
+    };
     private readonly ComboBox _sort = Menu("並び順");
     private readonly ComboBox _collection = Menu("表示する作品");
     private readonly ComboBox _level = Menu("対象レベルで絞り込み");
@@ -105,7 +109,8 @@ internal sealed partial class ScenarioBoard : Grid
         var searchIcon = Icon(Symbol.Find);
         searchIcon.Foreground = Muted;
         searchIcon.HorizontalAlignment = HorizontalAlignment.Left;
-        searchIcon.Margin = new Thickness(8, 0, 0, 4);
+        searchIcon.Margin = new Thickness(8, 0, 0, 0);
+        searchIcon.VerticalAlignment = VerticalAlignment.Center;
         var searchField = new Grid();
         searchField.Children.Add(_search);
         searchField.Children.Add(searchIcon);

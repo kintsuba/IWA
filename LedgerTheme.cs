@@ -289,14 +289,23 @@ internal static class LedgerTheme
 
     internal sealed class CenteredEntry : TextBox
     {
+        // WinUI paints the editable text and the placeholder using different template parts.
+        internal double EditorOpticalOffset { get; init; }
+        internal double PlaceholderOpticalOffset { get; init; }
+
         protected override void OnApplyTemplate()
         {
             base.OnApplyTemplate();
             // The WinUI TextBox template doesn't bind these parts to VerticalContentAlignment.
-            if (GetTemplateChild("ContentElement") is FrameworkElement content)
-                content.VerticalAlignment = VerticalAlignment.Center;
-            if (GetTemplateChild("PlaceholderTextContentPresenter") is FrameworkElement placeholder)
-                placeholder.VerticalAlignment = VerticalAlignment.Center;
+            CenterPart("ContentElement", EditorOpticalOffset);
+            CenterPart("PlaceholderTextContentPresenter", PlaceholderOpticalOffset);
+        }
+
+        private void CenterPart(string name, double opticalOffset)
+        {
+            if (GetTemplateChild(name) is not FrameworkElement part) return;
+            part.VerticalAlignment = VerticalAlignment.Center;
+            if (opticalOffset != 0) part.RenderTransform = new TranslateTransform { Y = opticalOffset };
         }
     }
 

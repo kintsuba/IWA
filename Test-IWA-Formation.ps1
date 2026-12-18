@@ -1,7 +1,7 @@
-﻿[CmdletBinding()]
+[CmdletBinding()]
 param(
     [Parameter(Mandatory)][string]$Executable,
-    [ValidateSet('Formation','Settings','Appearance','Input','Tabs','Enlist','Funds')]
+    [ValidateSet('Formation','Settings','Appearance','Input','Tabs','Enlist','Funds','Toolbar')]
     [string]$Case = 'Formation',
     [ValidateSet(500,760,955,1600)]
     [int]$Width = 955,
@@ -36,6 +36,16 @@ $waiting = @(
     format = 'reiwa-cardwirth-inn'; version = 7; name = 'パーティ編成の検証'; last_adventurer_id = 2
     party = @{ money = 0; backpack = @(); members = $party }; adventurers = $waiting
 } | ConvertTo-Json -Depth 8), $utf8)
+if ($Case -eq 'Toolbar') {
+    # A Classic item is needed because a completely empty pane hides its toolbar.
+    $fixture = Get-Content -Raw -LiteralPath $save -Encoding UTF8 | ConvertFrom-Json
+    $fixture.version = 8
+    $bytes = [Convert]::FromBase64String('AwAAAAAHAAAAlduKx5byAEKcAAABAAAAAAAAAAABAAAAAAACBAIAAAAAAAEAAAAACAQAAAAAAAIAAAAAAAAAAAAAAAAAAAAACQAAAIFpgsiCtYFqAAkAAACBaYLIgrWBagABAAAAAAEAAAAAAQAAAAABAAAAAAEAAAAAAAEAAAAAAQAAAAAAAAAAAAEAAAABAAAAAAAAAAAAAAAAAAAAAAAAAA==')
+    $fixture | Add-Member -NotePropertyName storage -NotePropertyValue @(
+        @{ kind = 'classic_item'; id = 2; name = '保管薬'; quantity = 1; origin = $run; classic_wid = [int[]]$bytes }
+    )
+    [IO.File]::WriteAllText($save, ($fixture | ConvertTo-Json -Depth 10), $utf8)
+}
 $settings = Join-Path $run 'settings.json'
 $folder = Join-Path $run 'custom'
 [IO.File]::WriteAllText($settings, (@{ DarkMode = !$Light; ScreenshotFolder = $folder } | ConvertTo-Json), $utf8)
@@ -49,6 +59,11 @@ $start.UseShellExecute = $false
 $start.RedirectStandardInput = $start.RedirectStandardOutput = $true
 $start.StandardOutputEncoding = $utf8
 $start.Arguments = "-NoProfile -File `"$inspector`" -Executable `"$app`" -InnDirectory `"$inns`" -FontSettings `"$fonts`""
+if ($Case -eq 'Toolbar') {
+    $scenario = Join-Path $run 'Scenario'
+    $null = New-Item -ItemType Directory -Path $scenario
+    $start.Arguments += " -ScenarioDirectory `"$scenario`""
+}
 if ($KeepOpen) { $start.Arguments += ' -KeepOpen' }
 $process = [Diagnostics.Process]::Start($start)
 
@@ -216,6 +231,74 @@ function Assert-SettingsActionLabels {
     } finally {
         $image.Dispose()
     }
+}
+
+function Assert-ToolbarLabels($name, $controls) {
+    $state = Request state @{ bounds = $true }
+    $path = Join-Path $run "$name-$Width.png"
+    $shot = Request screenshot @{ path = $path }
+    $image = [Drawing.Bitmap]::new($path)
+    try {
+        foreach ($spec in $controls) {
+            $match = @($state.controls | Where-Object { $_.name -ceq $spec.Name -and $_.type -ceq $spec.Type })
+            if ($match.Count -ne 1 -or !$match[0].bounds) { throw "Missing toolbar control: $($spec.Name)" }
+            $b = $match[0].bounds
+            $x = [int][Math]::Round($b.x - $state.window.x)
+            $y = [int][Math]::Round($b.y - $state.window.y)
+            $w = [int][Math]::Round($b.width)
+            $h = [int][Math]::Round($b.height)
+            $scale = $shot.dpi / 96
+            $left = $x + [int]($spec.Inset * $scale)
+            $edge = [int][Math]::Ceiling(8 * $scale)
+            $right = [Math]::Min($x + $w - [int](27 * $scale), $left + [int](165 * $scale))
+            $sampleX = $x + $w - [int](6 * $scale)
+            $ink = @(
+                for ($row = $y + $edge; $row -lt $y + $h - $edge; $row++) {
+                    $baseline = $image.GetPixel($sampleX, $row)
+                    for ($column = $left; $column -lt $right; $column++) {
+                        $pixel = $image.GetPixel($column, $row)
+                        $contrast = [Math]::Abs([int]$pixel.R - [int]$baseline.R) +
+                            [Math]::Abs([int]$pixel.G - [int]$baseline.G) + [Math]::Abs([int]$pixel.B - [int]$baseline.B)
+                        if ($contrast -gt 115) { $row; break }
+                    }
+                }
+            )
+            if ($ink.Count -lt 5) { throw "No toolbar text detected for $($spec.Name). $path" }
+            $offset = ($ink[0] + $ink[-1] + 1) / 2 - ($y + $h / 2)
+            Write-Output "$($spec.Name) optical offset: $offset px ($($shot.dpi) DPI)"
+            if ([Math]::Abs($offset) -gt 2 * $scale) {
+                throw "Toolbar text is off center: $($spec.Name). $path"
+            }
+        }
+    } finally { $image.Dispose() }
+}
+
+function Test-Toolbar {
+    Push-Button '貼紙を見る'
+    $null = Request wait @{ name = 'シナリオを検索'; type = 'Edit' }
+    Push-Button '絞り込み'
+    $null = Request wait @{ name = '対象レベルで絞り込み'; type = 'ComboBox' }
+    $board = @(
+        @{ Name = 'シナリオを検索'; Type = 'Edit'; Inset = 32 },
+        @{ Name = '並び順'; Type = 'ComboBox'; Inset = 7 },
+        @{ Name = '対象レベルで絞り込み'; Type = 'ComboBox'; Inset = 7 }
+    )
+    Assert-ToolbarLabels 'board-placeholder' $board
+    $null = Request set @{ name = 'シナリオを検索'; type = 'Edit'; value = 'さがす' }
+    Assert-ToolbarLabels 'board-entered' $board
+    Push-Button '宿へ戻る'
+    Push-Button 'カード置場'
+    $null = Request wait @{ name = 'カード置場を検索'; type = 'Edit' }
+    $organize = @(
+        @{ Name = 'カード置場を検索'; Type = 'Edit'; Inset = 5 },
+        @{ Name = 'カード置場の並べ替え'; Type = 'ComboBox'; Inset = 6 }
+    )
+    Push-Button 'カード置場の絞り込み'
+    $null = Request wait @{ name = 'カード置場の種類'; type = 'ComboBox' }
+    $organize += @{ Name = 'カード置場の種類'; Type = 'ComboBox'; Inset = 6 }
+    Assert-ToolbarLabels 'storage-placeholder' $organize
+    $null = Request set @{ name = 'カード置場を検索'; type = 'Edit'; value = '回復' }
+    Assert-ToolbarLabels 'storage-entered' $organize
 }
 
 function Test-Funds {
@@ -418,6 +501,7 @@ try {
         Formation { Test-Formation }
         Settings { Test-Settings }
         Funds { Test-Funds }
+        Toolbar { Test-Toolbar }
         Tabs { Test-Tabs }
         Enlist {
             $null = Request wait @{ id = 'roster-enlist-2'; type = 'Button' }
