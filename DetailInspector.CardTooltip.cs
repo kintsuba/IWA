@@ -109,8 +109,9 @@ internal sealed partial class DetailInspector
         _tooltipAnchors = null;
         _tooltipScroll.Content = null;
         _lastPlacement = null;
-        if (_overlay.Visibility != Visibility.Visible) _game.IsHitTestVisible = true;
+        if (_overlay.Visibility != Visibility.Visible && !EnemyOwnedOpen) _game.IsHitTestVisible = true;
         bool focused = restoreFocus && _tooltipOrigin is Control { IsLoaded: true } control && control.Focus(FocusState.Programmatic);
+        if (restoreFocus && !focused && EnemyOwnedOpen) _enemyOwnedClose?.Focus(FocusState.Programmatic);
         if (restoreFocus && !focused && _overlay.Visibility == Visibility.Visible)
         {
             _tabs.ElementAtOrDefault(_tab)?.Focus(FocusState.Programmatic);

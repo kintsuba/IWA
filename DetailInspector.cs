@@ -86,6 +86,7 @@ internal sealed partial class DetailInspector : Grid
         _pane.Children.Add(_closeFooter);
         SetRow(_closeFooter, 2);
         SizeChanged += (_, _) => Fit();
+        InitializeEnemyOwnedCards();
         InitializeCardTooltip();
     }
 
@@ -130,7 +131,7 @@ internal sealed partial class DetailInspector : Grid
     }
 
     internal static bool IsOpen(DependencyObject? source) => Find(source) is { } host &&
-        (host._overlay.Visibility == Visibility.Visible || host._tooltipCards is not null);
+        (host._overlay.Visibility == Visibility.Visible || host.EnemyOwnedOpen || host._tooltipCards is not null);
 
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<FrameworkElement, Func<bool>> _inspectionActions = new();
 
@@ -162,6 +163,7 @@ internal sealed partial class DetailInspector : Grid
 
     private void Show(FrameworkElement anchor)
     {
+        DismissEnemyOwnedCards(restoreFocus: false);
         DismissCardTooltip(restoreFocus: false);
         _source = FocusManager.GetFocusedElement(anchor.XamlRoot) as FrameworkElement ?? anchor;
         Fit();
@@ -175,6 +177,7 @@ internal sealed partial class DetailInspector : Grid
 
     internal void Close(bool restoreFocus)
     {
+        DismissEnemyOwnedCards(restoreFocus);
         DismissCardTooltip(restoreFocus && _overlay.Visibility != Visibility.Visible);
         if (_overlay.Visibility != Visibility.Visible) return;
         _overlay.Visibility = Visibility.Collapsed;

@@ -57,6 +57,10 @@ internal static class InspectorData
             raw["target"] is null ? "使用不可" : null);
     }
 
+    internal static InspectorCard OwnedBattleCard(JsonObject raw) =>
+        new(Text(raw["name"]) ?? "カード", CardKind(Text(raw["kind"])), Text(raw["description"]) ?? "",
+            Text(raw["scenario"]), Text(raw["author"]));
+
     internal static InspectorCard Card(InventoryCard entry, int? owner = null, Action? operations = null) =>
         new(entry.Name, CardKind(entry.Kind), entry.Description,
             entry.Scenario, entry.Author, InventoryScreen.IsDepleted(entry, owner) ? "使用不可" : null, operations);

@@ -236,7 +236,11 @@ internal sealed class BattlePanel : Grid
     internal void SetInputEnabled(bool enabled)
     {
         _content.IsEnabled = enabled;
-        if (!enabled) EndEntryCue();
+        if (!enabled)
+        {
+            DetailInspector.CloseEnemyOwnedCards(this);
+            EndEntryCue();
+        }
     }
 
     private void EndEntryCue()
@@ -250,6 +254,7 @@ internal sealed class BattlePanel : Grid
         CancellationToken cancellation, bool resumed = false)
     {
         bool wasVisible = Visibility == Visibility.Visible;
+        DetailInspector.CloseEnemyOwnedCards(this);
         EndEntryCue();
         _view = result;
         _pendingCard = null;
@@ -324,6 +329,7 @@ internal sealed class BattlePanel : Grid
             !JsonNode.DeepEquals(_view?["skill_members"], result["skill_members"]) ||
             !JsonNode.DeepEquals(_view?["battle_hands"], result["battle_hands"])) return false;
 
+        DetailInspector.CloseEnemyOwnedCards(this);
         _view = result;
         _pendingCard = null;
         _confirmEscape = false;
@@ -391,6 +397,8 @@ internal sealed class BattlePanel : Grid
                 art is null ? Icon(Symbol.Flag) : new Image { Source = art, Stretch = Stretch.UniformToFill };
             var card = Fighter(enemy, BattleEnemyName(id), "敵", enemyArt, $"BattleEnemy{id}", () => ChooseTarget("enemy_id", id), enemy: true);
             card.Update(Ready, false, false);
+            if (CanReadOwnedCards(enemy))
+                DetailInspector.Bind(card.Host, () => ShowEnemyOwnedCards(card.Host, id));
             _enemyCards.Add(id, card);
             _enemies.Children.Add(card.Host);
             var key = (id, cast);
@@ -834,6 +842,59 @@ internal sealed class BattlePanel : Grid
         _ => "対象を選んでください"
     };
 
+    private static bool CanReadOwnedCards(JsonNode fighter) =>
+        fighter["owned_cards"] is JsonArray && fighter["reversed"]?.GetValue<bool>() != true;
+
+    private bool ShowEnemyOwnedCards(FrameworkElement anchor, int id)
+    {
+        if (!Ready || SelectionLocked || !_content.IsEnabled ||
+            Enemies.FirstOrDefault(enemy => enemy?["id"]?.GetValue<int>() == id) is not JsonObject fighter ||
+            !CanReadOwnedCards(fighter) || fighter["owned_cards"] is not JsonArray owned) return false;
+
+        HideFighterTip();
+        // These are the enemy's owned cards, not its hand. No view here can send an engine action.
+        int KindOrder(string? kind) => kind switch { "skill" => 0, "item" => 1, "beast" or "summon" => 2, _ => -1 };
+        var entries = owned.OfType<JsonObject>()
+            .Where(card => KindOrder(card["kind"]?.GetValue<string>()) >= 0)
+            .OrderBy(card => KindOrder(card["kind"]?.GetValue<string>())).ToArray();
+        if (entries.Length == 0)
+            return DetailInspector.ShowEnemyOwnedCards(anchor, BattleEnemyName(id), Text("所持札はありません。", 15, Ivory));
+
+        var details = entries.Select(InspectorData.OwnedBattleCard).ToArray();
+        var row = CardRow();
+        row.Spacing = 5;
+        var scroll = ScrollCards(row, "敵の所持札");
+        AutomationProperties.SetAutomationId(scroll, "EnemyOwnedScroll");
+        var anchors = new List<FrameworkElement>();
+        for (int i = 0; i < entries.Length; i++)
+        {
+            int index = i;
+            var entry = entries[i];
+            var detail = details[i];
+            string? kind = entry["kind"]?.GetValue<string>();
+            var uses = new CardUses(kind == "summon" ? "beast" : kind, CardCount(entry["remaining_uses"]),
+                CardCount(entry["max_uses"]), entry["recycle"]?.GetValue<bool>() == true);
+            var icon = kind switch { "skill" => Symbol.Favorite, "item" => Symbol.Library, _ => Symbol.ShowBcc };
+            CardView? card = null;
+            bool Inspect() => card is not null &&
+                DetailInspector.ShowCards(card.Element, details, index, slot => anchors.ElementAtOrDefault(slot));
+            card = BattleCard(detail.Name, detail.Kind, Icon(icon), $"EnemyOwnedCard{i}", () => Inspect(),
+                _handWidth, uses: uses, legacyDetails: false);
+            anchors.Add(card.Host);
+            DetailInspector.Bind(card.Host, Inspect);
+            row.Children.Add(card.Host);
+        }
+        scroll.SizeChanged += (_, _) =>
+        {
+            double width = CardWidth(Math.Min(_handWidth, WidthForRow(scroll.ActualWidth, row, Math.Min(6, entries.Length))));
+            foreach (var card in anchors) CardFace.Resize(card, width);
+        };
+        return DetailInspector.ShowEnemyOwnedCards(anchor, BattleEnemyName(id), scroll);
+    }
+
+    private static uint? CardCount(JsonNode? value) =>
+        value is JsonValue number && number.TryGetValue<uint>(out uint count) ? count : null;
+
     private CardView Fighter(JsonNode fighter, string name, string category, FrameworkElement art, string id, Action? click,
         bool enemy = false)
     {
@@ -853,7 +914,7 @@ internal sealed class BattlePanel : Grid
             fighter["active"]?.GetValue<bool>() == false && hp != 0 ? "行動不可" : "";
         string summary = string.Join("　", new[] { category, injury, condition }.Where(line => line.Length > 0));
         var view = BattleCard(name, summary, art, id, click, _fighterWidth, portrait: true, effects: effects,
-            legacyDetails: enemy || InspectMember is null,
+            legacyDetails: enemy ? !CanReadOwnedCards(fighter) : InspectMember is null,
             hasTip: effects.Count > 0 || injury.Length > 0 || condition.Length > 0);
         view.Face.ShowHealth(injury, hp, max, effects);
         return view;
