@@ -11,7 +11,7 @@ namespace IWA;
 internal sealed partial class ScenarioBoard
 {
     private const int ImportBatchLimit = 10;
-    private readonly Button _importButton = Button("取り込む", ButtonRole.Standard);
+    private readonly Button _importButton = Button("＋ シナリオを追加", ButtonRole.Standard, accessibleName: "シナリオを追加");
     private readonly TextBlock _importStatus = Text("", 16, Muted, role: FontRole.Status);
     private bool _importing;
 
@@ -23,21 +23,17 @@ internal sealed partial class ScenarioBoard
             _importStatus.Visibility = _importStatus.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible);
         AllowDrop = true;
         Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Transparent);
-        AutomationProperties.SetHelpText(_importButton, "シナリオのフォルダーや書庫を貼り紙にドラッグしても取り込めます。");
-        var types = new MenuFlyout();
-        var files = new MenuFlyoutItem { Text = "シナリオのファイル…" };
-        files.Click += async (_, _) => await ChooseImportAsync(folder: false);
-        var folder = new MenuFlyoutItem { Text = "シナリオのフォルダー…" };
-        folder.Click += async (_, _) => await ChooseImportAsync(folder: true);
-        types.Items.Add(files);
-        types.Items.Add(folder);
-        _importButton.Flyout = types;
+        const string help = "ZIPなどの書庫や、展開済みのシナリオの Summary.wsm / Summary.xml を選択します。\n"
+            + "フォルダーや書庫を貼り紙にドラッグしても追加できます。";
+        AutomationProperties.SetHelpText(_importButton, help);
+        ToolTipService.SetToolTip(_importButton, help);
+        _importButton.Click += async (_, _) => await ChooseImportAsync();
         DragOver += (_, args) =>
         {
             if (_starting || _importing || !args.DataView.Contains(StandardDataFormats.StorageItems))
                 return;
             args.AcceptedOperation = DataPackageOperation.Copy;
-            args.DragUIOverride.Caption = "シナリオを取り込む";
+            args.DragUIOverride.Caption = "シナリオを追加";
             args.Handled = true;
         };
         Drop += async (_, args) =>
@@ -65,28 +61,18 @@ internal sealed partial class ScenarioBoard
         };
     }
 
-    private async Task ChooseImportAsync(bool folder)
+    private async Task ChooseImportAsync()
     {
         if (_starting || _importing || XamlRoot is not { } root) return;
         var window = Microsoft.UI.Win32Interop.GetWindowFromWindowId(root.ContentIslandEnvironment.AppWindowId);
         _importButton.IsEnabled = false;
         try
         {
-            if (folder)
-            {
-                var picker = new FolderPicker { SuggestedStartLocation = PickerLocationId.Downloads };
-                picker.FileTypeFilter.Add("*");
-                WinRT.Interop.InitializeWithWindow.Initialize(picker, window);
-                if (await picker.PickSingleFolderAsync() is { } selected)
-                    await ImportItemsAsync(new IStorageItem[] { selected });
-            }
-            else
-            {
-                var picker = new FileOpenPicker { SuggestedStartLocation = PickerLocationId.Downloads };
-                foreach (string extension in new[] { ".zip", ".wsn", ".wsm", ".xml", ".cab", ".lzh", ".lha" }) picker.FileTypeFilter.Add(extension);
-                WinRT.Interop.InitializeWithWindow.Initialize(picker, window);
-                await ImportItemsAsync(await picker.PickMultipleFilesAsync());
-            }
+            var picker = new FileOpenPicker { SuggestedStartLocation = PickerLocationId.Downloads };
+            foreach (string extension in new[] { ".zip", ".wsn", ".wsm", ".xml", ".cab", ".lzh", ".lha" })
+                picker.FileTypeFilter.Add(extension);
+            WinRT.Interop.InitializeWithWindow.Initialize(picker, window);
+            await ImportItemsAsync(await picker.PickMultipleFilesAsync());
         }
         catch (Exception error)
         {
