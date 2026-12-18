@@ -1,4 +1,4 @@
-using Microsoft.UI.Xaml;
+﻿using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
@@ -22,7 +22,7 @@ internal sealed partial class DetailInspector
     private readonly Border _tooltipCard = new();
     private readonly Polygon _tooltipPointer = new() { IsHitTestVisible = false };
     private readonly ScrollViewer _tooltipScroll = new() { VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
-    private Button _tooltipClose = null!, _tooltipPrevious = null!, _tooltipNext = null!;
+
     private InspectorCard[]? _tooltipCards;
     private Func<int, FrameworkElement?>? _tooltipAnchors;
     private FrameworkElement? _tooltipOrigin;
@@ -35,6 +35,11 @@ internal sealed partial class DetailInspector
         // Transparent, but clickable: a dismissal must never hit a card or choose a target behind it.
         var backdrop = new Border { Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent) };
         backdrop.Tapped += (_, e) => { e.Handled = true; DismissCardTooltip(); };
+        backdrop.RightTapped += (_, e) =>
+        {
+            e.Handled = true;
+            SwitchOrDismissCardTooltip(e.GetPosition(this));
+        };
         _tooltipOverlay.TabFocusNavigation = KeyboardNavigationMode.Cycle;
         _tooltipOverlay.Children.Add(backdrop);
         _tooltipOverlay.Children.Add(_tooltipLayer);
@@ -53,34 +58,17 @@ internal sealed partial class DetailInspector
         };
         _tooltipOverlay.AddHandler(RightTappedEvent, new RightTappedEventHandler((_, e) =>
         {
+            if (e.Handled) return;
             e.Handled = true;
             DismissCardTooltip();
         }), true);
 
-        _tooltipClose = Button("×", ButtonRole.Standard, () => DismissCardTooltip());
-        _tooltipPrevious = Button("‹", ButtonRole.Standard, () => MoveTooltip(-1));
-        _tooltipNext = Button("›", ButtonRole.Standard, () => MoveTooltip(1));
-        AutomationProperties.SetName(_tooltipClose, "閉じる");
-        AutomationProperties.SetName(_tooltipPrevious, "前のカード");
-        AutomationProperties.SetName(_tooltipNext, "次のカード");
-        AutomationProperties.SetAutomationId(_tooltipClose, "CardTooltipClose");
-        AutomationProperties.SetAutomationId(_tooltipPrevious, "CardTooltipPrevious");
-        AutomationProperties.SetAutomationId(_tooltipNext, "CardTooltipNext");
-        var navigation = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 5,
-            Children = { _tooltipPrevious, _tooltipNext } };
-        var toolbar = new Grid();
-        toolbar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        toolbar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        toolbar.Children.Add(navigation);
-        toolbar.Children.Add(_tooltipClose);
-        SetColumn(_tooltipClose, 1);
-        var body = new Grid { RowSpacing = 8 };
-        body.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        body.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
-        body.Children.Add(toolbar);
-        body.Children.Add(_tooltipScroll);
-        SetRow(_tooltipScroll, 1);
-        _tooltipCard.Child = body;
+        // A reading surface, not a miniature card browser: the card's name comes first.
+        _tooltipScroll.IsTabStop = true;
+        _tooltipScroll.UseSystemFocusVisuals = false;
+        AutomationProperties.SetAutomationId(_tooltipScroll, "CardTooltipContent");
+        AutomationProperties.SetHelpText(_tooltipScroll, "Escapeキーで閉じる");
+        _tooltipCard.Child = _tooltipScroll;
         _tooltipCard.Padding = new Thickness(12, 9, 12, 10);
         _tooltipCard.Background = PopupPaper;
         _tooltipCard.BorderBrush = Edge;
@@ -110,7 +98,7 @@ internal sealed partial class DetailInspector
         _tooltipOverlay.Visibility = Visibility.Visible;
         _game.IsHitTestVisible = false;
         RenderCardTooltip();
-        _tooltipClose.Focus(FocusState.Programmatic);
+        _tooltipScroll.Focus(FocusState.Programmatic);
     }
 
     private void DismissCardTooltip(bool restoreFocus = true)
@@ -130,23 +118,55 @@ internal sealed partial class DetailInspector
         _tooltipOrigin = null;
     }
 
-    private void MoveTooltip(int amount)
+    private void SwitchOrDismissCardTooltip(Point point)
     {
-        if (_tooltipCards is not { } cards) return;
-        _tooltipSelected = Math.Clamp(_tooltipSelected + amount, 0, cards.Length - 1);
-        RenderCardTooltip();
-        var focus = amount < 0 ? _tooltipPrevious : _tooltipNext;
-        if (!focus.IsEnabled) focus = amount < 0 ? _tooltipNext : _tooltipPrevious;
-        (focus.IsEnabled ? focus : _tooltipClose).Focus(FocusState.Programmatic);
+        // Only known cards in this inspection list may switch the read panel. Never replay
+        // the pointer event into the game: even a click on a target must dismiss only.
+        if (_tooltipCards is { } cards && _tooltipAnchors is { } anchors)
+        {
+            for (int i = 0; i < cards.Length; i++)
+            {
+                var anchor = anchors(i);
+                if (anchor is not { IsLoaded: true } || !VisibleAnchorContains(anchor, point)) continue;
+                if (i == _tooltipSelected) break;
+                if (_inspectionActions.TryGetValue(anchor, out var open))
+                {
+                    // Re-evaluate the caller's validity guard and obtain its own card actions.
+                    if (open()) return;
+                }
+                else
+                {
+                    OpenCardTooltip(anchor, cards, i, anchors);
+                    return;
+                }
+                break;
+            }
+        }
+        DismissCardTooltip();
+    }
+
+    private bool VisibleAnchorContains(FrameworkElement anchor, Point point)
+    {
+        // The game is deliberately not hit-testable while the bubble is open. Inspect only
+        // known anchor bounds, clipped by every ancestor, instead of enabling the game.
+        for (DependencyObject? node = anchor; node != this; node = VisualTreeHelper.GetParent(node))
+        {
+            if (node is null) return false;
+            if (node is not FrameworkElement element) continue;
+            if (!element.IsLoaded || element.Visibility != Visibility.Visible || element.XamlRoot != XamlRoot)
+                return false;
+            var bounds = element.TransformToVisual(this).TransformBounds(
+                new Rect(0, 0, element.ActualWidth, element.ActualHeight));
+            if (!bounds.Contains(point)) return false;
+        }
+        return true;
     }
 
     private void RenderCardTooltip()
     {
         if (_tooltipCards is not { } cards) return;
         var card = cards[_tooltipSelected];
-        _tooltipPrevious.Visibility = _tooltipNext.Visibility = cards.Length > 1 ? Visibility.Visible : Visibility.Collapsed;
-        _tooltipPrevious.IsEnabled = _tooltipSelected > 0;
-        _tooltipNext.IsEnabled = _tooltipSelected + 1 < cards.Length;
+        AutomationProperties.SetName(_tooltipScroll, card.Name + "の詳細");
         var content = new StackPanel { Spacing = 8 };
         string kind = string.Join("　", new[] { card.Kind, card.Availability ?? "" }.Where(s => s.Length > 0));
         var heading = Line(card.Name, 21, Ink);
@@ -211,7 +231,7 @@ internal sealed partial class DetailInspector
         }
         else
         {
-            // In an unusually small viewport, preserve a scrollable card rather than clip off the close button.
+            // In an unusually small viewport, preserve a scrollable card rather than clip off its contents.
             x = bounds.Width > 0 ? x : (viewWidth - width) / 2;
             y = cy >= viewHeight / 2 ? TooltipInset : viewHeight - TooltipInset - height;
             start = end = tip = default;

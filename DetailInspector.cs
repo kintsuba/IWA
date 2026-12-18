@@ -1,4 +1,4 @@
-using Microsoft.UI.Xaml;
+﻿using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
@@ -132,8 +132,12 @@ internal sealed partial class DetailInspector : Grid
     internal static bool IsOpen(DependencyObject? source) => Find(source) is { } host &&
         (host._overlay.Visibility == Visibility.Visible || host._tooltipCards is not null);
 
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<FrameworkElement, Func<bool>> _inspectionActions = new();
+
     internal static void Bind(FrameworkElement target, Func<bool> open)
     {
+        _inspectionActions.Remove(target);
+        _inspectionActions.Add(target, open);
         target.AddHandler(RightTappedEvent, new RightTappedEventHandler((_, e) =>
         {
             if (e.Handled || !open()) return;
