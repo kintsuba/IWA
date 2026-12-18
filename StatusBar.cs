@@ -204,15 +204,15 @@ internal static class StatusBar
         button.Resources["ToggleButtonBackgroundPointerOver"] = Brush(0x584047);
         button.Resources["ToggleButtonBackgroundPressed"] = Brush(0x6B5059);
         button.Resources["ToggleButtonForegroundPointerOver"] = Ivory;
-        button.Resources["ToggleButtonBackgroundChecked"] = Selection;
-        button.Resources["ToggleButtonBackgroundCheckedPointerOver"] = SelectionHover;
-        button.Resources["ToggleButtonBackgroundCheckedPressed"] = SelectionPressed;
+        button.Resources["ToggleButtonBackgroundChecked"] = ModeSelection;
+        button.Resources["ToggleButtonBackgroundCheckedPointerOver"] = ModeSelectionHover;
+        button.Resources["ToggleButtonBackgroundCheckedPressed"] = ModeSelectionPressed;
         button.Resources["ToggleButtonBorderBrushChecked"] = AccentText;
         button.Resources["ToggleButtonBorderBrushCheckedPointerOver"] = AccentText;
         button.Resources["ToggleButtonBorderBrushCheckedPressed"] = AccentText;
-        button.Resources["ToggleButtonForegroundChecked"] = Ink;
-        button.Resources["ToggleButtonForegroundCheckedPointerOver"] = Ink;
-        button.Resources["ToggleButtonForegroundCheckedPressed"] = Ink;
+        button.Resources["ToggleButtonForegroundChecked"] = ModeInk;
+        button.Resources["ToggleButtonForegroundCheckedPointerOver"] = ModeInk;
+        button.Resources["ToggleButtonForegroundCheckedPressed"] = ModeInk;
         return button;
     }
 
