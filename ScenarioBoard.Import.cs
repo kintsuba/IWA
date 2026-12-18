@@ -1,5 +1,6 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
 using Windows.ApplicationModel.DataTransfer;
 using Windows.Storage;
@@ -157,21 +158,21 @@ internal sealed partial class ScenarioBoard
                 if (entry.Inspection.Titles.Length > 3)
                     lines.Add($"　ほか{entry.Inspection.Titles.Length - 3}作品");
             }
+            var preview = Stack(0, Text(string.Join(Environment.NewLine, lines), BodySize, Ink, role: FontRole.Dialog));
             if (failures.Count > 0)
-            {
-                lines.Add("");
-                lines.Add("次の項目は取り込みません。");
-                lines.AddRange(failures);
-            }
-            var confirmation = new ContentDialog
-            {
-                XamlRoot = root, Title = $"{total}作品を取り込みますか？",
-                Content = Stack(8, ImportText("取り込み先"), ImportText(destination),
-                    ImportText("元のファイルは変更せず、同名のフォルダーには上書きしません。"),
-                    ImportScroll(lines, root)),
-                PrimaryButtonText = "取り込む", CloseButtonText = "キャンセル",
-                DefaultButton = ContentDialogButton.Close
-            };
+                preview.Children.Add(ImportSkippedSection(failures, separate: true));
+            var confirmation = ImportDialog(root, $"{total}作品を取り込みますか？",
+                Stack(10, Text("取り込み先", NoteSize, AccentText, role: FontRole.Dialog),
+                    new Border
+                    {
+                        Background = CaptionPaper, BorderBrush = Edge, BorderThickness = new Thickness(1),
+                        CornerRadius = new CornerRadius(2), Padding = new Thickness(10, 7, 10, 7),
+                        Child = Text(destination, NoteSize, Ink, role: FontRole.Dialog)
+                    },
+                    Text("元のファイルは変更せず、同名のフォルダーには上書きしません。",
+                        NoteSize, Muted, role: FontRole.Dialog),
+                    ImportScroll(preview, root, "取り込む作品と除外項目")),
+                close: "キャンセル", primary: "取り込む");
             if (await confirmation.ShowAsync() != ContentDialogResult.Primary)
             {
                 _status.Text = "";
@@ -234,21 +235,70 @@ internal sealed partial class ScenarioBoard
         else if (_collection.SelectedIndex == 0) _up.IsEnabled = _folder?.Parent is not null;
     }
 
-    private static TextBlock ImportText(string text)
+    private static Border ImportSkippedSection(IReadOnlyList<string> lines, bool separate)
     {
-        var label = new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap };
-        return label;
+        var heading = Text($"取り込まない項目（{lines.Count}件）", NoteSize, Muted, role: FontRole.Dialog);
+        heading.FontWeight = Microsoft.UI.Text.FontWeights.SemiBold;
+        AutomationProperties.SetHeadingLevel(heading, AutomationHeadingLevel.Level2);
+        var content = Stack(5, heading);
+        foreach (string line in lines)
+            content.Children.Add(Text(line, NoteSize, Muted, role: FontRole.Dialog));
+        return new Border
+        {
+            Margin = new Thickness(0, separate ? 12 : 0, 0, 0),
+            Padding = new Thickness(10, 8, 10, 8),
+            Background = CaptionPaper, BorderBrush = Edge, BorderThickness = new Thickness(0, 1, 0, 0),
+            Child = content
+        };
     }
 
-    private static ScrollViewer ImportScroll(IEnumerable<string> lines, XamlRoot root) =>
-        new() { Content = ImportText(string.Join(Environment.NewLine, lines)),
-            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-            MaxHeight = Math.Clamp(root.Size.Height * 0.32, 100, 250) };
+    private static StackPanel ImportScroll(UIElement content, XamlRoot root, string name)
+    {
+        var hint = Text("スクロールしてすべて表示", NoteSize, Muted, role: FontRole.Dialog);
+        hint.HorizontalAlignment = HorizontalAlignment.Right;
+        hint.Visibility = Visibility.Collapsed;
+        var scroll = new ScrollViewer
+        {
+            Content = content, Padding = new Thickness(0, 0, 6, 0),
+            IsTabStop = true,
+            HorizontalScrollMode = ScrollMode.Disabled, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Visible,
+            MaxHeight = Math.Clamp(root.Size.Height * 0.29, 90, 230)
+        };
+        AutomationProperties.SetName(scroll, name);
+        AutomationProperties.SetAutomationId(scroll, "ScenarioImportList");
+        void UpdateHint() => hint.Visibility = scroll.ScrollableHeight > 0.5 ? Visibility.Visible : Visibility.Collapsed;
+        scroll.RegisterPropertyChangedCallback(ScrollViewer.ScrollableHeightProperty, (_, _) => UpdateHint());
+        scroll.Loaded += (_, _) => UpdateHint();
+        return Stack(3, hint, scroll);
+    }
+
+    private static ContentDialog ImportDialog(XamlRoot root, string title, UIElement content,
+        string close, string primary = "")
+    {
+        var dialog = new PartyFundsDialog.LedgerConfirmationDialog
+        {
+            XamlRoot = root, RequestedTheme = DisplayTheme, Background = FooterPaper, BorderBrush = Edge,
+            Title = Text(title, 22, AccentText, role: FontRole.Heading), Content = content,
+            PrimaryButtonText = primary, CloseButtonText = close, DefaultButton = ContentDialogButton.Close
+        };
+        AutomationProperties.SetName(dialog, title);
+        dialog.Resources["ContentDialogTopOverlay"] = PopupPaper;
+        dialog.Resources["ContentDialogSeparatorBorderBrush"] = Edge;
+        // Keep Cancel as the keyboard default without giving it WinUI's accent colors.
+        dialog.Resources["AccentButtonBackgroundPointerOver"] = PaperHover;
+        dialog.Resources["AccentButtonBackgroundPressed"] = PaperPressed;
+        dialog.Resources["AccentButtonForegroundPointerOver"] = Ink;
+        dialog.Resources["AccentButtonForegroundPressed"] = Ink;
+        return dialog;
+    }
 
     private static async Task ShowImportResultAsync(XamlRoot root, string summary, List<string> lines)
     {
-        await new ContentDialog { XamlRoot = root, Title = summary,
-            Content = ImportScroll(lines, root), CloseButtonText = "閉じる" }.ShowAsync();
+        await ImportDialog(root, summary,
+            ImportScroll(ImportSkippedSection(lines, separate: false), root, "取り込まなかった項目"),
+            close: "閉じる").ShowAsync();
     }
 }
 
