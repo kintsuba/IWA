@@ -858,7 +858,7 @@ internal sealed class BattlePanel : Grid
             .Where(card => KindOrder(card["kind"]?.GetValue<string>()) >= 0)
             .OrderBy(card => KindOrder(card["kind"]?.GetValue<string>())).ToArray();
         if (entries.Length == 0)
-            return DetailInspector.ShowEnemyOwnedCards(anchor, BattleEnemyName(id), Text("所持札はありません。", 15, Ivory));
+            return DetailInspector.ShowEnemyOwnedCards(anchor, _shelf, BattleEnemyName(id), Text("所持札はありません。", 15, Ivory));
 
         var details = entries.Select(InspectorData.OwnedBattleCard).ToArray();
         var row = CardRow();
@@ -891,7 +891,7 @@ internal sealed class BattlePanel : Grid
             double width = CardWidth(Math.Min(_handWidth, WidthForRow(scroll.ActualWidth, row, Math.Min(6, entries.Length))));
             foreach (var card in anchors) CardFace.Resize(card, width);
         };
-        return DetailInspector.ShowEnemyOwnedCards(anchor, BattleEnemyName(id), scroll);
+        return DetailInspector.ShowEnemyOwnedCards(anchor, _shelf, BattleEnemyName(id), scroll);
     }
 
     private static uint? CardCount(JsonNode? value) =>

@@ -3,6 +3,7 @@ using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
+using Windows.Foundation;
 using Windows.System;
 using static IWA.LedgerTheme;
 
@@ -13,6 +14,10 @@ internal sealed partial class DetailInspector
     private readonly Grid _enemyOwnedOverlay = new() { Visibility = Visibility.Collapsed };
     private FrameworkElement? _enemyOwnedSource;
     private Button? _enemyOwnedClose;
+    private FrameworkElement? _enemyOwnedHandShelf;
+    private Border? _enemyOwnedShelf;
+    private double _enemyOwnedPreviousOpacity;
+    private (double Left, double Width, double Bottom, double Height)? _enemyOwnedPosition;
     private bool EnemyOwnedOpen => _enemyOwnedOverlay.Visibility == Visibility.Visible;
 
     private void InitializeEnemyOwnedCards()
@@ -29,24 +34,25 @@ internal sealed partial class DetailInspector
         _enemyOwnedOverlay.TabFocusNavigation = KeyboardNavigationMode.Cycle;
         _enemyOwnedOverlay.Children.Add(backdrop);
         Children.Add(_enemyOwnedOverlay);
+        LayoutUpdated += (_, _) => PlaceEnemyOwnedShelf();
     }
 
-    internal static bool ShowEnemyOwnedCards(FrameworkElement anchor, string name, FrameworkElement row)
+    internal static bool ShowEnemyOwnedCards(FrameworkElement anchor, FrameworkElement handShelf, string name, FrameworkElement row)
     {
         if (Find(anchor) is not { } host || host._overlay.Visibility == Visibility.Visible) return false;
-        host.OpenEnemyOwnedCards(anchor, name, row);
+        host.OpenEnemyOwnedCards(anchor, handShelf, name, row);
         return true;
     }
 
     internal static void CloseEnemyOwnedCards(FrameworkElement source) =>
         Find(source)?.DismissEnemyOwnedCards(restoreFocus: false);
 
-    private void OpenEnemyOwnedCards(FrameworkElement anchor, string name, FrameworkElement row)
+    private void OpenEnemyOwnedCards(FrameworkElement anchor, FrameworkElement handShelf, string name, FrameworkElement row)
     {
         DismissEnemyOwnedCards(restoreFocus: false);
         DismissCardTooltip(restoreFocus: false);
         _enemyOwnedSource = FocusManager.GetFocusedElement(anchor.XamlRoot) as FrameworkElement ?? anchor;
-        var heading = Text($"{name}の所持札", 16, Ivory, role: FontRole.Status);
+        var heading = Text($"{name}の所持札（閲覧のみ）", 16, Ivory, role: FontRole.Status);
         heading.VerticalAlignment = VerticalAlignment.Center;
         heading.MaxLines = 2;
         heading.TextTrimming = TextTrimming.CharacterEllipsis;
@@ -65,16 +71,40 @@ internal sealed partial class DetailInspector
         body.Children.Add(heading);
         body.Children.Add(_enemyOwnedClose);
         body.Children.Add(row);
-        var shelf = new Border
+        _enemyOwnedShelf = new Border
         {
-            Background = Brush(0x2D263A), BorderBrush = Brush(0xAF8C61), BorderThickness = new Thickness(0, 2, 0, 0),
-            VerticalAlignment = VerticalAlignment.Bottom, HorizontalAlignment = HorizontalAlignment.Stretch,
+            Background = Brush(0x23464B), BorderBrush = Brush(0x82A9A5), BorderThickness = new Thickness(0, 2, 0, 0),
+            VerticalAlignment = VerticalAlignment.Bottom, HorizontalAlignment = HorizontalAlignment.Left,
             MaxWidth = 1320, Padding = new Thickness(10, 7, 10, 7), Child = body,
         };
-        _enemyOwnedOverlay.Children.Add(shelf);
+        // Retain the hand's layout, selected cards and scroll position while its view is replaced.
+        _enemyOwnedHandShelf = handShelf;
+        _enemyOwnedPreviousOpacity = handShelf.Opacity;
+        handShelf.Opacity = 0;
+        _enemyOwnedOverlay.Children.Add(_enemyOwnedShelf);
         _enemyOwnedOverlay.Visibility = Visibility.Visible;
         _game.IsHitTestVisible = false;
+        PlaceEnemyOwnedShelf();
         _enemyOwnedClose.Focus(FocusState.Programmatic);
+    }
+
+    private void PlaceEnemyOwnedShelf()
+    {
+        if (_enemyOwnedShelf is not { } shelf || _enemyOwnedHandShelf is not { IsLoaded: true } hand ||
+            hand.XamlRoot != XamlRoot || ActualWidth <= 0 || ActualHeight <= 0) return;
+        var bounds = hand.TransformToVisual(this).TransformBounds(new Rect(0, 0, hand.ActualWidth, hand.ActualHeight));
+        if (bounds.Width <= 0 || bounds.Height <= 0) return;
+        double left = Math.Clamp(bounds.Left, 0, ActualWidth - 1);
+        double width = Math.Clamp(bounds.Right - left, 1, ActualWidth - left);
+        // If the real hand is scrolled below the viewport, keep its replacement within view.
+        double bottom = Math.Clamp(ActualHeight - bounds.Bottom, 0, Math.Max(0, ActualHeight - 200));
+        double height = Math.Min(bounds.Height, ActualHeight - bottom);
+        var position = (left, width, bottom, height);
+        if (_enemyOwnedPosition == position) return;
+        _enemyOwnedPosition = position;
+        shelf.Width = width;
+        shelf.MinHeight = height;
+        shelf.Margin = new Thickness(left, 0, 0, bottom);
     }
 
     private void DismissEnemyOwnedCards(bool restoreFocus = true)
@@ -82,7 +112,11 @@ internal sealed partial class DetailInspector
         if (!EnemyOwnedOpen) return;
         DismissCardTooltip(restoreFocus: false);
         _enemyOwnedOverlay.Visibility = Visibility.Collapsed;
-        _enemyOwnedOverlay.Children.RemoveAt(1);
+        if (_enemyOwnedShelf is { } shelf) _enemyOwnedOverlay.Children.Remove(shelf);
+        if (_enemyOwnedHandShelf is { } hand) hand.Opacity = _enemyOwnedPreviousOpacity;
+        _enemyOwnedHandShelf = null;
+        _enemyOwnedShelf = null;
+        _enemyOwnedPosition = null;
         _enemyOwnedClose = null;
         if (_overlay.Visibility != Visibility.Visible) _game.IsHitTestVisible = true;
         if (restoreFocus && _enemyOwnedSource is Control { IsLoaded: true } target) target.Focus(FocusState.Programmatic);
