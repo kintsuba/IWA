@@ -1105,6 +1105,10 @@ internal sealed partial class AdventureScreen : Grid
                 args.Handled = _captureSpace = true;
                 if (!repeat) _autoAdvanceMessage?.Invoke();
                 break;
+            case VirtualKey.Space:
+                // Consume this press through key-up so holding Space cannot also advance the round's dialogue.
+                if (!repeat && _battle.TryStartRoundFromKeyboard()) args.Handled = _captureSpace = true;
+                break;
             case VirtualKey.R:
                 if (!repeat && _battle.TryStartRoundFromKeyboard()) args.Handled = true;
                 break;

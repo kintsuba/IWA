@@ -84,7 +84,7 @@ internal sealed class BattlePanel : Grid
 
         _cancel = BattleButton("取消", "BattleCancelTarget", CancelTarget);
         _round = BattleButton("行動開始", "BattleStartRound", StartRound, primary: true);
-        ToolTipService.SetToolTip(_round, "行動開始（R）");
+        ToolTipService.SetToolTip(_round, "行動開始（Space / R）");
         _escape = BattleButton("逃げる", "BattleEscape", Escape);
         _actions = new StackPanel
         {
