@@ -154,6 +154,24 @@ internal sealed class CardFace : Grid
         Background = _injuryPaper ?? CardPaper;
         UpdateAppearance();
 
+        // 不透明な顔画像にも状態色を重ね、状態アイコンはその上に描く。
+        if (_injuryPaper is not null)
+        {
+            var tint = new Border
+            {
+                Background = _injuryPaper, IsHitTestVisible = false,
+                Opacity = injury switch { "意識不明" => 0.48, "重傷" => 0.26, _ => 0.20 }
+            };
+            SetRow(tint, 1);
+            Children.Add(tint);
+            if (injury == "意識不明")
+            {
+                var shade = new Border { Background = Brush(0x000000), Opacity = 0.28, IsHitTestVisible = false };
+                SetRow(shade, 1);
+                Children.Add(shade);
+            }
+        }
+
         if (effects.Count > 0)
         {
             var icons = BattleEffect.Row(effects);
@@ -161,12 +179,12 @@ internal sealed class CardFace : Grid
             Children.Add(icons);
         }
 
-        if (hp is not > 0 || maximum is not > 0) return;
+        if (hp is not >= 0 || maximum is not > 0) return;
         double ratio = Math.Min(1, (double)hp.Value / maximum.Value);
         var track = new Grid { Background = Brush(0x59464A), Height = 6 };
         track.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(ratio, GridUnitType.Star) });
         track.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1 - ratio, GridUnitType.Star) });
-        track.Children.Add(new Border { Background = Brush(0xCE5445) });
+        if (ratio > 0) track.Children.Add(new Border { Background = Brush(0xCE5445) });
         var divisions = new Grid();
         for (int i = 0; i < 5; i++)
         {
