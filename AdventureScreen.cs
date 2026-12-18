@@ -174,8 +174,7 @@ internal sealed partial class AdventureScreen : Grid
         _scene.Children.Add(_campCards);
         _battle = new BattlePanel(inn, request => RunInput(request))
         {
-            InspectMember = OpenMemberInspector,
-            InspectHandArt = InspectorHandArt
+            InspectMember = OpenMemberInspector
         };
         Grid.SetRowSpan(_battle, 2);
         _scene.Children.Add(_battle);

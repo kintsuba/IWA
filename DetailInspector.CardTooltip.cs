@@ -13,7 +13,7 @@ namespace IWA;
 internal sealed partial class DetailInspector
 {
     private const double TooltipWidth = 315;
-    private const double TooltipHeight = 246;
+    private const double TooltipHeight = 220;
     private const double TooltipInset = 10;
     private const double TooltipGap = 10;
 
@@ -149,7 +149,10 @@ internal sealed partial class DetailInspector
         _tooltipNext.IsEnabled = _tooltipSelected + 1 < cards.Length;
         var content = new StackPanel { Spacing = 8 };
         string kind = string.Join("　", new[] { card.Kind, card.Availability ?? "" }.Where(s => s.Length > 0));
-        content.Children.Add(Header(card.Name, kind, card.Art?.Invoke() ?? Icon(Symbol.Library), card: true));
+        var heading = Line(card.Name, 21, Ink);
+        AutomationProperties.SetAutomationId(heading, "InspectorTitle");
+        content.Children.Add(new StackPanel { Spacing = 3, Children = { heading, Line(kind, 14, Muted) } });
+        content.Children.Add(new Border { Height = 1, Background = Edge, Opacity = 0.45 });
         content.Children.Add(Line(string.IsNullOrWhiteSpace(card.Description) ? "解説はありません。" : card.Description, 16, Ink));
         var source = string.Join("　／　", new[] { card.Scenario, card.Author }.Where(s => !string.IsNullOrWhiteSpace(s)));
         if (source.Length > 0) content.Children.Add(Line(source, 14, Muted));

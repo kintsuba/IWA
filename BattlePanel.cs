@@ -427,7 +427,6 @@ internal sealed class BattlePanel : Grid
     }
 
     internal Func<FrameworkElement, int, bool>? InspectMember { get; set; }
-    internal Func<JsonObject, string, int, FrameworkElement>? InspectHandArt { get; set; }
 
     private void RebuildHand()
     {
@@ -435,9 +434,7 @@ internal sealed class BattlePanel : Grid
         _handCards.Clear();
         if (!Ready) return;
         var hand = Hand(_member);
-        int owner = _member;
-        var detailCards = hand.OfType<JsonObject>().Select(card => InspectorData.BattleCard(card,
-            InspectHandArt is { } artFor ? (entry, kind) => artFor(entry, kind, owner) : null)).ToArray();
+        var detailCards = hand.OfType<JsonObject>().Select(InspectorData.BattleCard).ToArray();
         var detailAnchors = new List<FrameworkElement>();
         int detailIndex = 0;
         foreach (var (card, handIndex) in hand.Select((card, index) => (card, index)))

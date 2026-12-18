@@ -9,7 +9,7 @@ using static IWA.LedgerTheme;
 
 namespace IWA;
 
-internal sealed record InspectorCard(string Name, string Kind, string Description, Func<FrameworkElement>? Art = null,
+internal sealed record InspectorCard(string Name, string Kind, string Description,
     string? Scenario = null, string? Author = null, string? Availability = null, Action? Operations = null);
 
 internal sealed record InspectorPerson(string Name, int? Level, string Description, string Traits,
@@ -307,18 +307,18 @@ internal sealed partial class DetailInspector : Grid
         return body;
     }
 
-    private static Grid Header(string name, string subtitle, FrameworkElement art, bool card = false)
+    private static Grid Header(string name, string subtitle, FrameworkElement art)
     {
         var row = new Grid { ColumnSpacing = 13 };
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         row.ColumnDefinitions.Add(new ColumnDefinition());
-        row.Children.Add(card ? new CardFace(name, art).Frame(null, 52) : new Border
+        row.Children.Add(new Border
         {
             Width = 70, Height = 70, Child = art, Padding = new Thickness(3),
             Background = FooterPaper, BorderBrush = Edge, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(4)
         });
         var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Spacing = 4 };
-        var heading = Line(name, card ? 21 : 25, Ink);
+        var heading = Line(name, 25, Ink);
         AutomationProperties.SetAutomationId(heading, "InspectorTitle");
         text.Children.Add(heading);
         if (subtitle.Length > 0) text.Children.Add(Line(subtitle, 15, Muted));

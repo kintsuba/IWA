@@ -604,7 +604,7 @@ internal sealed class InventoryScreen : Grid
         return menu;
     }
 
-    internal static FrameworkElement CreateCardArt(InventoryCard card)
+    private static FrameworkElement CreateCardArt(InventoryCard card)
     {
         var art = new Grid();
         var symbol = Icon(card.Kind switch { "skill" => Symbol.Tag, "beast" => Symbol.Favorite, _ => Symbol.ShowBcc });

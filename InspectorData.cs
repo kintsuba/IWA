@@ -5,7 +5,7 @@ namespace IWA;
 
 internal static class InspectorData
 {
-    internal static string? Text(JsonNode? value) => value is JsonValue v && v.TryGetValue<string>(out var text) ? text : null;
+    private static string? Text(JsonNode? value) => value is JsonValue v && v.TryGetValue<string>(out var text) ? text : null;
     private static int? Number(JsonNode? value) => value is JsonValue v && v.TryGetValue<int>(out var i) ? i : null;
     private static string[] Strings(JsonNode? node) => node is JsonArray list ? list.Select(Text).OfType<string>().ToArray() : [];
     internal static bool HasVanished(JsonNode? member) =>
@@ -49,16 +49,16 @@ internal static class InspectorData
         "action" => "アクションカード", _ => "カード",
     };
 
-    internal static InspectorCard BattleCard(JsonObject raw, Func<JsonObject, string, FrameworkElement>? makeArt)
+    internal static InspectorCard BattleCard(JsonObject raw)
     {
         var kind = Text(raw["kind"]) ?? "";
         return new(Text(raw["name"]) ?? "カード", CardKind(kind), Text(raw["description"]) ?? "",
-            makeArt is null ? null : () => makeArt(raw, kind), Text(raw["scenario"]), Text(raw["author"]),
+            Text(raw["scenario"]), Text(raw["author"]),
             raw["target"] is null ? "使用不可" : null);
     }
 
     internal static InspectorCard Card(InventoryCard entry, int? owner = null, Action? operations = null) =>
-        new(entry.Name, CardKind(entry.Kind), entry.Description, () => InventoryScreen.CreateCardArt(entry),
+        new(entry.Name, CardKind(entry.Kind), entry.Description,
             entry.Scenario, entry.Author, InventoryScreen.IsDepleted(entry, owner) ? "使用不可" : null, operations);
 
     internal static bool ShowInn(FrameworkElement anchor, InnView inn, int slot,
