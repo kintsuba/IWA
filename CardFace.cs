@@ -146,9 +146,9 @@ internal sealed class CardFace : Grid
         // 顔画像が背景を覆っても、名前欄と状態名で判別できるようにする。
         _injuryPaper = injury switch
         {
-            "負傷" => Brush(0x93D2CF),
-            "重傷" => Brush(0xF29B90),
-            "意識不明" => Brush(0xA3A9DC),
+            "負傷" => InjuryPaper,
+            "重傷" => DangerPaper,
+            "意識不明" => FaintPaper,
             _ => null
         };
         Background = _injuryPaper ?? CardPaper;
@@ -274,7 +274,8 @@ internal sealed class CardFace : Grid
     internal double CaptionSize { get; private set; }
     internal bool NameNeedsExpansion { get; private set; }
     internal double CaptionActionHeight { get; private set; }
-    internal SolidColorBrush CaptionInk => _unavailable ? Muted : Ink;
+    internal SolidColorBrush CaptionInk => _injuryPaper == FaintPaper ? Ivory
+        : _unavailable && _injuryPaper is null ? Muted : Ink;
     internal void ShowInlineCaption(bool visible) => _caption.Opacity = visible ? 1 : 0;
 
     internal void SetCaptionActionHeight(double height)

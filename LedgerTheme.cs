@@ -35,6 +35,9 @@ internal static class LedgerTheme
     internal static readonly SolidColorBrush PopupPaper = Brush(0xF8ECD6);
     internal const double InspectorBackgroundOpacity = 0.95;
     internal static readonly SolidColorBrush InspectorPaper = new(ColorFromRgb(0xF8ECD6)) { Opacity = InspectorBackgroundOpacity };
+    internal static readonly SolidColorBrush InjuryPaper = Brush(0x48AEAA);
+    internal static readonly SolidColorBrush DangerPaper = Brush(0xFC6960);
+    internal static readonly SolidColorBrush FaintPaper = Brush(0x5050AE);
     internal static readonly SolidColorBrush CardPaper = Brush(0xE8D7BB);
     internal static readonly SolidColorBrush CaptionPaper = Brush(0xF2E7D1);
     internal static readonly SolidColorBrush FooterPaper = Brush(0xE4D6C4);
@@ -93,6 +96,9 @@ internal static class LedgerTheme
         Set(Muted, 0x534942, 0xD1C1AC);
         Set(PopupPaper, 0xF8ECD6, 0x302B2D);
         Set(InspectorPaper, 0xF8ECD6, 0x302B2D);
+        Set(InjuryPaper, 0x48AEAA, 0x155856);
+        Set(DangerPaper, 0xFC6960, 0x8D302E);
+        Set(FaintPaper, 0x5050AE, 0x323477);
         Set(CardPaper, 0xE8D7BB, 0x342D2F);
         Set(CaptionPaper, 0xF2E7D1, 0x3B3231);
         Set(FooterPaper, 0xE4D6C4, 0x332A2A);
