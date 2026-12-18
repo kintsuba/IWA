@@ -236,7 +236,12 @@ internal static class StatusBar
 
     private static Border Balance(string label, TextBlock value)
     {
-        var content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
+        var content = new StackPanel
+        {
+            Orientation = Orientation.Horizontal, Spacing = 6,
+            // Center the glyphs, not just their line boxes. Keep the balance row and funds button in place.
+            RenderTransform = new TranslateTransform { Y = 2 }
+        };
         var caption = Text(label, 13, Brush(0xE5D2B5), role: FontRole.Status);
         caption.VerticalAlignment = value.VerticalAlignment = VerticalAlignment.Center;
         content.Children.Add(caption);

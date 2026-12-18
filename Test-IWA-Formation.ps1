@@ -1,7 +1,7 @@
 ﻿[CmdletBinding()]
 param(
     [Parameter(Mandatory)][string]$Executable,
-    [ValidateSet('Formation','Settings','Appearance','Input','Tabs','Enlist')]
+    [ValidateSet('Formation','Settings','Appearance','Input','Tabs','Enlist','Funds')]
     [string]$Case = 'Formation',
     [ValidateSet(500,760,955,1600)]
     [int]$Width = 955,
@@ -218,6 +218,45 @@ function Assert-SettingsActionLabels {
     }
 }
 
+function Test-Funds {
+    $state = Request state @{ bounds = $true; text = $true }
+    $path = Join-Path $run "funds-$Width.png"
+    $shot = Request screenshot @{ path = $path }
+    $allocation = @($state.controls | Where-Object { $_.name -ceq '資金の振り分け' -and $_.type -ceq 'Button' })[0].bounds
+    if (!$allocation) { throw 'Missing balance allocation button.' }
+    $target = $allocation.y + $allocation.height / 2 - $state.window.y
+    $scale = $shot.dpi / 96
+    $image = [Drawing.Bitmap]::new($path)
+    try {
+        $centers = @(
+            foreach ($name in '共有資金', 'InnSharedMoney', 'パーティ所持金', 'InnPartyMoney') {
+                $text = @($state.controls | Where-Object { $_.type -ceq 'Text' -and ($_.name -ceq $name -or $_.id -ceq $name) })
+                if ($text.Count -ne 1 -or !$text[0].bounds) { throw "Missing balance text: $name." }
+                $b = $text[0].bounds
+                $left = [int][Math]::Ceiling($b.x - $state.window.x)
+                $right = [int][Math]::Floor($b.x + $b.width - $state.window.x)
+                $top = [int][Math]::Ceiling($b.y - $state.window.y)
+                $bottom = [Math]::Min($image.Height, [int][Math]::Floor($b.y + $b.height - $state.window.y))
+                $ink = @(
+                    for ($y = $top; $y -lt $bottom; $y++) {
+                        for ($x = $left; $x -lt $right; $x++) {
+                            $px = $image.GetPixel($x, $y)
+                            if ($px.R -gt 160 -and $px.G -gt 145 -and $px.B -gt 110) { $y; break }
+                        }
+                    }
+                )
+                if ($ink.Count -lt 4) { throw "No balance text detected for $name. $path" }
+                ($ink[0] + $ink[-1] + 1) / 2
+            }
+        )
+        $offsets = @($centers | ForEach-Object { $_ - $target })
+        Write-Output "Balance optical offsets: $offsets px at $($shot.dpi) DPI ($path)"
+        if (@($offsets | Where-Object { [Math]::Abs($_) -gt 1.5 * $scale }).Count -gt 0) {
+            throw 'Balance text is not centered on its status-bar row.'
+        }
+    } finally { $image.Dispose() }
+}
+
 function Test-Settings {
     foreach ($action in 'キャンセル','保存') {
         Open-Settings
@@ -378,6 +417,7 @@ try {
     switch ($Case) {
         Formation { Test-Formation }
         Settings { Test-Settings }
+        Funds { Test-Funds }
         Tabs { Test-Tabs }
         Enlist {
             $null = Request wait @{ id = 'roster-enlist-2'; type = 'Button' }
