@@ -47,7 +47,7 @@ internal sealed partial class DetailInspector : Grid
             Close();
         };
         _overlay.TabFocusNavigation = KeyboardNavigationMode.Cycle;
-        _sheet = new Border { BorderBrush = Edge, Background = PopupPaper, Child = _pane };
+        _sheet = new Border { BorderBrush = Edge, Background = InspectorPaper, Child = _pane };
         _overlay.Children.Add(scrim);
         _overlay.Children.Add(_sheet);
         Children.Add(_overlay);

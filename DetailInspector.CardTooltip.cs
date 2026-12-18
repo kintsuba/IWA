@@ -47,7 +47,7 @@ internal sealed partial class DetailInspector
         _tooltipLayer.Children.Add(_tooltipPointer);
         Children.Add(_tooltipOverlay);
         AutomationProperties.SetAutomationId(_tooltipCard, "CardTooltip");
-        _tooltipPointer.Fill = PopupPaper;
+        _tooltipPointer.Fill = InspectorPaper;
         _tooltipPointer.Stroke = Edge;
         _tooltipPointer.StrokeThickness = 1;
         _tooltipOverlay.PreviewKeyDown += (_, e) =>
@@ -70,7 +70,7 @@ internal sealed partial class DetailInspector
         AutomationProperties.SetHelpText(_tooltipScroll, "Escapeキーで閉じる");
         _tooltipCard.Child = _tooltipScroll;
         _tooltipCard.Padding = new Thickness(12, 9, 12, 10);
-        _tooltipCard.Background = PopupPaper;
+        _tooltipCard.Background = InspectorPaper;
         _tooltipCard.BorderBrush = Edge;
         _tooltipCard.BorderThickness = new Thickness(1);
         _tooltipCard.CornerRadius = new CornerRadius(6);
