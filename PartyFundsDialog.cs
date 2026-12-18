@@ -161,6 +161,14 @@ internal static class PartyFundsDialog
             ApplyAction("PrimaryButton", ButtonRole.Primary);
             ApplyAction("SecondaryButton", ButtonRole.Standard);
             ApplyAction("CloseButton", ButtonRole.Standard);
+            if (string.IsNullOrEmpty(PrimaryButtonText) && string.IsNullOrEmpty(SecondaryButtonText) &&
+                GetTemplateChild("CloseButton") is Button { Parent: Grid actions } close)
+            {
+                Grid.SetColumn(close, 0);
+                Grid.SetColumnSpan(close, Math.Max(1, actions.ColumnDefinitions.Count));
+                close.HorizontalAlignment = HorizontalAlignment.Center;
+                close.MinWidth = 160;
+            }
         }
 
         private void ApplyAction(string part, ButtonRole role)
