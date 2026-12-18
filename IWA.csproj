@@ -10,6 +10,7 @@
     <DefaultItemExcludes>$(DefaultItemExcludes);out/**</DefaultItemExcludes>
     <EnableMsixTooling>true</EnableMsixTooling>
     <UseWinUI>true</UseWinUI>
+    <NeutralLanguage>ja</NeutralLanguage>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>

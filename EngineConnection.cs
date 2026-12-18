@@ -5,10 +5,6 @@ using System.Text.Json.Nodes;
 
 namespace IWA;
 
-internal sealed class InnConflictException(string message, Exception? inner = null) : InvalidOperationException(message, inner);
-
-internal sealed class EngineDisconnectedException(string message, Exception inner) : IOException(message, inner);
-
 internal sealed class EngineConnection : IAsyncDisposable
 {
     private readonly Process _engine;
@@ -18,14 +14,14 @@ internal sealed class EngineConnection : IAsyncDisposable
         string executable = Environment.GetEnvironmentVariable("CARDWIRTHRE_ENGINE")
             ?? Path.Combine(AppContext.BaseDirectory, "cardwirth-engine.exe");
         if (!File.Exists(executable))
-            throw new FileNotFoundException("CardWirthRE が見つかりません。セット版のフォルダーを確認してください。");
+            throw new LocalizedException(L.Get("Error.EngineMissing"));
         var utf8 = new UTF8Encoding(false);
         _engine = Process.Start(new ProcessStartInfo(executable)
         {
             UseShellExecute = false, CreateNoWindow = true,
             RedirectStandardInput = true, RedirectStandardOutput = true,
             StandardInputEncoding = utf8, StandardOutputEncoding = utf8
-        }) ?? throw new IOException("CardWirthRE を起動できませんでした。");
+        }) ?? throw new LocalizedException(L.Get("Error.EngineStart"));
         _engine.StandardInput.AutoFlush = true;
     }
 
@@ -49,24 +45,19 @@ internal sealed class EngineConnection : IAsyncDisposable
             if (JsonNode.Parse(line) is not JsonObject reply)
                 throw new JsonException("CardWirthRE の応答形式が正しくありません。");
             if (reply["error"] is JsonValue error && error.TryGetValue<string>(out var message))
-            {
-                const string conflict = "inn was changed by another session";
-                if (message == conflict || message.EndsWith(": " + conflict, StringComparison.Ordinal))
-                    throw new InnConflictException(message);
-                throw new InvalidOperationException(message);
-            }
+                throw EngineFailure.FromReply(reply, message);
             return reply["result"] ?? throw new JsonException("CardWirthRE から結果を取得できませんでした。");
         }
         catch (OperationCanceledException error)
         {
             Stop();
             cancellation.ThrowIfCancellationRequested();
-            throw new EngineDisconnectedException("CardWirthRE の応答がタイムアウトしました。", error);
+            throw new EngineDisconnectedException(L.Get("Error.EngineTimeout"), error);
         }
         catch (Exception error) when (error is IOException or JsonException)
         {
             Stop();
-            throw new EngineDisconnectedException("CardWirthRE との通信が切断されました。", error);
+            throw new EngineDisconnectedException(L.Get("Error.EngineDisconnected"), error);
         }
     }
 

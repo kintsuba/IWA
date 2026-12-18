@@ -1,0 +1,59 @@
+using System.Globalization;
+using System.Text.Json.Nodes;
+using IWA;
+
+static void Check(bool pass, string label)
+{
+    if (!pass) throw new Exception(label);
+}
+
+CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo("en-US");
+const string badZip = "input is not a supported ZIP or WSN archive";
+const string japanese = "ZIPまたはWSNの形式を読み取れませんでした。ファイルを確認してください。";
+static EngineFailure Failure(string raw, string? code = null, string? name = null) =>
+    EngineFailure.FromReply(new JsonObject
+    {
+        ["error_code"] = code, ["error_args"] = new JsonObject { ["name"] = name }
+    }, raw);
+
+Check(ErrorMessages.Import(Failure(badZip)) == japanese, "legacy ZIP");
+Check(ErrorMessages.Import(Failure("new wording", "scenario.invalid_archive")) == japanese, "code before text");
+Check(ErrorMessages.Describe(Failure("test", "inn.conflict")) == L.Get("Engine.inn.conflict"), "conflict");
+Check(Failure("宿: inn was changed by another session") is InnConflictException, "legacy conflict");
+Check(Failure("changed", "inn.conflict") is InnConflictException, "typed conflict");
+Check(ErrorMessages.Snapshot(Failure("宿: invalid inn save: invalid data")) == L.Get("Error.SnapshotInvalid"), "snapshot");
+Check(ErrorMessages.Describe(Failure("missing WSN resource 絵.png")).Contains("絵.png"), "legacy argument");
+Check(ErrorMessages.Describe(Failure("test", "scenario.missing_resource", "顔{1}.png")).Contains("顔{1}.png"), "literal argument");
+Check(ErrorMessages.Describe(Failure("test", "scenario.missing_resource")) == L.Get("Engine.engine.unknown"), "missing argument");
+Check(ErrorMessages.Describe(Failure(badZip, "future.new")) == L.Get("Engine.engine.unknown"), "unknown code");
+Check(ErrorMessages.Describe(new IOException("raw OS text")) == L.Get("Error.IO"), "OS");
+Check(ErrorMessages.Describe(new Exception("raw text")) == L.Get("Error.Unknown"), "unknown");
+Check(ErrorMessages.Describe(new LocalizedException("宿の進行は保存済みです。")).Contains("保存済み"), "local");
+Check(L.Format("Error.ImportItem", "作品.zip", japanese) == "作品.zip：" + japanese, "file name");
+
+string zip = Path.Combine(AppContext.BaseDirectory, "broken.zip");
+File.WriteAllText(zip, "not a zip");
+foreach (string path in args)
+{
+    Environment.SetEnvironmentVariable("CARDWIRTHRE_ENGINE", path);
+    await using var engine = await EngineConnection.StartAsync(default);
+    try
+    {
+        await engine.RequestAsync(new() { ["command"] = "inspect_scenario_import", ["path"] = zip }, default);
+        throw new Exception("expected rejection");
+    }
+    catch (EngineFailure error)
+    {
+        Check(error.Message.Contains(badZip) && ErrorMessages.Import(error) == japanese, "engine ZIP");
+    }
+    try
+    {
+        await engine.RequestAsync(new() { ["command"] = "unknown_test_command" }, default);
+        throw new Exception("expected unknown command");
+    }
+    catch (EngineFailure error)
+    {
+        Check(error.Code == "engine.unknown_command" && error.Message == "unknown command", "engine compatibility");
+    }
+}
+Console.WriteLine($"Localization and error handling passed ({args.Length} engine binaries).");

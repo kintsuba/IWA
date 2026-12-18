@@ -236,7 +236,7 @@ internal sealed partial class ScenarioBoard : Grid
             catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
             catch (Exception error)
             {
-                _startStatus.Text = $"依頼を受けられませんでした。{error.Message}";
+                _startStatus.Text = L.Format("Error.Start", ErrorMessages.Describe(error));
             }
             finally
             {
@@ -321,7 +321,7 @@ internal sealed partial class ScenarioBoard : Grid
         }
         catch (Exception error)
         {
-            if (!cancellation.IsCancellationRequested) _status.Text = $"フォルダーを選べませんでした。{error.Message}";
+            if (!cancellation.IsCancellationRequested) _status.Text = L.Format("Error.ChooseFolder", ErrorMessages.Describe(error));
         }
         finally { _chooseDirectory.IsEnabled = true; }
     }
@@ -385,7 +385,7 @@ internal sealed partial class ScenarioBoard : Grid
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
         catch (Exception error)
         {
-            _status.Text = $"貼り紙を読み込めませんでした。{error.Message}";
+            _status.Text = L.Format("Error.BoardLoad", ErrorMessages.Describe(error));
         }
         finally { UpdateImportControls(); }
     }

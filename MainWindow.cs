@@ -96,7 +96,7 @@ internal sealed partial class MainWindow : WindowEx
                         {
                             System.Diagnostics.Trace.TraceWarning("Could not restore previous autosave preference: {0}", saveError);
                         }
-                        await InnEditing.NotifyAsync(root, "宿のオートセーブを変更できませんでした", error.Message);
+                        await InnEditing.NotifyAsync(root, L.Get("Error.AutoSaveTitle"), ErrorMessages.Describe(error));
                     }
                     finally { _screenHost.Visibility = Visibility.Visible; _busy = false; UpdateControls(); }
                 }
@@ -412,7 +412,7 @@ internal sealed partial class MainWindow : WindowEx
                 }
                 catch (InnConflictException error)
                 {
-                    OpenFormation(selectedId, slotOnConflict ?? selectedSlot, error.Message);
+                    OpenFormation(selectedId, slotOnConflict ?? selectedSlot, ErrorMessages.Describe(error));
                     return;
                 }
                 int slot = Math.Min(slotAfter, view.Members.Length - 1);
@@ -431,7 +431,7 @@ internal sealed partial class MainWindow : WindowEx
                 }
                 catch (InnConflictException error)
                 {
-                    OpenFormation(selectedId, slot, error.Message);
+                    OpenFormation(selectedId, slot, ErrorMessages.Describe(error));
                     return false;
                 }
                 ReplaceInn(inn, view, target);
@@ -485,7 +485,7 @@ internal sealed partial class MainWindow : WindowEx
             }
             catch (Exception error)
             {
-                errorMessage = $"宿を読み直せませんでした。{error.Message}";
+                errorMessage = L.Format("Error.InnReload", ErrorMessages.Describe(error));
             }
             finally
             {
@@ -543,7 +543,7 @@ internal sealed partial class MainWindow : WindowEx
                 if (work is null)
                 {
                     string scenarioPath = arrival["scenario_path"]?.GetValue<string>()
-                        ?? throw new InvalidOperationException("中断したシナリオの場所を取得できませんでした。");
+                        ?? throw new LocalizedException(L.Get("Error.ResumePath"));
                     string format = arrival["scenario_format"]?.GetValue<string>() switch
                     {
                         "Classic" => "Classic",
@@ -592,8 +592,8 @@ internal sealed partial class MainWindow : WindowEx
                     var recovery = new PartyFundsDialog.LedgerConfirmationDialog
                     {
                         XamlRoot = root, RequestedTheme = DisplayTheme, Background = FooterPaper, BorderBrush = Edge,
-                        Title = Text("冒険を再開できませんでした", 22, AccentText, role: FontRole.Heading),
-                        Content = Text($"中断データは残っています。\n\n理由：{ResumeFailureReason(error.Message)}", 16, Ink, role: FontRole.Dialog),
+                        Title = Text(L.Get("Error.ResumeTitle"), 22, AccentText, role: FontRole.Heading),
+                        Content = Text(L.Format("Error.ResumeReason", ErrorMessages.Describe(error)), 16, Ink, role: FontRole.Dialog),
                         SecondaryButtonText = "中断データを破棄…", CloseButtonText = "戻る",
                         DefaultButton = ContentDialogButton.Close
                     };
@@ -630,14 +630,14 @@ internal sealed partial class MainWindow : WindowEx
                 {
                     ReplaceInn(inn, latest, -1);
                     OpenInn();
-                    throw new InnConflictException("別の操作で宿の記録が変更されました。確認し直してください。");
+                    throw new InnConflictException(L.Get("Error.InnChanged"));
                 }
                 await EngineClient.DiscardAdventureAsync(inn.Path, editId, latest.Revision);
                 await ReloadAndOpenInnAsync(inn);
             }
             catch (Exception error)
             {
-                await InnEditing.NotifyAsync(root, "中断した冒険を破棄できませんでした", error.Message);
+                await InnEditing.NotifyAsync(root, L.Get("Error.DiscardTitle"), ErrorMessages.Describe(error));
             }
             finally { _busy = false; UpdateControls(); }
         }
@@ -664,11 +664,11 @@ internal sealed partial class MainWindow : WindowEx
             catch (InnConflictException error)
             {
                 OpenInn();
-                ShowNotice("資金を振り分けられませんでした", error.Message, InfoBarSeverity.Warning);
+                ShowNotice(L.Get("Error.FundsTitle"), ErrorMessages.Describe(error), InfoBarSeverity.Warning);
             }
             catch (Exception error)
             {
-                ShowNotice("資金を振り分けられませんでした", error.Message, InfoBarSeverity.Warning);
+                ShowNotice(L.Get("Error.FundsTitle"), ErrorMessages.Describe(error), InfoBarSeverity.Warning);
             }
         }
 
@@ -683,7 +683,7 @@ internal sealed partial class MainWindow : WindowEx
                 if (reportCheckpoint && !view.HasCheckpoint)
                     notice = "この宿に再開できる中断データはありません。";
             }
-            catch (Exception error) { notice = $"宿の記録を読み直せませんでした。{error.Message}"; }
+            catch (Exception error) { notice = L.Format("Error.InnRecordReload", ErrorMessages.Describe(error)); }
             OpenInn();
             if (notice is not null && root is not null)
                 await new ContentDialog { XamlRoot = root, Title = "宿の記録", Content = notice,
@@ -713,7 +713,7 @@ internal sealed partial class MainWindow : WindowEx
             catch (Exception error)
             {
                 if (!closing && _screenHost.Child == from && _layout.XamlRoot is { } root)
-                    await InnEditing.NotifyAsync(root, "アルバムを開けませんでした", error.Message);
+                    await InnEditing.NotifyAsync(root, L.Get("Error.AlbumTitle"), ErrorMessages.Describe(error));
             }
             finally { _busy = false; UpdateControls(); }
         }
@@ -730,7 +730,7 @@ internal sealed partial class MainWindow : WindowEx
             catch (Exception error)
             {
                 OpenTitle();
-                if (_layout.XamlRoot is { } root) await InnEditing.NotifyAsync(root, "宿の作業を開けませんでした", error.Message);
+                if (_layout.XamlRoot is { } root) await InnEditing.NotifyAsync(root, L.Get("Error.EditTitle"), ErrorMessages.Describe(error));
                 return;
             }
             finally { openingInn = false; _screenHost.IsHitTestVisible = true; }
@@ -962,7 +962,7 @@ internal sealed partial class MainWindow : WindowEx
             foreach (string path in Directory.EnumerateFiles(directory, "*.json"))
             {
                 try { entries.Add(new InnEntry(path, await EngineClient.GetAsync(path))); }
-                catch (Exception error) { failed.Add($"{Path.GetFileName(path)} · {error.Message}"); }
+                catch (Exception error) { failed.Add(L.Format("Error.InnFile", Path.GetFileName(path), ErrorMessages.Describe(error))); }
             }
             return (preferred, entries, failed);
         });
@@ -978,19 +978,8 @@ internal sealed partial class MainWindow : WindowEx
 
         if (failures.Count > 0)
         {
-            ShowNotice("宿を読み込めませんでした", failures[0], InfoBarSeverity.Warning);
+            ShowNotice(L.Get("Error.InnLoadTitle"), failures[0], InfoBarSeverity.Warning);
         }
-    }
-
-    private static string ResumeFailureReason(string detail)
-    {
-        const string missingWsn = "missing WSN resource ";
-        if (detail.StartsWith(missingWsn, StringComparison.Ordinal))
-            return $"シナリオのファイルが見つかりません（{detail[missingWsn.Length..]}）。";
-        if (detail.Contains("unsupported WSN checkpoint version", StringComparison.Ordinal) ||
-            detail.Contains("unsupported NEXT checkpoint version", StringComparison.Ordinal))
-            return "この中断データの保存形式には対応していません。";
-        return detail;
     }
 
     private async Task PrepareInnEditingAsync(InnEntry inn)
@@ -1039,7 +1028,7 @@ internal sealed partial class MainWindow : WindowEx
     private async Task<InnView> UpdateInnAsync(string path, Func<InnEntry, Task<InnView>> update)
     {
         if (SelectedInn is not { } current || current.Path != path)
-            throw new InvalidOperationException("宿を開き直してください。");
+            throw new LocalizedException(L.Get("Error.InnReopen"));
         try
         {
             return await update(current);
@@ -1053,10 +1042,10 @@ internal sealed partial class MainWindow : WindowEx
             }
             catch (Exception readError)
             {
-                throw new InvalidOperationException($"宿を読み直せませんでした。{readError.Message}", readError);
+                throw new LocalizedException(L.Format("Error.InnReload", ErrorMessages.Describe(readError)), readError);
             }
             ReplaceInn(current, refreshed, -1);
-            throw new InnConflictException("他の操作で宿が更新されたため、最新の記録を読み直しました。", error);
+            throw new InnConflictException(L.Get("Error.InnRefreshed"), error);
         }
     }
 
@@ -1181,7 +1170,7 @@ internal sealed partial class MainWindow : WindowEx
         }
         catch (Exception error)
         {
-            ShowNotice("操作を完了できませんでした", error.Message, InfoBarSeverity.Error);
+            ShowNotice(L.Get("Error.OperationTitle"), ErrorMessages.Describe(error), InfoBarSeverity.Error);
         }
         finally
         {

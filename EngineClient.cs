@@ -235,7 +235,7 @@ internal static class EngineClient
                 .ConfigureAwait(ConfigureAwaitOptions.ForceYielding));
             if (inn.Revision == inventory.Revision) return (inn, inventory);
         }
-        throw new InnConflictException("宿が続けて更新されました。宿へ戻って荷物袋を開き直してください。");
+        throw new InnConflictException(L.Get("Error.InventoryRetry"));
     }
 
     internal static async Task<InventoryView> MoveCardAsync(string path, string revision,

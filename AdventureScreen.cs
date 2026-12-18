@@ -461,7 +461,7 @@ internal sealed partial class AdventureScreen : Grid
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException
             or NotSupportedException or System.Runtime.InteropServices.COMException)
         {
-            SetStatus($"スクリーンショットを保存できませんでした。{error.Message}");
+            SetStatus(L.Format("Error.Screenshot", ErrorMessages.Describe(error)));
         }
     }
 
@@ -514,7 +514,7 @@ internal sealed partial class AdventureScreen : Grid
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
         catch (EngineDisconnectedException error) { HandleDisconnect(error); }
-        catch (Exception error) { SetStatus($"冒険の画面を表示できませんでした。{error.Message}"); }
+        catch (Exception error) { SetStatus(L.Format("Error.AdventureDisplay", ErrorMessages.Describe(error))); }
         finally
         {
             EndNextMenuPlayback();
@@ -588,7 +588,7 @@ internal sealed partial class AdventureScreen : Grid
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
         catch (EngineDisconnectedException error) { HandleDisconnect(error); }
-        catch (Exception error) { SetStatus($"選択を進められませんでした。{error.Message}"); }
+        catch (Exception error) { SetStatus(L.Format("Error.AdventureChoice", ErrorMessages.Describe(error))); }
         finally { EndNextMenuPlayback(); }
         return false;
     }
@@ -623,7 +623,7 @@ internal sealed partial class AdventureScreen : Grid
             try { await action(_lifetime.Token); }
             catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
             catch (EngineDisconnectedException error) { HandleDisconnect(error); }
-            catch (Exception error) { SetStatus(error.Message); }
+            catch (Exception error) { SetStatus(ErrorMessages.Describe(error)); }
         }
         _pending = PerformAsync();
         await _pending;
@@ -646,7 +646,7 @@ internal sealed partial class AdventureScreen : Grid
         _battle.SetInputEnabled(false);
         _leaveLabel = "宿へ戻る";
         RefreshCamp();
-        _status.Text = $"{error.Message} 宿へ戻ると、保存した地点から再開できるか確認できます。";
+        _status.Text = L.Format("Error.AdventureDisconnect", ErrorMessages.Describe(error));
     }
 
     private void FitSceneLayers(double sceneWidth, double sceneHeight)

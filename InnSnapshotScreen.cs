@@ -240,7 +240,7 @@ internal sealed class InnSnapshotScreen : Grid
 
     internal static async Task ShowErrorAsync(XamlRoot root, Exception error)
     {
-        await Dialog(root, "セーブデータを開けませんでした", ErrorText(error), "", "閉じる").ShowAsync();
+        await Dialog(root, L.Get("Error.SnapshotTitle"), ErrorText(error), "", "閉じる").ShowAsync();
     }
 
     private static async Task<bool> ConfirmAsync(XamlRoot root, string title, string message, string primary) =>
@@ -260,26 +260,6 @@ internal sealed class InnSnapshotScreen : Grid
         return dialog;
     }
 
-    internal static string ErrorText(Exception error)
-    {
-        const string sourceChanged = "inn was changed by another session";
-        const string snapshotChanged = "inn snapshot was changed by another session";
-        string detail = error.Message;
-        if (detail.EndsWith(sourceChanged, StringComparison.Ordinal))
-            return "他の操作で宿が更新されたため、保存しませんでした。最新の記録を読み直します。";
-        if (detail.EndsWith(snapshotChanged, StringComparison.Ordinal))
-            return "他の操作で手動保存点が更新されました。内容を確認してからやり直してください。";
-        if (detail.EndsWith("restored inn requires a different name", StringComparison.Ordinal))
-            return "保存点の宿とは別の名前を指定してください。";
-        if (detail.Contains(": invalid inn save", StringComparison.Ordinal) ||
-            detail.Contains(": invalid inn party", StringComparison.Ordinal) ||
-            detail.Contains(": invalid inn storage", StringComparison.Ordinal))
-            return "手動保存点のデータが壊れているためロードできません。元の宿は変更していません。";
-        if (detail.Contains(": unsupported inn save format or version", StringComparison.Ordinal))
-            return "この形式の手動保存点はロードできません。元の宿は変更していません。";
-        if (detail.EndsWith("inn snapshot does not exist", StringComparison.Ordinal))
-            return "手動保存点が見つかりません。";
-        return $"操作できませんでした。{detail}";
-    }
+    internal static string ErrorText(Exception error) => ErrorMessages.Snapshot(error);
 
 }

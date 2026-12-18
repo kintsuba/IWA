@@ -343,7 +343,8 @@ internal sealed class AdventureGuildScreen : Grid
         catch (OperationCanceledException) when (source.IsCancellationRequested) { }
         catch (ArgumentException error)
         {
-            if (!source.IsCancellationRequested) _status.Text = error.Message;
+            if (!source.IsCancellationRequested)
+                _status.Text = L.Get(error is GuildQueryException invalid ? invalid.ResourceKey : "Error.GuildQuery");
         }
         catch (Exception)
         {

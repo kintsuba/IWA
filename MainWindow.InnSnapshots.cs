@@ -69,7 +69,7 @@ internal sealed partial class MainWindow
                     try { saved = await EngineClient.SaveSnapshotAsync(source.Path, current.Revision, slot, multiSlot); }
                     catch (Exception error) when (justCommitted)
                     {
-                        string feedback = $"宿の進行は保存済みです。選んだ枠への記録は確認できませんでした。{error.Message}";
+                        string feedback = L.Format("Error.SnapshotPartial", ErrorMessages.Describe(error));
                         try
                         {
                             snapshots = await ListAsync();

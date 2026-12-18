@@ -1,0 +1,134 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype"><value>text/microsoft-resx</value></resheader>
+  <resheader name="version"><value>2.0</value></resheader>
+  <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms</value></resheader>
+  <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms</value></resheader>
+  <data name="Engine.engine.unknown" xml:space="preserve"><value>操作を完了できませんでした。現在の状態を確認してから、もう一度お試しください。</value></data>
+  <data name="Engine.engine.unknown_command" xml:space="preserve"><value>この操作には対応していません。CardWirthREのバージョンを確認してください。</value></data>
+  <data name="Engine.engine.version" xml:space="preserve"><value>通信形式に対応していません。IWAとCardWirthREの組み合わせを確認してください。</value></data>
+  <data name="Engine.scenario.invalid_archive" xml:space="preserve"><value>ZIPまたはWSNの形式を読み取れませんでした。ファイルを確認してください。</value></data>
+  <data name="Engine.scenario.invalid_cab" xml:space="preserve"><value>CABの形式を読み取れませんでした。ファイルを確認してください。</value></data>
+  <data name="Engine.scenario.invalid_lzh" xml:space="preserve"><value>LZHの形式を読み取れませんでした。ファイルを確認してください。</value></data>
+  <data name="Engine.scenario.unsupported_compression" xml:space="preserve"><value>この圧縮方式には対応していません。展開してから追加してください。</value></data>
+  <data name="Engine.scenario.unsupported_input" xml:space="preserve"><value>対象外の形式です。フォルダー、Summary.wsm / Summary.xml、WSN、ZIP、CAB、LZH / LHAを選んでください。</value></data>
+  <data name="Engine.scenario.archive_limit" xml:space="preserve"><value>書庫のサイズが上限を超えています。</value></data>
+  <data name="Engine.scenario.expanded_limit" xml:space="preserve"><value>展開後のサイズが上限を超えています。</value></data>
+  <data name="Engine.scenario.entry_limit" xml:space="preserve"><value>項目数が上限を超えています。作品を分けて追加してください。</value></data>
+  <data name="Engine.scenario.archive_contents" xml:space="preserve"><value>書庫が空か、項目数や構成が対応範囲外です。</value></data>
+  <data name="Engine.scenario.unsafe_entry" xml:space="preserve"><value>取り込めないファイル名やリンクが含まれています。書庫の内容を確認してください。</value></data>
+  <data name="Engine.scenario.long_path" xml:space="preserve"><value>ファイル名やフォルダーの階層が長すぎます。</value></data>
+  <data name="Engine.scenario.empty" xml:space="preserve"><value>読み取れる作品がありません。Summary.wsm、Summary.xml、またはWSNが含まれているか確認してください。</value></data>
+  <data name="Engine.scenario.source_changed" xml:space="preserve"><value>確認後に元の内容が変わりました。もう一度選んでください。</value></data>
+  <data name="Engine.scenario.destination_changed" xml:space="preserve"><value>取り込み先が変更されました。もう一度選んでください。</value></data>
+  <data name="Engine.scenario.destination_missing" xml:space="preserve"><value>取り込み先のフォルダーが見つかりません。保存先を確認してください。</value></data>
+  <data name="Engine.scenario.nested_destination" xml:space="preserve"><value>取り込み元の中には保存できません。別の取り込み先を選んでください。</value></data>
+  <data name="Engine.scenario.duplicates" xml:space="preserve"><value>同じ名前の作品が多すぎます。取り込み先を整理してください。</value></data>
+  <data name="Engine.scenario.missing_resource" xml:space="preserve"><value>シナリオのファイルが見つかりません（{0}）。</value></data>
+  <data name="Engine.scenario.unsupported_content" xml:space="preserve"><value>このシナリオの命令には対応していません（{0}）。</value></data>
+  <data name="Engine.scenario.invalid" xml:space="preserve"><value>シナリオのデータを読み取れませんでした。ファイルを確認してください。</value></data>
+  <data name="Engine.inn.exists" xml:space="preserve"><value>同じ名前の宿がすでに存在します。別の名前を指定してください。</value></data>
+  <data name="Engine.inn.missing" xml:space="preserve"><value>宿が見つかりません。保存先を確認してください。</value></data>
+  <data name="Engine.inn.conflict" xml:space="preserve"><value>他の操作で宿が更新されました。最新の記録を読み直してください。</value></data>
+  <data name="Engine.inn.committed_conflict" xml:space="preserve"><value>確定済みの宿が他の操作で更新されました。記録を確認してください。</value></data>
+  <data name="Engine.inn.invalid" xml:space="preserve"><value>宿のデータを読み取れませんでした。保存内容を確認してください。</value></data>
+  <data name="Engine.inn.unsupported" xml:space="preserve"><value>この形式の宿データには対応していません。</value></data>
+  <data name="Engine.inn.edit_missing" xml:space="preserve"><value>宿の作業記録が見つかりません。宿を開き直してください。</value></data>
+  <data name="Engine.inn.edit_exists" xml:space="preserve"><value>この宿にはすでに作業記録があります。</value></data>
+  <data name="Engine.snapshot.conflict" xml:space="preserve"><value>他の操作で手動保存点が更新されました。内容を確認してからやり直してください。</value></data>
+  <data name="Engine.snapshot.name" xml:space="preserve"><value>保存点の宿とは別の名前を指定してください。</value></data>
+  <data name="Engine.snapshot.missing" xml:space="preserve"><value>手動保存点が見つかりません。</value></data>
+  <data name="Engine.snapshot.suspended" xml:space="preserve"><value>中断した冒険があるため保存できません。冒険を再開するか中断データを破棄してください。</value></data>
+  <data name="Engine.party.full" xml:space="preserve"><value>パーティにはすでに6人います。</value></data>
+  <data name="Engine.party.empty" xml:space="preserve"><value>先にパーティを編成してください。</value></data>
+  <data name="Engine.party.member" xml:space="preserve"><value>指定した冒険者が見つかりません。編成を確認してください。</value></data>
+  <data name="Engine.party.money" xml:space="preserve"><value>振り分けられる金額の範囲を超えています。</value></data>
+  <data name="Engine.inventory.skill_full" xml:space="preserve"><value>これ以上技能カードを持てません。</value></data>
+  <data name="Engine.inventory.item_full" xml:space="preserve"><value>これ以上アイテムカードを持てません。</value></data>
+  <data name="Engine.inventory.beast_full" xml:space="preserve"><value>これ以上召喚獣カードを持てません。</value></data>
+  <data name="Engine.inventory.bound" xml:space="preserve"><value>この召喚獣カードは渡せません。</value></data>
+  <data name="Engine.inventory.learned" xml:space="preserve"><value>習得した技能カードは荷物袋に移せません。</value></data>
+  <data name="Engine.inventory.missing" xml:space="preserve"><value>指定したカードが見つかりません。所持状況を確認してください。</value></data>
+  <data name="Engine.adventure.no_save" xml:space="preserve"><value>中断した冒険が見つかりません。</value></data>
+  <data name="Engine.adventure.save_version" xml:space="preserve"><value>この中断データの保存形式には対応していません。</value></data>
+  <data name="Engine.adventure.inactive" xml:space="preserve"><value>進行中の冒険がありません。</value></data>
+  <data name="Engine.adventure.not_in_area" xml:space="preserve"><value>今はこの操作ができません。会話や戦闘の進行を確認してください。</value></data>
+  <data name="Engine.battle.target" xml:space="preserve"><value>このカードの対象にできません。選び直してください。</value></data>
+  <data name="Error.Unknown" xml:space="preserve"><value>詳しい原因を特定できませんでした。操作をやり直してください。</value></data>
+  <data name="Error.Permission" xml:space="preserve"><value>ファイルやフォルダーへのアクセスが拒否されました。アクセス権を確認してください。</value></data>
+  <data name="Error.Missing" xml:space="preserve"><value>ファイルまたはフォルダーが見つかりません。保存場所を確認してください。</value></data>
+  <data name="Error.IO" xml:space="preserve"><value>ファイルを読み書きできませんでした。保存場所や使用状況を確認してください。</value></data>
+  <data name="Error.InvalidData" xml:space="preserve"><value>データの形式が正しくありません。ファイルを確認してください。</value></data>
+  <data name="Error.Timeout" xml:space="preserve"><value>応答がありません。時間をおいてもう一度お試しください。</value></data>
+  <data name="Error.Cancelled" xml:space="preserve"><value>操作をキャンセルしました。</value></data>
+  <data name="Error.Network" xml:space="preserve"><value>通信できませんでした。接続を確認してください。</value></data>
+  <data name="Error.EngineMissing" xml:space="preserve"><value>CardWirthRE が見つかりません。セット版のフォルダーを確認してください。</value></data>
+  <data name="Error.EngineStart" xml:space="preserve"><value>CardWirthRE を起動できませんでした。</value></data>
+  <data name="Error.EngineTimeout" xml:space="preserve"><value>CardWirthRE の応答がタイムアウトしました。</value></data>
+  <data name="Error.EngineDisconnected" xml:space="preserve"><value>CardWirthRE との通信が切断されました。</value></data>
+  <data name="Error.ImportUnsupported" xml:space="preserve"><value>このエンジンはシナリオの取り込みに対応していません。</value></data>
+  <data name="Error.ImportReceive" xml:space="preserve"><value>受け取った項目を開けませんでした。{0}</value></data>
+  <data name="Error.ImportFailed" xml:space="preserve"><value>取り込めませんでした。{0}</value></data>
+  <data name="Error.ImportPick" xml:space="preserve"><value>取り込む項目を選べませんでした。{0}</value></data>
+  <data name="Error.ImportItem" xml:space="preserve"><value>{0}：{1}</value></data>
+  <data name="Error.SnapshotInvalid" xml:space="preserve"><value>手動保存点のデータが壊れているためロードできません。元の宿は変更していません。</value></data>
+  <data name="Error.SnapshotUnsupported" xml:space="preserve"><value>この形式の手動保存点はロードできません。元の宿は変更していません。</value></data>
+  <data name="Error.SnapshotConflict" xml:space="preserve"><value>他の操作で宿が更新されたため、保存しませんでした。最新の記録を読み直します。</value></data>
+  <data name="Error.SnapshotUpdated" xml:space="preserve"><value>セーブ枠が更新されたため保存しませんでした。</value></data>
+  <data name="Error.SnapshotPartial" xml:space="preserve"><value>宿の進行は保存済みです。選んだ枠への記録は確認できませんでした。{0}</value></data>
+  <data name="Error.InnLocked" xml:space="preserve"><value>この宿の作業は別のIWAで開かれているか、作業ロックを取得できません。</value></data>
+  <data name="Error.InnRecovery" xml:space="preserve"><value>前回の作業記録を識別できませんでした。確定済みの宿はそのままです。</value></data>
+  <data name="Error.InnCloseFirst" xml:space="preserve"><value>先に開いている宿の作業を閉じてください。</value></data>
+  <data name="Error.InnSavedOpen" xml:space="preserve"><value>宿の進行は保存されましたが、作業を閉じられませんでした。</value></data>
+  <data name="Error.InnCloseFailed" xml:space="preserve"><value>宿の作業を閉じられませんでした。</value></data>
+  <data name="Error.InnSaveFailed" xml:space="preserve"><value>宿の進行を保存できませんでした。</value></data>
+  <data name="Error.InnNotRecorded" xml:space="preserve"><value>宿の進行は保存済みですが、作業を閉じられなかったため、枠には記録していません。</value></data>
+  <data name="Error.InnReopen" xml:space="preserve"><value>宿を開き直してください。</value></data>
+  <data name="Error.InnChanged" xml:space="preserve"><value>別の操作で宿の記録が変更されました。確認し直してください。</value></data>
+  <data name="Error.InnRefreshed" xml:space="preserve"><value>他の操作で宿が更新されたため、最新の記録を読み直しました。</value></data>
+  <data name="Error.InnReload" xml:space="preserve"><value>宿を読み直せませんでした。{0}</value></data>
+  <data name="Error.InnRecordReload" xml:space="preserve"><value>宿の記録を読み直せませんでした。{0}</value></data>
+  <data name="Error.InnPath" xml:space="preserve"><value>フォルダーのパスを入力してください。&#xA;{0}</value></data>
+  <data name="Error.InnFile" xml:space="preserve"><value>{0} · {1}</value></data>
+  <data name="Error.ResumePath" xml:space="preserve"><value>中断したシナリオの場所を取得できませんでした。</value></data>
+  <data name="Error.ResumeReason" xml:space="preserve"><value>中断データは残っています。&#xA;&#xA;理由：{0}</value></data>
+  <data name="Error.InventoryRetry" xml:space="preserve"><value>宿が続けて更新されました。宿へ戻って荷物袋を開き直してください。</value></data>
+  <data name="Error.InventoryChanged" xml:space="preserve"><value>パーティの編成が変わりました。所有カードを確認してください。</value></data>
+  <data name="Error.MoveCard" xml:space="preserve"><value>カードを移せませんでした。 {0}</value></data>
+  <data name="Error.MoveFunds" xml:space="preserve"><value>資金を振り分けられませんでした。 {0}</value></data>
+  <data name="Error.Register" xml:space="preserve"><value>登録できませんでした。{0}</value></data>
+  <data name="Error.Screenshot" xml:space="preserve"><value>スクリーンショットを保存できませんでした。{0}</value></data>
+  <data name="Error.AdventureDisplay" xml:space="preserve"><value>冒険の画面を表示できませんでした。{0}</value></data>
+  <data name="Error.AdventureChoice" xml:space="preserve"><value>選択を進められませんでした。{0}</value></data>
+  <data name="Error.AdventureDisconnect" xml:space="preserve"><value>{0} 宿へ戻ると、保存した地点から再開できるか確認できます。</value></data>
+  <data name="Error.Start" xml:space="preserve"><value>依頼を受けられませんでした。{0}</value></data>
+  <data name="Error.ChooseFolder" xml:space="preserve"><value>フォルダーを選べませんでした。{0}</value></data>
+  <data name="Error.BoardLoad" xml:space="preserve"><value>貼り紙を読み込めませんでした。{0}</value></data>
+  <data name="Error.GuildQuery" xml:space="preserve"><value>検索条件を確認してください。</value></data>
+  <data name="Error.GuildLength" xml:space="preserve"><value>検索語は200文字以内で入力してください。</value></data>
+  <data name="Error.GuildEncoding" xml:space="preserve"><value>ギルドの検索で使えない文字が含まれています。</value></data>
+  <data name="Error.Enlist" xml:space="preserve"><value>編入できませんでした。{0}</value></data>
+  <data name="Error.Reorder" xml:space="preserve"><value>パーティを並べ替えられませんでした。{0}</value></data>
+  <data name="Error.Dismiss" xml:space="preserve"><value>パーティから外せませんでした。{0}</value></data>
+  <data name="Error.Disband" xml:space="preserve"><value>パーティを解散できませんでした。{0}</value></data>
+  <data name="Error.Standby" xml:space="preserve"><value>パーティを待機させられませんでした。{0}</value></data>
+  <data name="Error.SwitchParty" xml:space="preserve"><value>パーティを切り替えられませんでした。{0}</value></data>
+  <data name="Error.AutoSaveTitle" xml:space="preserve"><value>宿のオートセーブを変更できませんでした</value></data>
+  <data name="Error.DiscardTitle" xml:space="preserve"><value>中断した冒険を破棄できませんでした</value></data>
+  <data name="Error.FundsTitle" xml:space="preserve"><value>資金を振り分けられませんでした</value></data>
+  <data name="Error.AlbumTitle" xml:space="preserve"><value>アルバムを開けませんでした</value></data>
+  <data name="Error.EditTitle" xml:space="preserve"><value>宿の作業を開けませんでした</value></data>
+  <data name="Error.InnLoadTitle" xml:space="preserve"><value>宿を読み込めませんでした</value></data>
+  <data name="Error.OperationTitle" xml:space="preserve"><value>操作を完了できませんでした</value></data>
+  <data name="Error.SnapshotTitle" xml:space="preserve"><value>セーブデータを開けませんでした</value></data>
+  <data name="Error.ResumeTitle" xml:space="preserve"><value>冒険を再開できませんでした</value></data>
+  <data name="Error.ImportDestination" xml:space="preserve"><value>取り込み先には既存のローカルフォルダーを指定してください。</value></data>
+  <data name="Error.ImportLimit" xml:space="preserve"><value>一度に取り込める項目は{0}個までです。</value></data>
+  <data name="Error.ImportNotLocal" xml:space="preserve"><value>ローカルのシナリオファイルではありません。</value></data>
+  <data name="Error.ImportUnreadable" xml:space="preserve"><value>読み取れるシナリオがありません。</value></data>
+  <data name="Error.ImportEmpty" xml:space="preserve"><value>取り込めるシナリオはありませんでした。</value></data>
+  <data name="Error.ImportReload" xml:space="preserve"><value>{0}作品を取り込みましたが、貼り紙を読み直せませんでした。</value></data>
+  <data name="Error.ImportUnknown" xml:space="preserve"><value>取り込み結果を確認できませんでした。貼り紙を確認してください。</value></data>
+  <data name="Error.ImportNone" xml:space="preserve"><value>取り込めませんでした。</value></data>
+  <data name="Error.InventoryLoad" xml:space="preserve"><value>荷物袋を読み込めませんでした。対応するCardWirthREを確認してください。</value></data>
+</root>

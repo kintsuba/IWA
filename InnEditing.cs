@@ -24,7 +24,7 @@ internal sealed class InnEditing(string path, string id, FileStream lease) : IDi
         try { lease = new FileStream(marker + ".lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None); }
         catch (IOException error)
         {
-            throw new InvalidOperationException("この宿の作業は別のIWAで開かれているか、作業ロックを取得できません。", error);
+            throw new LocalizedException(L.Get("Error.InnLocked"), error);
         }
         bool keepLease = false;
         try
@@ -33,7 +33,7 @@ internal sealed class InnEditing(string path, string id, FileStream lease) : IDi
             {
                 string existingId = File.ReadAllText(marker).Trim();
                 if (!Guid.TryParseExact(existingId, "N", out _) || existingId != existingId.ToLowerInvariant())
-                    throw new InvalidOperationException("前回の作業記録を識別できませんでした。確定済みの宿はそのままです。");
+                    throw new LocalizedException(L.Get("Error.InnRecovery"));
                 var existing = new InnEditing(path, existingId, lease);
                 try
                 {
@@ -84,7 +84,7 @@ internal sealed class InnEditing(string path, string id, FileStream lease) : IDi
             if (_active is { } active)
             {
                 if (active.Path == path) return null;
-                throw new InvalidOperationException("先に開いている宿の作業を閉じてください。");
+                throw new LocalizedException(L.Get("Error.InnCloseFirst"));
             }
             if (!committed.SupportsInnEditSessions) return null;
             var (editing, working) = await OpenAsync(path, committed, autoSave);
@@ -109,8 +109,8 @@ internal sealed class InnEditing(string path, string id, FileStream lease) : IDi
             var result = choice == ExitChoice.Save ? await active.CommitAsync(working.Revision)
                 : await active.DiscardAsync(working.Revision);
             if (!result.Closed)
-                throw new InvalidOperationException(result.Committed ? "宿の進行は保存されましたが、作業を閉じられませんでした。"
-                    : "宿の作業を閉じられませんでした。");
+                throw new LocalizedException(result.Committed ? L.Get("Error.InnSavedOpen")
+                    : L.Get("Error.InnCloseFailed"));
             Release(active, forget: true);
             await closed(active.Path, result.Inn);
             return true;
@@ -123,14 +123,14 @@ internal sealed class InnEditing(string path, string id, FileStream lease) : IDi
             var work = await active.StatusAsync();
             var preflight = (await list()).FirstOrDefault(item => item.Slot == slot.Slot && item.Exists);
             if (preflight?.Revision != slot.Revision || (preflight is not null) != slot.Exists)
-                throw new InnConflictException("セーブ枠が更新されたため保存しませんでした。");
+                throw new InnConflictException(L.Get("Error.SnapshotUpdated"));
             var result = await active.CommitAsync(work.Inn!.Revision);
             if (!result.Committed || result.Inn is not { } view)
-                throw new InvalidOperationException("宿の進行を保存できませんでした。");
+                throw new LocalizedException(L.Get("Error.InnSaveFailed"));
             // Publish the committed view even when the edit could not close.
             committed(view);
             if (!result.Closed)
-                throw new InvalidOperationException("宿の進行は保存済みですが、作業を閉じられなかったため、枠には記録していません。");
+                throw new LocalizedException(L.Get("Error.InnNotRecorded"));
             Release(active, forget: true);
             return true;
         }

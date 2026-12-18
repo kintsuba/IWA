@@ -46,7 +46,7 @@ internal sealed class AdventureLog
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Runtime.InteropServices.COMException)
         {
             await new ContentDialog { XamlRoot = root, Title = "会話ログを保存できませんでした",
-                Content = error.Message, CloseButtonText = "閉じる" }.ShowAsync();
+                Content = ErrorMessages.Describe(error), CloseButtonText = "閉じる" }.ShowAsync();
         }
     }
 }

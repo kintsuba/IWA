@@ -42,7 +42,7 @@ internal sealed partial class MainWindow
                 WinRT.Interop.InitializeWithWindow.Initialize(picker, WinRT.Interop.WindowNative.GetWindowHandle(this));
                 if (await picker.PickSingleFolderAsync() is { } folder) path.Text = folder.Path;
             }
-            catch (Exception error) { explanation.Text = $"フォルダーのパスを入力してください。\n{error.Message}"; }
+            catch (Exception error) { explanation.Text = L.Format("Error.InnPath", ErrorMessages.Describe(error)); }
             finally { browse.IsEnabled = true; }
         };
         if (await select.ShowAsync() != ContentDialogResult.Primary) return false;

@@ -48,7 +48,7 @@ internal sealed partial class ScenarioBoard
             try { items = await args.DataView.GetStorageItemsAsync(); }
             catch (Exception error)
             {
-                if (!_lifetime.IsCancellationRequested) _status.Text = $"受け取った項目を開けませんでした。{error.Message}";
+                if (!_lifetime.IsCancellationRequested) _status.Text = L.Format("Error.ImportReceive", ErrorMessages.Describe(error));
             }
             finally { deferral.Complete(); }
             if (items is not null)
@@ -56,7 +56,7 @@ internal sealed partial class ScenarioBoard
                 try { await ImportItemsAsync(items); }
                 catch (Exception error)
                 {
-                    if (!_lifetime.IsCancellationRequested) _status.Text = $"取り込めませんでした。{error.Message}";
+                    if (!_lifetime.IsCancellationRequested) _status.Text = L.Format("Error.ImportFailed", ErrorMessages.Describe(error));
                 }
             }
         };
@@ -77,7 +77,7 @@ internal sealed partial class ScenarioBoard
         }
         catch (Exception error)
         {
-            if (!_lifetime.IsCancellationRequested) _status.Text = $"取り込む項目を選べませんでした。{error.Message}";
+            if (!_lifetime.IsCancellationRequested) _status.Text = L.Format("Error.ImportPick", ErrorMessages.Describe(error));
         }
         finally { _importButton.IsEnabled = !_importing && !_starting; }
     }
@@ -100,12 +100,12 @@ internal sealed partial class ScenarioBoard
         string? destination = _collection.SelectedIndex == 0 ? _folder?.DirectoryPath : _directory;
         if (destination is null || !IsLocalImport(destination) || !Directory.Exists(destination))
         {
-            _status.Text = "取り込み先には既存のローカルフォルダーを指定してください。";
+            _status.Text = L.Get("Error.ImportDestination");
             return;
         }
         if (items.Count > ImportBatchLimit)
         {
-            _status.Text = $"一度に取り込める項目は{ImportBatchLimit}個までです。";
+            _status.Text = L.Format("Error.ImportLimit", ImportBatchLimit);
             return;
         }
 
@@ -124,7 +124,7 @@ internal sealed partial class ScenarioBoard
                 cancellation.ThrowIfCancellationRequested();
                 if (!IsLocalImport(item.Path) || Path.GetExtension(item.Path).Equals(".url", StringComparison.OrdinalIgnoreCase))
                 {
-                    failures.Add($"{item.Name}：ローカルのシナリオファイルではありません。");
+                    failures.Add(L.Format("Error.ImportItem", item.Name, L.Get("Error.ImportNotLocal")));
                     continue;
                 }
                 if (!visited.Add(item.Path)) continue;
@@ -133,19 +133,19 @@ internal sealed partial class ScenarioBoard
                     var inspected = await EngineClient.InspectScenarioImportAsync(item.Path, cancellation);
                     if (inspected.Titles.Length == 0)
                     {
-                        failures.Add($"{item.Name}：読み取れるシナリオがありません。");
+                        failures.Add(L.Format("Error.ImportItem", item.Name, L.Get("Error.ImportUnreadable")));
                         continue;
                     }
                     candidates.Add((item.Name, item.Path, inspected));
                 }
                 catch (Exception error) when (error is not OperationCanceledException)
                 {
-                    failures.Add($"{item.Name}：{ImportReason(error)}");
+                    failures.Add(L.Format("Error.ImportItem", item.Name, ErrorMessages.Import(error)));
                 }
             }
             if (candidates.Count == 0)
             {
-                _status.Text = "取り込めるシナリオはありませんでした。";
+                _status.Text = L.Get("Error.ImportEmpty");
                 await ShowImportResultAsync(root, _status.Text, failures);
                 return;
             }
@@ -194,16 +194,16 @@ internal sealed partial class ScenarioBoard
                 catch (Exception error) when (error is not OperationCanceledException)
                 {
                     resultUnknown |= error is EngineDisconnectedException;
-                    failures.Add($"{entry.Name}：{ImportReason(error)}");
+                    failures.Add(L.Format("Error.ImportItem", entry.Name, ErrorMessages.Import(error)));
                 }
             }
 
             if (imported > 0 || resultUnknown) await LoadAsync(preserveFolder: true);
             _status.Text = "";
             _importStatus.Text = imported > 0
-                ? _folder is null ? $"{imported}作品を取り込みましたが、貼り紙を読み直せませんでした。"
+                ? _folder is null ? L.Format("Error.ImportReload", imported)
                     : $"{imported}作品を取り込みました。"
-                : resultUnknown ? "取り込み結果を確認できませんでした。貼り紙を確認してください。": "取り込めませんでした。";
+                : resultUnknown ? L.Get("Error.ImportUnknown") : L.Get("Error.ImportNone");
             if (failures.Count > 0) await ShowImportResultAsync(root, _importStatus.Text, failures);
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
@@ -212,18 +212,6 @@ internal sealed partial class ScenarioBoard
             _importing = false;
             if (!cancellation.IsCancellationRequested) UpdateImportControls();
         }
-    }
-
-    private static string ImportReason(Exception error)
-    {
-        string message = error.Message;
-        if (message.Contains("unknown command", StringComparison.OrdinalIgnoreCase))
-            return "このエンジンはシナリオの取り込みに対応していません。";
-        if (message.Contains("unsupported scenario input", StringComparison.OrdinalIgnoreCase))
-            return "対象外の形式です。フォルダー、Summary.wsm / Summary.xml、WSN、ZIP、CAB、LZH / LHAを選んでください。";
-        if (message.Contains("source changed after inspection", StringComparison.OrdinalIgnoreCase))
-            return "確認後に元の内容が変わりました。もう一度選んでください。";
-        return message;
     }
 
     private void UpdateImportControls()

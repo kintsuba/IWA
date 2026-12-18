@@ -412,7 +412,7 @@ internal sealed class RegistrationScreen : Grid
         }
         catch (Exception exception)
         {
-            _error.Text = $"登録できませんでした。{exception.Message}";
+            _error.Text = L.Format("Error.Register", ErrorMessages.Describe(exception));
         }
         finally
         {

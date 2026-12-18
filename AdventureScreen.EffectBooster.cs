@@ -76,7 +76,7 @@ internal sealed partial class AdventureScreen
             if (!cached) CacheEffectBooster(key, png);
             return image;
         }
-        catch (InvalidOperationException error) when (error.Message == "unknown command")
+        catch (EngineFailure error) when (error.Code == "engine.unknown_command")
         {
             // Older engines can still play the rest of the scenario.
             _effectBoosterUnavailable = true;

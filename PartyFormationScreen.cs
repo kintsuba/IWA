@@ -103,13 +103,13 @@ internal sealed class PartyFormationScreen : Grid
                 enlistButton.IsEnabled = !_busy && canEnlist;
         }
         Task Enlist(AdventurerView adventurer) =>
-            ChangeAsync("編入でき", () => enlist(adventurer), UpdateControls);
+            ChangeAsync("Error.Enlist", () => enlist(adventurer), UpdateControls);
         async Task Move(int from, int to)
         {
             if (_busy) return;
             var focused = up.FocusState == FocusState.Keyboard ? up :
                 down.FocusState == FocusState.Keyboard ? down : null;
-            await ChangeAsync("パーティを並べ替えられ", async () =>
+            await ChangeAsync("Error.Reorder", async () =>
             {
                 if (!await move(from, to)) return;
                 row.MoveMember(from, to);
@@ -123,7 +123,7 @@ internal sealed class PartyFormationScreen : Grid
             }
         }
         Task Dismiss(int memberSlot) =>
-            ChangeAsync("パーティから外せ", () => dismiss(memberSlot), UpdateControls);
+            ChangeAsync("Error.Dismiss", () => dismiss(memberSlot), UpdateControls);
 
         async Task ConfirmDissolve()
         {
@@ -141,7 +141,7 @@ internal sealed class PartyFormationScreen : Grid
             dialog.Resources["ContentDialogTopOverlay"] = PopupPaper;
             dialog.Resources["ContentDialogSeparatorBorderBrush"] = Edge;
             AutomationProperties.SetName(dialog, "パーティを解散しますか？");
-            await ChangeAsync("パーティを解散でき", async () =>
+            await ChangeAsync("Error.Disband", async () =>
             {
                 if (await dialog.ShowAsync() == ContentDialogResult.Primary)
                     await dissolve();
@@ -161,13 +161,13 @@ internal sealed class PartyFormationScreen : Grid
             }
             if (hasParty)
                 AddAction("現在のパーティを待機させる", "ParkParty", () =>
-                    ChangeAsync("パーティを待機させられ", () => switchParty(null), UpdateControls));
+                    ChangeAsync("Error.Standby", () => switchParty(null), UpdateControls));
             foreach (var (waiting, partyIndex) in inn.WaitingParties!.Select((p, i) => (p, i)))
             {
                 var name = waiting.Name ?? $"{waiting.Members[0]}一行";
                 var label = $"{partyIndex + 1}. {name}に切替（{waiting.Members.Length}人・{waiting.Money:N0} SP）";
                 AddAction(label, $"SwitchParty{partyIndex}", () =>
-                    ChangeAsync("パーティを切り替えられ", () => switchParty(partyIndex), UpdateControls));
+                    ChangeAsync("Error.SwitchParty", () => switchParty(partyIndex), UpdateControls));
                 ToolTipService.SetToolTip(menu.Items.Last(), string.Join("、", waiting.Members));
             }
             if (hasParty && inn.SupportsDissolveParty)
@@ -469,7 +469,7 @@ internal sealed class PartyFormationScreen : Grid
             compact: true);
     }
 
-    private async Task ChangeAsync(string errorPrefix, Func<Task> change, Action updateControls, bool rosterChanges = true)
+    private async Task ChangeAsync(string errorKey, Func<Task> change, Action updateControls, bool rosterChanges = true)
     {
         if (_busy) return;
 
@@ -482,7 +482,7 @@ internal sealed class PartyFormationScreen : Grid
         }
         catch (Exception error)
         {
-            _message.Text = $"{errorPrefix}ませんでした。{error.Message}";
+            _message.Text = L.Format(errorKey, ErrorMessages.Describe(error));
             _message.Visibility = Visibility.Visible;
         }
         finally

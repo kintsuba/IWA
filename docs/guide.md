@@ -238,6 +238,18 @@ powershell.exe -NoProfile -File .\Test-IWA-Formation.ps1 -Executable $iwa
 
 手順を調整するときは `-KeepOpen` を付け、表示された `Inspect-IWA.ps1 -ProcessId` のコマンドで再接続します。`state` で現在の画面とフォーカスを調べ、必要な操作だけを送ります。接続中もコマンドの失敗後にそのまま次の要求を送れます。調査後は残した検証用 IWA を閉じてください。
 
+## エラー表示と翻訳のテスト
+
+日本語の既定文は [Resources/Messages.resx](../Resources/Messages.resx) にあります。言語を追加するときは同じキーを使って `Messages.en.resx` などを作成します。未翻訳の項目には日本語を使用します。画面の文言は `L.Get`、ファイル名などを挿入する文は `L.Format` で取得します。引数の番号は訳文内で並べ替えられます。
+
+CardWirthRE の失敗応答は `EngineFailure.FromReply` で読みます。`error_code` に対応する `Engine.<コード>` を登録し、引数がある場合は `ErrorMessages` に渡し方を定義します。旧版の診断文との照合は `LegacyReason` に限定し、表示には `ErrorMessages.Describe` か操作別の変換を使います。未知のエラーでは原文を画面に出さず、診断には例外の原文を残します。
+
+.NET 10 SDK で次のテストを実行できます。実行ファイルを省略するとリソースと変換処理だけを確認します。
+
+```powershell
+.\tests\Test-ErrorMessages.ps1 -Engine .\REIWA\cardwirth-engine.exe -LegacyEngine .\previous\cardwirth-engine.exe
+```
+
 ## 関連情報
 
 宿の画面には WinUI 3 を使用します。シナリオ画面では Win2D で作品の論理座標とカードの重なりを再現する予定です。

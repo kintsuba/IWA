@@ -290,7 +290,7 @@ internal sealed class InventoryScreen : Grid
             Status = "荷物袋を読み込んでいます…";
             var (inn, inventory) = await _read();
             if (inventory.Pockets.Length != inn.Members.Length)
-                throw new InvalidOperationException("パーティの人数と所有カードの一覧数が一致しません。");
+                throw new LocalizedException(L.Get("Error.InventoryChanged"));
             _inn = inn;
             _member = resetMember ? 0 : Math.Clamp(_member, 0, Math.Max(0, inn.Members.Length - 1));
             if (resetMember && inventory.Pockets.FirstOrDefault() is { Length: > 0 } firstPocket)
@@ -302,18 +302,18 @@ internal sealed class InventoryScreen : Grid
                 : null;
             Status = string.Join(" ", new[] { notice, availability }.OfType<string>());
         }
-        catch (InnConflictException error) { Status = error.Message; }
+        catch (InnConflictException error) { Status = ErrorMessages.Describe(error); }
         catch (Exception error)
         {
             System.Diagnostics.Trace.TraceWarning("Inventory load failed: {0}", error.Message);
-            Status = "荷物袋を読み込めませんでした。対応するCardWirthREを確認してください。";
+            Status = L.Get("Error.InventoryLoad");
         }
     }
 
     private void Apply(InventoryView inventory)
     {
         if (inventory.Pockets.Length != _inn.Members.Length)
-            throw new InvalidOperationException("The inn's party has changed.");
+            throw new LocalizedException(L.Get("Error.InventoryChanged"));
         _inventory = inventory;
         if (inventory.Storage is null)
         {
@@ -371,7 +371,7 @@ internal sealed class InventoryScreen : Grid
         {
             await ReloadAsync("他の操作で宿が更新されたため、資金を読み直しました。金額を選び直してください。", resetMember: false);
         }
-        catch (Exception error) { Status = $"資金を振り分けられませんでした。 {error.Message}"; }
+        catch (Exception error) { Status = L.Format("Error.MoveFunds", ErrorMessages.Describe(error)); }
         finally { _busy = false; _back.IsEnabled = true; }
     }
 
@@ -803,7 +803,7 @@ internal sealed class InventoryScreen : Grid
         }
         catch (Exception error)
         {
-            Status = $"カードを移せませんでした。 {error.Message}";
+            Status = L.Format("Error.MoveCard", ErrorMessages.Describe(error));
         }
         finally { _busy = false; _back.IsEnabled = true; }
     }
@@ -873,7 +873,7 @@ internal sealed class InventoryScreen : Grid
         }
         catch (Exception error)
         {
-            Status = $"カードを移せませんでした。 {error.Message}";
+            Status = L.Format("Error.MoveCard", ErrorMessages.Describe(error));
             return false;
         }
         finally { _busy = false; _back.IsEnabled = true; }

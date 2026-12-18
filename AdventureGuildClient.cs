@@ -19,6 +19,11 @@ internal sealed record GuildEntry(
     string Level = "", string Duration = "", IReadOnlyList<string>? Tags = null,
     string Note = "", bool IsBroken = false, string Requirements = "");
 
+internal sealed class GuildQueryException(string key) : ArgumentException(key)
+{
+    internal string ResourceKey { get; } = key;
+}
+
 internal static class AdventureGuildClient
 {
     internal static Uri HomeUrl { get; } = new("https://cardwirth.net/AdvGuild/");
@@ -105,12 +110,12 @@ internal static class AdventureGuildClient
     {
         value = value.Trim();
         if (value.Length > 200)
-            throw new ArgumentException("検索語は200文字以内で入力してください。");
+            throw new GuildQueryException("Error.GuildLength");
         byte[] bytes;
         try { bytes = EucJp.GetBytes(value); }
         catch (EncoderFallbackException)
         {
-            throw new ArgumentException("ギルドの検索で使えない文字が含まれています。");
+            throw new GuildQueryException("Error.GuildEncoding");
         }
         var encoded = new StringBuilder(bytes.Length * 3);
         foreach (byte b in bytes)
