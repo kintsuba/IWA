@@ -12,7 +12,6 @@ internal sealed class InnScreen : Grid
     private const double ArtWidth = 248;
     private const double ArtGap = 24;
     private const double PageInset = CoverMargin + CoverContentInset + PageContentInset;
-    private readonly Action<double> _arrangeCards;
 
     public InnScreen(InnView? inn, bool camping, Action<bool> changeMode,
         Action openFormation, Action<int> openParty, Action openBoard, Action openGuild, Action openInventory, Action openStorage,
@@ -71,23 +70,33 @@ internal sealed class InnScreen : Grid
         if (discardCheckpoint is not null && inn?.HasCheckpoint == true)
         {
             var discard = Button("中断した冒険を破棄…", ButtonRole.Subtle, discardCheckpoint);
-            discard.HorizontalAlignment = HorizontalAlignment.Right;
-            page.Children.Add(discard);
+            var checkpoint = new Grid();
+            checkpoint.ColumnDefinitions.Add(new ColumnDefinition());
+            checkpoint.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            var hint = Text("「冒険の再開」で中断した冒険を続けられます。", 16, AccentText);
+            hint.VerticalAlignment = VerticalAlignment.Center;
+            checkpoint.Children.Add(hint);
+            SetColumn(discard, 1);
+            checkpoint.Children.Add(discard);
+            page.Children.Add(checkpoint);
         }
 
         if (inn is not null && party)
         {
-            page.Children.Add(new Border { Height = 1, Background = Edge, Margin = new Thickness(0, 0, 0, 2) });
-            page.Children.Add(new PartyRow(inn, openParty, inspectMember: (anchor, slot) =>
-                InspectorData.ShowInn(anchor, inn, slot, loadInventory)));
+            RowDefinitions.Add(new RowDefinition());
+            RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            var members = new PartyRow(inn, openParty, inspectMember: (anchor, slot) =>
+                InspectorData.ShowInn(anchor, inn, slot, loadInventory));
+            SetRow(members, 1);
+            Children.Add(members);
         }
 
         int preferredColumns = Math.Max(2, (commands.Children.Count + 1) / 2);
         double commandsWidth = preferredColumns * CardFace.DefaultWidth + (preferredColumns - 1) * CardGap;
         double roomWidth = commandsWidth + (hasIllustration ? ArtWidth + ArtGap : 0);
         double coverWidth = party ? PartyCoverWidth : 820;
-        CompactWidth = Math.Min(roomWidth + 2 * PageInset, coverWidth + 2 * CoverMargin);
-        _arrangeCards = viewportWidth =>
+        double compactWidth = Math.Min(roomWidth + 2 * PageInset, coverWidth + 2 * CoverMargin);
+        void ArrangeRoom(double viewportWidth)
         {
             double width = Math.Max(0, Math.Min(viewportWidth, coverWidth + 2 * CoverMargin) - 2 * PageInset);
             double besideWidth = campCommands.Visibility == Visibility.Visible
@@ -105,7 +114,7 @@ internal sealed class InnScreen : Grid
             }
             ArrangeCards(commands, availableWidth, preferredColumns);
             ArrangeCards(campCommands, availableWidth, 2);
-        };
+        }
 
         void ShowMode(bool showCamp)
         {
@@ -123,16 +132,19 @@ internal sealed class InnScreen : Grid
         }
         var cover = Cover(Page(page), width: coverWidth, height: double.PositiveInfinity);
         cover.VerticalAlignment = VerticalAlignment.Center;
-        Children.Add(cover);
+        var upper = new RoomLayout(ArrangeRoom) { Children = { cover } };
+        Children.Insert(0, new HeightFitViewport(upper, compactWidth: compactWidth));
     }
 
-    internal double CompactWidth { get; }
     internal Border? BottomBar { get; }
 
-    protected override Size MeasureOverride(Size availableSize)
+    private sealed class RoomLayout(Action<double> arrangeCards) : Grid
     {
-        _arrangeCards(availableSize.Width);
-        return base.MeasureOverride(availableSize);
+        protected override Size MeasureOverride(Size availableSize)
+        {
+            arrangeCards(availableSize.Width);
+            return base.MeasureOverride(availableSize);
+        }
     }
 
     private static Grid CardGrid() => new()

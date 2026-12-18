@@ -248,7 +248,7 @@ internal sealed class RegistrationScreen : Grid
         Add(nameRow, randomize, 0, 1);
         var age = Options(Ages, _age, index => { _age = index; RefreshPortraitForProfile(); }, out _);
         var sex = Options(Sexes, _sex, index => { _sex = index; RefreshPortraitForProfile(); }, out _);
-        var jump = Button("顔画像へ", ButtonRole.Subtle, () =>
+        var jump = Button("顔画像の選択・プレビュー ↓", ButtonRole.Standard, () =>
         {
             // Bring the complete preview into view before choosing, not only the picker button.
             (_portraitList.IsEnabled ? _portraitList : _pickPortrait).Focus(FocusState.Programmatic);

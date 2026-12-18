@@ -82,7 +82,7 @@ internal sealed partial class MainWindow : WindowEx
                 if (_screenHost.Child is AdventureScreen || current.View.HasCheckpoint)
                     await InnEditing.NotifyAsync(root, "宿のオートセーブをオフにしました",
                         "現在の冒険は元の保存方式で続きます。オフになるのは帰宿後です。");
-                else if (_screenHost.Child is HeightFitViewport)
+                else if (_screenHost.Child is InnScreen)
                 {
                     // Do not allow the open inn to continue using committed storage while OFF is being prepared.
                     _busy = true;
@@ -646,7 +646,8 @@ internal sealed partial class MainWindow : WindowEx
         {
             if (SelectedInn is not { } inn) return;
             Title = "CardWirth REIWA · " + (storage ? "カード置場" : "荷物袋");
-            ShowScreen(new InventoryScreen(inn.Path, inn.View, () => ReloadAndOpenInnAsync(inn), storage, EditIdFor(inn.Path)), showStatusBar: false);
+            ShowScreen(new InventoryScreen(inn.Path, inn.View, () => ReloadAndOpenInnAsync(inn), storage, EditIdFor(inn.Path),
+                heading => Title = "CardWirth REIWA · " + heading), showStatusBar: false);
         }
 
         async Task EditInnFundsAsync()
@@ -679,9 +680,8 @@ internal sealed partial class MainWindow : WindowEx
             {
                 var view = await EngineClient.GetAsync(inn.Path, EditIdFor(inn.Path));
                 ReplaceInn(inn, view, -1);
-                if (reportCheckpoint)
-                    notice = view.HasCheckpoint ? "中断データがあります。「冒険の再開」を選んでください。"
-                        : "この宿に再開できる中断データはありません。";
+                if (reportCheckpoint && !view.HasCheckpoint)
+                    notice = "この宿に再開できる中断データはありません。";
             }
             catch (Exception error) { notice = $"宿の記録を読み直せませんでした。{error.Message}"; }
             OpenInn();
@@ -744,7 +744,7 @@ internal sealed partial class MainWindow : WindowEx
                 WithCardSound(ShowInnSnapshots), ShowSettingsAsync, EditInnFundsAsync,
                 SelectedInn?.View.HasCheckpoint == true ? DiscardSuspendedAdventure : null, WithCardSound(OpenAlbum), SelectedInn is { } inspectionInn
                     ? () => EngineClient.GetInnInventoryAsync(inspectionInn.Path, EditIdFor(inspectionInn.Path)) : null);
-            ShowScreen(new HeightFitViewport(screen, compactWidth: screen.CompactWidth), bottomBar: screen.BottomBar);
+            ShowScreen(screen, bottomBar: screen.BottomBar);
         }
         void OpenTitle()
         {

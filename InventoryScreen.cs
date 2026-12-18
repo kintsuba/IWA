@@ -79,11 +79,11 @@ internal sealed class InventoryScreen : Grid
         }
     }
 
-    public InventoryScreen(string path, InnView inn, Func<Task> leave, bool startStorage = false, string? editId = null)
+    public InventoryScreen(string path, InnView inn, Func<Task> leave, bool startStorage = false, string? editId = null, Action<string>? updateTitle = null)
         : this(inn, leave, () => EngineClient.GetInnInventoryAsync(path, editId),
             (source, slot) => EngineClient.MoveCardAsync(path, source.Revision, source.Card, source.Owner, slot, editId),
             "宿へ戻る", startStorage, source => EngineClient.MoveStorageCardAsync(path, source.Revision, source.Card, source.FromStorage, editId),
-            (revision, money) => EngineClient.SetPartyMoneyAsync(path, revision, money, editId)) { }
+            (revision, money) => EngineClient.SetPartyMoneyAsync(path, revision, money, editId), updateTitle: updateTitle) { }
 
     internal InventoryScreen(InnView inn, Action leave, InventoryView inventory,
         Func<FrameworkElement, int, bool>? inspectMember = null)
@@ -93,7 +93,7 @@ internal sealed class InventoryScreen : Grid
     private InventoryScreen(InnView inn, Func<Task> leave, Func<Task<(InnView Inn, InventoryView Inventory)>> read,
         Func<DraggedCard, int, Task<InventoryView>>? move, string backLabel, bool startStorage = false,
         Func<DraggedCard, Task<InventoryView>>? moveStorage = null, Func<string, int, Task<InnView>>? setMoney = null,
-        Func<FrameworkElement, int, bool>? inspectMember = null)
+        Func<FrameworkElement, int, bool>? inspectMember = null, Action<string>? updateTitle = null)
     {
         _read = read;
         _inspectMember = inspectMember;
@@ -219,6 +219,14 @@ internal sealed class InventoryScreen : Grid
             bool hasStorage = _moveStorage is not null && _inventory?.Storage is not null;
             bool noPartyStorage = hasStorage && !hasParty;
             bool sideBySide = width >= 790 && !noPartyStorage;
+            string heading = sideBySide ? (startStorage ? "カード置場" : "荷物袋")
+                : noPartyStorage || (_showPocket && _showStorage && hasStorage) ? "カード置場"
+                : _showPocket ? "所有カード" : "荷物袋";
+            if (title.Text != heading)
+            {
+                title.Text = heading;
+                updateTitle?.Invoke(heading);
+            }
             if (panes.ColumnDefinitions.Count != (sideBySide ? 2 : 1))
             {
                 panes.ColumnDefinitions.Clear();

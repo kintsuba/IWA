@@ -2,6 +2,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
+using Windows.Foundation;
 
 namespace IWA;
 
@@ -28,6 +29,11 @@ internal sealed class PartyRow : Grid
         _actions = actions;
         bool selectMember = actions.HasValue;
         _selectMember = selectMember;
+        if (!selectMember)
+        {
+            MaxWidth = LedgerTheme.PartyCoverWidth;
+            Margin = new Thickness(LedgerTheme.CoverMargin, 0, LedgerTheme.CoverMargin, 10);
+        }
         ColumnSpacing = selectMember ? 0 : 14;
         AutomationProperties.SetName(this, "パーティ");
         foreach (var (name, slot) in inn.Members.Select((name, slot) => (name, slot)))
@@ -87,6 +93,23 @@ internal sealed class PartyRow : Grid
             SizeChanged += (_, args) => PositionActions(args.NewSize.Width);
         }
         PositionCards();
+    }
+
+    protected override Size MeasureOverride(Size availableSize)
+    {
+        if (!_selectMember && double.IsFinite(availableSize.Width))
+        {
+            // Spend less space on gutters before shrinking the names inside the six columns.
+            double inset = Math.Clamp((availableSize.Width - 540) / 6, 6,
+                LedgerTheme.CoverContentInset + LedgerTheme.PageContentInset);
+            Padding = new Thickness(inset, 0, inset, 0);
+            ColumnSpacing = Math.Clamp(inset / 2, 6, 14);
+            double column = (availableSize.Width - 2 * inset - (Columns - 1) * ColumnSpacing) / Columns;
+            double width = Math.Clamp(Math.Floor(column), 64, CardFace.DefaultWidth);
+            foreach (var card in _cards)
+                if (card.Frame.Width != width) CardFace.Resize(card.Frame, width);
+        }
+        return base.MeasureOverride(availableSize);
     }
 
     internal FrameworkElement? CardForEffect(int slot) =>

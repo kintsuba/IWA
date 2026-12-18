@@ -45,6 +45,7 @@ internal static class StatusBar
         if (editFunds is not null && PartyFundsDialog.IsAvailable(inn))
         {
             var allocation = Button("振り分け", ButtonRole.Standard, accessibleName: "資金の振り分け");
+            allocation.Foreground = Ivory;
             allocation.Margin = new Thickness(12, 0, 0, 0);
             allocation.Click += async (_, _) =>
             {
@@ -165,7 +166,7 @@ internal static class StatusBar
             _twoRows = funds.Width > 0 && singleRowWidth > width;
             double desiredWidth = _twoRows ? Math.Max(funds.Width, controlsWidth) : singleRowWidth;
             double height = _twoRows
-                ? funds.Height + RowGap + controlsHeight
+                ? Math.Max(IconSize, funds.Height) + RowGap + controlsHeight
                 : Math.Max(funds.Height, controlsHeight);
             return new Size(Math.Min(available.Width, desiredWidth + 2 * SidePadding), height + 2 * VerticalPadding);
         }
@@ -174,8 +175,8 @@ internal static class StatusBar
         {
             var right = _right.DesiredSize;
             var funds = _balances?.DesiredSize ?? default;
-            double fundsRowHeight = _twoRows ? funds.Height : finalSize.Height - 2 * VerticalPadding;
-            double controlsTop = VerticalPadding + (_twoRows ? funds.Height + RowGap : 0);
+            double fundsRowHeight = _twoRows ? Math.Max(IconSize, funds.Height) : finalSize.Height - 2 * VerticalPadding;
+            double controlsTop = VerticalPadding + (_twoRows ? fundsRowHeight + RowGap : 0);
             double controlsHeight = finalSize.Height - controlsTop - VerticalPadding;
             Arrange(_balances, (finalSize.Width - funds.Width) / 2, VerticalPadding, fundsRowHeight);
             Arrange(_left, SidePadding, controlsTop, controlsHeight);

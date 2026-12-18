@@ -519,9 +519,16 @@ internal static class SettingsDialog
                 status.Visibility = Visibility.Visible;
             }
         };
+        // Reserve the dialog title and footer even when the game layout is scaled down.
+        var root = dialog.XamlRoot;
+        void FitSettings() => tabs.Height = Math.Clamp(root.Size.Height - 210, 160, 420);
+        void OnRootChanged(XamlRoot sender, XamlRootChangedEventArgs args) => FitSettings();
+        FitSettings();
+        root.Changed += OnRootChanged;
         try { await dialog.ShowAsync(); }
         finally
         {
+            root.Changed -= OnRootChanged;
             audio.SetVolumes(saved.PlaybackVolumes);
             audio.SoundFont = savedSoundFont;
             audio.MidiDestination = savedMidiDestination;

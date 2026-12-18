@@ -42,7 +42,8 @@ internal sealed class BattlePanel : Grid
     private readonly Grid _entryCue = new() { Visibility = Visibility.Collapsed, Opacity = 0, IsHitTestVisible = false };
     private Storyboard? _entryMotion;
     private readonly Grid _board;
-    private readonly Grid _table;
+    private readonly Button _previousHand;
+    private readonly Button _nextHand;
     private readonly ScrollViewer _handScroll;
     private readonly ScrollViewer _tableScroll;
     private readonly BattleTargetLines _targetLines = new();
@@ -86,13 +87,26 @@ internal sealed class BattlePanel : Grid
         _round = BattleButton("行動開始", "BattleStartRound", StartRound, primary: true);
         ToolTipService.SetToolTip(_round, "行動開始（Space / R）");
         _escape = BattleButton("逃げる", "BattleEscape", Escape);
+        _handScroll = ScrollCards(_hand, "手札");
+        Button HandArrow(Symbol symbol, string label, int direction)
+        {
+            var arrow = CompactIconButton(symbol, label, () =>
+                _handScroll.ChangeView(Math.Clamp(_handScroll.HorizontalOffset + direction * (_handWidth + _hand.Spacing),
+                    0, _handScroll.ScrollableWidth), null, null, disableAnimation: true));
+            arrow.Foreground = Ivory;
+            return arrow;
+        }
+        _previousHand = HandArrow(Symbol.Back, "前の手札を表示", -1);
+        _nextHand = HandArrow(Symbol.Forward, "次の手札を表示", 1);
+        _handScroll.ViewChanged += (_, _) => UpdateHandArrows();
+        _handScroll.SizeChanged += (_, _) => UpdateHandArrows();
+        _hand.SizeChanged += (_, _) => UpdateHandArrows();
         _actions = new StackPanel
         {
             Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Right,
-            Children = { _cancel, _escape, _round }
+            Children = { _previousHand, _nextHand, _cancel, _escape, _round }
         };
         _hand.Spacing = 5;
-        _handScroll = ScrollCards(_hand, "手札");
         _handScroll.Margin = new Thickness(0, 5, 0, 5);
         var controls = new Grid { ColumnSpacing = 8 };
         controls.ColumnDefinitions.Add(new ColumnDefinition());
@@ -101,6 +115,7 @@ internal sealed class BattlePanel : Grid
             controls.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         _handLabel.VerticalAlignment = VerticalAlignment.Center;
         _handLabel.MaxLines = 2;
+        controls.RowDefinitions[0].MinHeight = 44;
         _handLabel.TextTrimming = TextTrimming.CharacterEllipsis;
         SetColumn(_actions, 1);
         SetColumnSpan(_handScroll, 2);
@@ -144,18 +159,10 @@ internal sealed class BattlePanel : Grid
         _board.LayoutUpdated += (_, _) => _targetLines.Refresh();
         enemies.ViewChanged += (_, _) => _targetLines.Refresh();
         allies.ViewChanged += (_, _) => _targetLines.Refresh();
-        _table = new Grid();
-        _table.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        _table.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        _table.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        _table.Children.Add(_banner);
-        SetRow(_board, 1);
-        _table.Children.Add(_board);
-        SetRow(_shelf, 2);
-        _table.Children.Add(_shelf);
+        var table = new StackPanel { Children = { _banner, _board } };
         _tableScroll = new ScrollViewer
         {
-            Content = _table, MaxWidth = TableWidth, HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            Content = table, MaxWidth = TableWidth, HorizontalContentAlignment = HorizontalAlignment.Stretch,
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollMode = ScrollMode.Disabled,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled
         };
@@ -166,9 +173,15 @@ internal sealed class BattlePanel : Grid
             FitHand();
             FitFighterCards();
         };
+        var layout = new Grid();
+        layout.RowDefinitions.Add(new RowDefinition());
+        layout.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        layout.Children.Add(_tableScroll);
+        SetRow(_shelf, 1);
+        layout.Children.Add(_shelf);
         _content = new ContentControl
         {
-            Content = _tableScroll, HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            Content = layout, HorizontalContentAlignment = HorizontalAlignment.Stretch,
             VerticalContentAlignment = VerticalAlignment.Stretch, IsTabStop = false
         };
         RowDefinitions.Add(new RowDefinition());
@@ -539,21 +552,16 @@ internal sealed class BattlePanel : Grid
 
     private void SetTargetingLayout(bool targeting)
     {
-        _handScroll.Visibility = targeting ? Visibility.Collapsed : Visibility.Visible;
-        // Keep the prompt and cancel button in view when the battlefield itself needs to scroll.
-        if (targeting && _shelf.Parent == _table)
-        {
-            _table.Children.Remove(_shelf);
-            SetRow(_shelf, 1);
-            Children.Add(_shelf);
-            _tableScroll.ChangeView(null, 0, null, disableAnimation: true);
-        }
-        else if (!targeting && _shelf.Parent == this)
-        {
-            Children.Remove(_shelf);
-            SetRow(_shelf, 2);
-            _table.Children.Add(_shelf);
-        }
+        _handScroll.Opacity = targeting ? 0.35 : 1;
+        _handScroll.IsEnabled = !targeting;
+        UpdateHandArrows();
+    }
+
+    private void UpdateHandArrows()
+    {
+        _previousHand.IsEnabled = _handScroll.IsEnabled && _handScroll.HorizontalOffset > 0.5;
+        _nextHand.IsEnabled = _handScroll.IsEnabled &&
+            _handScroll.HorizontalOffset < _handScroll.ScrollableWidth - 0.5;
     }
 
     private bool HasIncomingOrder(int enemy) =>
@@ -695,6 +703,8 @@ internal sealed class BattlePanel : Grid
         bool fitSix = Math.Min(WidthForRow(available, _hand, 6), heightLimit) >= SixHandCardWidth;
         double rowWidth = WidthForRow(available, _hand, Math.Min(_hand.Children.Count, fitSix ? 6 : 5));
         _handWidth = CardWidth(Math.Min(rowWidth, heightLimit));
+        _previousHand.Visibility = _nextHand.Visibility =
+            WidthForRow(available, _hand, _hand.Children.Count) < _handWidth ? Visibility.Visible : Visibility.Collapsed;
         foreach (var card in _handCards.Values) CardFace.Resize(card.Host, _handWidth);
         double scale = Math.Clamp(_handWidth / 96, 0.9, 1.35);
         _heading.FontSize = UiFonts.Size(FontRole.Heading, 18 * scale);
@@ -707,8 +717,7 @@ internal sealed class BattlePanel : Grid
         if (_tableScroll.ActualHeight <= 0) return;
         _board.RowSpacing = Ready ? Math.Clamp(_tableScroll.ActualHeight * 0.065, 28, 44) : 5;
         double height = _tableScroll.ActualHeight - _banner.ActualHeight -
-            (_pendingCard is null && _shelf.Visibility == Visibility.Visible ? _shelf.ActualHeight : 0)
-            - _board.Margin.Top - _board.Margin.Bottom;
+            _board.Margin.Top - _board.Margin.Bottom;
         double width = _tableScroll.ActualWidth - _board.Margin.Left - _board.Margin.Right;
         double enemyWidth = WidthForRow(width, _enemies, Math.Min(6, _enemies.Children.Count));
         double allyWidth = WidthForRow(width, _allies, _allies.Children.Count);

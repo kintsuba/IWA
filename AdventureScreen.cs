@@ -142,12 +142,9 @@ internal sealed partial class AdventureScreen : Grid
             parent.Children.Add(host);
         }
         AddLayers(this, _background, 3);
-        const double innInset = CoverContentInset + PageContentInset;
         _party = new PartyRow(inn, inspectMember: OpenMemberInspector)
         {
-            MaxWidth = PartyCoverWidth - 2 * innInset,
-            RenderTransform = _partyMotionOffset,
-            Margin = new Thickness(CardInset, 0, CardInset, 10)
+            RenderTransform = _partyMotionOffset
         };
         Grid.SetRow(_party, 1);
         Children.Add(_campShade);
