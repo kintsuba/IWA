@@ -309,7 +309,7 @@ internal static class LedgerTheme
         }
     }
 
-    internal static void StylePaperComboBox(ComboBox combo, bool standardSize = false)
+    internal static void StylePaperComboBox(ComboBox combo, bool standardSize = false, bool flat = false)
     {
         if (standardSize)
         {
@@ -319,14 +319,14 @@ internal static class LedgerTheme
             combo.FontSize = UiFonts.Size(FontRole.Input, 15);
             combo.UseSystemFocusVisuals = true;
         }
-        combo.Background = PaperButton;
+        combo.Background = flat ? CaptionPaper : PaperButton;
         combo.Foreground = Ink;
-        combo.BorderBrush = Brass;
+        combo.BorderBrush = flat ? Edge : Brass;
         combo.BorderThickness = new Thickness(1);
         combo.CornerRadius = new CornerRadius(2);
         var resources = combo.Resources;
-        resources["ComboBoxBackgroundPointerOver"] = PaperButtonHover;
-        resources["ComboBoxBackgroundPressed"] = PaperButtonPressed;
+        resources["ComboBoxBackgroundPointerOver"] = flat ? PaperHover : PaperButtonHover;
+        resources["ComboBoxBackgroundPressed"] = flat ? PaperPressed : PaperButtonPressed;
         resources["ComboBoxBackgroundDisabled"] = ButtonDisabled;
         resources["ComboBoxBorderBrushPointerOver"] = Brass;
         resources["ComboBoxBorderBrushPressed"] = Brass;

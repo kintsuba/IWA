@@ -774,7 +774,7 @@ internal sealed partial class ScenarioBoard : Grid
                 }
             }
         };
-        StylePaperComboBox(combo);
+        StylePaperComboBox(combo, flat: true);
         AutomationProperties.SetName(combo, accessibleName);
         return combo;
     }
