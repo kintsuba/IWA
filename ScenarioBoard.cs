@@ -18,9 +18,9 @@ internal sealed partial class ScenarioBoard : Grid
         PlaceholderText = "作品名・作者で検索",
         EditorOpticalOffset = -2, PlaceholderOpticalOffset = 1
     };
-    private readonly ComboBox _sort = Menu("並び順");
-    private readonly ComboBox _collection = Menu("表示する作品");
-    private readonly ComboBox _level = Menu("対象レベルで絞り込み");
+    private readonly ComboBox _sort = PaperSelector("並び順");
+    private readonly ComboBox _collection = PaperSelector("表示する作品");
+    private readonly ComboBox _level = PaperSelector("対象レベルで絞り込み");
     private readonly CenteredEntry _targetLevel = new() { PlaceholderText = "レベルを入力", MaxLength = 10,
         MinWidth = 0, Visibility = Visibility.Collapsed, InputScope = new InputScope
         { Names = { new InputScopeName { NameValue = InputScopeNameValue.Number } } } };
@@ -79,6 +79,7 @@ internal sealed partial class ScenarioBoard : Grid
         _sort.Items.Add("対象レベル順");
         _sort.Items.Add("手動順");
         _sort.Items.Add("最近遊んだ順");
+        ReserveCompactSelectorWidth(_sort);
         _sort.SelectedIndex = 0;
         _collection.ItemsSource = new[] { "フォルダー", "お気に入り", "最近遊んだ作品" };
         _collection.SelectedIndex = 0;
@@ -669,8 +670,13 @@ internal sealed partial class ScenarioBoard : Grid
         var buttons = Stack(0, favorite, edit);
         buttons.Orientation = Orientation.Horizontal;
         actions = buttons;
-        var earlier = Button("↑", ButtonRole.Subtle, accessibleName: "手動順で前へ");
-        var later = Button("↓", ButtonRole.Subtle, accessibleName: "手動順で後ろへ");
+        var earlier = CompactIconButton(Symbol.Up, "手動順で前へ");
+        var later = CompactIconButton(Symbol.Up, "手動順で後ろへ");
+        if (later.Content is FrameworkElement downGlyph)
+        {
+            downGlyph.RenderTransformOrigin = new(.5, .5);
+            downGlyph.RenderTransform = new RotateTransform { Angle = 180 };
+        }
         var tags = new CenteredEntry { Text = string.Join("、", entry.Tags ?? []), PlaceholderText = "タグ（読点で区切る）", MinWidth = 0 };
         StyleEntry(tags, 16);
         AutomationProperties.SetName(tags, "作品のタグ");
@@ -760,32 +766,6 @@ internal sealed partial class ScenarioBoard : Grid
         catch (Exception error) { System.Diagnostics.Trace.TraceWarning("Could not show scenario image: {0}", error.Message); }
 
         if (!cancellation.IsCancellationRequested) reader.Content = overview;
-    }
-
-    private static ComboBox Menu(string accessibleName)
-    {
-        var combo = new ComboBox
-        {
-            MinHeight = 44,
-            Padding = new Thickness(12, 7, 0, 1),
-            VerticalContentAlignment = VerticalAlignment.Center,
-            FontFamily = UiFonts.For(FontRole.Button),
-            FontSize = UiFonts.Size(FontRole.Button, 16),
-            VerticalAlignment = VerticalAlignment.Center,
-            ItemContainerStyle = new Style(typeof(ComboBoxItem))
-            {
-                Setters =
-                {
-                    new Setter(FrameworkElement.MinHeightProperty, 44d),
-                    new Setter(Control.PaddingProperty, new Thickness(18, 3, 18, 0)),
-                    new Setter(Control.VerticalContentAlignmentProperty, VerticalAlignment.Center),
-                    new Setter(Control.CornerRadiusProperty, new CornerRadius(2))
-                }
-            }
-        };
-        StylePaperComboBox(combo, flat: true);
-        AutomationProperties.SetName(combo, accessibleName);
-        return combo;
     }
 
     private static TextBlock Line(string value, double size, FontRole role, SolidColorBrush? color = null)

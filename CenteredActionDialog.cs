@@ -1,3 +1,4 @@
+using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using static IWA.LedgerTheme;
 
@@ -23,5 +24,12 @@ internal class CenteredActionDialog : ContentDialog
         ConfigureAction(button, role);
         CenterButtonContent(button, ButtonLabelPadding(12));
         button.MinHeight = ButtonHeight(ButtonRole.Primary);
+        if (part == "CloseButton" && CloseButtonText == "閉じる")
+        {
+            SetDismissGlyph(button);
+            button.MinWidth = button.Width = 44;
+            button.Padding = new Thickness(0);
+            button.HorizontalAlignment = HorizontalAlignment.Center;
+        }
     }
 }

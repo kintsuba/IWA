@@ -98,10 +98,8 @@ internal sealed class RegistrationScreen : Grid
     internal RegistrationScreen(Action cancel, Func<AdventurerDraft, Task> register, FrameworkElement statusBar)
     {
         _register = register;
-        _previousPortrait = SquareIconButton("前の顔画像", ButtonRole.Subtle, () => ChangePortrait(-1));
-        _nextPortrait = SquareIconButton("次の顔画像", ButtonRole.Subtle, () => ChangePortrait(1));
-        _previousPortrait.Content = Chevron("\uE76B");
-        _nextPortrait.Content = Chevron("\uE76C");
+        _previousPortrait = StepIconButton(false, "前の顔画像", () => ChangePortrait(-1));
+        _nextPortrait = StepIconButton(true, "次の顔画像", () => ChangePortrait(1));
         _clearPortrait = CompactIconButton(Symbol.Cancel, "顔画像を解除", () => SetPortrait(null));
         _portraitList = LabeledIcon(Symbol.ViewAll, "一覧", "顔画像の一覧");
         _portraitList.Click += (_, _) => ShowPortraitList(_portraitList);
@@ -349,16 +347,10 @@ internal sealed class RegistrationScreen : Grid
         return ProfileCard(_previewName, Stack(5, controls, _previewPortraitActions), _previewDetails);
     }
 
-    private static FontIcon Chevron(string glyph) => new()
-    {
-        Glyph = glyph, FontFamily = new FontFamily("Segoe Fluent Icons"), FontSize = 16,
-        IsHitTestVisible = false
-    };
-
     private static Button LabeledIcon(Symbol symbol, string label, string name, Action? action = null)
     {
         var button = Button(label, ButtonRole.Standard, action, accessibleName: name);
-        var content = Stack(5, new Viewbox { Width = 16, Height = 16, Child = Icon(symbol) },
+        var content = Stack(5, ActionGlyph(symbol),
             Text(label, 15, role: FontRole.Button));
         content.Orientation = Orientation.Horizontal;
         button.Content = content;

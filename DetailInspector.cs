@@ -1,4 +1,4 @@
-﻿using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
@@ -10,7 +10,7 @@ using static IWA.LedgerTheme;
 namespace IWA;
 
 internal sealed record InspectorCard(string Name, string Kind, string Description,
-    string? Scenario = null, string? Author = null, string? Availability = null, Action? Operations = null);
+    string? Scenario = null, string? Author = null, string? Availability = null, Action? Operations = null, InventoryCard? Inventory = null);
 
 internal sealed record InspectorPerson(string Name, int? Level, string Description, string Traits,
     string? Portrait, string[] History, string[] Conditions, InspectorCard[] Cards, int? Ep = null,
@@ -22,7 +22,7 @@ internal sealed partial class DetailInspector : Grid
     private const double WideBreakpoint = 760;
     private readonly FrameworkElement _game;
     private readonly Grid _overlay = new() { Visibility = Visibility.Collapsed };
-    private readonly Border _sheet;
+    private readonly Border _sheet, _personScrim;
     private readonly ScrollViewer _scroll = new() { VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
     private readonly Grid _pane = new() { RowSpacing = 12 };
     private readonly Grid _toolbar = new() { ColumnSpacing = 8 };
@@ -40,20 +40,20 @@ internal sealed partial class DetailInspector : Grid
     {
         _game = game;
         Children.Add(game);
-        var scrim = new Border { Background = new SolidColorBrush(Windows.UI.Color.FromArgb(155, 22, 16, 23)) };
-        scrim.Tapped += (_, e) =>
+        _personScrim = new Border { Background = new SolidColorBrush(Windows.UI.Color.FromArgb(155, 22, 16, 23)) };
+        _personScrim.Tapped += (_, e) =>
         {
             e.Handled = true;
             Close();
         };
         _overlay.TabFocusNavigation = KeyboardNavigationMode.Cycle;
-        _sheet = new Border { BorderBrush = Edge, Background = InspectorPaper, Child = _pane };
-        _overlay.Children.Add(scrim);
+        _sheet = new Border { BorderBrush = Edge, Background = InspectorPaper, Child = _pane, RenderTransform = _personOffset };
+        _overlay.Children.Add(_personScrim);
         _overlay.Children.Add(_sheet);
         Children.Add(_overlay);
-        _close = Button("閉じる", ButtonRole.Standard, Close);
-        _previous = Button("‹", ButtonRole.Standard, () => Move(-1));
-        _next = Button("›", ButtonRole.Standard, () => Move(1));
+        _close = DismissIconButton(Close, ButtonRole.Standard);
+        _previous = StepIconButton(false, "前へ", () => Move(-1), ButtonRole.Standard);
+        _next = StepIconButton(true, "次へ", () => Move(1), ButtonRole.Standard);
         AutomationProperties.SetName(_previous, "前へ");
         AutomationProperties.SetName(_next, "次へ");
         AutomationProperties.SetAutomationId(_overlay, "DetailInspector");
@@ -68,6 +68,7 @@ internal sealed partial class DetailInspector : Grid
         };
         _overlay.AddHandler(RightTappedEvent, new RightTappedEventHandler((_, e) =>
         {
+            if (e.Handled) return;
             e.Handled = true;
             Close();
         }), true);
@@ -85,14 +86,15 @@ internal sealed partial class DetailInspector : Grid
         SetRow(_scroll, 1);
         _pane.Children.Add(_closeFooter);
         SetRow(_closeFooter, 2);
-        SizeChanged += (_, _) => Fit();
+        SizeChanged += (_, _) => PersonViewportChanged();
+        Unloaded += (_, _) => FinishPersonClose(restoreFocus: false);
         InitializeEnemyOwnedCards();
         InitializeCardTooltip();
     }
 
     private void Fit()
     {
-        bool wide = ActualWidth >= WideBreakpoint;
+        bool wide = PersonUsesDrawer;
         _sheet.Width = wide ? DrawerWidth : double.NaN;
         _sheet.MaxWidth = wide ? DrawerWidth : 600;
         _sheet.HorizontalAlignment = wide ? HorizontalAlignment.Right : HorizontalAlignment.Stretch;
@@ -163,6 +165,9 @@ internal sealed partial class DetailInspector : Grid
 
     private void Show(FrameworkElement anchor)
     {
+        StopPersonMotion();
+        _closingPerson = false;
+        _sheet.IsHitTestVisible = true;
         DismissEnemyOwnedCards(restoreFocus: false);
         DismissCardTooltip(restoreFocus: false);
         _source = FocusManager.GetFocusedElement(anchor.XamlRoot) as FrameworkElement ?? anchor;
@@ -171,6 +176,7 @@ internal sealed partial class DetailInspector : Grid
         _game.IsHitTestVisible = false;
         Render();
         _close.Focus(FocusState.Programmatic);
+        AnimatePerson(opening: true);
     }
 
     internal void Close() => Close(restoreFocus: true);
@@ -180,7 +186,24 @@ internal sealed partial class DetailInspector : Grid
         DismissEnemyOwnedCards(restoreFocus);
         DismissCardTooltip(restoreFocus && _overlay.Visibility != Visibility.Visible);
         if (_overlay.Visibility != Visibility.Visible) return;
+        if (!restoreFocus)
+        {
+            FinishPersonClose(restoreFocus: false);
+            return;
+        }
+        if (_closingPerson) return;
+        _closingPerson = true;
+        _sheet.IsHitTestVisible = false;
+        AnimatePerson(opening: false);
+    }
+
+    private void FinishPersonClose(bool restoreFocus)
+    {
+        if (_overlay.Visibility != Visibility.Visible) return;
         _overlay.Visibility = Visibility.Collapsed;
+        StopPersonMotion();
+        _closingPerson = false;
+        _sheet.IsHitTestVisible = true;
         _game.IsHitTestVisible = true;
         _scroll.Content = null;
         _people = null;
@@ -191,6 +214,7 @@ internal sealed partial class DetailInspector : Grid
 
     private void Move(int delta)
     {
+        if (_closingPerson) return;
         if (_people is { } people) _person = Math.Clamp(_person + delta, 0, people.Length - 1);
         Render();
         var focus = delta < 0 ? _previous : _next;
@@ -219,7 +243,7 @@ internal sealed partial class DetailInspector : Grid
             result = person with { CardsFailed = true };
         }
         people[index] = result;
-        if (ReferenceEquals(_people, people) && _person == index && _tab == 2)
+        if (!_closingPerson && ReferenceEquals(_people, people) && _person == index && _tab == 2)
         {
             Render();
             _tabs[2].Focus(FocusState.Programmatic);
@@ -294,24 +318,68 @@ internal sealed partial class DetailInspector : Grid
             {
                 var kind = person.Cards[i].Kind;
                 body.Children.Add(Line(kind, 15, AccentText));
-                do
-                {
-                    int selected = i++;
-                    var card = person.Cards[selected];
-                    var row = Button(card.Name + "  ›", ButtonRole.Standard, () =>
-                    {
-                        if (anchors[selected] is { } anchor)
-                            OpenCardTooltip(anchor, person.Cards, selected, index => anchors[index]);
-                    });
-                    row.HorizontalAlignment = HorizontalAlignment.Stretch;
-                    row.HorizontalContentAlignment = HorizontalAlignment.Left;
-                    row.Content = Line(card.Name + "  ›", 16, Ink);
-                    anchors[selected] = row;
-                    body.Children.Add(row);
-                } while (i < person.Cards.Length && person.Cards[i].Kind == kind);
+                int begin = i++;
+                while (i < person.Cards.Length && person.Cards[i].Kind == kind) i++;
+                body.Children.Add(RenderOwnedCards(person.Cards, begin, i, anchors));
             }
         }
         return body;
+    }
+
+    private FrameworkElement RenderOwnedCards(InspectorCard[] cards, int start, int end, FrameworkElement?[] anchors)
+    {
+        const double preferred = 110, gap = 8; // Same middle card size as the backpack.
+        var grid = new Grid { ColumnSpacing = gap, RowSpacing = gap, Margin = new Thickness(0, 0, 8, 3) };
+        var frames = new List<Grid>();
+        for (int i = start; i < end; i++)
+        {
+            int selected = i;
+            var card = cards[i];
+            bool depleted = card.Availability == "使用不可";
+            var face = card.Inventory is { } source
+                ? InventoryScreen.CreateInventoryFace(source, depleted)
+                : new CardFace(card.Name, Icon(Symbol.ShowBcc));
+            var button = face.CreateButton();
+            bool Inspect()
+            {
+                OpenCardTooltip(button, cards, selected, index => anchors[index]);
+                return true;
+            }
+            button.Click += (_, _) => Inspect();
+            Bind(button, Inspect);
+            AutomationProperties.SetAutomationId(button, $"InspectorOwnedCard{selected}");
+            AutomationProperties.SetItemType(button, card.Kind);
+            AutomationProperties.SetItemStatus(button, depleted ? "使用不可" : card.Inventory?.Uses.Description ?? "");
+            anchors[i] = button;
+            var frame = face.Frame(button, preferred);
+            frames.Add(frame);
+            grid.Children.Add(frame);
+        }
+
+        int lastColumns = 0;
+        void Arrange(double available)
+        {
+            if (available <= 0) return;
+            double width = Math.Min(available, preferred);
+            int columns = Math.Min(frames.Count, Math.Max(1, (int)((available + gap) / (width + gap))));
+            foreach (var frame in frames)
+                if (frame.Width != width) CardFace.Resize(frame, width);
+            if (lastColumns == columns) return;
+            lastColumns = columns;
+            grid.ColumnDefinitions.Clear();
+            grid.RowDefinitions.Clear();
+            for (int i = 0; i < columns; i++)
+                grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            for (int i = 0; i < frames.Count; i++)
+            {
+                if (i % columns == 0) grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+                SetColumn(frames[i], i % columns);
+                SetRow(frames[i], i / columns);
+            }
+        }
+        Arrange(preferred); // One valid column until the inspector is measured.
+        grid.SizeChanged += (_, e) => Arrange(e.NewSize.Width);
+        return grid;
     }
 
     private static Grid Header(string name, string subtitle, FrameworkElement art)

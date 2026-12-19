@@ -39,15 +39,7 @@ internal sealed class InnSnapshotScreen : Grid
         AutomationProperties.SetAutomationId(_notice, "InnSnapshotNotice");
         AutomationProperties.SetLiveSetting(_notice, Microsoft.UI.Xaml.Automation.Peers.AutomationLiveSetting.Polite);
 
-        var top = new Grid { ColumnSpacing = 8 };
-        top.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        top.ColumnDefinitions.Add(new ColumnDefinition());
-        var title = Heading(name, 23);
-        title.VerticalAlignment = VerticalAlignment.Center;
-        top.Children.Add(_back);
-        top.Children.Add(title);
-        Grid.SetColumn(title, 1);
-
+        var top = NavigationHeader(_back, Heading(name, 23));
         var tabs = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 7, Children = { _save, _load } };
         var header = new StackPanel { Spacing = 8, Children = { top, tabs, _autosave } };
         AutomationProperties.SetAutomationId(_autosave, "InnSnapshotAutosave");
@@ -87,13 +79,28 @@ internal sealed class InnSnapshotScreen : Grid
             if (_list.SelectedItem is not null) _automaticSelected = false;
             UpdateAction();
         };
-        _execute.Click += async (_, _) =>
+        async Task ExecuteSelectedAsync()
         {
             if (_busy || Selected is not { } slot || !CanUse(slot)) return;
             SetBusy(true);
             try { await execute(this, slot, _loading); }
             finally { SetBusy(false); }
-        };
+        }
+        _execute.Click += async (_, _) => await ExecuteSelectedAsync();
+        _list.AddHandler(DoubleTappedEvent, new Microsoft.UI.Xaml.Input.DoubleTappedEventHandler(async (_, args) =>
+        {
+            if (_loading || _busy) return;
+            for (var source = args.OriginalSource as DependencyObject; source is not null && source != _list;
+                source = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetParent(source))
+            {
+                if (source is not ListViewItem row) continue;
+                if (row.Tag is not InnSnapshot slot || !CanUse(slot)) return;
+                args.Handled = true;
+                _list.SelectedItem = row;
+                await ExecuteSelectedAsync();
+                return;
+            }
+        }), handledEventsToo: true);
         Fill();
         Loaded += (_, _) => BringSelectionIntoView();
     }

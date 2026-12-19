@@ -88,16 +88,16 @@ internal sealed class BattlePanel : Grid
         ToolTipService.SetToolTip(_round, "行動開始（Space / R）");
         _escape = BattleButton("逃げる", "BattleEscape", Escape);
         _handScroll = ScrollCards(_hand, "手札");
-        Button HandArrow(Symbol symbol, string label, int direction)
+        Button HandArrow(string label, int direction)
         {
-            var arrow = CompactIconButton(symbol, label, () =>
+            var arrow = StepIconButton(direction > 0, label, () =>
                 _handScroll.ChangeView(Math.Clamp(_handScroll.HorizontalOffset + direction * (_handWidth + _hand.Spacing),
                     0, _handScroll.ScrollableWidth), null, null, disableAnimation: true));
             arrow.Foreground = Ivory;
             return arrow;
         }
-        _previousHand = HandArrow(Symbol.Back, "前の手札を表示", -1);
-        _nextHand = HandArrow(Symbol.Forward, "次の手札を表示", 1);
+        _previousHand = HandArrow("前の手札を表示", -1);
+        _nextHand = HandArrow("次の手札を表示", 1);
         _handScroll.ViewChanged += (_, _) => UpdateHandArrows();
         _handScroll.SizeChanged += (_, _) => UpdateHandArrows();
         _hand.SizeChanged += (_, _) => UpdateHandArrows();

@@ -183,22 +183,14 @@ internal sealed partial class MainWindow : WindowEx
         StyleList(_partyList);
         StyleEntry(_innName, 20);
         var returnToInn = CompactIconButton(Symbol.Back, "宿画面へ戻る");
-        var partyHeader = new Grid { ColumnSpacing = 8 };
-        partyHeader.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        partyHeader.ColumnDefinitions.Add(new ColumnDefinition());
-        partyHeader.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        _partyHeading.VerticalAlignment = VerticalAlignment.Center;
+
         var moveControls = new StackPanel
         {
             Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Spacing = 4
         };
         moveControls.Children.Add(_up);
         moveControls.Children.Add(_down);
-        Grid.SetColumn(_partyHeading, 1);
-        Grid.SetColumn(moveControls, 2);
-        partyHeader.Children.Add(returnToInn);
-        partyHeader.Children.Add(_partyHeading);
-        partyHeader.Children.Add(moveControls);
+        var partyHeader = NavigationHeader(returnToInn, _partyHeading, moveControls);
         var partyBody = Stack(partyHeader, _partyHint, _partyList);
         var partyPage = new StackPanel();
         partyPage.Children.Add(Page(partyBody));
@@ -298,15 +290,7 @@ internal sealed partial class MainWindow : WindowEx
                 SetInns(_inns.Where(entry => entry.Path != target.Path), null);
             });
         };
-        var header = new Grid { ColumnSpacing = 10 };
-        header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        header.ColumnDefinitions.Add(new ColumnDefinition());
-        var pickerHeading = Heading("宿の選択", 26);
-        pickerHeading.VerticalAlignment = VerticalAlignment.Center;
-        header.Children.Add(pickBack);
-        header.Children.Add(pickerHeading);
-        Grid.SetColumn(pickerHeading, 1);
-
+        var header = NavigationHeader(pickBack, Heading("宿の選択", 26), spacing: 10);
         var createRow = new Grid { ColumnSpacing = 8 };
         createRow.ColumnDefinitions.Add(new ColumnDefinition());
         createRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });

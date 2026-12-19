@@ -4,6 +4,7 @@ using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Hosting;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
@@ -272,7 +273,7 @@ internal static class LedgerTheme
     // Keep the button and its automation identity when a toggle changes its glyph.
     internal static void SetIconState(Button button, Symbol symbol, string label, bool selected, string status)
     {
-        button.Content = new Viewbox { Width = 18, Height = 18, Child = Icon(symbol) };
+        button.Content = ActionGlyph(symbol);
         button.Background = selected ? Selection : Clear;
         button.Foreground = selected ? AccentText : Ink;
         AutomationProperties.SetName(button, label);
@@ -376,6 +377,94 @@ internal static class LedgerTheme
         resources["ComboBoxItemBackgroundSelectedPointerOver"] = SelectionHover;
         resources["ComboBoxItemBackgroundSelectedPressed"] = SelectionPressed;
         resources["OverlayCornerRadius"] = new CornerRadius(2);
+    }
+
+    internal static ComboBox PaperSelector(string accessibleName, string[]? options = null,
+        bool compact = false, double controlHeight = 44, double fontSize = 16)
+    {
+        var combo = new AnchoredPaperComboBox
+        {
+            MinHeight = controlHeight,
+            Padding = new Thickness(12, 3, 0, 1),
+            VerticalContentAlignment = VerticalAlignment.Center,
+            FontFamily = UiFonts.For(FontRole.Button),
+            FontSize = UiFonts.Size(FontRole.Button, fontSize),
+            VerticalAlignment = VerticalAlignment.Center,
+            ItemContainerStyle = new Style(typeof(ComboBoxItem))
+            {
+                Setters =
+                {
+                    new Setter(FrameworkElement.MinHeightProperty, Math.Max(36, controlHeight)),
+                    new Setter(Control.PaddingProperty, new Thickness(6, 3, 12, 1)),
+                    new Setter(Control.VerticalContentAlignmentProperty, VerticalAlignment.Center),
+                    new Setter(Control.CornerRadiusProperty, new CornerRadius(2))
+                }
+            }
+        };
+        StylePaperComboBox(combo, flat: true);
+        AutomationProperties.SetName(combo, accessibleName);
+        if (options is { Length: > 0 })
+        {
+            combo.ItemsSource = options;
+            combo.SelectedIndex = 0;
+        }
+        if (compact && options is not null) ReserveCompactSelectorWidth(combo, options);
+        return combo;
+    }
+
+    // Preserve the native selection, keyboard and accessibility behavior. Anchor only the popup.
+    private sealed class AnchoredPaperComboBox : ComboBox
+    {
+        protected override void OnApplyTemplate()
+        {
+            base.OnApplyTemplate();
+            if (GetTemplateChild("Popup") is not Popup popup) return;
+            popup.PlacementTarget = this;
+            popup.DesiredPlacement = PopupPlacementMode.BottomEdgeAlignedLeft;
+            DropDownOpened -= AlignPopup;
+            DropDownOpened += AlignPopup;
+        }
+
+        private void AlignPopup(object? sender, object e)
+        {
+            if (GetTemplateChild("Popup") is not Popup popup) return;
+            popup.HorizontalOffset = 0;
+            popup.VerticalOffset = 0;
+        }
+    }
+
+    internal static void ReserveCompactSelectorWidth(ComboBox combo, IEnumerable<string>? options = null)
+    {
+        // The compact field must keep its width while WinUI moves the selected label into the popup.
+        const double chevronColumn = 38; // WinUI ComboBox template.
+        combo.MinWidth = (options ?? combo.Items.OfType<string>()).Select(option =>
+        {
+            var label = new TextBlock { Text = option, FontFamily = combo.FontFamily, FontSize = combo.FontSize };
+            label.Measure(new Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity));
+            return Math.Ceiling(label.DesiredSize.Width + combo.Padding.Left + combo.Padding.Right + chevronColumn);
+        }).DefaultIfEmpty(chevronColumn).Max();
+    }
+
+    internal static Grid NavigationHeader(Button back, TextBlock title, FrameworkElement? accessory = null,
+        double spacing = 8)
+    {
+        back.VerticalAlignment = title.VerticalAlignment = VerticalAlignment.Center;
+        // Yu Mincho's visible glyphs sit above the line-box center; align them to the arrow, not the box.
+        title.RenderTransform = new TranslateTransform { Y = Math.Clamp(Math.Round(title.FontSize / 5), 3, 8) };
+        var header = new Grid { ColumnSpacing = spacing };
+        header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        header.ColumnDefinitions.Add(new ColumnDefinition());
+        Grid.SetColumn(title, 1);
+        header.Children.Add(back);
+        header.Children.Add(title);
+        if (accessory is not null)
+        {
+            accessory.VerticalAlignment = VerticalAlignment.Center;
+            header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            Grid.SetColumn(accessory, 2);
+            header.Children.Add(accessory);
+        }
+        return header;
     }
 
     internal static LedgerPage Page(UIElement child, bool right = false, bool compact = false) => new(child, right, compact);
@@ -677,14 +766,21 @@ internal static class LedgerTheme
     internal static Button Button(string label, Action? action = null, bool primary = false, string? accessibleName = null)
     {
         var button = CreateButton(label, action, accessibleName);
-        button.Background = primary ? Primary : PaperButton;
-        button.Foreground = primary ? Ivory : Ink;
-        button.BorderBrush = primary ? PrimaryEdge : Brass;
         CenterButtonContent(button, new Thickness(14, 9, 14, 5));
         button.MinHeight = 44;
         button.FontSize = UiFonts.Size(FontRole.Button, 18);
         button.FontWeight = FontWeights.SemiBold;
         button.CharacterSpacing = 30;
+        ApplyRaisedButtonPalette(button, primary);
+        return button;
+    }
+
+    // Change selection colors without replacing the button, its content, or its input handlers.
+    internal static void ApplyRaisedButtonPalette(Button button, bool primary)
+    {
+        button.Background = primary ? Primary : PaperButton;
+        button.Foreground = primary ? Ivory : Ink;
+        button.BorderBrush = primary ? PrimaryEdge : Brass;
         button.Resources["ButtonBackgroundPointerOver"] = primary ? PrimaryHover : PaperButtonHover;
         button.Resources["ButtonBackgroundPressed"] = primary ? PrimaryPressed : PaperButtonPressed;
         button.Resources["ButtonBorderBrushPointerOver"] = primary ? BrassLight : Brass;
@@ -694,7 +790,6 @@ internal static class LedgerTheme
         button.Resources["ButtonBackgroundDisabled"] = ButtonDisabled;
         button.Resources["ButtonForegroundDisabled"] = Muted;
         button.Resources["ButtonBorderBrushDisabled"] = Edge;
-        return button;
     }
 
     private static Button CreateButton(string label, Action? action, string? accessibleName)

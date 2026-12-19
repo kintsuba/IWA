@@ -71,7 +71,7 @@ internal sealed class PartyFormationScreen : Grid
         var remove = MemberAction(Symbol.Cancel, "待機に戻す", size: 28);
         remove.Resources["ButtonForegroundPointerOver"] = Brush(0xE13B38);
         var enlistButtons = new List<Button>();
-        var partyHeader = Columns(_back, heading);
+        var partyHeader = NavigationHeader(_back, heading, spacing: 10);
         var partyActions = Button("パーティを解散", ButtonRole.Subtle);
         AutomationProperties.SetAutomationId(partyActions, "DissolveParty");
         bool hasParty = inn.Members.Length > 0;
@@ -396,8 +396,8 @@ internal sealed class PartyFormationScreen : Grid
     {
         var button = SquareIconButton(name, ButtonRole.Standard);
         button.Width = button.MinWidth = button.Height = button.MinHeight = size;
-        double glyphSize = size == IconSize ? 18 : 14;
-        button.Content = new Viewbox { Width = glyphSize, Height = glyphSize, Child = Icon(symbol) };
+        double glyphSize = size == IconSize ? ActionGlyphSize : 16;
+        button.Content = ActionGlyph(symbol, glyphSize);
         button.HorizontalContentAlignment = HorizontalAlignment.Center;
         button.VerticalContentAlignment = VerticalAlignment.Center;
         button.Background = FooterPaper;

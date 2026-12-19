@@ -9,13 +9,7 @@ internal sealed class InnAlbumScreen : Grid
 {
     internal InnAlbumScreen(AlbumEntry[] entries, Action back)
     {
-        var heading = Heading("アルバム", PageTitleSize);
-        heading.VerticalAlignment = VerticalAlignment.Center;
-        var bar = new StackPanel
-        {
-            Orientation = Orientation.Horizontal, Spacing = 10,
-            Children = { CompactIconButton(Symbol.Back, "宿へ戻る", back), heading }
-        };
+        var bar = NavigationHeader(CompactIconButton(Symbol.Back, "宿へ戻る", back), Heading("アルバム", PageTitleSize), spacing: 10);
         var layout = new Grid { RowSpacing = 10 };
         layout.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         layout.RowDefinitions.Add(new RowDefinition());

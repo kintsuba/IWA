@@ -274,6 +274,14 @@ function Assert-ToolbarLabels($name, $controls) {
 }
 
 function Test-Toolbar {
+    $buttons = (Request state @{ bounds = $true }).controls
+    $guild = ($buttons | Where-Object { $_.type -eq 'Button' -and $_.name -eq '冒険者のギルド' }).bounds
+    $notice = ($buttons | Where-Object { $_.type -eq 'Button' -and $_.name -eq '貼紙を見る' }).bounds
+    if (!$guild -or !$notice -or $notice.y -lt ($guild.y - 1) -or
+        ([Math]::Abs($notice.y - $guild.y) -le 1 -and $notice.x -le $guild.x)) {
+        throw 'The notice board should occupy the menu slot after the guild.'
+    }
+    $null = Request screenshot @{ path = (Join-Path $run "inn-menu-$Width.png") }
     Push-Button '貼紙を見る'
     $null = Request wait @{ name = 'シナリオを検索'; type = 'Edit' }
     $null = Request screenshot @{ path = (Join-Path $run "board-filter-closed-$Width.png") }

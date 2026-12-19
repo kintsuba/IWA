@@ -76,7 +76,6 @@ internal static class StatusBar
     internal static Button BarIconButton(Symbol symbol, string label)
     {
         var button = CompactIconButton(symbol, label);
-        button.Content = new Viewbox { Width = 22, Height = 22, Child = Icon(symbol) };
         button.Foreground = Ivory;
         button.UseSystemFocusVisuals = true;
         button.FocusVisualPrimaryBrush = Ivory;

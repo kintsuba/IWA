@@ -52,6 +52,7 @@ internal sealed class InventoryScreen : Grid
     private readonly Action _arrange;
     private bool _showStorage;
     private readonly Grid _members = new() { ColumnSpacing = 5 };
+    private readonly List<MemberSelector> _memberSelectors = [];
     private readonly Grid _kinds = new() { ColumnSpacing = 5 };
     private readonly Grid _narrowOwner = new() { ColumnSpacing = 6 };
     private readonly Button _bagView;
@@ -149,15 +150,10 @@ internal sealed class InventoryScreen : Grid
         body.RowDefinitions.Add(new() { Height = GridLength.Auto }); // funds
         body.RowDefinitions.Add(new()); // cards
         body.RowDefinitions.Add(new() { Height = GridLength.Auto }); // feedback
-        var heading = new Grid { ColumnSpacing = 8 };
-        heading.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
-        heading.ColumnDefinitions.Add(new());
-        heading.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
         var title = Heading(startStorage ? "カード置場" : "荷物袋", 28);
-        heading.Children.Add(_back);
-        SetColumn(title, 1);
-        heading.Children.Add(title);
-        var size = Pane.Selector("カードの大きさ", ["カード 小", "カード 中", "カード 大"]);
+        var size = PaperSelector("カードの大きさ", ["カード 小", "カード 中", "カード 大"],
+            compact: true, controlHeight: IconSize, fontSize: 14);
+        var heading = NavigationHeader(_back, title, size);
         size.SelectionChanged += (_, _) =>
         {
             _cardSize = CardSizes[size.SelectedIndex];
@@ -168,7 +164,6 @@ internal sealed class InventoryScreen : Grid
             DrawCards(_pocket, _member);
             DrawCards(_storage, null);
         };
-        SetColumn(size, 2);
         body.Children.Add(heading);
         _bagView = Button("荷物袋", ButtonRole.Standard, () => SelectPane(showPocket: false), "共有の荷物袋");
         _pocketView = Button("所有カード", ButtonRole.Standard, () => SelectPane(showPocket: true, storage: false), "仲間の所有カード");
@@ -185,7 +180,6 @@ internal sealed class InventoryScreen : Grid
         }
         SetRow(_narrowOwner, 1);
         body.Children.Add(_narrowOwner);
-        heading.Children.Add(size);
         var ownerBar = new Grid { ColumnSpacing = 20 };
         ownerBar.ColumnDefinitions.Add(new());
         ownerBar.ColumnDefinitions.Add(new());
@@ -375,41 +369,68 @@ internal sealed class InventoryScreen : Grid
         finally { _busy = false; _back.IsEnabled = true; }
     }
 
+    private sealed record MemberSelector(string Name, string? Portrait, Button Button, TextBlock Caption);
+
     private void DrawSelectors()
     {
         CancelClick();
-        _dropTargets.Clear();
-        _members.Children.Clear();
         _members.Visibility = _kinds.Visibility = _inn.Members.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
-        for (int slot = 0; slot < _inn.Members.Length; slot++)
+        bool rosterChanged = _memberSelectors.Count != _inn.Members.Length ||
+            _memberSelectors.Where((selector, slot) => selector.Name != _inn.Members[slot] ||
+                selector.Portrait != _inn.MemberPortraits.ElementAtOrDefault(slot)).Any();
+        if (rosterChanged)
+        {
+            _members.Children.Clear();
+            _memberSelectors.Clear();
+            for (int slot = 0; slot < _inn.Members.Length; slot++)
+            {
+                int target = slot;
+                string name = _inn.Members[slot];
+                string? portraitPath = _inn.MemberPortraits.ElementAtOrDefault(slot);
+                var portrait = RegistrationScreen.PortraitPicture(portraitPath);
+                portrait.Width = portrait.Height = 26;
+                portrait.HorizontalAlignment = HorizontalAlignment.Center;
+                portrait.IsHitTestVisible = false;
+                var caption = Text(name, 13, Ink, role: FontRole.CardCaption);
+                caption.TextAlignment = TextAlignment.Center;
+                caption.MaxLines = 1;
+                caption.TextWrapping = TextWrapping.NoWrap;
+                caption.TextTrimming = TextTrimming.CharacterEllipsis;
+                var face = new StackPanel { Spacing = 2, Children = { portrait, caption } };
+                var button = Button(name, () => SelectMember(target), accessibleName: name);
+                button.Padding = new Thickness(2);
+                button.Content = face;
+                button.HorizontalAlignment = HorizontalAlignment.Stretch;
+                AutomationProperties.SetAutomationId(button, $"InventoryPocketMember{slot}");
+                SetColumn(button, slot);
+                _members.Children.Add(button);
+                _memberSelectors.Add(new(name, portraitPath, button, caption));
+                DetailInspector.Bind(button, () => !_busy && (_inspectMember is { } open ? open(button, target)
+                    : InspectorData.ShowInn(button, _inn, target, existing: _inventory)));
+            }
+        }
+
+        _dropTargets.Clear();
+        for (int slot = 0; slot < _memberSelectors.Count; slot++)
         {
             int target = slot;
-            var portrait = RegistrationScreen.PortraitPicture(_inn.MemberPortraits[slot]);
-            portrait.Width = portrait.Height = 26;
-            portrait.HorizontalAlignment = HorizontalAlignment.Center;
-            portrait.IsHitTestVisible = false;
-            var caption = Text(_inn.Members[slot], 13, slot == _member ? Ivory : Ink, role: FontRole.CardCaption);
-            caption.TextAlignment = TextAlignment.Center;
-            caption.MaxLines = 1;
-            caption.TextWrapping = TextWrapping.NoWrap;
-            caption.TextTrimming = TextTrimming.CharacterEllipsis;
-            var face = new StackPanel { Spacing = 2, Children = { portrait, caption } };
-            var button = Button(_inn.Members[slot], () => SelectMember(target), primary: slot == _member,
-                accessibleName: _inn.Members[slot]);
-            button.Padding = new Thickness(2);
-            button.Content = face;
-            button.HorizontalAlignment = HorizontalAlignment.Stretch;
-            SetColumn(button, slot);
-            _members.Children.Add(button);
-            DetailInspector.Bind(button, () => !_busy && (_inspectMember is { } open ? open(button, target)
-                : InspectorData.ShowInn(button, _inn, target, existing: _inventory)));
-            _dropTargets.Add(new(button, () => target));
+            StyleMemberSelection(slot);
+            _dropTargets.Add(new(_memberSelectors[slot].Button, () => target));
         }
         _dropTargets.Add(new(_pocketView, () => _member));
         _dropTargets.Add(new(_bagView, null));
         _dropTargets.Add(new(_pocket.Root, () => _member));
         _dropTargets.Add(new(_bag.Root, null));
         DrawKindTabs();
+    }
+
+    private void StyleMemberSelection(int slot)
+    {
+        var selector = _memberSelectors[slot];
+        bool selected = slot == _member;
+        ApplyRaisedButtonPalette(selector.Button, selected);
+        selector.Caption.Foreground = selected ? Ivory : Ink;
+        AutomationProperties.SetItemStatus(selector.Button, selected ? "選択中" : "");
     }
 
     private void DrawKindTabs()
@@ -448,8 +469,11 @@ internal sealed class InventoryScreen : Grid
         if (slot == _member) return;
         CancelClick();
         DismissDetail();
+        int previous = _member;
         _member = slot;
-        DrawSelectors();
+        StyleMemberSelection(previous);
+        StyleMemberSelection(slot);
+        DrawKindTabs();
         _pocket.ResetScroll();
         DrawCards(_pocket, slot);
     }
@@ -512,9 +536,7 @@ internal sealed class InventoryScreen : Grid
         InventoryCard[] visibleCards, FrameworkElement?[] visibleAnchors, int selected)
     {
         bool depleted = IsDepleted(card, owner);
-        var face = new CardFace(card.Name, CreateCardArt(card), status: depleted ? "使用不可" : "",
-            uses: card.Uses, count: card.Quantity > 1 ? $"×{card.Quantity}" : "");
-        face.SetState(unavailable: depleted);
+        var face = CreateInventoryFace(card, depleted);
         var button = face.CreateButton();
         AutomationProperties.SetItemStatus(button, depleted ? "使用不可" : card.Uses.Description);
         string location = fromStorage ? "storage" : owner is null ? "bag" : $"member-{owner}";
@@ -610,6 +632,14 @@ internal sealed class InventoryScreen : Grid
             if (storageMove is not null) storageMove.IsEnabled = CanMoveStorage(source);
         };
         return menu;
+    }
+
+    internal static CardFace CreateInventoryFace(InventoryCard card, bool depleted)
+    {
+        var face = new CardFace(card.Name, CreateCardArt(card), status: depleted ? "使用不可" : "",
+            uses: card.Uses, count: card.Quantity > 1 ? $"×{card.Quantity}" : "");
+        face.SetState(unavailable: depleted);
+        return face;
     }
 
     private static FrameworkElement CreateCardArt(InventoryCard card)
@@ -861,6 +891,7 @@ internal sealed class InventoryScreen : Grid
             _inventory = null;
             _dropTargets.Clear();
             _members.Children.Clear();
+            _memberSelectors.Clear();
             _kinds.Children.Clear();
             _bagView.Content = "荷物袋";
             AutomationProperties.SetHelpText(_bagView, "");
@@ -953,7 +984,7 @@ internal sealed class InventoryScreen : Grid
             _toggleDetails.Content = new Grid
             {
                 Width = 18, Height = 18,
-                Children = { new Viewbox { Width = 16, Height = 16, Child = Icon(Symbol.Filter) }, _appliedMark }
+                Children = { ActionGlyph(Symbol.Filter), _appliedMark }
             };
             SetColumn(_toggleDetails, 2);
             basic.Children.Add(_toggleDetails);
@@ -1040,12 +1071,7 @@ internal sealed class InventoryScreen : Grid
 
         internal static ComboBox Selector(string name, string[] options)
         {
-            var selector = new ComboBox { ItemsSource = options, SelectedIndex = 0, MinWidth = 0,
-                FontFamily = UiFonts.For(FontRole.Button), FontSize = UiFonts.Size(FontRole.Button, 14),
-                Background = CaptionPaper, BorderBrush = Edge,
-                Padding = new Thickness(11, 5, 0, 1), VerticalContentAlignment = VerticalAlignment.Center };
-            AutomationProperties.SetName(selector, name);
-            return selector;
+            return PaperSelector(name, options, controlHeight: IconSize, fontSize: 14);
         }
 
         internal void ArrangeCards()

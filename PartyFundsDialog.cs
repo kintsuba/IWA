@@ -164,7 +164,7 @@ internal static class PartyFundsDialog
                 Grid.SetColumn(close, 0);
                 Grid.SetColumnSpan(close, Math.Max(1, actions.ColumnDefinitions.Count));
                 close.HorizontalAlignment = HorizontalAlignment.Center;
-                close.MinWidth = 160;
+                if (CloseButtonText != "閉じる") close.MinWidth = 160;
             }
         }
 

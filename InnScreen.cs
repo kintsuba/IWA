@@ -30,8 +30,8 @@ internal sealed class InnScreen : Grid
         {
             commands.Children.Add(CardFace.Command("アルバム", "COMMAND3", inn.SupportsInnAlbum ? openAlbum : null));
             commands.Children.Add(CardFace.Command("冒険の再開", "COMMAND4", inn.HasCheckpoint ? resume : null));
-            commands.Children.Add(CardFace.Command("貼紙を見る", "COMMAND6", openBoard));
             commands.Children.Add(CardFace.Command("冒険者のギルド", "GUILD", openGuild));
+            commands.Children.Add(CardFace.Command("貼紙を見る", "COMMAND6", openBoard));
             commands.Children.Add(CardFace.Command("カード置場", "COMMAND5", inn.SupportsSharedStorage ? openStorage : null));
             if (party)
             {

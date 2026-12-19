@@ -63,7 +63,7 @@ internal static class InspectorData
 
     internal static InspectorCard Card(InventoryCard entry, int? owner = null, Action? operations = null) =>
         new(entry.Name, CardKind(entry.Kind), entry.Description,
-            entry.Scenario, entry.Author, InventoryScreen.IsDepleted(entry, owner) ? "使用不可" : null, operations);
+            entry.Scenario, entry.Author, InventoryScreen.IsDepleted(entry, owner) ? "使用不可" : null, operations, entry);
 
     internal static bool ShowInn(FrameworkElement anchor, InnView inn, int slot,
         Func<Task<(InnView Inn, InventoryView Inventory)>>? load = null, InventoryView? existing = null)
