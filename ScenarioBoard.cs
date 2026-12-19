@@ -28,12 +28,12 @@ internal sealed partial class ScenarioBoard : Grid
     private readonly TextBlock _location = Line("", 17, FontRole.ListDetail);
     private readonly TextBlock _count = Text("", 16, Muted, role: FontRole.Status);
     private readonly TextBlock _filterSummary = Text("", 15, Muted, role: FontRole.Status);
-    private readonly Button _filterButton = SquareIconButton("絞り込み", ButtonRole.Standard);
+    private readonly Button _filterButton = ToolbarIcon(Symbol.Filter, "絞り込み");
     private readonly StackPanel _filterDetails = new() { Spacing = 5, Visibility = Visibility.Collapsed };
     private readonly TextBlock _status = Text("", 17, Muted, role: FontRole.Status);
     private readonly TextBlock _startStatus = Text("", 16, Muted, role: FontRole.Status);
     private readonly Button _up;
-    private readonly Button _chooseDirectory = IconButton(Symbol.Folder, "シナリオフォルダー…");
+    private readonly Button _chooseDirectory = ToolbarIcon(Symbol.Folder, "シナリオフォルダー…");
     private readonly Button _entryAction = Button("詳細", ButtonRole.Standard);
     private readonly Border _detail = new();
     private readonly CancellationTokenSource _lifetime = new();
@@ -127,8 +127,7 @@ internal sealed partial class ScenarioBoard : Grid
         };
         foreach (var input in new UIElement[] { _collection, _level, _targetLevel, clear })
             _filterDetails.Children.Add(input);
-        _filterButton.Width = _filterButton.Height = 44;
-        _filterButton.Content = Icon(Symbol.Filter);
+
         _filterButton.Click += (_, _) =>
         {
             _filterDetails.Visibility = _filterDetails.Visibility == Visibility.Visible
@@ -485,12 +484,21 @@ internal sealed partial class ScenarioBoard : Grid
         ShowSelectedEntry(redraw: true);
     }
 
+    private static Button ToolbarIcon(Symbol symbol, string label)
+    {
+        var button = SquareIconButton(label, ButtonRole.Standard);
+        button.MinWidth = button.Width = button.MinHeight = button.Height = 44;
+        button.Content = Icon(symbol);
+        button.Background = CaptionPaper;
+        return button;
+    }
+
     private void UpdateFilterIndicator()
     {
         bool applied = _filterSummary.Text.Length > 0;
         bool open = _filterDetails.Visibility == Visibility.Visible;
         _filterSummary.Visibility = applied ? Visibility.Visible : Visibility.Collapsed;
-        _filterButton.Background = applied ? Selection : CaptionPaper;
+        _filterButton.Background = open ? PaperPressed : CaptionPaper;
         _filterButton.BorderBrush = open ? AccentText : Edge;
         AutomationProperties.SetItemStatus(_filterButton,
             (open ? "展開" : "折りたたみ") + (applied ? "、" + _filterSummary.Text : ""));

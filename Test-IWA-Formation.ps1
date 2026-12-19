@@ -276,6 +276,7 @@ function Assert-ToolbarLabels($name, $controls) {
 function Test-Toolbar {
     Push-Button '貼紙を見る'
     $null = Request wait @{ name = 'シナリオを検索'; type = 'Edit' }
+    $null = Request screenshot @{ path = (Join-Path $run "board-filter-closed-$Width.png") }
     Push-Button '絞り込み'
     $null = Request wait @{ name = '対象レベルで絞り込み'; type = 'ComboBox' }
     $board = @(
@@ -286,6 +287,8 @@ function Test-Toolbar {
     Assert-ToolbarLabels 'board-placeholder' $board
     $null = Request set @{ name = 'シナリオを検索'; type = 'Edit'; value = 'さがす' }
     Assert-ToolbarLabels 'board-entered' $board
+    Push-Button '絞り込み'
+    $null = Request wait @{ name = '対象レベルで絞り込み'; type = 'ComboBox'; until = 'absent' }
     Push-Button '宿へ戻る'
     Push-Button 'カード置場'
     $null = Request wait @{ name = 'カード置場を検索'; type = 'Edit' }
