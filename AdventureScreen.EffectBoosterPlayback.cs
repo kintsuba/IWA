@@ -14,7 +14,6 @@ namespace IWA;
 internal sealed partial class AdventureScreen
 {
     private const string EffectBoosterPlaybackPhase = "effect_booster_playback";
-    private const string EffectBoosterClickStatus = "演出を続けるには操作してください。";
     private readonly Canvas _effectBoosterTop = new()
     {
         Width = SceneWidth, Height = SceneHeight, IsHitTestVisible = false,
@@ -180,14 +179,12 @@ internal sealed partial class AdventureScreen
         if (_effectBoosterRequiresClick)
         {
             _effectBoosterContinue.Visibility = Visibility.Visible;
-            SetStatus(EffectBoosterClickStatus);
         }
         else
         {
             // Yield to the dispatcher for a zero-delay draw, without adding a frame's
             // worth of artificial wait to short authored movement steps.
             _effectBoosterWaitTimer.Interval = TimeSpan.FromMilliseconds(Math.Clamp(duration, 1UL, 100UL));
-            SetStatus(ScriptedWaitStatus);
             _effectBoosterWaitTimer.Start();
         }
     }

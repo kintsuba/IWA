@@ -6,7 +6,6 @@ namespace IWA;
 
 internal sealed partial class AdventureScreen
 {
-    private const string ScriptedWaitStatus = "演出中…";
     private readonly DispatcherTimer _scenarioWaitTimer = new();
     private bool _waitingForScenario;
     private ulong? _scenarioWaitId;
@@ -26,7 +25,6 @@ internal sealed partial class AdventureScreen
         _scenarioWaitMilliseconds = milliseconds;
         _scenarioWaitStarted = Stopwatch.GetTimestamp();
         _scenarioWaitTimer.Interval = TimeSpan.FromMilliseconds(Math.Min(milliseconds, 100UL));
-        SetStatus(ScriptedWaitStatus);
         _scenarioWaitTimer.Start();
     }
 

@@ -11,7 +11,11 @@ namespace IWA;
 internal sealed partial class AdventureScreen
 {
     private readonly Canvas _menuPlaybackHost = new() { Visibility = Visibility.Collapsed, IsHitTestVisible = false };
-    private readonly Canvas _menuPlaybackCards = new() { Width = SceneWidth, Height = SceneHeight };
+    private readonly Canvas _menuPlaybackCards = new()
+    {
+        Width = SceneWidth, Height = SceneHeight,
+        Clip = new RectangleGeometry { Rect = new Rect(0, 0, SceneWidth, SceneHeight) }
+    };
     private CancellationTokenSource? _menuPlayback;
     private JsonArray? _lastNextTable;
 

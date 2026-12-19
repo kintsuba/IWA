@@ -407,7 +407,8 @@ internal sealed class BattlePanel : Grid
             int? cast = enemy["cast_id"]?.GetValue<int>();
             _enemyArt.TryGetValue(cast ?? -1, out var art);
             var enemyArt = enemy["portrait_slot"]?.GetValue<int>() is int portrait ? Portrait(portrait) :
-                art is null ? Icon(Symbol.Flag) : new Image { Source = art, Stretch = Stretch.UniformToFill };
+                art is null ? Icon(Symbol.Flag) : ScenarioArtViewport.Cast(art) is { } legacy ? legacy :
+                    new Image { Source = art, Stretch = Stretch.UniformToFill };
             var card = Fighter(enemy, BattleEnemyName(id), "敵", enemyArt, $"BattleEnemy{id}", () => ChooseTarget("enemy_id", id), enemy: true);
             card.Update(Ready, false, false);
             if (CanReadOwnedCards(enemy))
@@ -861,13 +862,17 @@ internal sealed class BattlePanel : Grid
             !CanReadOwnedCards(fighter) || fighter["owned_cards"] is not JsonArray owned) return false;
 
         HideFighterTip();
+        string enemyName = BattleEnemyName(id);
+        FrameworkElement? statusArt = fighter["portrait_slot"] is null &&
+            IntegerCast(fighter["cast_id"]) is int cast && _enemyArt.GetValueOrDefault(cast) is { } source
+            ? ScenarioArtViewport.Status(source) : null;
         // These are the enemy's owned cards, not its hand. No view here can send an engine action.
         int KindOrder(string? kind) => kind switch { "skill" => 0, "item" => 1, "beast" or "summon" => 2, _ => -1 };
         var entries = owned.OfType<JsonObject>()
             .Where(card => KindOrder(card["kind"]?.GetValue<string>()) >= 0)
             .OrderBy(card => KindOrder(card["kind"]?.GetValue<string>())).ToArray();
         if (entries.Length == 0)
-            return DetailInspector.ShowEnemyOwnedCards(anchor, _shelf, BattleEnemyName(id), Text("所持札はありません。", 15, Ivory));
+            return DetailInspector.ShowEnemyOwnedCards(anchor, _shelf, enemyName, Text("所持札はありません。", 15, Ivory), statusArt);
 
         var details = entries.Select(InspectorData.OwnedBattleCard).ToArray();
         var row = CardRow();
@@ -900,7 +905,10 @@ internal sealed class BattlePanel : Grid
             double width = CardWidth(Math.Min(_handWidth, WidthForRow(scroll.ActualWidth, row, Math.Min(6, entries.Length))));
             foreach (var card in anchors) CardFace.Resize(card, width);
         };
-        return DetailInspector.ShowEnemyOwnedCards(anchor, _shelf, BattleEnemyName(id), scroll);
+        return DetailInspector.ShowEnemyOwnedCards(anchor, _shelf, enemyName, scroll, statusArt);
+
+        static int? IntegerCast(JsonNode? value) =>
+            value is JsonValue number && number.TryGetValue<int>(out int id) ? id : null;
     }
 
     private static uint? CardCount(JsonNode? value) =>

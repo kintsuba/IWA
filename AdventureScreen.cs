@@ -34,7 +34,6 @@ internal sealed partial class AdventureScreen : Grid
     private readonly GameAudio _audio;
     private readonly Func<ClientSettings> _settings;
     private readonly Border _footer;
-    private readonly Border _notice;
     private readonly AdventureLog _log = new();
     private readonly Canvas _background = new() { Width = SceneWidth, Height = SceneHeight };
     private readonly Canvas _foreground = new() { Width = SceneWidth, Height = SceneHeight, IsHitTestVisible = false };
@@ -46,6 +45,11 @@ internal sealed partial class AdventureScreen : Grid
     private readonly StackPanel _dialog = new() { Spacing = 8, MaxWidth = 600, VerticalAlignment = VerticalAlignment.Center,
         Margin = new Thickness(16, 10, 16, 6) };
     private readonly TextBlock _message = Text("", 24, Ivory, role: FontRole.Dialog);
+    private readonly RichTextBlock _glyphMessage = new()
+    {
+        Foreground = Ivory, FontSize = UiFonts.Size(FontRole.Dialog, 24),
+        TextWrapping = TextWrapping.Wrap, Visibility = Visibility.Collapsed
+    };
     private readonly Grid _messageBody = new();
     private readonly Image _speakerPortrait = new()
     {
@@ -57,12 +61,20 @@ internal sealed partial class AdventureScreen : Grid
         VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollMode = ScrollMode.Disabled,
         HorizontalContentAlignment = HorizontalAlignment.Stretch
     };
-    private readonly Grid _choices = new() { ColumnSpacing = 8, RowSpacing = 8 };
-    private readonly ScrollViewer _choiceScroll = new() { VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+    private readonly AdventureChoicePanel _choices = new();
+    private readonly ScrollViewer _choiceScroll = new()
+    {
+        VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollMode = ScrollMode.Disabled,
+        HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, HorizontalContentAlignment = HorizontalAlignment.Stretch
+    };
     private readonly StackPanel _areaRows = new() { Spacing = CardGap };
     private readonly List<Viewbox> _areaCards = [];
     private HashSet<(int Id, string Label, string? ImagePath)> _visibleAreaCards = [];
-    private readonly Canvas _positionedCards = new() { Width = SceneWidth, Height = SceneHeight };
+    private readonly Canvas _positionedCards = new()
+    {
+        Width = SceneWidth, Height = SceneHeight,
+        Clip = new RectangleGeometry { Rect = new Windows.Foundation.Rect(0, 0, SceneWidth, SceneHeight) }
+    };
     private readonly Canvas _positionedHost = new() { Visibility = Visibility.Collapsed };
     private readonly CompositeTransform _scenePosition = new();
     private readonly ScrollViewer _area;
@@ -129,7 +141,6 @@ internal sealed partial class AdventureScreen : Grid
         Background = Brush(0x211A22);
         RowDefinitions.Add(new RowDefinition());
         RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         void AddLayers(Grid parent, FrameworkElement layers, int rows)
         {
             layers.HorizontalAlignment = HorizontalAlignment.Left;
@@ -141,7 +152,7 @@ internal sealed partial class AdventureScreen : Grid
             Grid.SetRowSpan(host, rows);
             parent.Children.Add(host);
         }
-        AddLayers(this, _background, 3);
+        AddLayers(this, _background, RowDefinitions.Count);
         _party = new PartyRow(inn, inspectMember: OpenMemberInspector)
         {
             RenderTransform = _partyMotionOffset
@@ -257,8 +268,12 @@ internal sealed partial class AdventureScreen : Grid
         _messageBody.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
         _messageBody.ColumnDefinitions.Add(new());
         SetColumn(_message, 1);
+        SetColumn(_glyphMessage, 1);
         _messageBody.Children.Add(_speakerPortrait);
         _messageBody.Children.Add(_message);
+        _messageBody.Children.Add(_glyphMessage);
+        AttachLargeDialogueArt();
+        AttachNativeGlyphLayer();
         _messageScroll.Content = _messageBody;
         _messageScroll.ViewChanging += (_, args) => _messageScrollTarget = args.FinalView.VerticalOffset;
         _messageScroll.ViewChanged += (_, args) =>
@@ -341,19 +356,20 @@ internal sealed partial class AdventureScreen : Grid
         var balances = StatusBar.Balances(inn.SharedMoney, "AdventureSharedMoney", _money, out _sharedBalance);
         var modeActions = new Grid { Children = { _areaModes, _effectBoosterContinue } };
         _footer = StatusBar.Create(modeActions, balances, right);
-        _notice = new Border
+        // Status messages overlay the stage instead of changing its viewport during play.
+        var notice = new Border
         {
             Child = _status, Background = Brush(0x211A22), Padding = new Thickness(12, 4, 12, 4),
+            VerticalAlignment = VerticalAlignment.Bottom, IsHitTestVisible = false,
             Visibility = Visibility.Collapsed
         };
-        void UpdateNotice() => _notice.Visibility =
+        void UpdateNotice() => notice.Visibility =
             _footer.Visibility == Visibility.Visible && _status.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         _status.RegisterPropertyChangedCallback(TextBlock.TextProperty, (_, _) => UpdateNotice());
         _footer.RegisterPropertyChangedCallback(VisibilityProperty, (_, _) => UpdateNotice());
         AutomationProperties.SetLiveSetting(_status, AutomationLiveSetting.Polite);
-        Grid.SetRow(_notice, 1);
-        Children.Add(_notice);
-        Grid.SetRow(_footer, 2);
+        Children.Add(notice);
+        Grid.SetRow(_footer, 1);
         Children.Add(_footer);
         Children.Add(_panel);
         SizeChanged += (_, args) =>
@@ -421,7 +437,7 @@ internal sealed partial class AdventureScreen : Grid
         {
             var bitmap = new RenderTargetBitmap();
             var settings = _settings();
-            double contentRatio = (ActualHeight - _footer.ActualHeight - _notice.ActualHeight) / ActualHeight;
+            double contentRatio = (ActualHeight - _footer.ActualHeight) / ActualHeight;
             var caption = new Border
             {
                 Background = Brush(0x34242D), CornerRadius = new CornerRadius(4), Padding = new Thickness(12, 4, 12, 4),
@@ -508,7 +524,8 @@ internal sealed partial class AdventureScreen : Grid
             result = await ResolveStageCapturesAsync(result, cancellation);
             _audio.ApplyResponse(result, AssetPath, SetStatus);
             var message = new AdventureMessage(result);
-            _log.Add(message.Text);
+            await message.DecodeGlyphsAsync(cancellation);
+            _log.AddMessage(message);
             if (!resumed) await PlayVisualTimelineAsync(result, cancellation);
             await DisplayAsync(result, message, cancellation, resumed);
         }
@@ -577,9 +594,11 @@ internal sealed partial class AdventureScreen : Grid
                 RefreshCamp();
                 return false;
             }
-            foreach (string action in _battle.ActionLines(result)) _log.Add(action);
+            _log.Add(null, choice);
+            foreach (string action in _battle.ActionLines(result)) _log.AddBattle(action);
             var message = new AdventureMessage(result);
-            _log.Add(message.Text, choice);
+            await message.DecodeGlyphsAsync(cancellation);
+            _log.AddMessage(message);
             await PlayVisualTimelineAsync(result, cancellation);
             if (result["finished"]?.GetValue<bool>() == true &&
                 result["phase"]?.GetValue<string>() is not ("game_over" or "battle_defeat"))
@@ -846,6 +865,7 @@ internal sealed partial class AdventureScreen : Grid
             _ => _authorMonospace
         });
         _message.FontFamily = UiFonts.ForDialogue(settings, monospace);
+        _glyphMessage.FontFamily = _message.FontFamily;
     }
 
     private async Task DisplayAsync(JsonNode result, AdventureMessage message, CancellationToken cancellation, bool resumed = false)
@@ -877,7 +897,6 @@ internal sealed partial class AdventureScreen : Grid
             _effectBoosterSceneView = null;
             if (phase != "capture_stage") ClearEffectBoosterOverlay();
         }
-        if (!_waitingForScenario && _status.Text is ScriptedWaitStatus or EffectBoosterClickStatus) SetStatus("");
         _area.IsEnabled = !_waitingForScenario;
         _positionedCards.IsHitTestVisible = !_waitingForScenario;
         var scenes = result["background_layers"] is JsonArray layers
@@ -922,21 +941,41 @@ internal sealed partial class AdventureScreen : Grid
         cancellation.ThrowIfCancellationRequested();
         _speakerPortrait.Source = portrait;
         _speakerPortrait.Visibility = portrait is null ? Visibility.Collapsed : Visibility.Visible;
+        ShowLargeDialogueArt(result, portrait);
         _useWsnMessageLayout = _wsn || result["message_layout"] is JsonObject;
         _authorMonospace = message.Monospace;
         ApplyMessageFont();
         FitMessageBody();
-        if (phase == "battle" || _waitingForScenario)
+        bool showGlyphs = phase != "battle" && !_waitingForScenario && message.HasImages;
+        _glyphMessage.Visibility = showGlyphs ? Visibility.Visible : Visibility.Collapsed;
+        _message.Visibility = showGlyphs ? Visibility.Collapsed : Visibility.Visible;
+        AutomationProperties.SetAutomationId(_message, showGlyphs ? "" : "AdventureMessage");
+        AutomationProperties.SetAutomationId(_glyphMessage, showGlyphs ? "AdventureMessage" : "");
+        _glyphMessage.Blocks.Clear();
+        ClearNativeGlyphs();
+        if (phase == "battle" || _waitingForScenario || showGlyphs)
         {
             _message.Inlines.Clear();
             AutomationProperties.SetName(_message, "");
         }
         else message.Display(_message, _useWsnMessageLayout);
+        if (showGlyphs)
+        {
+            double glyphHeight = message.NativeGlyphHeight;
+            if (glyphHeight > 0) _nativeGlyphHeight = Math.Min(170, glyphHeight + 4);
+            // Some authors put tiny BMP annotations alone on a line above the text.
+            // Use a compact line grid for that authored layout rather than separating the ruby
+            // from its word with the normal WinUI paragraph line spacing.
+            bool annotation = message.HasGlyphOnlyAnnotationLine();
+            _glyphMessage.LineStackingStrategy = annotation ? LineStackingStrategy.BlockLineHeight : LineStackingStrategy.MaxHeight;
+            if (annotation) _glyphMessage.LineHeight = _glyphMessage.FontSize;
+            message.Display(_glyphMessage, _useWsnMessageLayout, AddNativeGlyph);
+        }
+        FitMessageBody();
         _messageScrollTarget = 0;
         _messageScroll.ChangeView(null, 0, null, disableAnimation: true);
         _choices.Children.Clear();
-        _choices.ColumnDefinitions.Clear();
-        _choices.RowDefinitions.Clear();
+        _choices.SetPreferredColumns(null);
         _choiceScroll.ChangeView(null, 0, null, disableAnimation: true);
         Action? advanceMessage = null, autoAdvanceMessage = null;
         int? automaticChoice = result["auto_advance_choice"] is JsonValue marker &&
@@ -944,11 +983,7 @@ internal sealed partial class AdventureScreen : Grid
         if (!finished && !_waitingForScenario && result["choices"] is JsonArray { Count: > 0 } choices)
         {
             uint? requestedColumns = result["selection_columns"]?.GetValue<uint>();
-            int columns = (int)Math.Clamp(requestedColumns ?? (uint)choices.Count, 1, (uint)choices.Count);
-            bool useGrid = requestedColumns.HasValue && columns > 1;
-            _choices.HorizontalAlignment = useGrid ? HorizontalAlignment.Stretch : HorizontalAlignment.Center;
-            for (int column = 0; column < columns; column++)
-                _choices.ColumnDefinitions.Add(new() { Width = useGrid || columns == 1 ? new GridLength(1, GridUnitType.Star) : GridLength.Auto });
+            _choices.SetPreferredColumns(requestedColumns is uint requested ? (int)Math.Clamp(requested, 1, (uint)choices.Count) : null);
 
             foreach (var item in choices)
             {
@@ -957,31 +992,21 @@ internal sealed partial class AdventureScreen : Grid
                 string label = item["label"]!.GetValue<string>();
                 string caption = label is "ＯＫ" ? "OK" : label;
                 var button = Button(caption, primary: true, accessibleName: caption);
-                if (useGrid || columns == 1)
+                button.HorizontalAlignment = HorizontalAlignment.Stretch;
+                button.VerticalAlignment = VerticalAlignment.Stretch;
+                button.Content = new TextBlock
                 {
-                    button.HorizontalAlignment = HorizontalAlignment.Stretch;
-                    button.VerticalAlignment = VerticalAlignment.Stretch;
-                    button.Content = new TextBlock
-                    {
-                        Text = caption, TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center
-                    };
-                }
-                if (!useGrid) button.MinWidth = 104;
-                void Choose() => RunInput("choose", id, label);
+                    Text = caption, TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center
+                };
+                void Choose() => RunInput("choose", id, choices.Count == 1 && (id == automaticChoice || caption == "OK") ? null : label);
                 button.Click += (_, _) => Choose();
-                int index = _choices.Children.Count;
-                if (index % columns == 0) _choices.RowDefinitions.Add(new() { Height = GridLength.Auto });
-                SetColumn(button, index % columns);
-                SetRow(button, index / columns);
+
                 _choices.Children.Add(button);
                 if (phase == "message" && choices.Count == 1)
                 {
                     advanceMessage = Choose;
-                    if (id == automaticChoice)
-                    {
-                        autoAdvanceMessage = Choose;
-                        AutomationProperties.SetHelpText(button, "進む：Space／Ctrlを長押し");
-                    }
+                    AutomationProperties.SetHelpText(button, id == automaticChoice ? "進む：Space／Ctrlを長押し" : "進む：Space");
+                    if (id == automaticChoice) autoAdvanceMessage = Choose;
                 }
             }
         }
@@ -989,8 +1014,7 @@ internal sealed partial class AdventureScreen : Grid
         {
             _leaveLabel = "結果を取り消して宿に戻る";
             RefreshCamp();
-            _choices.HorizontalAlignment = HorizontalAlignment.Center;
-            _choices.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
+
             var accept = Button("結果を受け入れて宿に戻る", ButtonRole.Standard);
             accept.Content = new TextBlock
             {
@@ -1097,10 +1121,10 @@ internal sealed partial class AdventureScreen : Grid
                 break;
             case VirtualKey.Space when _messageChoice:
                 var source = args.OriginalSource as DependencyObject;
-                if (_autoAdvanceMessage is null && !InTree(source, _choices)) break;
-                if (_autoAdvanceMessage is not null && source is ButtonBase && !InTree(source, _choices)) break;
+                if (_advanceMessage is null && !InTree(source, _choices)) break;
+                if (_advanceMessage is not null && source is ButtonBase && !InTree(source, _choices)) break;
                 args.Handled = _captureSpace = true;
-                if (!repeat) _autoAdvanceMessage?.Invoke();
+                if (!repeat) _advanceMessage?.Invoke();
                 break;
             case VirtualKey.Space:
                 // Consume this press through key-up so holding Space cannot also advance the round's dialogue.
@@ -1164,12 +1188,13 @@ internal sealed partial class AdventureScreen : Grid
 
     private async Task ShowLogAsync()
     {
-        if (!_busy && _active && _closing is null && XamlRoot is { } root)
-            await WithOverlayAsync(() => _log.ShowAsync(root, _scenarioName));
+        if (!_busy && _active && _closing is null && XamlRoot is not null)
+            await WithOverlayAsync(() => _log.ShowAsync(this, _dialog));
     }
 
     private void FitMessageBody() =>
-        _messageBody.MinHeight = _useWsnMessageLayout ? Math.Min(96, _messageScroll.MaxHeight) : 0;
+        _messageBody.MinHeight = Math.Min(Math.Max(_largeDialogueArtHeight,
+            Math.Max(_nativeGlyphHeight, _useWsnMessageLayout ? 96 : 0)), _messageScroll.MaxHeight);
 
     private void SetPartyVisible(bool visible, bool immediate)
     {
@@ -1299,7 +1324,7 @@ internal sealed partial class AdventureScreen : Grid
                 ? new MemoryStream(image.Select(value => value!.GetValue<byte>()).ToArray())
                 : AssetPath(card["image_path"]?.GetValue<string>()) is string path ? File.OpenRead(path) : null;
             if (stream is null) return null;
-            return await ScenarioImages.ReadCardArtAsync(stream, 264);
+            return await ScenarioImages.ReadCardArtAsync(stream, 264, preservePixelSize: true);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Runtime.InteropServices.COMException
             or ArgumentException or InvalidOperationException or FormatException)
@@ -1314,12 +1339,13 @@ internal sealed partial class AdventureScreen : Grid
         try
         {
             string? asset = String(result["portrait"]);
+            bool nativeSize = IsNativeDialogueArt(result);
             if (result["speaker_slot"] is null && IsEffectBoosterAlias(asset))
                 return await ReadEffectBoosterAsync(asset!, mask: false, _lifetime.Token);
             if (result["portrait_image"] is JsonArray { Count: > 0 } image)
             {
                 using var stream = new MemoryStream(image.Select(value => value!.GetValue<byte>()).ToArray());
-                return await ScenarioImages.ReadCardArtAsync(stream, 264);
+                return await ScenarioImages.ReadCardArtAsync(stream, 264, preservePixelSize: nativeSize);
             }
 
             string? path = result["speaker_slot"]?.GetValue<int>() is int slot &&
@@ -1328,7 +1354,7 @@ internal sealed partial class AdventureScreen : Grid
                 : AssetPath(result["portrait"]?.GetValue<string>());
             if (path is null) return null;
             using var file = File.OpenRead(path);
-            return await ScenarioImages.ReadCardArtAsync(file, 264);
+            return await ScenarioImages.ReadCardArtAsync(file, 264, preservePixelSize: nativeSize);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Runtime.InteropServices.COMException
             or ArgumentException or InvalidOperationException or FormatException)

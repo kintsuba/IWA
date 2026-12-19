@@ -750,9 +750,10 @@ internal sealed partial class ScenarioBoard : Grid
             var bytes = await EngineClient.GetScenarioImageAsync(work.Path, cancellation);
             cancellation.ThrowIfCancellationRequested();
             using var stream = new MemoryStream(bytes);
-            var bitmap = await ScenarioImages.ReadCardArtAsync(stream, 328);
+            var bitmap = await ScenarioImages.ReadCardArtAsync(stream, 328, preservePixelSize: true);
             if (cancellation.IsCancellationRequested) return;
-            illustration.Child = new Image { Source = bitmap, MaxHeight = 116, MaxWidth = 164, Stretch = Stretch.Uniform };
+            illustration.Child = ScenarioArtViewport.Notice(bitmap) is { } legacy
+                ? legacy : new Image { Source = bitmap, MaxHeight = 116, MaxWidth = 164, Stretch = Stretch.Uniform };
             illustration.Visibility = Visibility.Visible;
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { return; }

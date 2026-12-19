@@ -218,6 +218,41 @@ internal static class LedgerTheme
         return button;
     }
 
+    internal const double ActionGlyphSize = 20;
+
+    internal static Viewbox ActionGlyph(Symbol symbol, double size = ActionGlyphSize) =>
+        new() { Width = size, Height = size, Child = Icon(symbol), IsHitTestVisible = false };
+
+    internal static Button DismissIconButton(Action? action = null, ButtonRole role = ButtonRole.Subtle,
+        string label = "閉じる")
+    {
+        var button = SquareIconButton(label, role, action);
+        SetDismissGlyph(button, label);
+        return button;
+    }
+
+    internal static void SetDismissGlyph(Button button, string label = "閉じる")
+    {
+        button.Content = ActionGlyph(Symbol.Cancel);
+        AutomationProperties.SetName(button, label);
+        ToolTipService.SetToolTip(button, label);
+    }
+
+    internal static Button StepIconButton(bool forward, string label, Action action, ButtonRole role = ButtonRole.Subtle)
+    {
+        var button = SquareIconButton(label, role, action);
+        var font = Application.Current.Resources.TryGetValue("SymbolThemeFontFamily", out var current) && current is FontFamily family
+            ? family : new FontFamily(OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000) ? "Segoe Fluent Icons" : "Segoe MDL2 Assets");
+        button.Content = new FontIcon
+        {
+            Glyph = forward ? "\uE76C" : "\uE76B", FontFamily = font, FontSize = ActionGlyphSize,
+            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+            IsHitTestVisible = false
+        };
+        ToolTipService.SetToolTip(button, label);
+        return button;
+    }
+
     internal static Button CompactIconButton(Symbol symbol, string label, Action? action = null)
     {
         var button = SquareIconButton(label, ButtonRole.Subtle, action);

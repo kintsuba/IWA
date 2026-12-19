@@ -37,7 +37,9 @@ internal sealed partial class AdventureScreen
     }
 
     private static FrameworkElement TableCardArt(ImageSource? source, Symbol placeholder, bool withMargin) =>
-        source is null ? Icon(placeholder) : new Image
+        source is null ? Icon(placeholder) :
+        (placeholder == Symbol.Flag ? ScenarioArtViewport.Cast(source) : ScenarioArtViewport.Menu(source)) is { } legacy
+            ? legacy : new Image
         {
             Source = source, Stretch = Stretch.Uniform, Margin = new Thickness(withMargin ? 4 : 0)
         };

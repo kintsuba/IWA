@@ -76,10 +76,21 @@ internal sealed class CardFace : Grid
         Children.Add(_targetMark);
 
         _art = art is SymbolIcon icon ? new Viewbox { Child = icon } : art;
-        _art.Margin = new Thickness(portrait ? 0 : 4);
         _art.IsHitTestVisible = false;
-        SetRow(_art, 1);
+        if (_art is ScenarioArtViewport)
+        {
+            // Exceptional portraits can cover the whole card. Keep HP and target cues above them.
+            _art.Margin = new Thickness(-2);
+            SetRowSpan(_art, 3);
+            Children.Remove(_targetMark);
+        }
+        else
+        {
+            _art.Margin = new Thickness(portrait ? 0 : 4);
+            SetRow(_art, 1);
+        }
         Children.Add(_art);
+        if (_art is ScenarioArtViewport) Children.Add(_targetMark);
 
         if (uses.SkillMark is int mark)
         {

@@ -37,17 +37,19 @@ internal sealed partial class DetailInspector
         LayoutUpdated += (_, _) => PlaceEnemyOwnedShelf();
     }
 
-    internal static bool ShowEnemyOwnedCards(FrameworkElement anchor, FrameworkElement handShelf, string name, FrameworkElement row)
+    internal static bool ShowEnemyOwnedCards(FrameworkElement anchor, FrameworkElement handShelf, string name,
+        FrameworkElement row, FrameworkElement? statusArt = null)
     {
         if (Find(anchor) is not { } host || host._overlay.Visibility == Visibility.Visible) return false;
-        host.OpenEnemyOwnedCards(anchor, handShelf, name, row);
+        host.OpenEnemyOwnedCards(anchor, handShelf, name, row, statusArt);
         return true;
     }
 
     internal static void CloseEnemyOwnedCards(FrameworkElement source) =>
         Find(source)?.DismissEnemyOwnedCards(restoreFocus: false);
 
-    private void OpenEnemyOwnedCards(FrameworkElement anchor, FrameworkElement handShelf, string name, FrameworkElement row)
+    private void OpenEnemyOwnedCards(FrameworkElement anchor, FrameworkElement handShelf, string name,
+        FrameworkElement row, FrameworkElement? statusArt)
     {
         DismissEnemyOwnedCards(restoreFocus: false);
         DismissCardTooltip(restoreFocus: false);
@@ -57,16 +59,22 @@ internal sealed partial class DetailInspector
         heading.MaxLines = 2;
         heading.TextTrimming = TextTrimming.CharacterEllipsis;
         AutomationProperties.SetAutomationId(heading, "EnemyOwnedShelf");
-        _enemyOwnedClose = Button("閉じる", ButtonRole.Standard, () => DismissEnemyOwnedCards());
+        _enemyOwnedClose = DismissIconButton(() => DismissEnemyOwnedCards(), ButtonRole.Standard);
         _enemyOwnedClose.Foreground = Ivory;
         AutomationProperties.SetAutomationId(_enemyOwnedClose, "EnemyOwnedClose");
         var body = new Grid { ColumnSpacing = 8, RowSpacing = 5 };
         body.ColumnDefinitions.Add(new ColumnDefinition());
+        if (statusArt is not null)
+        {
+            body.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star), MaxWidth = 187 });
+            SetColumn(statusArt, 1);
+            body.Children.Add(statusArt);
+        }
         body.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         body.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         body.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        SetColumn(_enemyOwnedClose, 1);
-        SetColumnSpan(row, 2);
+        SetColumn(_enemyOwnedClose, body.ColumnDefinitions.Count - 1);
+        SetColumnSpan(row, body.ColumnDefinitions.Count);
         SetRow(row, 1);
         body.Children.Add(heading);
         body.Children.Add(_enemyOwnedClose);
