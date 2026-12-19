@@ -385,7 +385,7 @@ internal static class LedgerTheme
         var combo = new AnchoredPaperComboBox
         {
             MinHeight = controlHeight,
-            Padding = new Thickness(12, 3, 0, 1),
+            Padding = new Thickness(12, 5, 0, 1),
             VerticalContentAlignment = VerticalAlignment.Center,
             FontFamily = UiFonts.For(FontRole.Button),
             FontSize = UiFonts.Size(FontRole.Button, fontSize),
