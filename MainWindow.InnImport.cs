@@ -60,8 +60,8 @@ internal sealed partial class MainWindow
         {
             if (forNext)
             {
-                JsonNode preview = await EngineClient.ExportNextTransferInnAsync(
-                    source.Path, source.View.Revision, destination, previewOnly: true);
+                JsonNode preview = await EngineClient.InspectNextTransferInnAsync(
+                    source.Path, source.View.Revision, destination);
                 if (preview["omissions"] is not JsonArray omissions)
                     throw new LocalizedException("書き出し内容を確認できませんでした。対応するREIWAセット版を使ってください。");
                 if (omissions.Count > 0 && !await ConfirmNextTransferOmissionsAsync(root, omissions))
@@ -73,6 +73,10 @@ internal sealed partial class MainWindow
             {
                 result = await EngineClient.ExportPyInnAsync(source.Path, source.View.Revision, destination);
             }
+        }
+        catch (EngineFailure error) when (forNext && error.Code == "engine.unknown_command")
+        {
+            throw new LocalizedException("このエンジンはNEXT向け書き出しの事前確認に対応していません。対応するREIWAセット版を使ってください。");
         }
         catch (EngineFailure error) when (forNext && error.Code == "inn.next_transfer_blocked"
             && !string.IsNullOrWhiteSpace(error.Name))
