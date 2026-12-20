@@ -15,9 +15,10 @@ internal sealed class BattlePanel : Grid
 {
     private const double MinimumCardWidth = 64;
     private const double SixHandCardWidth = 72;
-    private const double IntentHeight = 28;
+    private const double IntentGap = 4;
     private const double CardRowPadding = 3;
     private const double TableWidth = 1320;
+    private readonly double _intentStripHeight;
     private readonly InnView _inn;
     private readonly Action<JsonObject> _send;
     private readonly Dictionary<int, ImageSource?> _enemyArt = [];
@@ -70,6 +71,10 @@ internal sealed class BattlePanel : Grid
     internal BattlePanel(InnView inn, Action<JsonObject> send, bool roundCollapsed, Action<bool> saveRoundPreference)
     {
         _inn = inn;
+        // Reserve an unclipped line at the largest action font, including text scaling.
+        var intentSample = IntentLine("渾身の一撃 Ag", Ivory, 16);
+        intentSample.Measure(new Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity));
+        _intentStripHeight = Math.Ceiling(intentSample.DesiredSize.Height) + 4;
         _send = send;
         Visibility = Visibility.Collapsed;
         AutomationProperties.SetName(this, "戦闘");
@@ -438,7 +443,7 @@ internal sealed class BattlePanel : Grid
             if (Ready)
             {
                 var intent = CreateIntent(slot);
-                intent.Container.Margin = new Thickness(0, 4 + _allyRouteGap, 0, 0);
+                intent.Container.Margin = new Thickness(0, IntentGap + _allyRouteGap, 0, 0);
                 _intents.Add(slot, intent);
                 unit.Children.Add(intent.Container);
             }
@@ -650,12 +655,12 @@ internal sealed class BattlePanel : Grid
 
     private sealed record IntentView(Border Container, TextBlock Action);
 
-    private static IntentView CreateIntent(int slot)
+    private IntentView CreateIntent(int slot)
     {
         var label = IntentLine("", Ivory, 14);
         var intent = new Border
         {
-            Height = IntentHeight - 4, Margin = new Thickness(0, 4, 0, 0), Padding = new Thickness(3, 6, 3, 0),
+            Height = _intentStripHeight, Padding = new Thickness(3, 2, 3, 0),
             Background = Brush(0x2D263A), BorderThickness = new Thickness(0, 0, 0, 2),
             BorderBrush = Brush(0xAF8C61),
             Child = label
@@ -724,7 +729,7 @@ internal sealed class BattlePanel : Grid
         double enemyWidth = WidthForRow(width, _enemies, Math.Min(6, _enemies.Children.Count));
         double allyWidth = WidthForRow(width, _allies, _allies.Children.Count);
         double enemyPadding = FighterRowPadding(width, _enemies);
-        double allyPadding = FighterRowPadding(width, _allies) + (Ready ? IntentHeight + _allyRouteGap : 0);
+        double allyPadding = FighterRowPadding(width, _allies) + (Ready ? _intentStripHeight + IntentGap + _allyRouteGap : 0);
         double overhead = enemyPadding + allyPadding + _board.RowSpacing;
         _board.Height = Math.Max(height, 2 * CardFace.HeightFor(MinimumCardWidth) + overhead);
         _board.RowDefinitions[0].Height = new GridLength((_board.Height - overhead) / 2 + enemyPadding);
