@@ -18,7 +18,8 @@ internal sealed record ClientSettings(int Music = 30, int Effects = 30, bool Pla
     string? ScreenshotFolder = null, uint ThemeColor = DefaultThemeColor, bool DarkMode = false,
     bool ShareDiscordActivity = false, DialogueFontMode DialogueFontMode = DialogueFontMode.Author,
     string? DialogueFont = null, string? DialogueMonospaceFont = null, string? MidiSoundFontPath = null,
-    string? MidiOutputId = null, string? MidiOutputName = null, bool? PreferExternalMidi = null, bool InnAutoSave = true)
+    string? MidiOutputId = null, string? MidiOutputName = null, bool? PreferExternalMidi = null, bool InnAutoSave = true,
+    bool BattleRoundCollapsed = false)
 {
     private static string DirectoryPath
     {
@@ -404,7 +405,8 @@ internal static class SettingsDialog
             (dialogueFont.SelectedItem as FontOption)?.Family, (monospaceFont.SelectedItem as FontOption)?.Family,
             soundFont.Path, midiMode.SelectedIndex == 1 ? midiDestination.Id : null,
             midiMode.SelectedIndex == 1 && midiDestination.Id is not null ? midiDestination.Label : null,
-            midiMode.SelectedIndex == 1, editSupported ? innAutoSave.IsChecked == true : original.InnAutoSave);
+            midiMode.SelectedIndex == 1, editSupported ? innAutoSave.IsChecked == true : original.InnAutoSave,
+            original.BattleRoundCollapsed);
 
         void SetScreenshotFolder(string? folder)
         {

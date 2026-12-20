@@ -29,14 +29,14 @@ internal sealed class BattlePanel : Grid
     private readonly StackPanel _enemies = CardRow();
     private readonly StackPanel _allies = CardRow();
     private readonly StackPanel _hand = CardRow();
-    private readonly TextBlock _heading = Text("", 18, Ivory, display: true, role: FontRole.Heading);
     private readonly TextBlock _report = Text("", 14, Brush(0xE5CEAE), role: FontRole.Status);
     private readonly TextBlock _handLabel = Text("", 16, Ivory, role: FontRole.Status);
     private readonly Button _cancel;
     private readonly Button _round;
     private readonly Button _escape;
     private readonly StackPanel _actions;
-    private readonly Border _banner;
+    private readonly Border _reportBanner;
+    private readonly BattleRoundBadge _roundBadge;
     private readonly Border _shelf;
     private readonly ContentControl _content;
     private readonly Grid _entryCue = new() { Visibility = Visibility.Collapsed, Opacity = 0, IsHitTestVisible = false };
@@ -67,7 +67,7 @@ internal sealed class BattlePanel : Grid
     private bool _confirmEscape;
     internal bool SelectionLocked { get; set; }
 
-    internal BattlePanel(InnView inn, Action<JsonObject> send)
+    internal BattlePanel(InnView inn, Action<JsonObject> send, bool roundCollapsed, Action<bool> saveRoundPreference)
     {
         _inn = inn;
         _send = send;
@@ -79,9 +79,7 @@ internal sealed class BattlePanel : Grid
         AutomationProperties.SetLiveSetting(_report, AutomationLiveSetting.Polite);
         _report.MaxLines = 2;
         _report.TextTrimming = TextTrimming.CharacterEllipsis;
-        _report.Visibility = Visibility.Collapsed;
-        _report.RegisterPropertyChangedCallback(TextBlock.TextProperty, (_, _) =>
-            _report.Visibility = _report.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed);
+        _roundBadge = new BattleRoundBadge(roundCollapsed, saveRoundPreference);
 
         _cancel = BattleButton("取消", "BattleCancelTarget", CancelTarget);
         _round = BattleButton("行動開始", "BattleStartRound", StartRound, primary: true);
@@ -128,14 +126,16 @@ internal sealed class BattlePanel : Grid
             Background = Brush(0x2D263A), BorderBrush = Brush(0xAF8C61), BorderThickness = new Thickness(0, 2, 0, 0),
             Padding = new Thickness(10, 7, 10, 7), MaxWidth = TableWidth, Child = controls
         };
-        var heading = new StackPanel { Spacing = 2, Children = { _heading, _report } };
-        _banner = new Border
+        _reportBanner = new Border
         {
-            HorizontalAlignment = HorizontalAlignment.Center,
+            HorizontalAlignment = HorizontalAlignment.Center, Visibility = Visibility.Collapsed,
+            Margin = new Thickness(144, 0, 8, 0), IsHitTestVisible = false,
             Background = Brush(0x342B3D), BorderBrush = Brush(0xAD8F6B), BorderThickness = new Thickness(0, 0, 0, 1),
-            Padding = new Thickness(14, 8, 14, 2), Child = heading
+            Padding = new Thickness(10, 6, 10, 4), Child = _report
         };
-        _heading.TextAlignment = _report.TextAlignment = TextAlignment.Center;
+        _report.TextAlignment = TextAlignment.Center;
+        _report.RegisterPropertyChangedCallback(TextBlock.TextProperty, (_, _) =>
+            _reportBanner.Visibility = _report.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed);
         _board = new Grid { RowSpacing = 5, Margin = new Thickness(14, 4, 14, 7) };
         _board.RowDefinitions.Add(new RowDefinition());
         _board.RowDefinitions.Add(new RowDefinition());
@@ -159,14 +159,14 @@ internal sealed class BattlePanel : Grid
         _board.LayoutUpdated += (_, _) => _targetLines.Refresh();
         enemies.ViewChanged += (_, _) => _targetLines.Refresh();
         allies.ViewChanged += (_, _) => _targetLines.Refresh();
-        var table = new StackPanel { Children = { _banner, _board } };
+        var table = new StackPanel { Children = { _reportBanner, _board } };
         _tableScroll = new ScrollViewer
         {
             Content = table, MaxWidth = TableWidth, HorizontalContentAlignment = HorizontalAlignment.Stretch,
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollMode = ScrollMode.Disabled,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled
         };
-        _banner.SizeChanged += (_, _) => FitFighterCards();
+        _reportBanner.SizeChanged += (_, _) => FitFighterCards();
         _shelf.SizeChanged += (_, _) => FitFighterCards();
         _tableScroll.SizeChanged += (_, _) =>
         {
@@ -177,6 +177,8 @@ internal sealed class BattlePanel : Grid
         layout.RowDefinitions.Add(new RowDefinition());
         layout.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         layout.Children.Add(_tableScroll);
+        var roundLayer = new Grid { MaxWidth = TableWidth, Children = { _roundBadge } };
+        layout.Children.Add(roundLayer);
         SetRow(_shelf, 1);
         layout.Children.Add(_shelf);
         _content = new ContentControl
@@ -230,6 +232,8 @@ internal sealed class BattlePanel : Grid
         }
         return TryCancelTarget();
     }
+
+    internal bool IsRoundToggleSource(DependencyObject? source) => _roundBadge.IsToggleSource(source);
 
     internal bool TryStartRoundFromKeyboard()
     {
@@ -301,9 +305,7 @@ internal sealed class BattlePanel : Grid
             _enemyArt[cast] = await readArt(enemy);
             cancellation.ThrowIfCancellationRequested();
         }
-        string name = result["battle"]?["name"]?.GetValue<string>() ?? "";
-        if (string.IsNullOrWhiteSpace(name)) name = "戦闘";
-        _heading.Text = result["battle_round"]?.GetValue<int>() is int round ? $"{name}　·　第{round}ラウンド" : name;
+        _roundBadge.Display(result["battle_round"]?.GetValue<int>());
         var updates = ActionLines(result).ToArray();
         if (result["battle_escape"]?.GetValue<string>() == "failure")
             _report.Text = "逃走できませんでした。";
@@ -708,7 +710,6 @@ internal sealed class BattlePanel : Grid
             WidthForRow(available, _hand, _hand.Children.Count) < _handWidth ? Visibility.Visible : Visibility.Collapsed;
         foreach (var card in _handCards.Values) CardFace.Resize(card.Host, _handWidth);
         double scale = Math.Clamp(_handWidth / 96, 0.9, 1.35);
-        _heading.FontSize = UiFonts.Size(FontRole.Heading, 18 * scale);
         _handLabel.FontSize = UiFonts.Size(FontRole.Status, 16 * scale);
         _report.FontSize = UiFonts.Size(FontRole.Status, 14 * scale);
     }
@@ -717,7 +718,7 @@ internal sealed class BattlePanel : Grid
     {
         if (_tableScroll.ActualHeight <= 0) return;
         _board.RowSpacing = Ready ? Math.Clamp(_tableScroll.ActualHeight * 0.065, 28, 44) : 5;
-        double height = _tableScroll.ActualHeight - _banner.ActualHeight -
+        double height = _tableScroll.ActualHeight - _reportBanner.ActualHeight -
             _board.Margin.Top - _board.Margin.Bottom;
         double width = _tableScroll.ActualWidth - _board.Margin.Left - _board.Margin.Right;
         double enemyWidth = WidthForRow(width, _enemies, Math.Min(6, _enemies.Children.Count));

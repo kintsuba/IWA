@@ -129,7 +129,7 @@ internal sealed partial class AdventureScreen : Grid
 
     internal AdventureScreen(ScenarioView work, InnView inn, EngineConnection engine, JsonNode arrival,
         GameAudio audio, Action toggleFullScreen, Func<Task> showSettings, Func<ClientSettings> getSettings,
-        Func<bool, Task> returnToInn, Window window, bool resumed)
+        Action<bool> saveBattleRoundPreference, Func<bool, Task> returnToInn, Window window, bool resumed)
     {
         _engine = engine;
         _inn = inn;
@@ -183,7 +183,8 @@ internal sealed partial class AdventureScreen : Grid
         _campCards.MaxWidth = 4 * CardFace.DefaultWidth + 3 * CardGap;
         _campCards.VerticalAlignment = VerticalAlignment.Top;
         _scene.Children.Add(_campCards);
-        _battle = new BattlePanel(inn, request => RunInput(request))
+        _battle = new BattlePanel(inn, request => RunInput(request),
+            getSettings().BattleRoundCollapsed, saveBattleRoundPreference)
         {
             InspectMember = OpenMemberInspector
         };
@@ -1144,6 +1145,8 @@ internal sealed partial class AdventureScreen : Grid
                 args.Handled = _captureSpace = true;
                 if (!repeat) _advanceMessage?.Invoke();
                 break;
+            case VirtualKey.Space when _battle.IsRoundToggleSource(args.OriginalSource as DependencyObject):
+                break; // Let the focused button open or close the display.
             case VirtualKey.Space:
                 // Consume this press through key-up so holding Space cannot also advance the round's dialogue.
                 if (!repeat && _battle.TryStartRoundFromKeyboard()) args.Handled = _captureSpace = true;

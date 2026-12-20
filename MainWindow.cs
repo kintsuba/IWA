@@ -106,6 +106,16 @@ internal sealed partial class MainWindow : WindowEx
         finally { _settingsOpen = false; }
     }
 
+    private void SaveBattleRoundPreference(bool collapsed)
+    {
+        _settings = _settings with { BattleRoundCollapsed = collapsed };
+        try { _settings.Save(); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            System.Diagnostics.Trace.TraceWarning("Could not save the battle round preference: {0}", error);
+        }
+    }
+
     private void ToggleFullScreen()
     {
         if (AppWindow.Presenter.Kind == AppWindowPresenterKind.FullScreen)
@@ -524,7 +534,7 @@ internal sealed partial class MainWindow : WindowEx
                 }
                 _audio.StopEffects();
                 var adventure = new AdventureScreen(work, inn.View, engine, arrival, _audio, ToggleFullScreen,
-                    ShowSettingsAsync, () => _settings,
+                    ShowSettingsAsync, () => _settings, SaveBattleRoundPreference,
                     disconnected => ReloadAndOpenInnAsync(inn, disconnected), this,
                     resumed: request["command"]?.GetValue<string>() == "resume");
                 Title = "CardWirth REIWA · " + work.Name;
