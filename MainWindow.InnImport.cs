@@ -1,4 +1,5 @@
 
+using System.Text.Json.Nodes;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
@@ -44,7 +45,19 @@ internal sealed partial class MainWindow
         };
         if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
         string destination = Destination();
-        var result = await EngineClient.ExportPyInnAsync(source.Path, source.View.Revision, destination);
+        JsonNode result;
+        try
+        {
+            result = await EngineClient.ExportPyInnAsync(source.Path, source.View.Revision, destination);
+        }
+        catch (EngineFailure error) when (error.Code == "inn.export_portrait")
+        {
+            const string suffix = ": external portrait in Py export";
+            if (error.Message.StartsWith("「", StringComparison.Ordinal)
+                && error.Message.EndsWith(suffix, StringComparison.Ordinal))
+                throw new LocalizedException(error.Message[..^suffix.Length]);
+            throw;
+        }
         var done = new CenteredActionDialog
         {
             XamlRoot = root, RequestedTheme = DisplayTheme, Title = Heading("宿を書き出しました", 22),

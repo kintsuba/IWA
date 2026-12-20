@@ -177,7 +177,7 @@ internal static class EngineClient
         RequestAsync(new()
         {
             ["command"] = "export_py_inn", ["inn_path"] = path, ["revision"] = revision,
-            ["destination_path"] = destination
+            ["destination_path"] = destination, ["include_managed_portraits"] = true
         }, default, ScenarioImportTimeout);
 
     internal static Task<JsonNode> InspectInnImportAsync(string source) =>
