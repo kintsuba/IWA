@@ -9,6 +9,51 @@ namespace IWA;
 
 internal sealed partial class MainWindow
 {
+    private async Task ExportPyInnAsync(XamlRoot root, InnEntry source)
+    {
+        if (source.View.HasCheckpoint)
+            throw new LocalizedException("冒険を終えて保存してから書き出してください。");
+
+        var path = new CenteredEntry { PlaceholderText = @"例　C:\Transfer\風の宿" };
+        StyleEntry(path, 16);
+        AutomationProperties.SetName(path, "書き出し先の新しい宿フォルダー");
+        var browse = Button("保存先の親フォルダーを選択", ButtonRole.Standard);
+        var note = Text($"「{source.View.Name}」の保存済みデータを新しいフォルダーに書き出します。手動セーブは含みません。試験機能のため、元の宿は残してください。", 16, role: FontRole.Dialog);
+        var dialog = new CenteredActionDialog
+        {
+            XamlRoot = root, RequestedTheme = DisplayTheme, Title = Heading("Py形式で書き出す", 22),
+            Content = Stack(note, path, browse), PrimaryButtonText = "書き出す", CloseButtonText = "キャンセル",
+            DefaultButton = ContentDialogButton.Close, IsPrimaryButtonEnabled = false
+        };
+        AutomationProperties.SetName(dialog, "Py形式で書き出す");
+        string Destination() => path.Text.Trim().Trim('"');
+        path.TextChanged += (_, _) => dialog.IsPrimaryButtonEnabled = Path.IsPathFullyQualified(Destination());
+        browse.Click += async (_, _) =>
+        {
+            browse.IsEnabled = false;
+            try
+            {
+                var picker = new FolderPicker { SuggestedStartLocation = PickerLocationId.DocumentsLibrary };
+                picker.FileTypeFilter.Add("*");
+                WinRT.Interop.InitializeWithWindow.Initialize(picker, WinRT.Interop.WindowNative.GetWindowHandle(this));
+                if (await picker.PickSingleFolderAsync() is { } folder)
+                    path.Text = Path.Combine(folder.Path, "REIWA-" + DateTime.Now.ToString("yyyyMMdd-HHmmss"));
+            }
+            catch (Exception error) { note.Text = ErrorMessages.Describe(error); }
+            finally { browse.IsEnabled = true; }
+        };
+        if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
+        string destination = Destination();
+        var result = await EngineClient.ExportPyInnAsync(source.Path, source.View.Revision, destination);
+        var done = new CenteredActionDialog
+        {
+            XamlRoot = root, RequestedTheme = DisplayTheme, Title = Heading("宿を書き出しました", 22),
+            Content = Text($"冒険者 {result["adventurers"]}人、カード {result["cards"]}枚\n{destination}", 16, role: FontRole.Dialog),
+            CloseButtonText = "閉じる", DefaultButton = ContentDialogButton.Close
+        };
+        await done.ShowAsync();
+    }
+
     private async Task<bool> ImportInnAsync(XamlRoot root)
     {
         ContentDialog Dialog(string title, FrameworkElement body, string primary)

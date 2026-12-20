@@ -247,6 +247,13 @@ internal sealed partial class MainWindow : WindowEx
             FontSize = UiFonts.Size(FontRole.MenuItem, 17) };
         var menu = new MenuFlyout();
         menu.Items.Add(duplicate);
+        var export = new MenuFlyoutItem { Text = "Py形式で書き出す…", FontFamily = UiFonts.For(FontRole.MenuItem),
+            FontSize = UiFonts.Size(FontRole.MenuItem, 17) };
+        menu.Items.Add(export);
+        export.Click += async (_, _) => await RunAsync(async () =>
+        {
+            if (SelectedInn is { } source) await ExportPyInnAsync(manage.XamlRoot, source);
+        });
         menu.Items.Add(new MenuFlyoutSeparator());
         menu.Items.Add(delete);
         manage.Flyout = menu;

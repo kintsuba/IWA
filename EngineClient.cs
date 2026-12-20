@@ -173,6 +173,13 @@ internal static class EngineClient
         catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return null; }
     }
 
+    internal static Task<JsonNode> ExportPyInnAsync(string path, string revision, string destination) =>
+        RequestAsync(new()
+        {
+            ["command"] = "export_py_inn", ["inn_path"] = path, ["revision"] = revision,
+            ["destination_path"] = destination
+        }, default, ScenarioImportTimeout);
+
     internal static Task<JsonNode> InspectInnImportAsync(string source) =>
         RequestAsync(new() { ["command"] = "inspect_inn_import", ["source_path"] = source }, default, ScenarioImportTimeout);
 

@@ -29,6 +29,10 @@
   <data name="Engine.scenario.invalid" xml:space="preserve"><value>シナリオのデータを読み取れませんでした。ファイルを確認してください。</value></data>
   <data name="Engine.inn.exists" xml:space="preserve"><value>同じ名前の宿がすでに存在します。別の名前を指定してください。</value></data>
   <data name="Engine.inn.missing" xml:space="preserve"><value>宿が見つかりません。保存先を確認してください。</value></data>
+  <data name="Engine.inn.export_card" xml:space="preserve"><value>Py形式に変換できないカードがあるため、宿を書き出せません。</value></data>
+  <data name="Engine.inn.export_portrait" xml:space="preserve"><value>外部ファイルを参照する顔画像があるため、宿を書き出せません。</value></data>
+  <data name="Engine.inn.export_archive" xml:space="preserve"><value>取り込み時に保留したデータがあるため、宿を書き出せません。</value></data>
+  <data name="Engine.inn.export_destination" xml:space="preserve"><value>保存先を作成できません。書き込み可能な場所に新しいフォルダー名を指定してください。</value></data>
   <data name="Engine.inn.conflict" xml:space="preserve"><value>他の操作で宿が更新されました。最新の記録を読み直してください。</value></data>
   <data name="Engine.inn.committed_conflict" xml:space="preserve"><value>確定済みの宿が他の操作で更新されました。記録を確認してください。</value></data>
   <data name="Engine.inn.invalid" xml:space="preserve"><value>宿のデータを読み取れませんでした。保存内容を確認してください。</value></data>
