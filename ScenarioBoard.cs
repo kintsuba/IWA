@@ -270,16 +270,16 @@ internal sealed partial class ScenarioBoard : Grid
 
         var title = Text("貼り紙", 23, Ink, role: FontRole.Heading);
         var backButton = CompactIconButton(Symbol.Back, "宿へ戻る", () => { if (!_importing) back(); });
-        var actions = Row(backButton, new Grid(), _entryAction);
+        _entryAction.HorizontalAlignment = HorizontalAlignment.Right;
         _startStatus.RegisterPropertyChangedCallback(TextBlock.TextProperty, (_, _) =>
             _startStatus.Visibility = _startStatus.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible);
-        var footer = Footer(Stack(5, _startStatus, _importStatus, actions));
+        var footer = Footer(Stack(5, _startStatus, _importStatus, _entryAction));
         footer.Background = FooterPaper;
         var board = new Grid();
         board.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         board.RowDefinitions.Add(new RowDefinition());
         board.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        Put(board, Page(Row(title, new Grid(), _importButton)), 0);
+        Put(board, Page(NavigationHeader(backButton, title, _importButton)), 0);
         Put(board, spread, 1);
         Put(board, footer, 2);
         Children.Add(new PageViewport(Cover(board, width: 1440, height: 1120), statusBar));

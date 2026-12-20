@@ -101,12 +101,10 @@ internal sealed class AdventureGuildScreen : Grid
         var board = new Grid();
         board.RowDefinitions.Add(new() { Height = GridLength.Auto });
         board.RowDefinitions.Add(new());
-        board.RowDefinitions.Add(new() { Height = GridLength.Auto });
         AutomationProperties.SetName(originalSite, "ギルドの公式サイトを開く");
         var title = Text("冒険者のギルド", 23, Ink, role: FontRole.Heading);
-        Put(board, Page(Row(title, new Grid(), originalSite)), 0);
+        Put(board, Page(NavigationHeader(backButton, title, originalSite)), 0);
         Put(board, _spread, 1);
-        Put(board, Footer(Row(backButton, new Grid(), new Grid())), 2);
         Children.Add(new PageViewport(Cover(board, width: 1440, height: 1120), statusBar));
 
         var escape = new KeyboardAccelerator { Key = VirtualKey.Escape };

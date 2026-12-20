@@ -67,7 +67,7 @@ internal sealed class InnAlbumScreen : Grid
             Grid.SetRow(spread, 1);
             layout.Children.Add(spread);
         }
-        Children.Add(Cover(Page(layout, compact: true), width: 880, height: double.PositiveInfinity));
+        Children.Add(Cover(Page(layout, compact: true), width: 1420, height: double.PositiveInfinity));
     }
 
     private static StackPanel Detail(AlbumEntry entry)
