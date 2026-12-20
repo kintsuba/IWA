@@ -180,11 +180,13 @@ internal static class EngineClient
             ["destination_path"] = destination, ["include_managed_portraits"] = true
         }, default, ScenarioImportTimeout);
 
-    internal static Task<JsonNode> ExportNextTransferInnAsync(string path, string revision, string destination) =>
+    internal static Task<JsonNode> ExportNextTransferInnAsync(string path, string revision, string destination,
+        bool previewOnly = false, bool allowPyOmissions = false) =>
         RequestAsync(new()
         {
             ["command"] = "export_next_transfer_inn", ["inn_path"] = path, ["revision"] = revision,
-            ["destination_path"] = destination
+            ["destination_path"] = destination, ["preview_only"] = previewOnly,
+            ["allow_py_omissions"] = allowPyOmissions
         }, default, ScenarioImportTimeout);
 
     internal static Task<JsonNode> InspectInnImportAsync(string source) =>

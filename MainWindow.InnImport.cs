@@ -23,7 +23,7 @@ internal sealed partial class MainWindow
         AutomationProperties.SetName(path, "書き出し先の新しい宿フォルダー");
         var browse = Button("保存先の親フォルダーを選択", ButtonRole.Standard);
         var note = Text(forNext
-            ? $"「{source.View.Name}」の移行用フォルダーを作ります。NEXTのYadoに置き、NEXTで宿を開くと変換されます。個人用の荷物袋は復元されません。手動セーブは移行対象外です。カードなど未対応のデータがある場合は、何も書き出しません。元の宿は残してください。"
+            ? $"「{source.View.Name}」の移行用フォルダーを作ります。NEXTのYadoに置き、NEXTで宿を開くと変換されます。個人用の荷物袋は復元されません。手動セーブは移行対象外です。NEXTに引き継げないPy固有の記録がある場合は、書き出す前に確認できます。"
             : $"「{source.View.Name}」の保存済みデータを新しいフォルダーに書き出します。手動セーブは含みません。試験機能のため、元の宿は残してください。", 16, role: FontRole.Dialog);
         var dialog = new CenteredActionDialog
         {
@@ -58,9 +58,21 @@ internal sealed partial class MainWindow
         JsonNode result;
         try
         {
-            result = forNext
-                ? await EngineClient.ExportNextTransferInnAsync(source.Path, source.View.Revision, destination)
-                : await EngineClient.ExportPyInnAsync(source.Path, source.View.Revision, destination);
+            if (forNext)
+            {
+                JsonNode preview = await EngineClient.ExportNextTransferInnAsync(
+                    source.Path, source.View.Revision, destination, previewOnly: true);
+                if (preview["omissions"] is not JsonArray omissions)
+                    throw new LocalizedException("書き出し内容を確認できませんでした。対応するREIWAセット版を使ってください。");
+                if (omissions.Count > 0 && !await ConfirmNextTransferOmissionsAsync(root, omissions))
+                    return;
+                result = await EngineClient.ExportNextTransferInnAsync(
+                    source.Path, source.View.Revision, destination, allowPyOmissions: omissions.Count > 0);
+            }
+            else
+            {
+                result = await EngineClient.ExportPyInnAsync(source.Path, source.View.Revision, destination);
+            }
         }
         catch (EngineFailure error) when (forNext && error.Code == "inn.next_transfer_blocked"
             && !string.IsNullOrWhiteSpace(error.Name))
@@ -84,6 +96,38 @@ internal sealed partial class MainWindow
             CloseButtonText = "閉じる", DefaultButton = ContentDialogButton.Close
         };
         await done.ShowAsync();
+    }
+
+    private async Task<bool> ConfirmNextTransferOmissionsAsync(XamlRoot root, JsonArray omissions)
+    {
+        var entries = new List<string>(omissions.Count);
+        foreach (JsonNode? value in omissions)
+        {
+            if (value is not JsonObject omission
+                || omission["detail"] is not JsonValue label || !label.TryGetValue<string>(out string? detail)
+                || string.IsNullOrWhiteSpace(detail)
+                || omission["count"] is not JsonValue number || !number.TryGetValue<int>(out int count) || count < 1)
+                throw new LocalizedException("引き継がれない記録の詳細を確認できないため、書き出しを中止しました。");
+            entries.Add($"・{detail}（{count}件）");
+        }
+        const string title = "引き継がれない記録があります";
+        var list = new ScrollViewer
+        {
+            MaxHeight = 200,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            Content = Text(string.Join("\n", entries), 16, role: FontRole.Dialog)
+        };
+        var confirm = new CenteredActionDialog
+        {
+            XamlRoot = root, RequestedTheme = DisplayTheme, Title = Heading(title, 22),
+            Content = Stack(
+                Text("次の記録はNEXTでは使えないため、移行先に含めません。元の宿には残ります。", 16, role: FontRole.Dialog),
+                list),
+            PrimaryButtonText = "除外して書き出す", CloseButtonText = "キャンセル",
+            DefaultButton = ContentDialogButton.Close
+        };
+        AutomationProperties.SetName(confirm, title);
+        return await confirm.ShowAsync() == ContentDialogResult.Primary;
     }
 
     private static bool IsValidTransferFolderName(string name) =>
