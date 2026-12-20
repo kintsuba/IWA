@@ -6,7 +6,7 @@ namespace IWA;
 internal sealed record InnView(string Name, string[] Members, bool HasCheckpoint, string Revision,
     AdventurerView[] Adventurers, bool SupportsRoster, string?[] MemberPortraits, int SharedMoney, int PartyMoney,
     bool SupportsDismissAdventurer, bool SupportsSharedStorage = false, int? MaxMoney = null, bool SupportsDissolveParty = false, bool SupportsInnSnapshots = false, bool SupportsInnSnapshotSlots = false, bool SupportsInnEditSessions = false, bool SupportsInnAlbum = false,
-    WaitingParty[]? WaitingParties = null, InspectorPerson[]? InspectorMembers = null);
+    WaitingParty[]? WaitingParties = null, InspectorPerson[]? InspectorMembers = null, bool SupportsSnapshotDelete = false);
 internal sealed record WaitingParty(string? Name, string[] Members, int Money);
 internal sealed record InnEditStatus(InnView? Inn, bool Dirty, bool Conflict, bool Closed, bool Committed);
 internal sealed record AlbumEntry(string Name, int Level, AdventurerDraft? Profile, IReadOnlyDictionary<string, int> Coupons, string? SourcePortrait = null);
@@ -53,8 +53,13 @@ internal static class EngineClient
     public static Task<InnView> DuplicateAsync(string source, string destination, string name, string revision) =>
         SendAsync(source, new() { ["command"] = "inn_duplicate", ["destination"] = destination, ["name"] = name, ["revision"] = revision });
 
-    public static Task<InnView> DeleteAsync(string path, string revision) =>
-        SendAsync(path, new() { ["command"] = "inn_delete", ["revision"] = revision });
+    public static Task<InnView> DeleteAsync(string path, string revision, InnSnapshot[]? slots)
+    {
+        JsonObject request = new() { ["command"] = "inn_delete", ["revision"] = revision };
+        if (slots is not null)
+            request["snapshot_revisions"] = JsonSerializer.SerializeToNode(slots.ToDictionary(s => s.Slot, s => s.Revision));
+        return SendAsync(path, request);
+    }
 
     public static Task<InnView> AddMemberAsync(string path, string name, string revision, string? editId = null) =>
         SendAsync(path, new() { ["command"] = "inn_add_member", ["name"] = name, ["revision"] = revision }, editId);
@@ -319,7 +324,8 @@ internal static class EngineClient
                 p["members"]!.AsArray().Select((m, i) => m?.GetValue<string>() ?? $"冒険者 {i + 1}").ToArray(),
                 p["money"]!.GetValue<int>())).ToArray(),
             result["members"]!.AsArray().Select((member, i) => InspectorData.ReadPerson(member, $"冒険者 {i + 1}",
-                member?["profile"]?["portrait"]?.GetValue<string>() ?? CachePortrait(member?["portrait_image"]))).ToArray());
+                member?["profile"]?["portrait"]?.GetValue<string>() ?? CachePortrait(member?["portrait_image"]))).ToArray(),
+            result["supports_snapshot_delete"]?.GetValue<bool>() ?? false);
     }
 
     private static async Task<JsonNode> RequestAsync(JsonObject request, CancellationToken cancellation = default, TimeSpan? operationTimeout = null)

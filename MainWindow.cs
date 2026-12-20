@@ -255,11 +255,16 @@ internal sealed partial class MainWindow : WindowEx
                 SetInns(_inns.Append(new InnEntry(path, copy)), path);
             });
         };
-        delete.Click += async (_, _) =>
+        delete.Click += async (_, _) => await RunAsync(async () =>
         {
-            if (_busy || SelectedInn is not { } target) return;
+            if (SelectedInn is not { } target) return;
+            if (target.View.SupportsInnSnapshots && !target.View.SupportsSnapshotDelete)
+                throw new LocalizedException("手動セーブを一緒に削除できるエンジンに更新してください。");
+            var slots = target.View.SupportsSnapshotDelete ? await EngineClient.ListSnapshotsAsync(target.Path) : null;
+            if (slots?.Any(slot => slot.Revision is null) == true)
+                throw new LocalizedException("読み取れない手動セーブがあるため、宿を削除できません。");
             string title = $"「{target.View.Name}」を削除しますか？";
-            const string warning = "パーティと冒険の記録も削除されます。この操作は取り消せません。";
+            string warning = $"宿の冒険者、パーティ、冒険の記録を削除します。\n手動セーブの削除対象は{slots?.Length ?? 0}件です。\nこの操作は取り消せません。";
             var family = UiFonts.For(FontRole.Dialog);
             var buttonStyle = new Style(typeof(Button))
             {
@@ -284,12 +289,9 @@ internal sealed partial class MainWindow : WindowEx
             };
             AutomationProperties.SetName(dialog, title);
             if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
-            await RunAsync(async () =>
-            {
-                await UpdateInnAsync(target.Path, _ => EngineClient.DeleteAsync(target.Path, target.View.Revision));
-                SetInns(_inns.Where(entry => entry.Path != target.Path), null);
-            });
-        };
+            await UpdateInnAsync(target.Path, _ => EngineClient.DeleteAsync(target.Path, target.View.Revision, slots));
+            SetInns(_inns.Where(entry => entry.Path != target.Path), null);
+        });
         var header = NavigationHeader(pickBack, Heading("宿の選択", 26), spacing: 10);
         var createRow = new Grid { ColumnSpacing = 8 };
         createRow.ColumnDefinitions.Add(new ColumnDefinition());
