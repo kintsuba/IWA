@@ -25,7 +25,7 @@ internal sealed partial class ScenarioBoard
         AllowDrop = true;
         Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Transparent);
         const string help = "ZIPなどの書庫や、展開済みのシナリオの Summary.wsm / Summary.xml を選択します。\n"
-            + "フォルダーや書庫を貼り紙にドラッグしても追加できます。";
+            + "フォルダーや書庫を貼紙にドラッグしても追加できます。";
         AutomationProperties.SetHelpText(_importButton, help);
         ToolTipService.SetToolTip(_importButton, help);
         _importButton.Click += async (_, _) => await ChooseImportAsync();

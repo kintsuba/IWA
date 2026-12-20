@@ -108,7 +108,7 @@
   <data name="Error.AdventureDisconnect" xml:space="preserve"><value>{0} 宿へ戻ると、保存した地点から再開できるか確認できます。</value></data>
   <data name="Error.Start" xml:space="preserve"><value>依頼を受けられませんでした。{0}</value></data>
   <data name="Error.ChooseFolder" xml:space="preserve"><value>フォルダーを選べませんでした。{0}</value></data>
-  <data name="Error.BoardLoad" xml:space="preserve"><value>貼り紙を読み込めませんでした。{0}</value></data>
+  <data name="Error.BoardLoad" xml:space="preserve"><value>貼紙を読み込めませんでした。{0}</value></data>
   <data name="Error.GuildQuery" xml:space="preserve"><value>検索条件を確認してください。</value></data>
   <data name="Error.GuildLength" xml:space="preserve"><value>検索語は200文字以内で入力してください。</value></data>
   <data name="Error.GuildEncoding" xml:space="preserve"><value>ギルドの検索で使えない文字が含まれています。</value></data>
@@ -132,8 +132,8 @@
   <data name="Error.ImportNotLocal" xml:space="preserve"><value>ローカルのシナリオファイルではありません。</value></data>
   <data name="Error.ImportUnreadable" xml:space="preserve"><value>読み取れるシナリオがありません。</value></data>
   <data name="Error.ImportEmpty" xml:space="preserve"><value>取り込めるシナリオはありませんでした。</value></data>
-  <data name="Error.ImportReload" xml:space="preserve"><value>{0}作品を取り込みましたが、貼り紙を読み直せませんでした。</value></data>
-  <data name="Error.ImportUnknown" xml:space="preserve"><value>取り込み結果を確認できませんでした。貼り紙を確認してください。</value></data>
+  <data name="Error.ImportReload" xml:space="preserve"><value>{0}作品を取り込みましたが、貼紙を読み直せませんでした。</value></data>
+  <data name="Error.ImportUnknown" xml:space="preserve"><value>取り込み結果を確認できませんでした。貼紙を確認してください。</value></data>
   <data name="Error.ImportNone" xml:space="preserve"><value>取り込めませんでした。</value></data>
   <data name="Error.InventoryLoad" xml:space="preserve"><value>荷物袋を読み込めませんでした。対応するCardWirthREを確認してください。</value></data>
 </root>

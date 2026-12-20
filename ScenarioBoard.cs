@@ -137,7 +137,7 @@ internal sealed partial class ScenarioBoard : Grid
         };
         AutomationProperties.SetLiveSetting(_count, AutomationLiveSetting.Polite);
         AutomationProperties.SetLiveSetting(_filterSummary, AutomationLiveSetting.Polite);
-        AutomationProperties.SetName(this, "貼り紙");
+        AutomationProperties.SetName(this, "貼紙");
         _count.VerticalAlignment = VerticalAlignment.Center;
         var sortAndCount = Stack(8, _sort, _count);
         sortAndCount.Orientation = Orientation.Horizontal;
@@ -268,7 +268,7 @@ internal sealed partial class ScenarioBoard : Grid
             await ChooseDirectoryAsync();
         };
 
-        var title = Text("貼り紙", 23, Ink, role: FontRole.Heading);
+        var title = Text("貼紙", 23, Ink, role: FontRole.Heading);
         var backButton = CompactIconButton(Symbol.Back, "宿へ戻る", () => { if (!_importing) back(); });
         _entryAction.HorizontalAlignment = HorizontalAlignment.Right;
         _startStatus.RegisterPropertyChangedCallback(TextBlock.TextProperty, (_, _) =>
@@ -597,7 +597,7 @@ internal sealed partial class ScenarioBoard : Grid
             Visibility = Visibility.Collapsed
         };
         var description = Text(work.Missing ? "保存されている場所にシナリオがありません。" :
-            work.Unreadable ? "このシナリオの貼り紙を読み込めませんでした。" :
+            work.Unreadable ? "このシナリオの貼紙を読み込めませんでした。" :
             string.IsNullOrWhiteSpace(work.Description) ? "概要はありません。" : work.Description, 19);
         description.HorizontalAlignment = HorizontalAlignment.Center;
         description.MaxWidth = 680;

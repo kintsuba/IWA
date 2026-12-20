@@ -486,7 +486,7 @@ internal sealed partial class MainWindow : WindowEx
         void OpenScenarioBoard()
         {
             if (SelectedInn is not { } inn) return;
-            Title = "CardWirth REIWA · 貼り紙";
+            Title = "CardWirth REIWA · 貼紙";
             string? startProblem = inn.View.HasCheckpoint ? "この宿には中断中の冒険があります。"
                 : inn.View.Members.Length == 0 ? "「パーティ編成」で冒険者を編入してください。" : null;
             ShowScreen(new ScenarioBoard(OpenInn, (work, cancellation) => OpenAdventureAsync(inn, work, cancellation),
