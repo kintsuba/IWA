@@ -16,6 +16,8 @@ static EngineFailure Failure(string raw, string? code = null, string? name = nul
         ["error_code"] = code, ["error_args"] = new JsonObject { ["name"] = name }
     }, raw);
 
+Check(ErrorMessages.Describe(Failure("test", "inn.export_card", "薬{1}")).Contains("薬{1}"), "binary card name");
+Check(ErrorMessages.Describe(Failure("test", "inn.export_card")) == L.Get("Engine.inn.export_card"), "unnamed binary card");
 Check(ErrorMessages.Import(Failure(badZip)) == japanese, "legacy ZIP");
 Check(ErrorMessages.Import(Failure("new wording", "scenario.invalid_archive")) == japanese, "code before text");
 Check(ErrorMessages.Describe(Failure("test", "inn.conflict")) == L.Get("Engine.inn.conflict"), "conflict");

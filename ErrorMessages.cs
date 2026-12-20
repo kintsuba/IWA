@@ -31,6 +31,8 @@ internal static class ErrorMessages
     private static string EngineReason(EngineFailure failure)
     {
         string key = "Engine." + failure.Code;
+        if (failure.Code == "inn.export_card" && !string.IsNullOrWhiteSpace(failure.Name))
+            return L.Format("Error.InnExportCard", failure.Name);
         if (failure.Code is "scenario.missing_resource" or "scenario.unsupported_content")
             return string.IsNullOrWhiteSpace(failure.Name) ? L.Get("Engine.engine.unknown") : L.Format(key, failure.Name);
         return L.Find(key) ?? L.Get("Engine.engine.unknown");
