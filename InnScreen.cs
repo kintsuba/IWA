@@ -23,27 +23,36 @@ internal sealed class InnScreen : Grid
         var page = new StackPanel { Spacing = 18 };
         page.Children.Add(heading);
 
-        var commands = CardGrid();
-        var campCommands = CardGrid();
-        commands.Children.Add(CardFace.Command("パーティ編成", "COMMAND2", openFormation));
+        var commands = new MenuCards();
+        var campCommands = new MenuCards();
+        commands.Add("パーティ編成", "COMMAND2", openFormation,
+            "冒険者を登録し、パーティに加えたり、待機に戻したりします。並べ替えや解散もできます。");
         if (inn is not null)
         {
-            commands.Children.Add(CardFace.Command("アルバム", "COMMAND3", inn.SupportsInnAlbum ? openAlbum : null));
-            commands.Children.Add(CardFace.Command("冒険の再開", "COMMAND4", inn.HasCheckpoint ? resume : null));
-            commands.Children.Add(CardFace.Command("冒険者のギルド", "GUILD", openGuild));
-            commands.Children.Add(CardFace.Command("貼紙を見る", "COMMAND6", openBoard));
-            commands.Children.Add(CardFace.Command("カード置場", "COMMAND5", inn.SupportsSharedStorage ? openStorage : null));
+            commands.Add("アルバム", "COMMAND3", inn.SupportsInnAlbum ? openAlbum : null,
+                "冒険の途中で亡くなった冒険者の記録を読みます。");
+            commands.Add("冒険の再開", "COMMAND4", inn.HasCheckpoint ? resume : null,
+                inn.HasCheckpoint ? "中断したところから冒険を続けます。" : "中断した冒険を再開します。今は中断中の冒険がありません。");
+            commands.Add("冒険者のギルド", "GUILD", openGuild,
+                "インターネットで公開されているシナリオを探し、作品の紹介や配布先を確認します。");
+            commands.Add("貼紙を見る", "COMMAND6", openBoard,
+                "パソコンにあるシナリオを選んで冒険に出発します。新しいシナリオの追加もできます。");
+            commands.Add("カード置場", "COMMAND5", inn.SupportsSharedStorage ? openStorage : null,
+                "宿に保管しているカードを確認します。荷物袋から預けたり、荷物袋に取り出したりできます。");
             if (party)
             {
-                commands.Children.Add(CardFace.Command("荷物袋", "COMMAND7", openInventory));
-                campCommands.Children.Add(CardFace.Command("荷物袋", "COMMAND7", openInventory));
-                campCommands.Children.Add(CardFace.Command("パーティ情報", "FATHER", () => openParty(-1),
-                    ClassicPictures.HasPicture("FATHER") ? null : Icon(Symbol.People)));
+                const string backpack = "パーティで共有するカードを確認します。仲間に渡したり、仲間の所有カードを荷物袋に戻したりできます。";
+                commands.Add("荷物袋", "COMMAND7", openInventory, backpack);
+                campCommands.Add("荷物袋", "COMMAND7", openInventory, backpack);
+                campCommands.Add("パーティ情報", "FATHER", () => openParty(-1),
+                    "パーティの仲間を確認し、並び順を変更します。",
+                    ClassicPictures.HasPicture("FATHER") ? null : Icon(Symbol.People));
             }
             if (inn.SupportsInnSnapshots && !inn.HasCheckpoint)
-                commands.Children.Add(CardFace.Command("セーブ", "COMMAND11", save));
+                commands.Add("セーブ", "COMMAND11", save,
+                    "今の宿の状態を保存枠に記録します。以前の記録を別の宿として復元することもできます。");
         }
-        commands.Children.Add(CardFace.Command("宿を出る", "COMMAND1", leave));
+        commands.Add("宿を出る", "COMMAND1", leave, "今の宿を出て、宿の選択画面に戻ります。");
 
         var room = new Grid { RowSpacing = 18 };
         room.ColumnDefinitions.Add(new ColumnDefinition());
@@ -147,10 +156,30 @@ internal sealed class InnScreen : Grid
         }
     }
 
-    private static Grid CardGrid() => new()
+    private sealed class MenuCards : Grid
     {
-        ColumnSpacing = CardGap, RowSpacing = CardGap, HorizontalAlignment = HorizontalAlignment.Center
-    };
+        private readonly List<InspectorCard> _details = [];
+        private readonly List<FrameworkElement> _anchors = [];
+
+        internal MenuCards()
+        {
+            ColumnSpacing = RowSpacing = CardGap;
+            HorizontalAlignment = HorizontalAlignment.Center;
+        }
+
+        internal void Add(string name, string picture, Action? action, string description, FrameworkElement? art = null)
+        {
+            var frame = CardFace.Command(name, picture, action, out var button, art);
+            Children.Add(frame);
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetHelpText(button, description);
+            // A disabled button cannot receive input, but its frame can still show the explanation.
+            FrameworkElement anchor = button.IsEnabled ? button : frame;
+            int index = _details.Count;
+            _details.Add(new InspectorCard(name, "メニューカード", description));
+            _anchors.Add(anchor);
+            DetailInspector.Bind(anchor, () => DetailInspector.ShowCards(anchor, _details, index, i => _anchors[i]));
+        }
+    }
 
     private static void ArrangeCards(Grid cards, double width, int maxColumns)
     {

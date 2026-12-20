@@ -218,7 +218,10 @@ internal sealed class CardFace : Grid
         Children.Add(strip);
     }
 
-    internal static Grid Command(string name, string picture, Action? action, FrameworkElement? art = null)
+    internal static Grid Command(string name, string picture, Action? action, FrameworkElement? art = null) =>
+        Command(name, picture, action, out _, art);
+
+    internal static Grid Command(string name, string picture, Action? action, out Button button, FrameworkElement? art = null)
     {
         art ??= ClassicPictures.HasPicture(picture)
             ? ClassicPictures.Picture(picture, CompositionStretch.Uniform)
@@ -238,7 +241,7 @@ internal sealed class CardFace : Grid
                 _ => Symbol.Contact
             });
         var face = new CardFace(name, art);
-        var button = face.CreateButton();
+        button = face.CreateButton();
         button.IsEnabled = action is not null;
         face.SetState(unavailable: action is null);
         if (action is not null) button.Click += (_, _) => action();
