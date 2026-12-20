@@ -10,25 +10,35 @@ namespace IWA;
 
 internal sealed partial class MainWindow
 {
-    private async Task ExportPyInnAsync(XamlRoot root, InnEntry source)
+    private async Task ExportInnAsync(XamlRoot root, InnEntry source, bool forNext)
     {
         if (source.View.HasCheckpoint)
             throw new LocalizedException("冒険を終えて保存してから書き出してください。");
 
+        string title = forNext ? "NEXT向けに書き出す" : "Py形式で書き出す";
+        if (forNext && !IsValidTransferFolderName(source.View.Name))
+            throw new LocalizedException("宿の名前をWindowsのフォルダー名に使える名前に変更してから書き出してください。");
         var path = new CenteredEntry { PlaceholderText = @"例　C:\Transfer\風の宿" };
         StyleEntry(path, 16);
         AutomationProperties.SetName(path, "書き出し先の新しい宿フォルダー");
         var browse = Button("保存先の親フォルダーを選択", ButtonRole.Standard);
-        var note = Text($"「{source.View.Name}」の保存済みデータを新しいフォルダーに書き出します。手動セーブは含みません。試験機能のため、元の宿は残してください。", 16, role: FontRole.Dialog);
+        var note = Text(forNext
+            ? $"「{source.View.Name}」の移行用フォルダーを作ります。NEXTのYadoに置き、NEXTで宿を開くと変換されます。個人用の荷物袋は復元されません。手動セーブは移行対象外です。カードなど未対応のデータがある場合は、何も書き出しません。元の宿は残してください。"
+            : $"「{source.View.Name}」の保存済みデータを新しいフォルダーに書き出します。手動セーブは含みません。試験機能のため、元の宿は残してください。", 16, role: FontRole.Dialog);
         var dialog = new CenteredActionDialog
         {
-            XamlRoot = root, RequestedTheme = DisplayTheme, Title = Heading("Py形式で書き出す", 22),
+            XamlRoot = root, RequestedTheme = DisplayTheme, Title = Heading(title, 22),
             Content = Stack(note, path, browse), PrimaryButtonText = "書き出す", CloseButtonText = "キャンセル",
             DefaultButton = ContentDialogButton.Close, IsPrimaryButtonEnabled = false
         };
-        AutomationProperties.SetName(dialog, "Py形式で書き出す");
+        AutomationProperties.SetName(dialog, title);
         string Destination() => path.Text.Trim().Trim('"');
-        path.TextChanged += (_, _) => dialog.IsPrimaryButtonEnabled = Path.IsPathFullyQualified(Destination());
+        path.TextChanged += (_, _) =>
+        {
+            string destination = Destination();
+            dialog.IsPrimaryButtonEnabled = Path.IsPathFullyQualified(destination)
+                && (!forNext || Path.GetFileName(Path.TrimEndingDirectorySeparator(destination)) == source.View.Name);
+        };
         browse.Click += async (_, _) =>
         {
             browse.IsEnabled = false;
@@ -38,7 +48,7 @@ internal sealed partial class MainWindow
                 picker.FileTypeFilter.Add("*");
                 WinRT.Interop.InitializeWithWindow.Initialize(picker, WinRT.Interop.WindowNative.GetWindowHandle(this));
                 if (await picker.PickSingleFolderAsync() is { } folder)
-                    path.Text = Path.Combine(folder.Path, "REIWA-" + DateTime.Now.ToString("yyyyMMdd-HHmmss"));
+                    path.Text = Path.Combine(folder.Path, forNext ? source.View.Name : "REIWA-" + DateTime.Now.ToString("yyyyMMdd-HHmmss"));
             }
             catch (Exception error) { note.Text = ErrorMessages.Describe(error); }
             finally { browse.IsEnabled = true; }
@@ -48,7 +58,14 @@ internal sealed partial class MainWindow
         JsonNode result;
         try
         {
-            result = await EngineClient.ExportPyInnAsync(source.Path, source.View.Revision, destination);
+            result = forNext
+                ? await EngineClient.ExportNextTransferInnAsync(source.Path, source.View.Revision, destination)
+                : await EngineClient.ExportPyInnAsync(source.Path, source.View.Revision, destination);
+        }
+        catch (EngineFailure error) when (forNext && error.Code == "inn.next_transfer_blocked"
+            && !string.IsNullOrWhiteSpace(error.Name))
+        {
+            throw new LocalizedException(error.Name);
         }
         catch (EngineFailure error) when (error.Code == "inn.export_portrait")
         {
@@ -61,11 +78,17 @@ internal sealed partial class MainWindow
         var done = new CenteredActionDialog
         {
             XamlRoot = root, RequestedTheme = DisplayTheme, Title = Heading("宿を書き出しました", 22),
-            Content = Text($"冒険者 {result["adventurers"]}人、カード {result["cards"]}枚\n{destination}", 16, role: FontRole.Dialog),
+            Content = Text(forNext
+                ? $"このフォルダーをNEXTのYadoに置いて、NEXTで宿を開いてください。\n{destination}"
+                : $"冒険者 {result["adventurers"]}人、カード {result["cards"]}枚\n{destination}", 16, role: FontRole.Dialog),
             CloseButtonText = "閉じる", DefaultButton = ContentDialogButton.Close
         };
         await done.ShowAsync();
     }
+
+    private static bool IsValidTransferFolderName(string name) =>
+        !string.IsNullOrWhiteSpace(name) && !name.EndsWith('.') && !name.EndsWith(' ')
+        && name.IndexOfAny(Path.GetInvalidFileNameChars()) < 0;
 
     private async Task<bool> ImportInnAsync(XamlRoot root)
     {

@@ -247,13 +247,18 @@ internal sealed partial class MainWindow : WindowEx
             FontSize = UiFonts.Size(FontRole.MenuItem, 17) };
         var menu = new MenuFlyout();
         menu.Items.Add(duplicate);
-        var export = new MenuFlyoutItem { Text = "Py形式で書き出す…", FontFamily = UiFonts.For(FontRole.MenuItem),
-            FontSize = UiFonts.Size(FontRole.MenuItem, 17) };
-        menu.Items.Add(export);
-        export.Click += async (_, _) => await RunAsync(async () =>
+        MenuFlyoutItem ExportInnItem(string caption, bool forNext)
         {
-            if (SelectedInn is { } source) await ExportPyInnAsync(manage.XamlRoot, source);
-        });
+            var item = new MenuFlyoutItem { Text = caption, FontFamily = UiFonts.For(FontRole.MenuItem),
+                FontSize = UiFonts.Size(FontRole.MenuItem, 17) };
+            item.Click += async (_, _) => await RunAsync(async () =>
+            {
+                if (SelectedInn is { } source) await ExportInnAsync(manage.XamlRoot, source, forNext);
+            });
+            return item;
+        }
+        menu.Items.Add(ExportInnItem("Py形式で書き出す…", forNext: false));
+        menu.Items.Add(ExportInnItem("NEXT向けに書き出す…", forNext: true));
         menu.Items.Add(new MenuFlyoutSeparator());
         menu.Items.Add(delete);
         manage.Flyout = menu;
