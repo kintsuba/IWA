@@ -138,8 +138,6 @@ internal sealed class PartyFormationScreen : Grid
                 CloseButtonText = "キャンセル",
                 DefaultButton = ContentDialogButton.Close
             };
-            dialog.Resources["ContentDialogTopOverlay"] = PopupPaper;
-            dialog.Resources["ContentDialogSeparatorBorderBrush"] = Edge;
             AutomationProperties.SetName(dialog, "パーティを解散しますか？");
             await ChangeAsync("Error.Disband", async () =>
             {

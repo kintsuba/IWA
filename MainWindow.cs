@@ -5,7 +5,6 @@ using System.Linq;
 using System.Text.Json.Nodes;
 using System.Threading.Tasks;
 using Microsoft.UI.System;
-using Microsoft.UI.Text;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
@@ -265,26 +264,12 @@ internal sealed partial class MainWindow : WindowEx
                 throw new LocalizedException("読み取れない手動セーブがあるため、宿を削除できません。");
             string title = $"「{target.View.Name}」を削除しますか？";
             string warning = $"宿の冒険者、パーティ、冒険の記録を削除します。\n手動セーブの削除対象は{slots?.Length ?? 0}件です。\nこの操作は取り消せません。";
-            var family = UiFonts.For(FontRole.Dialog);
-            var buttonStyle = new Style(typeof(Button))
-            {
-                Setters =
-                {
-                    new Setter(Control.FontFamilyProperty, UiFonts.For(FontRole.Button)),
-                    new Setter(Control.FontSizeProperty, UiFonts.Size(FontRole.Button, 17))
-                }
-            };
             var dialog = new CenteredActionDialog
             {
                 XamlRoot = picker.XamlRoot,
-                RequestedTheme = DisplayTheme,
-                // WinUI's default dialog template sets its own typography for string title and content.
-                Title = new TextBlock { Text = title, FontFamily = family, FontSize = UiFonts.Size(FontRole.Dialog, 22),
-                    FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap },
-                Content = new TextBlock { Text = warning, FontFamily = family, FontSize = UiFonts.Size(FontRole.Dialog, 17),
-                    TextWrapping = TextWrapping.Wrap },
+                Title = Heading(title, 22),
+                Content = Text(warning, 17, Ink, role: FontRole.Dialog),
                 PrimaryButtonText = "削除する", CloseButtonText = "キャンセル",
-                PrimaryButtonStyle = buttonStyle, CloseButtonStyle = buttonStyle,
                 DefaultButton = ContentDialogButton.Close
             };
             AutomationProperties.SetName(dialog, title);
@@ -580,8 +565,6 @@ internal sealed partial class MainWindow : WindowEx
                         SecondaryButtonText = "中断データを破棄…", CloseButtonText = "戻る",
                         DefaultButton = ContentDialogButton.Close
                     };
-                    recovery.Resources["ContentDialogTopOverlay"] = PopupPaper;
-                    recovery.Resources["ContentDialogSeparatorBorderBrush"] = Edge;
                     discard = await recovery.ShowAsync() == ContentDialogResult.Secondary;
                 }
             }
@@ -605,8 +588,6 @@ internal sealed partial class MainWindow : WindowEx
                         16, Ink, role: FontRole.Dialog),
                     PrimaryButtonText = "破棄する", CloseButtonText = "キャンセル", DefaultButton = ContentDialogButton.Close
                 };
-                confirmation.Resources["ContentDialogTopOverlay"] = PopupPaper;
-                confirmation.Resources["ContentDialogSeparatorBorderBrush"] = Edge;
                 if (await confirmation.ShowAsync() != ContentDialogResult.Primary) return;
                 var latest = await EngineClient.GetAsync(inn.Path, editId);
                 if (!latest.HasCheckpoint || latest.Revision != inn.View.Revision)

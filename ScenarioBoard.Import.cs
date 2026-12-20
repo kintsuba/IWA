@@ -272,13 +272,6 @@ internal sealed partial class ScenarioBoard
             PrimaryButtonText = primary, CloseButtonText = close, DefaultButton = ContentDialogButton.Close
         };
         AutomationProperties.SetName(dialog, title);
-        dialog.Resources["ContentDialogTopOverlay"] = PopupPaper;
-        dialog.Resources["ContentDialogSeparatorBorderBrush"] = Edge;
-        // Keep Cancel as the keyboard default without giving it WinUI's accent colors.
-        dialog.Resources["AccentButtonBackgroundPointerOver"] = PaperHover;
-        dialog.Resources["AccentButtonBackgroundPressed"] = PaperPressed;
-        dialog.Resources["AccentButtonForegroundPointerOver"] = Ink;
-        dialog.Resources["AccentButtonForegroundPressed"] = Ink;
         return dialog;
     }
 

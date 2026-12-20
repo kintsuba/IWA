@@ -8,6 +8,62 @@
             <ResourceDictionary.MergedDictionaries>
                 <controls:XamlControlsResources />
             </ResourceDictionary.MergedDictionaries>
+            <ControlTemplate x:Key="PaperOption" TargetType="ComboBoxItem">
+                <Grid x:Name="Row" Background="Transparent" CornerRadius="2" Margin="2"
+                      Control.IsTemplateFocusTarget="True">
+                    <VisualStateManager.VisualStateGroups>
+                        <VisualStateGroup x:Name="CommonStates">
+                            <VisualState x:Name="Normal" />
+                            <VisualState x:Name="PointerOver">
+                                <VisualState.Setters>
+                                    <Setter Target="Row.Background" Value="{ThemeResource PaperOptionHover}" />
+                                </VisualState.Setters>
+                            </VisualState>
+                            <VisualState x:Name="Pressed">
+                                <VisualState.Setters>
+                                    <Setter Target="Row.Background" Value="{ThemeResource PaperOptionPressed}" />
+                                </VisualState.Setters>
+                            </VisualState>
+                            <VisualState x:Name="Selected">
+                                <VisualState.Setters>
+                                    <Setter Target="Row.Background" Value="{ThemeResource PaperOptionSelected}" />
+                                </VisualState.Setters>
+                            </VisualState>
+                            <VisualState x:Name="SelectedUnfocused">
+                                <VisualState.Setters>
+                                    <Setter Target="Row.Background" Value="{ThemeResource PaperOptionSelected}" />
+                                </VisualState.Setters>
+                            </VisualState>
+                            <VisualState x:Name="SelectedPointerOver">
+                                <VisualState.Setters>
+                                    <Setter Target="Row.Background" Value="{ThemeResource PaperOptionSelectedHover}" />
+                                </VisualState.Setters>
+                            </VisualState>
+                            <VisualState x:Name="SelectedPressed">
+                                <VisualState.Setters>
+                                    <Setter Target="Row.Background" Value="{ThemeResource PaperOptionSelectedPressed}" />
+                                </VisualState.Setters>
+                            </VisualState>
+                            <VisualState x:Name="Disabled">
+                                <VisualState.Setters>
+                                    <Setter Target="Row.Opacity" Value="0.55" />
+                                </VisualState.Setters>
+                            </VisualState>
+                            <VisualState x:Name="SelectedDisabled">
+                                <VisualState.Setters>
+                                    <Setter Target="Row.Background" Value="{ThemeResource PaperOptionSelected}" />
+                                    <Setter Target="Row.Opacity" Value="0.55" />
+                                </VisualState.Setters>
+                            </VisualState>
+                        </VisualStateGroup>
+                    </VisualStateManager.VisualStateGroups>
+                    <ContentPresenter x:Name="ContentPresenter" Content="{TemplateBinding Content}"
+                                      ContentTemplate="{TemplateBinding ContentTemplate}"
+                                      HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                      VerticalAlignment="Center" Foreground="{TemplateBinding Foreground}"
+                                      Margin="{TemplateBinding Padding}" />
+                </Grid>
+            </ControlTemplate>
         </ResourceDictionary>
     </Application.Resources>
 </Application>

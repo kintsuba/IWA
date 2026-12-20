@@ -367,16 +367,48 @@ internal static class LedgerTheme
         resources["ComboBoxBorderBrushPointerOver"] = Brass;
         resources["ComboBoxBorderBrushPressed"] = Brass;
         resources["ComboBoxBorderBrushDisabled"] = Edge;
-        resources["ComboBoxDropDownBackground"] = CaptionPaper;
-        resources["ComboBoxDropDownBorderBrush"] = Brass;
-        resources["ComboBoxDropDownForeground"] = Ink;
         resources["ComboBoxDropDownGlyphForeground"] = Muted;
-        resources["ComboBoxItemBackgroundPointerOver"] = PaperHover;
-        resources["ComboBoxItemBackgroundSelected"] = Selection;
-        resources["ComboBoxItemBackgroundSelectedUnfocused"] = Selection;
-        resources["ComboBoxItemBackgroundSelectedPointerOver"] = SelectionHover;
-        resources["ComboBoxItemBackgroundSelectedPressed"] = SelectionPressed;
-        resources["OverlayCornerRadius"] = new CornerRadius(2);
+        combo.ItemContainerStyle = new Style(typeof(ComboBoxItem))
+        {
+            BasedOn = combo.ItemContainerStyle,
+            Setters =
+            {
+                new Setter(Control.TemplateProperty, Application.Current.Resources["PaperOption"]),
+                new Setter(FrameworkElement.FocusVisualPrimaryBrushProperty, AccentText),
+                new Setter(FrameworkElement.FocusVisualSecondaryBrushProperty, PopupPaper),
+                new Setter(Control.ForegroundProperty, Ink),
+                new Setter(Control.FontFamilyProperty, UiFonts.For(FontRole.MenuItem)),
+                new Setter(Control.FontSizeProperty, combo.FontSize)
+            }
+        };
+    }
+
+    // Popups have their own visual root. Share the live theme brushes with their templates,
+    // including submenus and item containers created after the screen has loaded.
+    internal static void InstallPopupResources(ResourceDictionary resources)
+    {
+        resources["ComboBoxDropDownBackground"] = PopupPaper;
+        resources["ComboBoxDropDownBorderBrush"] = Brass;
+        resources["MenuFlyoutPresenterBackground"] = PopupPaper;
+        resources["MenuFlyoutPresenterBorderBrush"] = Brass;
+        resources["FlyoutPresenterBackground"] = PopupPaper;
+        resources["OverlayCornerRadius"] = new CornerRadius(3);
+        foreach (string item in new[] { "MenuFlyoutItem", "MenuFlyoutSubItem" })
+        {
+            resources[item + "Foreground"] = Ink;
+            resources[item + "ForegroundPointerOver"] = Ink;
+            resources[item + "ForegroundPressed"] = Ink;
+            resources[item + "ForegroundDisabled"] = DisabledInk;
+            resources[item + "BackgroundPointerOver"] = PaperHover;
+            resources[item + "BackgroundPressed"] = PaperPressed;
+        }
+        resources["MenuFlyoutSubItemBackgroundSubMenuOpened"] = Selection;
+        resources["MenuFlyoutSubItemForegroundSubMenuOpened"] = Ink;
+        resources["PaperOptionHover"] = PaperHover;
+        resources["PaperOptionPressed"] = PaperPressed;
+        resources["PaperOptionSelected"] = Selection;
+        resources["PaperOptionSelectedHover"] = SelectionHover;
+        resources["PaperOptionSelectedPressed"] = SelectionPressed;
     }
 
     internal static ComboBox PaperSelector(string accessibleName, string[]? options = null,

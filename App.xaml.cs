@@ -14,6 +14,7 @@ public sealed partial class App : Application
 
     protected override void OnLaunched(LaunchActivatedEventArgs args)
     {
+        LedgerTheme.InstallPopupResources(Resources);
         window = new MainWindow();
         window.Closed += (_, _) => UnregisterNotifications();
         window.Activate();

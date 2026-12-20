@@ -99,13 +99,6 @@ internal static class PartyFundsDialog
         };
 
         AutomationProperties.SetName(dialog, "資金の振り分け");
-        dialog.Resources["ContentDialogTopOverlay"] = PopupPaper;
-        dialog.Resources["ContentDialogSeparatorBorderBrush"] = Edge;
-        // WinUI assigns the accent template to the keyboard default (Cancel).
-        dialog.Resources["AccentButtonBackgroundPointerOver"] = PaperHover;
-        dialog.Resources["AccentButtonBackgroundPressed"] = PaperPressed;
-        dialog.Resources["AccentButtonForegroundPointerOver"] = Ink;
-        dialog.Resources["AccentButtonForegroundPressed"] = Ink;
 
         int? ReadAmount() =>
             int.TryParse(amount.Text.Trim().Normalize(NormalizationForm.FormKC),
@@ -166,14 +159,6 @@ internal static class PartyFundsDialog
                 close.HorizontalAlignment = HorizontalAlignment.Center;
                 if (CloseButtonText != "閉じる") close.MinWidth = 160;
             }
-        }
-
-        protected override void ConfigureAction(Button button, ButtonRole role)
-        {
-            StyleButton(button, role);
-            button.FontFamily = UiFonts.For(FontRole.Button);
-            button.BorderThickness = new Thickness(1);
-            button.CornerRadius = new CornerRadius(2);
         }
     }
 }

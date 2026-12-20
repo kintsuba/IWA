@@ -153,8 +153,6 @@ internal sealed class InnEditing(string path, string id, FileStream lease) : IDi
             Title = Text(title, 22, AccentText, role: FontRole.Heading),
             Content = Text(message, 16, Ink, role: FontRole.Dialog), CloseButtonText = "閉じる"
         };
-        dialog.Resources["ContentDialogTopOverlay"] = PopupPaper;
-        dialog.Resources["ContentDialogSeparatorBorderBrush"] = Edge;
         await dialog.ShowAsync();
     }
 
@@ -168,8 +166,6 @@ internal sealed class InnEditing(string path, string id, FileStream lease) : IDi
             PrimaryButtonText = "保存する", SecondaryButtonText = "保存せずに閉じる",
             CloseButtonText = "戻る", DefaultButton = ContentDialogButton.Close
         };
-        dialog.Resources["ContentDialogTopOverlay"] = PopupPaper;
-        dialog.Resources["ContentDialogSeparatorBorderBrush"] = Edge;
         AutomationProperties.SetName(dialog, "宿の変更を保存しますか？");
         return await dialog.ShowAsync();
     }

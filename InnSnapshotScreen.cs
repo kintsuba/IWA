@@ -261,8 +261,6 @@ internal sealed class InnSnapshotScreen : Grid
             Title = Text(title, 22, AccentText, role: FontRole.Heading), Content = Text(message, 17, Ink, role: FontRole.Dialog),
             PrimaryButtonText = primary, CloseButtonText = close, DefaultButton = ContentDialogButton.Close
         };
-        dialog.Resources["ContentDialogTopOverlay"] = PopupPaper;
-        dialog.Resources["ContentDialogSeparatorBorderBrush"] = Edge;
         AutomationProperties.SetName(dialog, title);
         return dialog;
     }

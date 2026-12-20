@@ -344,7 +344,7 @@ internal static class SettingsDialog
             }
         };
         var title = Heading("設定", 22);
-        var dialog = new SettingsContentDialog
+        var dialog = new CenteredActionDialog
         {
             XamlRoot = screen.XamlRoot, Title = title, PrimaryButtonText = "保存", CloseButtonText = "キャンセル",
             DefaultButton = ContentDialogButton.Primary,
@@ -358,16 +358,9 @@ internal static class SettingsDialog
             }
         };
         AutomationProperties.SetName(dialog, "設定");
-        dialog.Resources["ContentDialogTopOverlay"] = dialog.Background;
         dialog.Resources["AccentFillColorDefaultBrush"] = Seal;
         dialog.Resources["AccentFillColorSecondaryBrush"] = Seal;
         dialog.Resources["AccentFillColorTertiaryBrush"] = Seal;
-        dialog.Resources["AccentButtonBackground"] = Seal;
-        dialog.Resources["AccentButtonBackgroundPointerOver"] = ActionHover;
-        dialog.Resources["AccentButtonBackgroundPressed"] = ActionPressed;
-        dialog.Resources["AccentButtonForeground"] = Ivory;
-        dialog.Resources["AccentButtonForegroundPointerOver"] = Ivory;
-        dialog.Resources["AccentButtonForegroundPressed"] = Ivory;
         tabs.Resources["PivotHeaderItemFontSize"] = UiFonts.Size(FontRole.Body, 17);
         tabs.Resources["PivotHeaderItemFontFamily"] = UiFonts.For(FontRole.Body);
         tabs.Resources["PivotHeaderItemForegroundSelected"] = AccentText;
@@ -586,19 +579,6 @@ internal static class SettingsDialog
         var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
         foreach (var control in controls) row.Children.Add(control);
         return row;
-    }
-
-    private sealed class SettingsContentDialog : CenteredActionDialog
-    {
-        protected override void ConfigureAction(Button button, ButtonRole role)
-        {
-            // The dialog applies its accent style to the default button and manages keyboard input.
-            if (role == ButtonRole.Standard) StyleButton(button, role);
-            button.FontFamily = UiFonts.For(FontRole.Button);
-            button.FontSize = ButtonFontSize(role);
-            button.BorderThickness = new Thickness(1);
-            button.CornerRadius = new CornerRadius(2);
-        }
     }
 
     private static CheckBox Check(string label, bool value) => new PointerCheckBox()
