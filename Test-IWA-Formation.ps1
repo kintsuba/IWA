@@ -443,10 +443,15 @@ function Test-Appearance($page, $beforeSelection) {
         }
         $right = $card.x + $card.width
         $next = $arrows[1]
-        if ([Math]::Abs($remove.x + $remove.width / 2 - ($next.x + $next.width / 2)) -gt 1 -or
-            $remove.y + $remove.height -gt $next.y -or
-            ($below -and $remove.y -lt $card.y + $card.height) -or
-            (!$below -and ($remove.x -le $right -or [Math]::Abs($remove.y - $card.y) -gt 6 * $scale))) {
+        if ($below) {
+            if ([Math]::Abs($remove.x + $remove.width / 2 - ($card.x + $card.width / 2)) -gt 1 -or
+                [Math]::Abs($remove.y + $remove.height / 2 - $arrowCenter) -gt 1 -or
+                $remove.y -lt $card.y + $card.height -or $arrows[0].x -ge $remove.x -or $next.x -le $remove.x) {
+                throw 'Remove must be centered below the selected member between the arrows.'
+            }
+        } elseif ([Math]::Abs($remove.x + $remove.width / 2 - ($next.x + $next.width / 2)) -gt 1 -or
+            $remove.y + $remove.height -gt $next.y -or $remove.x -le $right -or
+            [Math]::Abs($remove.y - $card.y) -gt 6 * $scale) {
             throw 'Remove button must stay outside and align above the next button.'
         }
         foreach ($arrow in $arrows) {
