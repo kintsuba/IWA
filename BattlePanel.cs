@@ -184,6 +184,9 @@ internal sealed class BattlePanel : Grid
         layout.Children.Add(_tableScroll);
         var roundLayer = new Grid { MaxWidth = TableWidth, Children = { _roundBadge } };
         layout.Children.Add(roundLayer);
+        roundLayer.SizeChanged += (_, args) => _roundBadge.FitToWidth(args.NewSize.Width);
+        _roundBadge.SizeChanged += (_, args) =>
+            _reportBanner.Margin = new Thickness(Math.Max(144, args.NewSize.Width + 8), 0, 8, 0);
         SetRow(_shelf, 1);
         layout.Children.Add(_shelf);
         _content = new ContentControl
@@ -310,7 +313,7 @@ internal sealed class BattlePanel : Grid
             _enemyArt[cast] = await readArt(enemy);
             cancellation.ThrowIfCancellationRequested();
         }
-        _roundBadge.Display(result["battle_round"]?.GetValue<int>());
+        _roundBadge.Display(result["battle"]?["name"]?.GetValue<string>(), result["battle_round"]?.GetValue<int>());
         var updates = ActionLines(result).ToArray();
         if (result["battle_escape"]?.GetValue<string>() == "failure")
             _report.Text = "逃走できませんでした。";

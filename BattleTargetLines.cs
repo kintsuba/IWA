@@ -78,7 +78,9 @@ internal sealed class BattleTargetLines : Canvas
         _drawn = paths;
         Children.Clear();
         foreach (var path in paths)
-            Draw(path, emphasize);
+            Draw(path, emphasize, headOnly: false);
+        foreach (var path in paths)
+            Draw(path, emphasize, headOnly: true);
     }
 
     private IEnumerable<Placement> PlaceRoutes()
@@ -109,54 +111,73 @@ internal sealed class BattleTargetLines : Canvas
         }
     }
 
-    private void Draw(Placement placement, bool emphasize)
+    private void Draw(Placement placement, bool emphasize, bool headOnly)
     {
         double thickness = placement.Highlighted ? 4 : 2.5;
         double opacity = emphasize && !placement.Highlighted ? 0.55 : 1;
-        AddStroke(Geometry(placement), Outline, thickness + 2, opacity);
-        AddStroke(Geometry(placement), placement.IsAlly ? Friendly : Hostile, thickness, opacity);
+        var ink = placement.IsAlly ? Friendly : Hostile;
+        if (!headOnly)
+        {
+            AddStroke(Shaft(placement), Outline, thickness + 2, opacity);
+            AddStroke(Shaft(placement), ink, thickness, opacity);
+            return;
+        }
+
+        // The head is a rigid filled triangle in canvas DIPs, never part of a
+        // stretched curve. Stop the shaft inside its base, not at its tip.
+        var tip = placement.To;
+        var head = new PathFigure { StartPoint = tip, IsClosed = true, IsFilled = true };
+        head.Segments.Add(Line(tip.X - 4.5, tip.Y + HeadLength));
+        head.Segments.Add(Line(tip.X + 4.5, tip.Y + HeadLength));
+        Children.Add(new Path { Data = new PathGeometry { Figures = { head } },
+            Fill = ink, Stroke = Outline, StrokeThickness = 1, StrokeLineJoin = PenLineJoin.Round,
+            Stretch = Stretch.None, Opacity = opacity });
     }
 
-    private static PathGeometry Geometry(Placement placement)
+    private const double HeadLength = 8;
+
+    private static PathGeometry Shaft(Placement placement)
     {
-        var (from, to, ally, depth, _) = placement;
-        var shaft = new PathFigure { StartPoint = from };
+        var (from, tip, ally, depth, _) = placement;
+        var to = new Point(tip.X, tip.Y + HeadLength - 1);
+        var shaft = new PathFigure { StartPoint = from, IsFilled = false };
+        double dx = to.X - from.X;
         if (ally)
         {
-            // Route each ally order in its own lane below the cards.
-            double laneY = Math.Max(from.Y, to.Y) + depth;
-            double bend = Math.Clamp((to.X - from.X) / 2, -14, 14);
-            shaft.Segments.Add(Curve(new(from.X, laneY), new(from.X + bend / 2, laneY), new(from.X + bend, laneY)));
-            shaft.Segments.Add(new LineSegment { Point = new Point(to.X - bend, laneY) });
-            shaft.Segments.Add(Curve(new(to.X - bend / 2, laneY), new(to.X, laneY), to));
+            double lane = Math.Max(from.Y, tip.Y) + depth;
+            double bend = Math.Min(Math.Abs(dx) / 2, 12);
+            double sign = Math.Sign(dx);
+            double enter = Math.Min(bend, lane - from.Y);
+            double exit = Math.Min(bend, lane - to.Y);
+            shaft.Segments.Add(Line(from.X, lane - enter));
+            shaft.Segments.Add(Turn(new(from.X, lane), new(from.X + sign * bend, lane)));
+            shaft.Segments.Add(Line(to.X - sign * bend, lane));
+            shaft.Segments.Add(Turn(new(to.X, lane), new(to.X, lane - exit)));
+            shaft.Segments.Add(Line(to.X, to.Y));
         }
         else
         {
-            double midY = (from.Y + to.Y) / 2;
-            shaft.Segments.Add(Curve(new(from.X, midY), new(to.X, midY), to));
+            // A straight journey between two compact turns. The vertical
+            // departure and arrival tangents keep even wide fans readable.
+            double gap = Math.Max(0, from.Y - to.Y);
+            double rise = Math.Min(14, gap * 0.24);
+            var join = new Point(dx * 0.18, (to.Y - from.Y + 2 * rise) * 0.18);
+            var first = new Point(from.X, from.Y - rise);
+            var last = new Point(to.X, to.Y + rise);
+            shaft.Segments.Add(Turn(first, new(first.X + join.X, first.Y + join.Y)));
+            shaft.Segments.Add(Line(last.X - join.X, last.Y - join.Y));
+            shaft.Segments.Add(Turn(last, to));
         }
-
-        double halfHead = ally ? 3.5 : 4.5;
-        const double headHeight = 8;
-        var head = new PathFigure
-        {
-            StartPoint = new Point(to.X - halfHead, to.Y + headHeight),
-            Segments =
-            {
-                new LineSegment { Point = to },
-                new LineSegment { Point = new Point(to.X + halfHead, to.Y + headHeight) }
-            }
-        };
-        return new PathGeometry { Figures = { shaft, head } };
+        return new PathGeometry { Figures = { shaft } };
     }
 
-    private static BezierSegment Curve(Point first, Point second, Point end) =>
-        new() { Point1 = first, Point2 = second, Point3 = end };
-
+    private static LineSegment Line(double x, double y) => new() { Point = new Point(x, y) };
+    private static QuadraticBezierSegment Turn(Point control, Point end) =>
+        new() { Point1 = control, Point2 = end };
     private void AddStroke(PathGeometry geometry, Brush brush, double thickness, double opacity) =>
         Children.Add(new Path
         {
-            Data = geometry, Stroke = brush, StrokeThickness = thickness, Opacity = opacity,
+            Data = geometry, Stretch = Stretch.None, Stroke = brush, StrokeThickness = thickness, Opacity = opacity,
             StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round,
             StrokeLineJoin = PenLineJoin.Round
         });

@@ -193,22 +193,25 @@ internal sealed class CardFace : Grid
         }
 
         if (hp is not >= 0 || maximum is not > 0) return;
-        double ratio = Math.Min(1, (double)hp.Value / maximum.Value);
+        // REIWA intentionally shows only whole pips, not Py's exact pixel fill.
+        // Round up so every conscious fighter has at least one visible pip.
+        const int segmentCount = 5;
+        int filled = (int)(((long)Math.Min(hp.Value, maximum.Value) * segmentCount + maximum.Value - 1) / maximum.Value);
         var track = new Grid { Background = Brush(0x59464A), Height = 6 };
-        track.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(ratio, GridUnitType.Star) });
-        track.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1 - ratio, GridUnitType.Star) });
-        if (ratio > 0) track.Children.Add(new Border { Background = Brush(0xCE5445) });
-        var divisions = new Grid();
-        for (int i = 0; i < 5; i++)
+        for (int i = 0; i < segmentCount; i++)
+            track.ColumnDefinitions.Add(new ColumnDefinition());
+        if (filled > 0)
         {
-            divisions.ColumnDefinitions.Add(new ColumnDefinition());
-            if (i == 0) continue;
+            var fill = new Border { Background = Brush(0xCE5445) };
+            SetColumnSpan(fill, filled);
+            track.Children.Add(fill);
+        }
+        for (int i = 1; i < segmentCount; i++)
+        {
             var divider = new Border { Width = 1, Background = Ink, HorizontalAlignment = HorizontalAlignment.Left };
             SetColumn(divider, i);
-            divisions.Children.Add(divider);
+            track.Children.Add(divider);
         }
-        SetColumnSpan(divisions, 2);
-        track.Children.Add(divisions);
         var strip = new Border
         {
             IsHitTestVisible = false, Background = Brush(0x30262A), Padding = new Thickness(5, 4, 5, 4),

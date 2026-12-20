@@ -10,6 +10,7 @@ namespace IWA;
 
 internal sealed class BattleRoundBadge : Grid
 {
+    private readonly TextBlock _battleName = Text("", 16, Ivory, role: FontRole.Status);
     private readonly TextBlock _label = Text("", 16, Ivory, role: FontRole.Status);
     private readonly Grid _sheet = new();
     private readonly TranslateTransform _slide = new();
@@ -39,9 +40,19 @@ internal sealed class BattleRoundBadge : Grid
         _toggle.Resources["ButtonForegroundPressed"] = Ivory;
         AutomationProperties.SetAutomationId(_toggle, "BattleRoundToggle");
         AutomationProperties.SetAutomationId(_label, "BattleRoundLabel");
-        _label.Margin = new Thickness(10, 0, 8, 0);
-        _label.VerticalAlignment = VerticalAlignment.Center;
-        _label.IsHitTestVisible = false;
+        AutomationProperties.SetAutomationId(_battleName, "BattleRoundName");
+        _battleName.MaxWidth = 210;
+        _battleName.TextWrapping = TextWrapping.NoWrap;
+        _battleName.TextTrimming = TextTrimming.CharacterEllipsis;
+        _label.TextWrapping = TextWrapping.NoWrap;
+        var caption = new StackPanel
+        {
+            Orientation = Orientation.Horizontal, Spacing = 8, Margin = new Thickness(10, 0, 8, 0),
+            VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false,
+            // Center the visible Japanese glyphs, not only the font's line box.
+            RenderTransform = new TranslateTransform { Y = UiFonts.Size(FontRole.Status, 3) },
+            Children = { _battleName, _label }
+        };
 
         _sheet.RenderTransform = _slide;
         _sheet.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
@@ -55,7 +66,7 @@ internal sealed class BattleRoundBadge : Grid
         SetColumnSpan(paper, 2);
         SetColumn(_toggle, 1);
         _sheet.Children.Add(paper);
-        _sheet.Children.Add(_label);
+        _sheet.Children.Add(caption);
         _sheet.Children.Add(_toggle);
         Children.Add(_sheet);
         _sheet.SizeChanged += (_, _) =>
@@ -66,10 +77,14 @@ internal sealed class BattleRoundBadge : Grid
         Unloaded += (_, _) => Position(animate: false);
     }
 
-    internal void Display(int? round)
+    internal void FitToWidth(double width) => _battleName.MaxWidth = Math.Clamp(width * 0.45 - 105, 92, 210);
+
+    internal void Display(string? battleName, int? round)
     {
         Visibility = round.HasValue ? Visibility.Visible : Visibility.Collapsed;
         if (round is not int number) return;
+        _battleName.Text = battleName?.Trim() ?? "";
+        _battleName.Visibility = _battleName.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
         _label.Text = $"第{number}ラウンド";
         UpdateControl();
     }
@@ -94,9 +109,12 @@ internal sealed class BattleRoundBadge : Grid
         string action = _collapsed ? "ラウンド表示を開く" : "ラウンド表示を折りたたむ";
         ((FontIcon)_toggle.Content).Glyph = _collapsed ? "\uE76C" : "\uE76B";
         AutomationProperties.SetName(_toggle, action);
-        AutomationProperties.SetHelpText(_toggle, _label.Text);
-        AutomationProperties.SetAccessibilityView(_label, _collapsed ? AccessibilityView.Raw : AccessibilityView.Content);
-        ToolTipService.SetToolTip(_toggle, _collapsed ? $"{_label.Text} · {action}" : action);
+        string caption = _battleName.Text.Length == 0 ? _label.Text : $"{_battleName.Text} · {_label.Text}";
+        AutomationProperties.SetHelpText(_toggle, caption);
+        var view = _collapsed ? AccessibilityView.Raw : AccessibilityView.Content;
+        AutomationProperties.SetAccessibilityView(_label, view);
+        AutomationProperties.SetAccessibilityView(_battleName, view);
+        ToolTipService.SetToolTip(_toggle, $"{caption} · {action}");
     }
 
     private void Position(bool animate)
