@@ -10,8 +10,8 @@ namespace IWA;
 
 internal sealed class BattleRoundBadge : Grid
 {
-    private readonly TextBlock _battleName = Text("", 16, Ivory, role: FontRole.Status);
-    private readonly TextBlock _label = Text("", 16, Ivory, role: FontRole.Status);
+    private readonly TextBlock _battleName = Text("", 13, Brush(0xDBC5A7), role: FontRole.Status);
+    private readonly TextBlock _label = Text("", 17, Ivory, role: FontRole.Status);
     private readonly Grid _sheet = new();
     private readonly TranslateTransform _slide = new();
     private readonly RectangleGeometry _clip = new();
@@ -32,7 +32,7 @@ internal sealed class BattleRoundBadge : Grid
         _toggle = StepIconButton(false, "ラウンド表示を折りたたむ", Toggle);
         _toggle.Foreground = Ivory;
         _toggle.Width = _toggle.MinWidth = 32;
-        _toggle.MinHeight = 34;
+        _toggle.MinHeight = 48;
         _toggle.VerticalAlignment = VerticalAlignment.Stretch;
         _toggle.Resources["ButtonBackgroundPointerOver"] = Brush(0x4B3B4E);
         _toggle.Resources["ButtonBackgroundPressed"] = Brush(0x594457);
@@ -47,11 +47,18 @@ internal sealed class BattleRoundBadge : Grid
         _label.TextWrapping = TextWrapping.NoWrap;
         var caption = new StackPanel
         {
-            Orientation = Orientation.Horizontal, Spacing = 8, Margin = new Thickness(10, 0, 8, 0),
+            Spacing = 0, Margin = new Thickness(12, 4, 8, 4),
             VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false,
-            // Center the visible Japanese glyphs, not only the font's line box.
-            RenderTransform = new TranslateTransform { Y = UiFonts.Size(FontRole.Status, 3) },
-            Children = { _battleName, _label }
+            Children =
+            {
+                _battleName, _label,
+                new Border
+                {
+                    Background = Brush(0xB6996E), Width = 25, Height = 1,
+                    HorizontalAlignment = HorizontalAlignment.Left,
+                    Margin = new Thickness(0, 1, 0, 0)
+                }
+            }
         };
 
         _sheet.RenderTransform = _slide;
@@ -59,8 +66,7 @@ internal sealed class BattleRoundBadge : Grid
         _sheet.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
         var paper = new Border
         {
-            Background = new SolidColorBrush(Windows.UI.Color.FromArgb(242, 45, 38, 58)),
-            BorderBrush = Brush(0xAD8F6B), BorderThickness = new Thickness(0, 1, 1, 1),
+            Background = new SolidColorBrush(Windows.UI.Color.FromArgb(224, 39, 32, 44)),
             CornerRadius = new CornerRadius(0, 5, 5, 0), IsHitTestVisible = false
         };
         SetColumnSpan(paper, 2);
