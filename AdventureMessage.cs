@@ -81,9 +81,46 @@ internal sealed class AdventureMessage
             : span).ToArray();
     }
 
-    internal double NativeGlyphHeight => _spans.Where(span => span.Native)
-        .Select(span => ((Microsoft.UI.Xaml.Media.Imaging.WriteableBitmap)span.Image!).PixelHeight / (double)span.Scale)
-        .DefaultIfEmpty().Max();
+    private HashSet<int>? DialogueBreaks(bool portrait, FontFamily family, double size)
+    {
+        // Explicit WSN kinsoku needs the actual break opportunities in WrapRun.
+        if (_boundaryCheck) return null;
+        Dictionary<int, int>? images = null;
+        int offset = 0;
+        foreach (var span in _spans)
+        {
+            if (span.Image is not null && span.Text.Length > 0)
+                (images ??= new())[offset] = span.Text.Length;
+            offset += span.Text.Length;
+        }
+        var breaks = DialogueLines.Breaks(Text, portrait, images);
+        if (breaks.Count == 0) return null;
+
+        // A proportional W can be almost twice the width of a half-width cell.
+        // Don't force a second break immediately after WinUI wrapped a wide line.
+        var probe = new TextBlock { FontFamily = family, FontSize = size, TextWrapping = TextWrapping.NoWrap };
+        double available = DialogueLines.WindowWidth - 2 * DialogueLines.Inset - (portrait ? DialogueLines.PortraitInset : 0);
+        int start = 0;
+        bool naturalWrap = false;
+        foreach (int end in breaks.Order().ToArray())
+        {
+            int newline = Text.LastIndexOfAny(['\r', '\n'], end - 1, end - start);
+            if (newline >= 0)
+            {
+                start = newline + 1;
+                naturalWrap = false;
+            }
+            if (!naturalWrap)
+            {
+                probe.Text = Text[start..end];
+                probe.Measure(new Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity));
+                naturalWrap = probe.DesiredSize.Width > available;
+            }
+            if (naturalWrap) breaks.Remove(end);
+            start = end;
+        }
+        return breaks;
+    }
 
     internal bool HasGlyphOnlyAnnotationLine()
     {
@@ -110,13 +147,13 @@ internal sealed class AdventureMessage
         return glyph && !ink;
     }
 
-    internal void Display(TextBlock target, bool useWsnLayout)
+    internal void Display(TextBlock target, bool useWsnLayout, bool portrait)
     {
         target.Inlines.Clear();
         target.TextAlignment = _centerX ? TextAlignment.Center : TextAlignment.Left;
         target.VerticalAlignment = _centerY ? VerticalAlignment.Center : VerticalAlignment.Top;
         AutomationProperties.SetName(target, Text);
-        AppendInlines(target.Inlines, target.FontSize, useWsnLayout);
+        AppendInlines(target.Inlines, target.FontSize, useWsnLayout, breaks: DialogueBreaks(portrait, target.FontFamily, target.FontSize));
     }
 
     internal async Task DecodeGlyphsAsync(CancellationToken cancellation)
@@ -146,7 +183,7 @@ internal sealed class AdventureMessage
         }
     }
 
-    internal void Display(RichTextBlock target, bool useWsnLayout,
+    internal void Display(RichTextBlock target, bool useWsnLayout, bool portrait,
         Action<FrameworkElement, Image, double, double>? placeNative = null)
     {
         target.Blocks.Clear();
@@ -154,12 +191,12 @@ internal sealed class AdventureMessage
         target.VerticalAlignment = _centerY ? VerticalAlignment.Center : VerticalAlignment.Top;
         AutomationProperties.SetName(target, Text);
         var paragraph = new Paragraph();
-        AppendInlines(paragraph.Inlines, target.FontSize, useWsnLayout, placeNative: placeNative);
+        AppendInlines(paragraph.Inlines, target.FontSize, useWsnLayout, placeNative: placeNative, breaks: DialogueBreaks(portrait, target.FontFamily, target.FontSize));
         target.Blocks.Add(paragraph);
     }
 
     internal void AppendInlines(InlineCollection target, double size, bool wrap = false, bool trim = false,
-        Action<FrameworkElement, Image, double, double>? placeNative = null)
+        Action<FrameworkElement, Image, double, double>? placeNative = null, HashSet<int>? breaks = null)
     {
         int start = trim ? Text.Length - Text.TrimStart('\r', '\n').Length : 0;
         int end = trim ? Text.TrimEnd().Length : Text.Length;
@@ -171,6 +208,7 @@ internal sealed class AdventureMessage
             if (hi > lo)
             {
                 string part = span.Text[(lo - offset)..(hi - offset)];
+                if (breaks?.Contains(lo) == true) target.Add(new LineBreak());
                 if (span.Image is { } image)
                 {
                     var glyph = new Image { Source = image, Width = size, Height = size,
@@ -186,7 +224,7 @@ internal sealed class AdventureMessage
                 }
                 else
                 {
-                    var run = new Run { Text = wrap ? WrapRun(part, lo) : part };
+                    var run = new Run { Text = wrap || breaks is { Count: > 0 } ? WrapRun(part, lo, breaks, wrap) : part };
                     if (Colors.TryGetValue(span.Color, out var brush)) run.Foreground = brush;
                     target.Add(run);
                 }
@@ -195,7 +233,7 @@ internal sealed class AdventureMessage
         }
     }
 
-    private string WrapRun(string text, int offset)
+    private string WrapRun(string text, int offset, HashSet<int>? breaks, bool adjustPunctuation)
     {
         // Let XAML measure the runs at the actual font and width. Only change break
         // opportunities near punctuation, including across a change of text color.
@@ -204,7 +242,8 @@ internal sealed class AdventureMessage
         {
             char current = text[i];
             int index = offset + i;
-            if (index > 0)
+            if (i > 0 && breaks?.Contains(index) == true) display.Append('\n');
+            else if (adjustPunctuation && index > 0)
             {
                 char previous = Text[index - 1];
                 bool keepGrapheme = current == '\u200D' || previous == '\u200D' ||

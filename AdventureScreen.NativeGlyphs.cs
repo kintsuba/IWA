@@ -10,7 +10,6 @@ internal sealed partial class AdventureScreen
     private readonly Canvas _nativeGlyphLayer = new() { IsHitTestVisible = false };
     private readonly RectangleGeometry _nativeGlyphClip = new();
     private readonly List<(FrameworkElement Slot, Image Art)> _nativeGlyphs = [];
-    private double _nativeGlyphHeight;
 
     private void AttachNativeGlyphLayer()
     {
@@ -26,7 +25,6 @@ internal sealed partial class AdventureScreen
     {
         _nativeGlyphs.Clear();
         _nativeGlyphLayer.Children.Clear();
-        _nativeGlyphHeight = 0;
     }
 
     private void AddNativeGlyph(FrameworkElement slot, Image glyph, double width, double height)

@@ -9,20 +9,14 @@ namespace IWA;
 
 internal sealed partial class AdventureScreen
 {
-    private readonly Canvas _largeDialogueArtLayer = new() { IsHitTestVisible = false, Visibility = Visibility.Collapsed };
-    private readonly RectangleGeometry _largeDialogueArtClip = new();
-    private readonly RectangleGeometry _legacyDialogueBodyClip = new();
-    private readonly Image _largeDialogueArt = new() { IsHitTestVisible = false, Stretch = Stretch.None };
-    private double _largeDialogueArtHeight;
-
-    private void AttachLargeDialogueArt()
+    // The viewport scales the complete Py surface. Keep authored art in its
+    // original 455 x 180 clip independently of the text's scroll position.
+    private readonly Canvas _largeDialogueArtLayer = new()
     {
-        _largeDialogueArtLayer.Clip = _largeDialogueArtClip;
-        _largeDialogueArtLayer.Children.Add(_largeDialogueArt);
-        SetColumnSpan(_largeDialogueArtLayer, 2);
-        _messageBody.Children.Insert(0, _largeDialogueArtLayer);
-        _messageBody.LayoutUpdated += (_, _) => PositionLargeDialogueArt();
-    }
+        Margin = new Thickness(15, 0, 0, 0), IsHitTestVisible = false, Visibility = Visibility.Collapsed,
+        Clip = new RectangleGeometry { Rect = new Rect(0, 0, DialogueWidth - 15, DialogueHeight) }
+    };
+    private readonly Image _largeDialogueArt = new() { IsHitTestVisible = false, Stretch = Stretch.None };
 
     private void ShowLargeDialogueArt(JsonNode result, ImageSource? portrait)
     {
@@ -31,25 +25,16 @@ internal sealed partial class AdventureScreen
         {
             _speakerPortrait.Opacity = 0; // Keep the original text inset and accessible portrait.
             _largeDialogueArt.Source = bitmap;
+            Canvas.SetTop(_largeDialogueArt, (DialogueHeight - bitmap.PixelHeight) / 2);
             _largeDialogueArt.Width = bitmap.PixelWidth;
             _largeDialogueArt.Height = bitmap.PixelHeight;
-            _largeDialogueArtHeight = Math.Min(180, bitmap.PixelHeight);
             _largeDialogueArtLayer.Visibility = Visibility.Visible;
-            _messageBody.Height = 180;
-            _messageBody.Clip = _legacyDialogueBodyClip;
-            _message.LineHeight = _glyphMessage.LineHeight = 24;
-            _message.MaxLines = _glyphMessage.MaxLines = _wsn ? 0 : 7;
         }
         else
         {
             _speakerPortrait.Opacity = 1;
             _largeDialogueArt.Source = null;
-            _largeDialogueArtHeight = 0;
             _largeDialogueArtLayer.Visibility = Visibility.Collapsed;
-            _messageBody.Height = double.NaN;
-            _messageBody.Clip = null;
-            _message.LineHeight = _glyphMessage.LineHeight = 0;
-            _message.MaxLines = _glyphMessage.MaxLines = 0;
         }
     }
 
@@ -62,18 +47,5 @@ internal sealed partial class AdventureScreen
         return result["speaker_slot"] is null && result["speaker_enemy_id"] is null &&
             result["speaker_companion_id"] is null && !IsEffectBoosterAlias(asset) &&
             (!string.IsNullOrWhiteSpace(asset) || result["portrait_image"] is JsonArray { Count: > 0 });
-    }
-
-    private void PositionLargeDialogueArt()
-    {
-        if (_largeDialogueArtHeight == 0 || _largeDialogueArtLayer.ActualWidth <= 0 || _largeDialogueArtLayer.ActualHeight <= 0)
-            return;
-        double height = Math.Min(180, _largeDialogueArtLayer.ActualHeight);
-        var bodyClip = new Rect(0, 0, _largeDialogueArtLayer.ActualWidth, height);
-        if (_legacyDialogueBodyClip.Rect != bodyClip) _legacyDialogueBodyClip.Rect = bodyClip;
-        var clip = new Rect(0, 0, Math.Min(455, _largeDialogueArtLayer.ActualWidth), height);
-        if (_largeDialogueArtClip.Rect != clip) _largeDialogueArtClip.Rect = clip;
-        double top = (height - _largeDialogueArt.Height) / 2;
-        if (Canvas.GetTop(_largeDialogueArt) != top) Canvas.SetTop(_largeDialogueArt, top);
     }
 }

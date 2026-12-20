@@ -42,19 +42,22 @@ internal sealed partial class AdventureScreen : Grid
     private Storyboard? _partyMotion;
     private bool _partyVisible;
     private readonly BattlePanel _battle;
-    private readonly StackPanel _dialog = new() { Spacing = 8, MaxWidth = 600, VerticalAlignment = VerticalAlignment.Center,
-        Margin = new Thickness(16, 10, 16, 6) };
-    private readonly TextBlock _message = Text("", 24, Ivory, role: FontRole.Dialog);
+    // Py's 632 x 420 scene places the 470 x 180 message at (81, 50).
+    private const double DialogueWidth = DialogueLines.WindowWidth, DialogueHeight = 180;
+    private readonly StackPanel _dialog = new() { Spacing = 8, VerticalAlignment = VerticalAlignment.Top,
+        HorizontalAlignment = HorizontalAlignment.Center };
+    private readonly TextBlock _message = Text("", 20, Ivory, role: FontRole.Dialog);
     private readonly RichTextBlock _glyphMessage = new()
     {
-        Foreground = Ivory, FontSize = UiFonts.Size(FontRole.Dialog, 24),
+        Foreground = Ivory, FontSize = UiFonts.Size(FontRole.Dialog, 20),
         TextWrapping = TextWrapping.Wrap, Visibility = Visibility.Collapsed
     };
-    private readonly Grid _messageBody = new();
+    private readonly Grid _messageBody = new() { MinHeight = DialogueHeight };
     private readonly Image _speakerPortrait = new()
     {
-        Width = 88, Height = 96, Stretch = Stretch.Uniform, VerticalAlignment = VerticalAlignment.Top,
-        Margin = new Thickness(0, 0, 14, 0), Visibility = Visibility.Collapsed
+        Width = 74, Height = 94, Stretch = Stretch.Uniform, VerticalAlignment = VerticalAlignment.Center,
+        HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(15, 0, 0, 0),
+        Visibility = Visibility.Collapsed, IsHitTestVisible = false
     };
     private readonly ScrollViewer _messageScroll = new()
     {
@@ -119,7 +122,7 @@ internal sealed partial class AdventureScreen : Grid
     private bool _hasSavedAdventure;
     private bool _backpackAllowed;
     private bool _useWsnMessageLayout;
-    private bool _authorMonospace;
+    private AdventureMessage? _displayedMessage;
     private bool _temporaryMonospace;
     private bool _hasAuthoredBackgroundContent;
     private int _areaColumns;
@@ -269,10 +272,13 @@ internal sealed partial class AdventureScreen : Grid
         _messageBody.ColumnDefinitions.Add(new());
         SetColumn(_message, 1);
         SetColumn(_glyphMessage, 1);
-        _messageBody.Children.Add(_speakerPortrait);
+        _message.Margin = _glyphMessage.Margin = new Thickness(0, 9, 0, 9);
+        _messageBody.Margin = new Thickness(DialogueLines.Inset, 0, DialogueLines.Inset, 0);
+        _message.LineStackingStrategy = _glyphMessage.LineStackingStrategy = LineStackingStrategy.BlockLineHeight;
+        _message.LineHeight = _message.FontSize * 1.1;
         _messageBody.Children.Add(_message);
         _messageBody.Children.Add(_glyphMessage);
-        AttachLargeDialogueArt();
+        _largeDialogueArtLayer.Children.Add(_largeDialogueArt);
         AttachNativeGlyphLayer();
         _messageScroll.Content = _messageBody;
         _messageScroll.ViewChanging += (_, args) => _messageScrollTarget = args.FinalView.VerticalOffset;
@@ -280,20 +286,26 @@ internal sealed partial class AdventureScreen : Grid
         {
             if (!args.IsIntermediate) _messageScrollTarget = _messageScroll.VerticalOffset;
         };
-        var narration = new Border
+        var narration = new Grid
         {
-            Child = _messageScroll, Padding = new Thickness(20, 15, 20, 15),
+            Width = DialogueWidth, Height = DialogueHeight,
+            Children =
+            {
+                _largeDialogueArtLayer, _messageScroll, _speakerPortrait,
+                new Border { BorderBrush = Brush(0xB39063), BorderThickness = new Thickness(1, 1, 1, 2),
+                    IsHitTestVisible = false }
+            },
             Background = new SolidColorBrush(Windows.UI.Color.FromArgb(234, 35, 29, 46)),
-            BorderBrush = Brush(0xB39063), BorderThickness = new Thickness(1, 1, 1, 2)
         };
-        _dialog.Children.Add(WithShadow(narration, blur: 16, depth: 5));
+        AutomationProperties.SetAutomationId(narration, "AdventureDialogue");
+        var frame = new Viewbox { Child = narration };
+        _dialog.Children.Add(WithShadow(frame, blur: 16, depth: 5));
         _choiceScroll.Content = _choices;
         _dialog.Children.Add(_choiceScroll);
         var dialogueArea = new Grid { IsHitTestVisible = false };
-        dialogueArea.Children.Add(_dialog);
         _scene.Children.Add(dialogueArea);
-        _dialog.RegisterPropertyChangedCallback(VisibilityProperty, (_, _) =>
-            dialogueArea.IsHitTestVisible = _dialog.Visibility == Visibility.Visible);
+        SetRowSpan(_dialog, 2);
+        _scene.Children.Add(_dialog);
         dialogueArea.SizeChanged += (_, args) =>
         {
             _sceneViewportHeight = args.NewSize.Height;
@@ -301,16 +313,25 @@ internal sealed partial class AdventureScreen : Grid
             double top = Math.Clamp(args.NewSize.Height * .14, 12, 100);
             _area.Margin = new Thickness(CardInset, top, CardInset, 10);
             _campCards.Margin = new Thickness(CardInset, top, CardInset, 0);
-            _choiceScroll.MaxHeight = Math.Max(48, args.NewSize.Height - 112);
+            FitDialogue();
         };
         _area.SizeChanged += (_, args) => ArrangeAreaCards(args.NewSize.Width);
-        void FitMessage()
+        // Reserve the same reading position even when a scene hides its party.
+        // Only the available scrolling space below the frame depends on the party.
+        _scene.SizeChanged += (_, _) => FitDialogue();
+        void FitDialogue()
         {
-            _messageScroll.MaxHeight = Math.Max(32, dialogueArea.ActualHeight - _choiceScroll.ActualHeight - 60);
-            FitMessageBody();
+            double width = _scene.ActualWidth, height = _scene.ActualHeight;
+            if (width <= 0 || height <= 0) return;
+            double scale = Math.Max(1, Math.Min(width / SceneWidth, height / SceneHeight));
+            scale = Math.Min(scale, Math.Max(0, width - 24) / DialogueWidth);
+            scale = Math.Min(scale, Math.Max(0, height - 64) / (50 + DialogueHeight));
+            double top = 50 * scale;
+            _dialog.Margin = new Thickness(0, top, 0, 0);
+            _dialog.Width = frame.Width = DialogueWidth * scale;
+            frame.Height = DialogueHeight * scale;
+            _choiceScroll.MaxHeight = Math.Max(48, dialogueArea.ActualHeight - top - frame.Height - 16);
         }
-        dialogueArea.SizeChanged += (_, _) => FitMessage();
-        _choiceScroll.SizeChanged += (_, _) => FitMessage();
         _dialog.Visibility = Visibility.Collapsed;
         _party.Visibility = Visibility.Collapsed;
 
@@ -858,14 +879,37 @@ internal sealed partial class AdventureScreen : Grid
     private void ApplyMessageFont()
     {
         var settings = _settings();
+        var message = _displayedMessage;
         bool monospace = _temporaryMonospace || (settings.DialogueFontMode switch
         {
             DialogueFontMode.AlwaysMonospace => true,
             DialogueFontMode.AlwaysNormal => false,
-            _ => _authorMonospace
+            _ => message?.Monospace == true
         });
         _message.FontFamily = UiFonts.ForDialogue(settings, monospace);
         _glyphMessage.FontFamily = _message.FontFamily;
+        bool showGlyphs = message?.HasImages == true;
+        _glyphMessage.Visibility = showGlyphs ? Visibility.Visible : Visibility.Collapsed;
+        _message.Visibility = showGlyphs ? Visibility.Collapsed : Visibility.Visible;
+        AutomationProperties.SetAutomationId(_message, showGlyphs ? "" : "AdventureMessage");
+        AutomationProperties.SetAutomationId(_glyphMessage, showGlyphs ? "AdventureMessage" : "");
+        _glyphMessage.Blocks.Clear();
+        ClearNativeGlyphs();
+        if (message is null || showGlyphs)
+        {
+            _message.Inlines.Clear();
+            AutomationProperties.SetName(_message, "");
+        }
+        else message.Display(_message, _useWsnMessageLayout, _speakerPortrait.Source is not null);
+        if (showGlyphs && message is not null)
+        {
+            // Some authors put tiny BMP annotations alone on a line above the text.
+            // Use a compact line grid for that authored layout rather than separating the ruby
+            // from its word with the normal WinUI paragraph line spacing.
+            bool annotation = message.HasGlyphOnlyAnnotationLine();
+            _glyphMessage.LineHeight = annotation ? _glyphMessage.FontSize : _message.LineHeight;
+            message.Display(_glyphMessage, _useWsnMessageLayout, _speakerPortrait.Source is not null, AddNativeGlyph);
+        }
     }
 
     private async Task DisplayAsync(JsonNode result, AdventureMessage message, CancellationToken cancellation, bool resumed = false)
@@ -939,39 +983,13 @@ internal sealed partial class AdventureScreen : Grid
         RefreshCamp();
         var portrait = phase == "message" ? await ReadSpeakerPortraitAsync(result) : null;
         cancellation.ThrowIfCancellationRequested();
+        _messageBody.ColumnDefinitions[0].Width = new GridLength(portrait is null ? 0 : DialogueLines.PortraitInset);
         _speakerPortrait.Source = portrait;
         _speakerPortrait.Visibility = portrait is null ? Visibility.Collapsed : Visibility.Visible;
         ShowLargeDialogueArt(result, portrait);
         _useWsnMessageLayout = _wsn || result["message_layout"] is JsonObject;
-        _authorMonospace = message.Monospace;
+        _displayedMessage = phase == "battle" || _waitingForScenario ? null : message;
         ApplyMessageFont();
-        FitMessageBody();
-        bool showGlyphs = phase != "battle" && !_waitingForScenario && message.HasImages;
-        _glyphMessage.Visibility = showGlyphs ? Visibility.Visible : Visibility.Collapsed;
-        _message.Visibility = showGlyphs ? Visibility.Collapsed : Visibility.Visible;
-        AutomationProperties.SetAutomationId(_message, showGlyphs ? "" : "AdventureMessage");
-        AutomationProperties.SetAutomationId(_glyphMessage, showGlyphs ? "AdventureMessage" : "");
-        _glyphMessage.Blocks.Clear();
-        ClearNativeGlyphs();
-        if (phase == "battle" || _waitingForScenario || showGlyphs)
-        {
-            _message.Inlines.Clear();
-            AutomationProperties.SetName(_message, "");
-        }
-        else message.Display(_message, _useWsnMessageLayout);
-        if (showGlyphs)
-        {
-            double glyphHeight = message.NativeGlyphHeight;
-            if (glyphHeight > 0) _nativeGlyphHeight = Math.Min(170, glyphHeight + 4);
-            // Some authors put tiny BMP annotations alone on a line above the text.
-            // Use a compact line grid for that authored layout rather than separating the ruby
-            // from its word with the normal WinUI paragraph line spacing.
-            bool annotation = message.HasGlyphOnlyAnnotationLine();
-            _glyphMessage.LineStackingStrategy = annotation ? LineStackingStrategy.BlockLineHeight : LineStackingStrategy.MaxHeight;
-            if (annotation) _glyphMessage.LineHeight = _glyphMessage.FontSize;
-            message.Display(_glyphMessage, _useWsnMessageLayout, AddNativeGlyph);
-        }
-        FitMessageBody();
         _messageScrollTarget = 0;
         _messageScroll.ChangeView(null, 0, null, disableAnimation: true);
         _choices.Children.Clear();
@@ -1191,10 +1209,6 @@ internal sealed partial class AdventureScreen : Grid
         if (!_busy && _active && _closing is null && XamlRoot is not null)
             await WithOverlayAsync(() => _log.ShowAsync(this, _dialog));
     }
-
-    private void FitMessageBody() =>
-        _messageBody.MinHeight = Math.Min(Math.Max(_largeDialogueArtHeight,
-            Math.Max(_nativeGlyphHeight, _useWsnMessageLayout ? 96 : 0)), _messageScroll.MaxHeight);
 
     private void SetPartyVisible(bool visible, bool immediate)
     {
