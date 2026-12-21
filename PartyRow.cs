@@ -95,9 +95,24 @@ internal sealed class PartyRow : Grid
         PositionCards();
     }
 
+    private bool _classicLayout;
+
+    internal void SetClassicLayout(bool classic)
+    {
+        if (_classicLayout == classic) return;
+        _classicLayout = classic;
+        Margin = classic ? new Thickness(0, 0, 0, 8)
+            : new Thickness(LedgerTheme.CoverMargin, 0, LedgerTheme.CoverMargin, 10);
+        if (!classic) return;
+        // Match stage capture at (19 + 104 * slot, 302) on the 632 × 420 scene.
+        Padding = new Thickness(19, 0, 13, 0);
+        ColumnSpacing = 24;
+        foreach (var card in _cards) CardFace.Resize(card.Frame, 80);
+    }
+
     protected override Size MeasureOverride(Size availableSize)
     {
-        if (!_selectMember && double.IsFinite(availableSize.Width))
+        if (!_selectMember && !_classicLayout && double.IsFinite(availableSize.Width))
         {
             // Spend less space on gutters before shrinking the names inside the six columns.
             double inset = Math.Clamp((availableSize.Width - 540) / 6, 6,

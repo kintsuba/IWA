@@ -111,6 +111,9 @@ internal sealed partial class AdventureScreen : Grid
     private bool _disconnected;
     private bool _inArea;
     private double _sceneViewportHeight;
+    private readonly Canvas _viewport = new();
+    private bool _temporaryClassicLayout;
+    private bool ClassicLayout => _temporaryClassicLayout && _inspectView?["battle"] is not JsonObject;
     private bool _campAllowed;
     private bool _camping;
     private bool _canSave;
@@ -166,7 +169,9 @@ internal sealed partial class AdventureScreen : Grid
         _scene.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         _scene.Children.Add(_party);
         AddLayers(_scene, _foreground, 2);
-        Children.Add(_scene);
+        _viewport.Children.Add(_scene);
+        Children.Add(_viewport);
+        _viewport.SizeChanged += (_, _) => ResizeScene();
 
         _area = new ScrollViewer
         {
@@ -356,6 +361,13 @@ internal sealed partial class AdventureScreen : Grid
             ApplyMessageFont();
         };
         documents.Items.Add(temporaryFont);
+        var classicLayout = new ToggleMenuFlyoutItem { Text = "一時的に原作のレイアウトを使う" };
+        classicLayout.Click += (_, _) =>
+        {
+            _temporaryClassicLayout = classicLayout.IsChecked;
+            ResizeScene();
+        };
+        documents.Items.Add(classicLayout);
         documents.Items.Add(new MenuFlyoutSeparator());
         var screenshot = new MenuFlyoutItem { Text = "スクリーンショットを保存…" };
         screenshot.Click += async (_, _) => await WithOverlayAsync(SaveScreenshotAsync);
@@ -690,8 +702,40 @@ internal sealed partial class AdventureScreen : Grid
         _status.Text = L.Format("Error.AdventureDisconnect", ErrorMessages.Describe(error));
     }
 
+    private void ResizeScene()
+    {
+        bool classic = ClassicLayout;
+        _scene.Width = classic ? SceneWidth : _viewport.ActualWidth;
+        _scene.Height = classic ? SceneHeight : _viewport.ActualHeight;
+        _party.SetClassicLayout(classic);
+        Grid.SetRowSpan(_positionedHost, classic ? 2 : 1);
+        Grid.SetRowSpan(_menuPlaybackHost, classic ? 2 : 1);
+        _scene.Clip = classic ? SceneClip() : null;
+        _background.Clip = classic ? SceneClip() : null;
+        FitSceneLayers(_scene.Width, _sceneViewportHeight);
+
+        static RectangleGeometry SceneClip() =>
+            new() { Rect = new Windows.Foundation.Rect(0, 0, SceneWidth, SceneHeight) };
+    }
+
     private void FitSceneLayers(double sceneWidth, double sceneHeight)
     {
+        if (ClassicLayout)
+        {
+            // The background lives outside the scene so it can also cover the footer in normal mode.
+            double zoom = Math.Min(_viewport.ActualWidth / SceneWidth, _viewport.ActualHeight / SceneHeight);
+            _background.RenderTransform = _scene.RenderTransform = new CompositeTransform
+            {
+                ScaleX = zoom, ScaleY = zoom,
+                TranslateX = (_viewport.ActualWidth - SceneWidth * zoom) / 2,
+                TranslateY = (_viewport.ActualHeight - SceneHeight * zoom) / 2
+            };
+            _foreground.RenderTransform = _effectBoosterBackdrop.RenderTransform = _effectBoosterTop.RenderTransform = null;
+            _scenePosition.ScaleX = _scenePosition.ScaleY = 1;
+            _scenePosition.TranslateX = _scenePosition.TranslateY = 0;
+            return;
+        }
+        _scene.RenderTransform = null;
         // Keep authored text, portraits and positioned menus inside the viewport; other backdrops can fill it.
         bool contain = _hasAuthoredBackgroundContent || _frozenEffectBoosterOverlay is not null ||
             _effectBoosterBackdrop.Source is not null ||
@@ -916,7 +960,9 @@ internal sealed partial class AdventureScreen : Grid
     private async Task DisplayAsync(JsonNode result, AdventureMessage message, CancellationToken cancellation, bool resumed = false)
     {
         cancellation.ThrowIfCancellationRequested();
+        bool wasClassic = ClassicLayout;
         _inspectView = result;
+        if (wasClassic != ClassicLayout) ResizeScene();
         _advanceMessage = _autoAdvanceMessage = null;
         _messageChoice = false;
         _scenarioWaitTimer.Stop();
