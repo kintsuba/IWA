@@ -9,9 +9,69 @@ internal sealed class AdventureChoicePanel : Panel
 {
     private const double Gap = 8;
     private const double PreferredButtonWidth = 104;
+    private const int ClassicRowHeight = 25;
+    internal static readonly Windows.UI.Color ClassicBackground = Windows.UI.Color.FromArgb(166, 35, 29, 46);
+    private bool _classic;
     private int? _preferredColumns;
     private bool _equalColumns;
     private readonly List<Row> _rows = [];
+
+    internal void SetClassicLayout(bool classic)
+    {
+        if (_classic == classic) return;
+        _classic = classic;
+        foreach (var button in Children.OfType<Button>())
+            SetCaption(button, Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(button));
+        InvalidateMeasure();
+    }
+
+    internal void SetCaption(Button button, string caption)
+    {
+        var text = new TextBlock
+        {
+            Text = caption, TextAlignment = TextAlignment.Center,
+            TextWrapping = _classic ? TextWrapping.NoWrap : TextWrapping.Wrap
+        };
+        // Shrink long labels inside the fixed bar without changing the hit target.
+        button.Content = _classic
+            ? new Viewbox { Child = text, StretchDirection = StretchDirection.DownOnly }
+            : text;
+        if (_classic)
+        {
+            button.MinWidth = button.MinHeight = 0;
+            button.Padding = new Thickness(0);
+            button.CornerRadius = new CornerRadius(0);
+            button.Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(ClassicBackground);
+        }
+        else
+        {
+            button.ClearValue(MinWidthProperty);
+            button.MinHeight = 44;
+            button.Padding = new Thickness(14, 9, 14, 5);
+            button.CornerRadius = new CornerRadius(2);
+            LedgerTheme.ApplyRaisedButtonPalette(button, primary: true);
+        }
+    }
+
+    private Size LayoutClassic(bool arrange)
+    {
+        // Hidden choices can leave a partially filled row. Keep the authored column count.
+        int columns = _preferredColumns ?? 1;
+        int width = DialogueLines.WindowWidth / columns;
+        int remainder = DialogueLines.WindowWidth % columns;
+        for (int i = 0; i < Children.Count; i++)
+        {
+            int column = i % columns;
+            int cellWidth = width + (column < remainder ? 1 : 0);
+            if (arrange)
+                Children[i].Arrange(new Rect(column * width + Math.Min(column, remainder),
+                    i / columns * ClassicRowHeight, cellWidth, ClassicRowHeight));
+            else
+                Children[i].Measure(new Size(cellWidth, ClassicRowHeight));
+        }
+        int rows = Children.Count == 0 ? 0 : (Children.Count - 1) / columns + 1;
+        return new Size(DialogueLines.WindowWidth, rows * ClassicRowHeight);
+    }
 
     internal void SetPreferredColumns(int? columns)
     {
@@ -23,9 +83,10 @@ internal sealed class AdventureChoicePanel : Panel
     protected override Size MeasureOverride(Size availableSize)
     {
         _rows.Clear();
+        if (_classic) return LayoutClassic(arrange: false);
         double availableWidth = availableSize.Width;
-        int columns = _preferredColumns ?? int.MaxValue;
-        _equalColumns = _preferredColumns is > 1 && double.IsFinite(availableWidth);
+        int columns = _preferredColumns is int requested ? Math.Min(requested, Math.Max(1, Children.Count)) : int.MaxValue;
+        _equalColumns = _preferredColumns.HasValue && columns > 1 && double.IsFinite(availableWidth);
         if (_equalColumns)
             columns = Math.Max(1, Math.Min(columns, (int)((availableWidth + Gap) / (PreferredButtonWidth + Gap))));
         double columnWidth = _equalColumns ? Math.Max(0, (availableWidth - (columns - 1) * Gap) / columns) : 0;
@@ -54,6 +115,11 @@ internal sealed class AdventureChoicePanel : Panel
 
     protected override Size ArrangeOverride(Size finalSize)
     {
+        if (_classic)
+        {
+            LayoutClassic(arrange: true);
+            return finalSize;
+        }
         double y = 0;
         foreach (var row in _rows)
         {

@@ -109,7 +109,11 @@ internal sealed partial class AdventureScreen
                     members[slot]?["vanished"]?.GetValue<bool>() == true)
                     continue;
                 var portrait = await StagePortraitAsync(slot, cancellation);
-                AddStageCard(stage, _inn.Members[slot], portrait, 19 + slot * 104, 302, TableCardWidth);
+                if (_temporaryClassicLayout && !inBattle)
+                    AddStageCard(stage, _inn.Members[slot], portrait,
+                        PartyRow.ClassicLeft + slot * PartyRow.ClassicStep, PartyRow.ClassicTop, PartyRow.ClassicWidth);
+                else
+                    AddStageCard(stage, _inn.Members[slot], portrait, 19 + slot * 104, 302, TableCardWidth);
             }
         }
         foreach (var (element, foreground) in elements)

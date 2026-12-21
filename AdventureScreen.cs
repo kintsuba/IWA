@@ -43,7 +43,7 @@ internal sealed partial class AdventureScreen : Grid
     private bool _partyVisible;
     private readonly BattlePanel _battle;
     // Py's 632 x 420 scene places the 470 x 180 message at (81, 50).
-    private const double DialogueWidth = DialogueLines.WindowWidth, DialogueHeight = 180;
+    private const double DialogueWidth = DialogueLines.WindowWidth, DialogueHeight = 180, DialogueTop = 50;
     private readonly StackPanel _dialog = new() { Spacing = 8, VerticalAlignment = VerticalAlignment.Top,
         HorizontalAlignment = HorizontalAlignment.Center };
     private readonly TextBlock _message = Text("", 20, Ivory, role: FontRole.Dialog);
@@ -64,6 +64,7 @@ internal sealed partial class AdventureScreen : Grid
         VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollMode = ScrollMode.Disabled,
         HorizontalContentAlignment = HorizontalAlignment.Stretch
     };
+    private readonly SolidColorBrush _dialogueBackground = new(Windows.UI.Color.FromArgb(234, 35, 29, 46));
     private readonly AdventureChoicePanel _choices = new();
     private readonly ScrollViewer _choiceScroll = new()
     {
@@ -301,7 +302,7 @@ internal sealed partial class AdventureScreen : Grid
                 new Border { BorderBrush = Brush(0xB39063), BorderThickness = new Thickness(1, 1, 1, 2),
                     IsHitTestVisible = false }
             },
-            Background = new SolidColorBrush(Windows.UI.Color.FromArgb(234, 35, 29, 46)),
+            Background = _dialogueBackground,
         };
         AutomationProperties.SetAutomationId(narration, "AdventureDialogue");
         var frame = new Viewbox { Child = narration };
@@ -331,12 +332,15 @@ internal sealed partial class AdventureScreen : Grid
             if (width <= 0 || height <= 0) return;
             double scale = Math.Max(1, Math.Min(width / SceneWidth, height / SceneHeight));
             scale = Math.Min(scale, Math.Max(0, width - 24) / DialogueWidth);
-            scale = Math.Min(scale, Math.Max(0, height - 64) / (50 + DialogueHeight));
-            double top = 50 * scale;
+            scale = Math.Min(scale, Math.Max(0, height - 64) / (DialogueTop + DialogueHeight));
+            double top = DialogueTop * scale;
             _dialog.Margin = new Thickness(0, top, 0, 0);
             _dialog.Width = frame.Width = DialogueWidth * scale;
             frame.Height = DialogueHeight * scale;
-            _choiceScroll.MaxHeight = Math.Max(48, dialogueArea.ActualHeight - top - frame.Height - 16);
+            // Classic choices overlay the party and scroll only at the bottom of the scene.
+            _choiceScroll.MaxHeight = ClassicLayout
+                ? SceneHeight - DialogueTop - DialogueHeight
+                : Math.Max(48, dialogueArea.ActualHeight - top - frame.Height - 16);
         }
         _dialog.Visibility = Visibility.Collapsed;
         _party.Visibility = Visibility.Collapsed;
@@ -366,6 +370,7 @@ internal sealed partial class AdventureScreen : Grid
         {
             _temporaryClassicLayout = classicLayout.IsChecked;
             ResizeScene();
+            FitDialogue();
         };
         documents.Items.Add(classicLayout);
         documents.Items.Add(new MenuFlyoutSeparator());
@@ -708,6 +713,9 @@ internal sealed partial class AdventureScreen : Grid
         _scene.Width = classic ? SceneWidth : _viewport.ActualWidth;
         _scene.Height = classic ? SceneHeight : _viewport.ActualHeight;
         _party.SetClassicLayout(classic);
+        _dialog.Spacing = classic ? 0 : 8;
+        _dialogueBackground.Color = classic ? AdventureChoicePanel.ClassicBackground : Windows.UI.Color.FromArgb(234, 35, 29, 46);
+        _choices.SetClassicLayout(classic);
         Grid.SetRowSpan(_positionedHost, classic ? 2 : 1);
         Grid.SetRowSpan(_menuPlaybackHost, classic ? 2 : 1);
         _scene.Clip = classic ? SceneClip() : null;
@@ -1048,7 +1056,7 @@ internal sealed partial class AdventureScreen : Grid
         if (!finished && !_waitingForScenario && result["choices"] is JsonArray { Count: > 0 } choices)
         {
             uint? requestedColumns = result["selection_columns"]?.GetValue<uint>();
-            _choices.SetPreferredColumns(requestedColumns is uint requested ? (int)Math.Clamp(requested, 1, (uint)choices.Count) : null);
+            _choices.SetPreferredColumns(requestedColumns is uint requested ? (int)Math.Clamp(requested, 1u, (uint)DialogueLines.WindowWidth) : null);
 
             foreach (var item in choices)
             {
@@ -1059,10 +1067,7 @@ internal sealed partial class AdventureScreen : Grid
                 var button = Button(caption, primary: true, accessibleName: caption);
                 button.HorizontalAlignment = HorizontalAlignment.Stretch;
                 button.VerticalAlignment = VerticalAlignment.Stretch;
-                button.Content = new TextBlock
-                {
-                    Text = caption, TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center
-                };
+                _choices.SetCaption(button, caption);
                 void Choose() => RunInput("choose", id, choices.Count == 1 && (id == automaticChoice || caption == "OK") ? null : label);
                 button.Click += (_, _) => Choose();
 
