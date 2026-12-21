@@ -54,7 +54,7 @@ internal sealed partial class DetailInspector
         DismissEnemyOwnedCards(restoreFocus: false);
         DismissCardTooltip(restoreFocus: false);
         _enemyOwnedSource = FocusManager.GetFocusedElement(anchor.XamlRoot) as FrameworkElement ?? anchor;
-        var heading = Text($"{name}の所持札（閲覧のみ）", 16, Ivory, role: FontRole.Status);
+        var heading = Text($"{name}の所有カード（閲覧のみ）", 16, Ivory, role: FontRole.Status);
         heading.VerticalAlignment = VerticalAlignment.Center;
         heading.MaxLines = 2;
         heading.TextTrimming = TextTrimming.CharacterEllipsis;

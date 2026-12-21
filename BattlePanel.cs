@@ -881,12 +881,12 @@ internal sealed class BattlePanel : Grid
             .Where(card => KindOrder(card["kind"]?.GetValue<string>()) >= 0)
             .OrderBy(card => KindOrder(card["kind"]?.GetValue<string>())).ToArray();
         if (entries.Length == 0)
-            return DetailInspector.ShowEnemyOwnedCards(anchor, _shelf, enemyName, Text("所持札はありません。", 15, Ivory), statusArt);
+            return DetailInspector.ShowEnemyOwnedCards(anchor, _shelf, enemyName, Text("所有カードはありません。", 15, Ivory), statusArt);
 
         var details = entries.Select(InspectorData.OwnedBattleCard).ToArray();
         var row = CardRow();
         row.Spacing = 5;
-        var scroll = ScrollCards(row, "敵の所持札");
+        var scroll = ScrollCards(row, "敵の所有カード");
         AutomationProperties.SetAutomationId(scroll, "EnemyOwnedScroll");
         var anchors = new List<FrameworkElement>();
         for (int i = 0; i < entries.Length; i++)
