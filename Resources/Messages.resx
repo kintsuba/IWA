@@ -30,6 +30,7 @@
   <data name="Engine.inn.exists" xml:space="preserve"><value>同じ名前の宿がすでに存在します。別の名前を指定してください。</value></data>
   <data name="Engine.inn.missing" xml:space="preserve"><value>宿が見つかりません。保存先を確認してください。</value></data>
   <data name="Error.InnExportCard" xml:space="preserve"><value>「{0}」をPy形式に変換できないため、宿の書き出しを中止しました。</value></data>
+  <data name="Engine.inn.import_in_progress" xml:space="preserve"><value>冒険中のパーティがいるため、宿を取り込めません。元のエンジンですべてのパーティを宿に戻し、保存してからもう一度お試しください。</value></data>
   <data name="Engine.inn.export_card" xml:space="preserve"><value>Py形式に変換できないカードがあるため、宿を書き出せません。</value></data>
   <data name="Engine.inn.export_portrait" xml:space="preserve"><value>外部ファイルを参照する顔画像があるため、宿を書き出せません。</value></data>
   <data name="Engine.inn.export_archive" xml:space="preserve"><value>取り込み時に保留したデータがあるため、宿を書き出せません。</value></data>

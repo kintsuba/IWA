@@ -21,6 +21,7 @@ Check(ErrorMessages.Describe(Failure("test", "inn.export_card")) == L.Get("Engin
 Check(ErrorMessages.Import(Failure(badZip)) == japanese, "legacy ZIP");
 Check(ErrorMessages.Import(Failure("new wording", "scenario.invalid_archive")) == japanese, "code before text");
 Check(ErrorMessages.Describe(Failure("test", "inn.conflict")) == L.Get("Engine.inn.conflict"), "conflict");
+Check(ErrorMessages.Describe(Failure("test", "inn.import_in_progress")).Contains("元のエンジン"), "return before importing");
 Check(Failure("宿: inn was changed by another session") is InnConflictException, "legacy conflict");
 Check(Failure("changed", "inn.conflict") is InnConflictException, "typed conflict");
 Check(ErrorMessages.Snapshot(Failure("宿: invalid inn save: invalid data")) == L.Get("Error.SnapshotInvalid"), "snapshot");
