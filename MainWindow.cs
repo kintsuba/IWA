@@ -64,6 +64,17 @@ internal sealed partial class MainWindow : WindowEx
             : null;
     }
 
+    private FrameworkElement? _pickerScreen;
+
+    private void SaveScenarioDirectory(string path)
+    {
+        if (ScenarioFiles.Override is not null) return;
+        var updated = _settings with { ScenarioFolder = path };
+        updated.Save();
+        _settings = updated;
+        DataFolders.Current = DataFolders.Resolve(updated);
+    }
+
     private async Task ShowSettingsAsync()
     {
         if (_settingsOpen || _busy || _layout.XamlRoot is not { } root) return;
@@ -72,7 +83,15 @@ internal sealed partial class MainWindow : WindowEx
         try
         {
             _settings = await SettingsDialog.ShowAsync(_layout, _settings, _audio, _discord.IsAvailable,
-                SelectedInn?.View.SupportsInnEditSessions == true);
+                SelectedInn?.View.SupportsInnEditSessions == true,
+                _screenHost.Child is TitleScreen || _screenHost.Child == _pickerScreen);
+            var previous = DataFolders.Current;
+            DataFolders.Current = DataFolders.Resolve(_settings);
+            if (previous.Inns != DataFolders.Current.Inns)
+            {
+                SetInns([], null);
+                if (_screenHost.Child == _pickerScreen) await RunAsync(LoadInnsAsync);
+            }
             if (!previousAutoSave && _settings.InnAutoSave && _innEditing.IsActive)
                 await InnEditing.NotifyAsync(root, "宿のオートセーブをオンにしました",
                     "今の作業は保存しません。次に保存するか、宿を閉じた後から有効になります。");
@@ -134,8 +153,7 @@ internal sealed partial class MainWindow : WindowEx
 
     public MainWindow()
     {
-        // Keep the same directory for all operations until the next launch.
-        EngineClient.InnDirectory = _settings.InnDirectory;
+        DataFolders.Current = DataFolders.Resolve(_settings);
         ApplyTheme(_settings.ThemeColor, _settings.DarkMode);
         _audio = new GameAudio(DispatcherQueue, _settings.PlaybackVolumes, _settings.MidiSoundFontPath,
             _settings.MidiOutputId is { Length: > 0 } id
@@ -384,6 +402,7 @@ internal sealed partial class MainWindow : WindowEx
         void OpenParty(int slot)
         {
             Title = "CardWirth REIWA · パーティ";
+            _pickerScreen = null;
             picker.Visibility = Visibility.Collapsed;
             scroll.Visibility = Visibility.Visible;
             ShowScreen(root, SelectedInn?.View);
@@ -491,7 +510,7 @@ internal sealed partial class MainWindow : WindowEx
             Title = "CardWirth REIWA · 貼紙";
             string? startProblem = inn.View.HasCheckpoint ? "この宿には中断中の冒険があります。"
                 : inn.View.Members.Length == 0 ? "「パーティ編成」で冒険者を編入してください。" : null;
-            ShowScreen(new ScenarioBoard(OpenInn, (work, cancellation) => OpenAdventureAsync(inn, work, cancellation),
+            ShowScreen(new ScenarioBoard(SaveScenarioDirectory, OpenInn, (work, cancellation) => OpenAdventureAsync(inn, work, cancellation),
                 startProblem, _statusHost), inn.View);
         }
 
@@ -788,6 +807,7 @@ internal sealed partial class MainWindow : WindowEx
             pageContent.Child = selection;
             scroll.Visibility = Visibility.Collapsed;
             picker.Visibility = Visibility.Visible;
+            _pickerScreen = root;
             ShowScreen(root);
             await WithPickerLoadingAsync("宿を読み込んでいます…", LoadInnsAsync);
         }

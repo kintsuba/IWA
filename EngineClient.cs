@@ -29,7 +29,7 @@ internal static class EngineClient
     internal static string? InnOverride => Environment.GetEnvironmentVariable("IWA_INN_DIRECTORY") is { Length: > 0 } path ? path : null;
     internal static string DefaultInnDirectory => InnOverride ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CardWirth REIWA", "Inns");
 
-    public static string InnDirectory { get; internal set; } = DefaultInnDirectory;
+    public static string InnDirectory => DataFolders.Current.Inns;
 
     public static Task<InnView> CreateAsync(string path, string name) =>
         SendAsync(path, new() { ["command"] = "inn_create", ["name"] = name, ["initial_shared_money"] = 4000 });
@@ -150,7 +150,7 @@ internal static class EngineClient
         if (image is not JsonArray { Count: > 0 and <= 2097152 } pixels) return null;
         byte[] data = pixels.Select(p => p!.GetValue<byte>()).ToArray();
         string key = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(data));
-        string directory = Path.GetFullPath(Path.Combine(ClientSettings.DirectoryPath, "ImportedPortraits"));
+        string directory = DataFolders.Current.ImportedPortraits;
         // Py uses a color key on images without their own transparency.
         bool mask = data.AsSpan().StartsWith("BM"u8) ||
             (data.Length > 25 && data[0] == 137 && data.AsSpan(1).StartsWith("PNG"u8)

@@ -48,7 +48,15 @@ if ($Case -eq 'Toolbar') {
 }
 $settings = Join-Path $run 'settings.json'
 $folder = Join-Path $run 'custom'
-[IO.File]::WriteAllText($settings, (@{ DarkMode = !$Light; ScreenshotFolder = $folder } | ConvertTo-Json), $utf8)
+$preferences = @{ DarkMode = !$Light; ScreenshotFolder = $folder }
+if ($Case -eq 'Settings') {
+    $preferences.DataFolder = Join-Path $run 'previous'
+    $source = Join-Path $preferences.DataFolder 'Portraits'
+    $null = New-Item -ItemType Directory -Path $source
+    [IO.File]::WriteAllText((Join-Path $source 'test.img'), 'portrait', $utf8)
+    $null = New-Item -ItemType Directory -Path (Join-Path $preferences.DataFolder 'ImportedPortraits')
+}
+[IO.File]::WriteAllText($settings, ($preferences | ConvertTo-Json), $utf8)
 $fonts = Join-Path $run 'fonts.json'
 [IO.File]::WriteAllText($fonts, '{}', $utf8)
 
@@ -59,7 +67,7 @@ $start.UseShellExecute = $false
 $start.RedirectStandardInput = $start.RedirectStandardOutput = $true
 $start.StandardOutputEncoding = $utf8
 $start.Arguments = "-NoProfile -File `"$inspector`" -Executable `"$app`" -InnDirectory `"$inns`" -FontSettings `"$fonts`""
-if ($Case -eq 'Toolbar') {
+if ($Case -in 'Toolbar','Settings') {
     $scenario = Join-Path $run 'Scenario'
     $null = New-Item -ItemType Directory -Path $scenario
     $start.Arguments += " -ScenarioDirectory `"$scenario`""
@@ -352,11 +360,33 @@ function Test-Funds {
 }
 
 function Test-Settings {
+    Open-Settings
+    Push-Button 'データの保存先を既定に戻す'
+    $null = Request wait @{ name = '現在のデータを新しい保存先にコピーする'; type = 'CheckBox' }
+    $null = Request activate @{ name = '現在のデータを新しい保存先にコピーする'; type = 'CheckBox' }
+    Push-Button '保存'
+    $null = Request wait @{ name = '保存'; type = 'Button'; until = 'absent' }
+    foreach ($directory in $source, (Join-Path $run 'Portraits')) {
+        if ([IO.File]::ReadAllText((Join-Path $directory 'test.img')) -ne 'portrait') { throw 'Portrait copy failed.' }
+    }
     foreach ($action in 'キャンセル','保存') {
         Open-Settings
         if ($action -eq 'キャンセル') { Assert-SettingsActionLabels }
-        Push-Button '既定に戻す'
-        $null = Request wait @{ name = '既定に戻す'; until = 'disabled' }
+        $state = Request state @{ bounds = $true }
+        $header = ($state.controls | Where-Object name -EQ '保存先を個別に設定する').bounds
+        $point = @{ x = [int]($header.x + 20 - $state.window.x); y = [int]($header.y + 12 - $state.window.y) }
+        $null = Request left-click $point
+        $null = Wait-For 'screenshot folder' {
+            if ((Request state).controls.name -contains '既定に戻す') { return $true }
+            $null = Request wheel ($point + @{ direction = 'down' })
+        }
+        Press-Button '既定に戻す'
+        # The copy option appears above the expanded folder list.
+        $null = Wait-For 'reset screenshot folder' {
+            $button = (Request state).controls | Where-Object name -EQ '既定に戻す'
+            if ($button) { return !$button.enabled }
+            $null = Request wheel ($point + @{ direction = 'down' })
+        }
         Push-Button $action
         $null = Request wait @{ name = '保存'; type = 'Button'; until = 'absent' }
         $expected = if ($action -eq 'キャンセル') { $folder }
@@ -461,7 +491,7 @@ function Test-Appearance($page, $beforeSelection) {
             }
         }
     } else {
-        $sizes = @{ '保存' = 40; 'キャンセル' = 40; '保存先のフォルダーを選択' = 36; '既定に戻す' = 32 }
+        $sizes = @{ '保存' = 40; 'キャンセル' = 40; 'データの保存先を選択' = 36; 'データの保存先を既定に戻す' = 32 }
     }
     foreach ($name in $sizes.Keys) {
         $bounds = ($controls | Where-Object name -EQ $name).bounds
@@ -505,9 +535,11 @@ try {
     if ($KeepOpen) { Write-Output "Reconnect with .\Inspect-IWA.ps1 -ProcessId $($ready.pid)" }
     if ($Case -eq 'Formation') { $Width = 1600 }
     $height = if ($Width -eq 500) { 600 } else { 700 }
-    Push-Button 'スタート'
-    Push-Button '入る'
-    $null = Request wait @{ name = 'パーティ編成' }
+    if ($Case -ne 'Settings' -and !($Case -eq 'Appearance' -and $Screen -eq 'Settings')) {
+        Push-Button 'スタート'
+        Push-Button '入る'
+        $null = Request wait @{ name = 'パーティ編成' }
+    }
     Resize-Window $Width $height
     if ($Case -in 'Formation','Input','Enlist' -or ($Case -eq 'Appearance' -and $Screen -ne 'Settings')) {
         Push-Button 'パーティ編成'
@@ -550,7 +582,7 @@ try {
             }
             if ($Screen -ne 'Formation') {
                 Open-Settings
-                $null = Request wait @{ name = '既定に戻す' }
+                $null = Request wait @{ name = 'データの保存先'; type = 'Edit' }
                 Test-Appearance Settings
             }
         }

@@ -18,6 +18,7 @@ internal sealed class EngineConnection : IAsyncDisposable
         var utf8 = new UTF8Encoding(false);
         _engine = Process.Start(new ProcessStartInfo(executable)
         {
+            Environment = { ["CARDWIRTH_MANAGED_PORTRAITS"] = DataFolders.Current.Portraits },
             UseShellExecute = false, CreateNoWindow = true,
             RedirectStandardInput = true, RedirectStandardOutput = true,
             StandardInputEncoding = utf8, StandardOutputEncoding = utf8

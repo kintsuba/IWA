@@ -19,7 +19,9 @@ internal sealed record ClientSettings(int Music = 30, int Effects = 30, bool Pla
     bool ShareDiscordActivity = false, DialogueFontMode DialogueFontMode = DialogueFontMode.Author,
     string? DialogueFont = null, string? DialogueMonospaceFont = null, string? MidiSoundFontPath = null,
     string? MidiOutputId = null, string? MidiOutputName = null, bool? PreferExternalMidi = null, bool InnAutoSave = true,
-    bool BattleRoundCollapsed = false, string? InnFolder = null)
+    bool BattleRoundCollapsed = false, string? InnFolder = null,
+    string? DataFolder = null, string? ScenarioFolder = null, string? PortraitFolder = null,
+    string? ImportedPortraitFolder = null, bool HasFolderSettings = false)
 {
     internal static string DirectoryPath
     {
@@ -30,9 +32,9 @@ internal sealed record ClientSettings(int Music = 30, int Effects = 30, bool Pla
         }
     }
     private static string SettingsPath => Path.Combine(DirectoryPath, "settings.json");
-    internal static string DefaultScreenshotFolder => Path.Combine(DirectoryPath, "Screenshots");
-    internal string InnDirectory => EngineClient.InnOverride ?? InnFolder ?? EngineClient.DefaultInnDirectory;
-    internal string ScreenshotDirectory => ScreenshotFolder ?? DefaultScreenshotFolder;
+    internal string ScreenshotDirectory => DataFolders.Resolve(this).Screenshots;
+
+    private static string? Absolute(string? path) => path is not null && Path.IsPathFullyQualified(path) ? path : null;
 
     internal AudioVolumes PlaybackVolumes => new(PlayMusic ? Music : 0, PlayEffects ? Effects : 0);
 
@@ -47,7 +49,11 @@ internal sealed record ClientSettings(int Music = 30, int Effects = 30, bool Pla
                     Music = Math.Clamp(saved.Music, 0, 100),
                     Effects = Math.Clamp(saved.Effects, 0, 100),
                     DialogueFontMode = Enum.IsDefined(saved.DialogueFontMode) ? saved.DialogueFontMode : DialogueFontMode.Author,
-                    InnFolder = saved.InnFolder is { } inns && Path.IsPathFullyQualified(inns) ? inns : null,
+                    InnFolder = Absolute(saved.InnFolder),
+                    DataFolder = Absolute(saved.DataFolder),
+                    PortraitFolder = Absolute(saved.PortraitFolder),
+                    ImportedPortraitFolder = Absolute(saved.ImportedPortraitFolder),
+                    ScenarioFolder = saved.HasFolderSettings ? Absolute(saved.ScenarioFolder) : ScenarioFiles.LegacyDirectory(),
                     ScreenshotFolder = saved.ScreenshotFolder is { } folder && Path.IsPathFullyQualified(folder) ? folder : null,
                     ThemeColor = saved.ThemeColor switch
                     {
@@ -62,7 +68,7 @@ internal sealed record ClientSettings(int Music = 30, int Effects = 30, bool Pla
         {
             System.Diagnostics.Trace.TraceWarning("Could not load settings: {0}", error);
         }
-        return new();
+        return new(ScenarioFolder: ScenarioFiles.LegacyDirectory());
     }
 
     internal void Save()
@@ -72,7 +78,7 @@ internal sealed record ClientSettings(int Music = 30, int Effects = 30, bool Pla
         string temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
         {
-            File.WriteAllText(temporary, JsonSerializer.Serialize(this));
+            File.WriteAllText(temporary, JsonSerializer.Serialize(this with { HasFolderSettings = true }));
             File.Move(temporary, path, overwrite: true);
         }
         finally { File.Delete(temporary); }
@@ -82,7 +88,7 @@ internal sealed record ClientSettings(int Music = 30, int Effects = 30, bool Pla
 internal static class SettingsDialog
 {
     internal static async Task<ClientSettings> ShowAsync(FrameworkElement screen, ClientSettings original, GameAudio audio,
-        bool discordAvailable, bool editSupported = false)
+        bool discordAvailable, bool editSupported, bool canSwitch)
     {
         var playMusic = Check("BGMを再生する", original.PlayMusic);
         var music = VolumeSlider("BGM", original.Music, playMusic, out var musicRow);
@@ -135,7 +141,7 @@ internal static class SettingsDialog
                 midiDocs)
         };
         AutomationProperties.SetName(midiHelp, "MIDI Servicesとは？");
-        StyleMidiExpander(midiHelp);
+        StyleExpander(midiHelp);
         var midiOutputSettings = Stack(6, Text("MIDI 1.0互換ポート",
                 BodySize, role: FontRole.FieldLabel),
             midiOutputs, midiFallback, findMidiOutputs, midiOutputStatus,
@@ -228,7 +234,7 @@ internal static class SettingsDialog
                 midiMode, soundFontSettings, midiOutputSettings)
         };
         AutomationProperties.SetName(midiSettings, "MIDIの詳細設定");
-        StyleMidiExpander(midiSettings);
+        StyleExpander(midiSettings);
         // Discover ports only when the user asks, not when opening the dialog or this section.
         var soundSettings = Stack(10, musicRow, effectsRow, midiSettings);
         var fullScreen = Check("起動時に全画面表示にする", original.StartFullScreen);
@@ -286,7 +292,6 @@ internal static class SettingsDialog
         var discordActivity = Check("Discord にプレイ状況を表示する", original.ShareDiscordActivity);
         discordActivity.Visibility = discordAvailable ? Visibility.Visible : Visibility.Collapsed;
         var statusBar = Check("スクリーンショットにステータスバーを含める", original.CaptureStatusBar);
-        string? screenshotFolder = original.ScreenshotFolder;
         var title = Heading("設定", 22);
         var dialog = new CenteredActionDialog
         {
@@ -298,16 +303,48 @@ internal static class SettingsDialog
         };
         var status = Text("", NoteSize, role: FontRole.Status);
         status.Visibility = Visibility.Collapsed;
-        string? innFolder = original.InnFolder;
-        bool overridden = EngineClient.InnOverride is not null;
-        var folderSettings = FolderControl("スクリーンショットの保存先", original.ScreenshotDirectory,
-            ClientSettings.DefaultScreenshotFolder, screenshotFolder is not null, "保存先のフォルダーを選択",
-            "既定に戻す", PickerLocationId.PicturesLibrary, folder => screenshotFolder = folder);
-        var innSettings = FolderControl("宿データの保存先", original.InnDirectory,
-            EngineClient.DefaultInnDirectory, innFolder is not null, "宿データの保存先を選択",
-            "宿データの保存先を既定に戻す", PickerLocationId.DocumentsLibrary, folder => innFolder = folder, enabled: !overridden);
-        var innHint = Text(overridden ? "環境変数 IWA_INN_DIRECTORY で保存先を指定しています。"
-            : "次回起動時から、選んだフォルダーの宿を一覧に表示します。既存の宿は移動しません。",
+        var folders = original;
+        var refreshPaths = new List<Action>();
+        const string copyLabel = "現在のデータを新しい保存先にコピーする";
+        var copy = Check(copyLabel, false);
+        copy.Content = Text(copyLabel, BodySize, role: FontRole.Body);
+        AutomationProperties.SetName(copy, copyLabel);
+        copy.Visibility = Visibility.Collapsed;
+        var copyHint = Text("変更した項目だけをコピーします。元のファイルは残り、同名のファイルは上書きしません。",
+            NoteSize, Muted, role: FontRole.Status);
+        copyHint.Visibility = Visibility.Collapsed;
+        var rootSettings = FolderControl("データの保存先", () => folders.DataFolder ?? ClientSettings.DirectoryPath,
+            () => folders.DataFolder, path => folders = folders with { DataFolder = path }, canSwitch);
+        var details = new Expander
+        {
+            Header = Text("保存先を個別に設定する", BodySize, role: FontRole.FieldLabel),
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            Content = new StackPanel
+            {
+                Children =
+                {
+                    FolderControl("宿データの保存先", () => DataFolders.Resolve(folders).Inns,
+                        () => folders.InnFolder, path => folders = folders with { InnFolder = path },
+                        canSwitch && EngineClient.InnOverride is null),
+                    FolderControl("シナリオの保存先", () => DataFolders.Resolve(folders).Scenarios,
+                        () => folders.ScenarioFolder, path => folders = folders with { ScenarioFolder = path },
+                        canSwitch && ScenarioFiles.Override is null),
+                    FolderControl("顔画像の保存先", () => DataFolders.Resolve(folders).Portraits,
+                        () => folders.PortraitFolder, path => folders = folders with { PortraitFolder = path }, canSwitch),
+                    FolderControl("移行した顔画像の保存先", () => DataFolders.Resolve(folders).ImportedPortraits,
+                        () => folders.ImportedPortraitFolder, path => folders = folders with { ImportedPortraitFolder = path }, canSwitch),
+                    FolderControl("スクリーンショットの保存先", () => folders.ScreenshotDirectory,
+                        () => folders.ScreenshotFolder, path => folders = folders with { ScreenshotFolder = path },
+                        true, screenshots: true)
+                }
+            }
+        };
+        StyleExpander(details);
+        AutomationProperties.SetName(details, "保存先を個別に設定する");
+        var folderHint = Text(canSwitch
+            ? "個別に指定した場所を優先します。コピーする場合は、保存前に各フォルダーを確認してください。"
+            : "宿を閉じると、スクリーンショット以外の保存先も変更できます。",
             NoteSize, Muted, role: FontRole.Status);
         var dialogueMode = new ComboBox
         {
@@ -328,7 +365,7 @@ internal static class SettingsDialog
         {
             Items =
             {
-                Tab("一般", lastInn, innAutoSave, discordActivity, statusBar, folderSettings, innSettings, innHint),
+                Tab("一般", lastInn, innAutoSave, discordActivity, statusBar, rootSettings, folderHint, copy, copyHint, details),
                 Tab("画面", fullScreen, displaySettings),
                 Tab("会話",
                     Text("会話の表示方針", BodySize, role: FontRole.FieldLabel), dialogueMode,
@@ -383,16 +420,15 @@ internal static class SettingsDialog
 
         ClientSettings Read() => new((int)music.Value, (int)effects.Value,
             playMusic.IsChecked == true, playEffects.IsChecked == true,
-            fullScreen.IsChecked == true, lastInn.IsChecked == true, statusBar.IsChecked == true, screenshotFolder,
+            fullScreen.IsChecked == true, lastInn.IsChecked == true, statusBar.IsChecked == true, folders.ScreenshotFolder,
             SelectedColor(), mode.SelectedIndex == 1, discordActivity.IsChecked == true,
             (DialogueFontMode)dialogueMode.SelectedIndex,
             (dialogueFont.SelectedItem as FontOption)?.Family, (monospaceFont.SelectedItem as FontOption)?.Family,
             soundFont.Path, midiMode.SelectedIndex == 1 ? midiDestination.Id : null,
             midiMode.SelectedIndex == 1 && midiDestination.Id is not null ? midiDestination.Label : null,
             midiMode.SelectedIndex == 1, editSupported ? innAutoSave.IsChecked == true : original.InnAutoSave,
-            original.BattleRoundCollapsed, innFolder);
-
-
+            original.BattleRoundCollapsed, folders.InnFolder, folders.DataFolder, folders.ScenarioFolder,
+            folders.PortraitFolder, folders.ImportedPortraitFolder, true);
 
         resetSoundFont.Click += (_, _) =>
         {
@@ -447,29 +483,52 @@ internal static class SettingsDialog
         var saved = original;
         var savedSoundFont = audio.SoundFont;
         var savedMidiDestination = audio.MidiDestination;
-        dialog.PrimaryButtonClick += (_, args) =>
+        bool saving = false;
+        dialog.Closing += (_, args) => { if (saving) args.Cancel = true; };
+        dialog.PrimaryButtonClick += async (_, args) =>
         {
+            var deferral = args.GetDeferral();
             try
             {
                 var updated = Read();
+                var next = DataFolders.Resolve(updated);
+                if (next != DataFolders.Current)
+                {
+                    saving = true;
+                    tabs.IsEnabled = dialog.IsPrimaryButtonEnabled = false;
+                    bool copying = copy.IsChecked == true;
+                    status.Text = copying ? "データをコピーしています…" : "保存先を確認しています…";
+                    status.Visibility = Visibility.Visible;
+                    await Task.Run(() => next.Prepare(DataFolders.Current, copying));
+                }
                 updated.Save();
                 saved = updated;
                 savedSoundFont = soundFont;
                 savedMidiDestination = midiDestination;
             }
-            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
             {
                 args.Cancel = true;
-                status.Text = "設定を保存できませんでした。";
+                status.Text = $"設定を保存できませんでした。{error.Message}";
                 status.Visibility = Visibility.Visible;
             }
+            finally
+            {
+                saving = false;
+                tabs.IsEnabled = dialog.IsPrimaryButtonEnabled = true;
+                deferral.Complete();
+            }
         };
-        Border FolderControl(string folderLabel, string currentPath, string defaultPath, bool canReset,
-            string chooseName, string resetName, PickerLocationId location, Action<string?> changed, bool enabled = true)
+
+        Border FolderControl(string folderLabel, Func<string> currentPath, Func<string?> selected,
+            Action<string?> changed, bool enabled, bool screenshots = false)
         {
+            string chooseName = screenshots ? "保存先のフォルダーを選択" : folderLabel + "を選択";
+            string resetName = screenshots ? "既定に戻す" : folderLabel + "を既定に戻す";
+            var location = screenshots ? PickerLocationId.PicturesLibrary : PickerLocationId.DocumentsLibrary;
             var folderPath = new CenteredEntry
             {
-                IsReadOnly = true, Text = currentPath, TextWrapping = TextWrapping.Wrap
+                IsReadOnly = true, Text = currentPath(), TextWrapping = TextWrapping.Wrap
             };
             StyleEntry(folderPath, NoteSize, FieldHeight);
             ToolTipService.SetToolTip(folderPath, folderPath.Text);
@@ -477,7 +536,7 @@ internal static class SettingsDialog
             var chooseFolder = Button("変更…", ButtonRole.Standard, accessibleName: chooseName);
             var resetFolder = Button("既定に戻す", ButtonRole.Subtle, accessibleName: resetName);
             chooseFolder.IsEnabled = enabled;
-            resetFolder.IsEnabled = enabled && canReset;
+            resetFolder.IsEnabled = enabled && selected() is not null;
             var folderSettings = new Border
             {
                 Margin = new Thickness(0, 6, 0, 0),
@@ -496,12 +555,19 @@ internal static class SettingsDialog
                     }
                 }
             };
+            refreshPaths.Add(() =>
+            {
+                folderPath.Text = currentPath();
+                ToolTipService.SetToolTip(folderPath, folderPath.Text);
+                resetFolder.IsEnabled = enabled && selected() is not null;
+            });
             void SetFolder(string? folder)
             {
                 changed(folder);
-                folderPath.Text = folder ?? defaultPath;
-                ToolTipService.SetToolTip(folderPath, folderPath.Text);
-                resetFolder.IsEnabled = folder is not null;
+                foreach (var refresh in refreshPaths) refresh();
+                copy.Visibility = copyHint.Visibility = DataFolders.Resolve(folders) == DataFolders.Current
+                    ? Visibility.Collapsed : Visibility.Visible;
+                if (copy.Visibility == Visibility.Collapsed) copy.IsChecked = false;
                 status.Visibility = Visibility.Collapsed;
             }
             resetFolder.Click += (_, _) => SetFolder(null);
@@ -574,7 +640,7 @@ internal static class SettingsDialog
         return picker;
     }
 
-    private static void StyleMidiExpander(Expander expander)
+    private static void StyleExpander(Expander expander)
     {
         expander.Background = PopupPaper;
         expander.BorderBrush = Edge;

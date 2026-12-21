@@ -59,37 +59,23 @@ internal sealed class ScenarioFolder(string path, ScenarioFolder? parent = null)
 
 internal static class ScenarioFiles
 {
-    private const string DirectoryOverride = "IWA_SCENARIO_DIRECTORY";
-    private static string Preference => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "CardWirth REIWA", "scenario-directory.txt");
+    internal static string? Override => Environment.GetEnvironmentVariable("IWA_SCENARIO_DIRECTORY") is { Length: > 0 } path
+        ? Path.GetFullPath(path) : null;
+    internal static string DefaultDirectory => Path.Combine(AppContext.BaseDirectory, "Scenario");
 
-    internal static string InitialDirectory()
+    internal static string? LegacyDirectory()
     {
         try
         {
-            string? preferred = Environment.GetEnvironmentVariable(DirectoryOverride);
-            if (string.IsNullOrWhiteSpace(preferred) && File.Exists(Preference)) preferred = File.ReadAllText(Preference).Trim();
-            if (!string.IsNullOrWhiteSpace(preferred)) return Path.GetFullPath(preferred);
+            string file = Path.Combine(ClientSettings.DirectoryPath, "scenario-directory.txt");
+            if (File.Exists(file) && File.ReadAllText(file).Trim() is { Length: > 0 } path)
+                return Path.GetFullPath(path);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException)
         {
             System.Diagnostics.Trace.TraceWarning("Could not read scenario directory: {0}", error.Message);
         }
-        return Path.Combine(AppContext.BaseDirectory, "Scenario");
-    }
-
-    internal static void SaveDirectory(string path)
-    {
-        if (!string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable(DirectoryOverride))) return;
-        string preference = Preference;
-        Directory.CreateDirectory(Path.GetDirectoryName(preference)!);
-        string temporary = preference + "." + Guid.NewGuid().ToString("N") + ".tmp";
-        try
-        {
-            File.WriteAllText(temporary, path);
-            File.Move(temporary, preference, overwrite: true);
-        }
-        finally { File.Delete(temporary); }
+        return null;
     }
 
     internal static string[] Attachments(ScenarioView scenario) =>

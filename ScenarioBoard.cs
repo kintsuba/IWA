@@ -52,8 +52,11 @@ internal sealed partial class ScenarioBoard : Grid
     private bool _starting;
     private readonly string? _startProblem;
 
-    internal ScenarioBoard(Action back, Func<ScenarioView, CancellationToken, Task> start, string? startProblem, FrameworkElement statusBar)
+    private readonly Action<string> _saveDirectory;
+
+    internal ScenarioBoard(Action<string> saveDirectory, Action back, Func<ScenarioView, CancellationToken, Task> start, string? startProblem, FrameworkElement statusBar)
     {
+        _saveDirectory = saveDirectory;
         _startProblem = startProblem;
         ConfigureImport();
         StyleEntry(_search, 19);
@@ -325,7 +328,7 @@ internal sealed partial class ScenarioBoard : Grid
             _directory = directory.Path;
             await LoadAsync();
             if (cancellation.IsCancellationRequested) return;
-            try { ScenarioFiles.SaveDirectory(_directory); }
+            try { _saveDirectory(_directory); }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException)
             {
                 _status.Text = "次回起動用にフォルダーの場所を保存できませんでした。";
@@ -354,7 +357,7 @@ internal sealed partial class ScenarioBoard : Grid
             string currentDirectory = _directory;
             var (directory, exists, library) = await Task.Run(() =>
             {
-                string path = currentDirectory.Length == 0 ? ScenarioFiles.InitialDirectory() : currentDirectory;
+                string path = currentDirectory.Length == 0 ? DataFolders.Current.Scenarios : currentDirectory;
                 ScenarioLibrary? loaded = null;
                 try { loaded = ScenarioLibrary.Load(); }
                 catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
