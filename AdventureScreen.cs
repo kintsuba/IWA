@@ -65,6 +65,11 @@ internal sealed partial class AdventureScreen : Grid
         HorizontalContentAlignment = HorizontalAlignment.Stretch
     };
     private readonly SolidColorBrush _dialogueBackground = new(Windows.UI.Color.FromArgb(234, 35, 29, 46));
+    private readonly Border _dialogueBorder = new()
+    {
+        BorderBrush = Brush(0xB39063), BorderThickness = new Thickness(1, 1, 1, 2),
+        IsHitTestVisible = false
+    };
     private readonly AdventureChoicePanel _choices = new();
     private readonly ScrollViewer _choiceScroll = new()
     {
@@ -299,8 +304,7 @@ internal sealed partial class AdventureScreen : Grid
             Children =
             {
                 _largeDialogueArtLayer, _messageScroll, _speakerPortrait,
-                new Border { BorderBrush = Brush(0xB39063), BorderThickness = new Thickness(1, 1, 1, 2),
-                    IsHitTestVisible = false }
+                _dialogueBorder
             },
             Background = _dialogueBackground,
         };
@@ -714,6 +718,7 @@ internal sealed partial class AdventureScreen : Grid
         _scene.Height = classic ? SceneHeight : _viewport.ActualHeight;
         _party.SetClassicLayout(classic);
         _dialog.Spacing = classic ? 0 : 8;
+        _dialogueBorder.Visibility = classic ? Visibility.Collapsed : Visibility.Visible;
         _dialogueBackground.Color = classic ? AdventureChoicePanel.ClassicBackground : Windows.UI.Color.FromArgb(234, 35, 29, 46);
         _choices.SetClassicLayout(classic);
         Grid.SetRowSpan(_positionedHost, classic ? 2 : 1);
