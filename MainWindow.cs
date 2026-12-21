@@ -1156,7 +1156,7 @@ internal sealed partial class MainWindow : WindowEx
         }
         catch (Exception error)
         {
-            ShowNotice(L.Get("Error.OperationTitle"), ErrorMessages.Describe(error), InfoBarSeverity.Error);
+            ShowNotice(L.Get("Error.OperationTitle"), ErrorMessages.Describe(error), InfoBarSeverity.Error, error);
         }
         finally
         {
@@ -1165,8 +1165,9 @@ internal sealed partial class MainWindow : WindowEx
         }
     }
 
-    private void ShowNotice(string title, string message, InfoBarSeverity severity)
+    private void ShowNotice(string title, string message, InfoBarSeverity severity, Exception? error = null)
     {
+        _notice.ActionButton = error is null ? null : ErrorMessages.Details(error);
         _notice.Title = title;
         _notice.Message = message;
         _notice.Severity = severity;

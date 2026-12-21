@@ -99,6 +99,7 @@ internal sealed partial class AdventureScreen : Grid
     private readonly ToggleButton _table = StatusBar.ModeButton("テーブル");
     private readonly StackPanel _areaModes = new() { Orientation = Orientation.Horizontal, Spacing = 8,
         Visibility = Visibility.Collapsed };
+    private readonly ContentControl _errorDetails = new() { Visibility = Visibility.Collapsed };
     private readonly TextBlock _status = Text("", 16, Ivory, role: FontRole.Status);
     private readonly TextBlock _money = StatusBar.BalanceValue("AdventurePartyMoney");
     private readonly Border _sharedBalance;
@@ -116,6 +117,7 @@ internal sealed partial class AdventureScreen : Grid
     private bool _busy;
     private bool _disconnected;
     private bool _inArea;
+    private bool _dialogueOverPositionedCards;
     private double _sceneViewportHeight;
     private readonly Canvas _viewport = new();
     private bool _temporaryClassicLayout;
@@ -402,7 +404,7 @@ internal sealed partial class AdventureScreen : Grid
         // Status messages overlay the stage instead of changing its viewport during play.
         var notice = new Border
         {
-            Child = _status, Background = Brush(0x211A22), Padding = new Thickness(12, 4, 12, 4),
+            Child = new StackPanel { Children = { _status, _errorDetails } }, Background = Brush(0x211A22), Padding = new Thickness(12, 4, 12, 4),
             VerticalAlignment = VerticalAlignment.Bottom, IsHitTestVisible = false,
             Visibility = Visibility.Collapsed
         };
@@ -410,6 +412,8 @@ internal sealed partial class AdventureScreen : Grid
             _footer.Visibility == Visibility.Visible && _status.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         _status.RegisterPropertyChangedCallback(TextBlock.TextProperty, (_, _) => UpdateNotice());
         _footer.RegisterPropertyChangedCallback(VisibilityProperty, (_, _) => UpdateNotice());
+        _errorDetails.RegisterPropertyChangedCallback(VisibilityProperty, (_, _) =>
+            notice.IsHitTestVisible = _errorDetails.Visibility == Visibility.Visible);
         AutomationProperties.SetLiveSetting(_status, AutomationLiveSetting.Polite);
         Children.Add(notice);
         Grid.SetRow(_footer, 1);
@@ -650,7 +654,12 @@ internal sealed partial class AdventureScreen : Grid
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
         catch (EngineDisconnectedException error) { HandleDisconnect(error); }
-        catch (Exception error) { SetStatus(L.Format("Error.AdventureChoice", ErrorMessages.Describe(error))); }
+        catch (Exception error)
+        {
+            SetStatus(L.Format("Error.AdventureChoice", ErrorMessages.Describe(error)));
+            _errorDetails.Content = ErrorMessages.Details(error);
+            _errorDetails.Visibility = Visibility.Visible;
+        }
         finally { EndNextMenuPlayback(); }
         return false;
     }
@@ -750,7 +759,7 @@ internal sealed partial class AdventureScreen : Grid
         }
         _scene.RenderTransform = null;
         // Keep authored text, portraits and positioned menus inside the viewport; other backdrops can fill it.
-        bool contain = _hasAuthoredBackgroundContent || _frozenEffectBoosterOverlay is not null ||
+        bool contain = _dialogueOverPositionedCards || _hasAuthoredBackgroundContent || _frozenEffectBoosterOverlay is not null ||
             _effectBoosterBackdrop.Source is not null ||
             _menuPlaybackHost.Visibility == Visibility.Visible ||
             ((_inArea || _waitingForScenario) && _positionedCards.Children.Count > 0);
@@ -1016,6 +1025,9 @@ internal sealed partial class AdventureScreen : Grid
         if (inBattle && _money.Text.Length == 0) _money.Text = StatusBar.FormatMoney(_inn.PartyMoney);
         _sharedBalance.Visibility = inBattle ? Visibility.Collapsed : Visibility.Visible;
         bool finished = result["finished"]?.GetValue<bool>() == true;
+        // Dialogue clears the table. Remember its framing through consecutive messages.
+        _dialogueOverPositionedCards = phase == "message" && !finished && !inBattle &&
+            (_dialogueOverPositionedCards || _positionedCards.Children.Count > 0);
         _inArea = !finished && phase == "area";
         _campAllowed = _inArea && result["restrictions"]?["camp"]?.GetValue<bool>() != true;
         _backpackAllowed = result["restrictions"]?["backpack"]?.GetValue<bool>() != true;
@@ -1499,7 +1511,9 @@ internal sealed partial class AdventureScreen : Grid
                 continue;
             }
             string? asset = layer["image_path"]?.GetValue<string>();
-            if (string.IsNullOrWhiteSpace(asset)) continue;
+            var embedded = layer["image_bytes"] as JsonArray;
+            if (string.IsNullOrWhiteSpace(asset) && embedded is null) continue;
+            asset ??= "";
             string extension = Path.GetExtension(asset).ToLowerInvariant();
             if (extension is ".jpy1" or ".jptx" or ".jpdc" || IsEffectBoosterAlias(asset))
             {
@@ -1514,18 +1528,26 @@ internal sealed partial class AdventureScreen : Grid
                     throw new InvalidOperationException("A required EffectBooster stage layer is unavailable.");
                 continue;
             }
-            string? path = AssetPath(asset, useClassicTable: true);
-            if (path is null)
+            string? path = embedded is null ? AssetPath(asset, useClassicTable: true) : null;
+            if (path is null && embedded is null)
             {
                 if (reportErrors) SetStatus("背景画像のファイルが見つかりません。");
                 continue;
             }
             try
             {
-                using var file = File.OpenRead(path);
-                using var stream = file.AsRandomAccessStream();
-                var source = new BitmapImage();
-                await source.SetSourceAsync(stream);
+                using Stream file = embedded is null ? File.OpenRead(path!) :
+                    new MemoryStream(embedded.Select(value => value!.GetValue<byte>()).ToArray(), writable: false);
+                ImageSource source;
+                if (layer["mask"]?.GetValue<bool>() == true)
+                    source = await ScenarioImages.ReadCardArtAsync(file, 0, backgroundMask: true);
+                else
+                {
+                    using var stream = file.AsRandomAccessStream();
+                    var bitmap = new BitmapImage();
+                    await bitmap.SetSourceAsync(stream);
+                    source = bitmap;
+                }
                 cancellation.ThrowIfCancellationRequested();
                 AddLayer(new Image { Source = source, Width = width, Height = height, Stretch = Stretch.Fill }, layer);
             }
@@ -1569,6 +1591,9 @@ internal sealed partial class AdventureScreen : Grid
 
     private void SetStatus(string text)
     {
-        if (!_disconnected) _status.Text = text;
+        if (_disconnected) return;
+        _errorDetails.Visibility = Visibility.Collapsed;
+        _errorDetails.Content = null;
+        _status.Text = text;
     }
 }

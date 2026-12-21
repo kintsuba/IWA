@@ -30,23 +30,31 @@ internal static class ScenarioImages
     }
 
     internal static async Task<ImageSource> ReadCardArtAsync(Stream stream, int decodeWidth, uint? maxEdge = null,
-        bool preservePixelSize = false)
+        bool preservePixelSize = false, bool backgroundMask = false)
     {
         bool bitmap = stream.ReadByte() == 'B' && stream.ReadByte() == 'M';
         stream.Position = 0;
         using var source = stream.AsRandomAccessStream();
         bool colorKey = bitmap || stream is FileStream file && file.Name.EndsWith(".cwkey", StringComparison.Ordinal);
-        if (colorKey || maxEdge.HasValue || preservePixelSize)
+        if (colorKey || maxEdge.HasValue || preservePixelSize || backgroundMask)
         {
             var decoder = await BitmapDecoder.CreateAsync(source);
             if (decoder.PixelWidth == 0 || decoder.PixelHeight == 0 ||
                 (ulong)decoder.PixelWidth * decoder.PixelHeight > 8_000_000 ||
                 (maxEdge is uint limit && (decoder.PixelWidth > limit || decoder.PixelHeight > limit)))
                 throw new IOException("The scenario bitmap is too large to preview.");
+            // Preserve intrinsic transparency. Py-Reboot ignores JPEG masks for modern scenarios.
+            bool useCorner = backgroundMask && decoder.DecoderInformation.CodecId != BitmapDecoder.JpegDecoderId;
             var data = await decoder.GetPixelDataAsync(BitmapPixelFormat.Bgra8,
                 colorKey ? BitmapAlphaMode.Ignore : BitmapAlphaMode.Premultiplied,
                 new BitmapTransform(), ExifOrientationMode.IgnoreExifOrientation, ColorManagementMode.DoNotColorManage);
             var pixels = data.DetachPixelData();
+            if (useCorner && !colorKey)
+            {
+                colorKey = true;
+                for (int i = 3; i < pixels.Length; i += 4)
+                    if (pixels[i] != 255) { colorKey = false; break; }
+            }
             if (colorKey)
             {
                 byte blue = pixels[0], green = pixels[1], red = pixels[2];

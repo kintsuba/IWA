@@ -31,6 +31,7 @@ internal sealed partial class ScenarioBoard : Grid
     private readonly Button _filterButton = ToolbarIcon(Symbol.Filter, "絞り込み");
     private readonly StackPanel _filterDetails = new() { Spacing = 5, Visibility = Visibility.Collapsed };
     private readonly TextBlock _status = Text("", 17, Muted, role: FontRole.Status);
+    private readonly ContentControl _startDetails = new() { Visibility = Visibility.Collapsed };
     private readonly TextBlock _startStatus = Text("", 16, Muted, role: FontRole.Status);
     private readonly Button _up;
     private readonly Button _chooseDirectory = ToolbarIcon(Symbol.Folder, "シナリオフォルダー…");
@@ -242,6 +243,8 @@ internal sealed partial class ScenarioBoard : Grid
             catch (Exception error)
             {
                 _startStatus.Text = L.Format("Error.Start", ErrorMessages.Describe(error));
+                _startDetails.Content = ErrorMessages.Details(error);
+                _startDetails.Visibility = Visibility.Visible;
             }
             finally
             {
@@ -272,8 +275,12 @@ internal sealed partial class ScenarioBoard : Grid
         var backButton = CompactIconButton(Symbol.Back, "宿へ戻る", () => { if (!_importing) back(); });
         _entryAction.HorizontalAlignment = HorizontalAlignment.Right;
         _startStatus.RegisterPropertyChangedCallback(TextBlock.TextProperty, (_, _) =>
-            _startStatus.Visibility = _startStatus.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible);
-        var footer = Footer(Stack(5, _startStatus, _importStatus, _entryAction));
+        {
+            _startDetails.Visibility = Visibility.Collapsed;
+            _startDetails.Content = null;
+            _startStatus.Visibility = _startStatus.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+        });
+        var footer = Footer(Stack(5, _startStatus, _startDetails, _importStatus, _entryAction));
         footer.Background = FooterPaper;
         var board = new Grid();
         board.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
@@ -532,6 +539,7 @@ internal sealed partial class ScenarioBoard : Grid
         object? selected = (_entries.SelectedItem as BoardEntry)?.Value;
         if (!redraw && ReferenceEquals(_shownEntry, selected)) return;
         if (!_compact) _readingCompact = false;
+        if (!ReferenceEquals(_shownEntry, selected)) _startStatus.Text = "";
         _shownEntry = selected;
         CancelDetail();
         _detail.Child = selected switch
@@ -554,6 +562,8 @@ internal sealed partial class ScenarioBoard : Grid
         StyleButton(_entryAction, isStart ? ButtonRole.Primary : ButtonRole.Standard);
         _entryAction.Visibility = isFolder || work is not null ? Visibility.Visible : Visibility.Collapsed;
         _entryAction.IsEnabled = !_starting && problem is null;
+        // Showing the detail button resizes the panes. Keep this entry's error across that layout pass.
+        if (!_starting && isStart && problem is null && _startDetails.Content is not null) return;
         _startStatus.Text = _starting ? "依頼を受けています…" : problem ?? "";
         _startStatus.Visibility = _startStatus.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
     }
