@@ -733,7 +733,9 @@ internal sealed partial class AdventureScreen : Grid
         Grid.SetRowSpan(_positionedHost, classic ? 2 : 1);
         Grid.SetRowSpan(_menuPlaybackHost, classic ? 2 : 1);
         _scene.Clip = classic ? SceneClip() : null;
-        _background.Clip = classic ? SceneClip() : null;
+        // Offstage cells must stay hidden until the scenario moves them into view.
+        _background.Clip = SceneClip();
+        _foreground.Clip = SceneClip();
         FitSceneLayers(_scene.Width, _sceneViewportHeight);
 
         static RectangleGeometry SceneClip() =>
