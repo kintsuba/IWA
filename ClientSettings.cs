@@ -19,18 +19,19 @@ internal sealed record ClientSettings(int Music = 30, int Effects = 30, bool Pla
     bool ShareDiscordActivity = false, DialogueFontMode DialogueFontMode = DialogueFontMode.Author,
     string? DialogueFont = null, string? DialogueMonospaceFont = null, string? MidiSoundFontPath = null,
     string? MidiOutputId = null, string? MidiOutputName = null, bool? PreferExternalMidi = null, bool InnAutoSave = true,
-    bool BattleRoundCollapsed = false)
+    bool BattleRoundCollapsed = false, string? InnFolder = null)
 {
-    private static string DirectoryPath
+    internal static string DirectoryPath
     {
         get
         {
-            string inns = Path.TrimEndingDirectorySeparator(Path.GetFullPath(EngineClient.InnDirectory));
+            string inns = Path.TrimEndingDirectorySeparator(Path.GetFullPath(EngineClient.DefaultInnDirectory));
             return Path.GetDirectoryName(inns) ?? inns;
         }
     }
     private static string SettingsPath => Path.Combine(DirectoryPath, "settings.json");
     internal static string DefaultScreenshotFolder => Path.Combine(DirectoryPath, "Screenshots");
+    internal string InnDirectory => EngineClient.InnOverride ?? InnFolder ?? EngineClient.DefaultInnDirectory;
     internal string ScreenshotDirectory => ScreenshotFolder ?? DefaultScreenshotFolder;
 
     internal AudioVolumes PlaybackVolumes => new(PlayMusic ? Music : 0, PlayEffects ? Effects : 0);
@@ -46,6 +47,7 @@ internal sealed record ClientSettings(int Music = 30, int Effects = 30, bool Pla
                     Music = Math.Clamp(saved.Music, 0, 100),
                     Effects = Math.Clamp(saved.Effects, 0, 100),
                     DialogueFontMode = Enum.IsDefined(saved.DialogueFontMode) ? saved.DialogueFontMode : DialogueFontMode.Author,
+                    InnFolder = saved.InnFolder is { } inns && Path.IsPathFullyQualified(inns) ? inns : null,
                     ScreenshotFolder = saved.ScreenshotFolder is { } folder && Path.IsPathFullyQualified(folder) ? folder : null,
                     ThemeColor = saved.ThemeColor switch
                     {
@@ -285,37 +287,28 @@ internal static class SettingsDialog
         discordActivity.Visibility = discordAvailable ? Visibility.Visible : Visibility.Collapsed;
         var statusBar = Check("スクリーンショットにステータスバーを含める", original.CaptureStatusBar);
         string? screenshotFolder = original.ScreenshotFolder;
-        const string folderLabel = "スクリーンショットの保存先";
-        var folderPath = new CenteredEntry
+        var title = Heading("設定", 22);
+        var dialog = new CenteredActionDialog
         {
-            IsReadOnly = true, Text = original.ScreenshotDirectory, TextWrapping = TextWrapping.Wrap
-        };
-        StyleEntry(folderPath, NoteSize, FieldHeight);
-        ToolTipService.SetToolTip(folderPath, folderPath.Text);
-        AutomationProperties.SetName(folderPath, folderLabel);
-        var chooseFolder = Button("変更…", ButtonRole.Standard, accessibleName: "保存先のフォルダーを選択");
-        var resetFolder = Button("既定に戻す", ButtonRole.Subtle);
-        resetFolder.IsEnabled = screenshotFolder is not null;
-        var folderSettings = new Border
-        {
-            Margin = new Thickness(0, 6, 0, 0),
-            Padding = new Thickness(10, 8, 10, 8),
-            BorderBrush = Edge,
-            BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(2),
-            Child = new StackPanel
-            {
-                Spacing = 4,
-                Children =
-                {
-                    Text(folderLabel, BodySize, role: FontRole.FieldLabel),
-                    folderPath,
-                    SettingsRow(chooseFolder, resetFolder)
-                }
-            }
+            XamlRoot = screen.XamlRoot, Title = title, PrimaryButtonText = "保存", CloseButtonText = "キャンセル",
+            DefaultButton = ContentDialogButton.Primary,
+            RequestedTheme = DisplayTheme,
+            Background = PopupPaper, Foreground = Ink, BorderBrush = Binding, CornerRadius = new CornerRadius(3),
+            FontFamily = UiFonts.For(FontRole.Body),
         };
         var status = Text("", NoteSize, role: FontRole.Status);
         status.Visibility = Visibility.Collapsed;
+        string? innFolder = original.InnFolder;
+        bool overridden = EngineClient.InnOverride is not null;
+        var folderSettings = FolderControl("スクリーンショットの保存先", original.ScreenshotDirectory,
+            ClientSettings.DefaultScreenshotFolder, screenshotFolder is not null, "保存先のフォルダーを選択",
+            "既定に戻す", PickerLocationId.PicturesLibrary, folder => screenshotFolder = folder);
+        var innSettings = FolderControl("宿データの保存先", original.InnDirectory,
+            EngineClient.DefaultInnDirectory, innFolder is not null, "宿データの保存先を選択",
+            "宿データの保存先を既定に戻す", PickerLocationId.DocumentsLibrary, folder => innFolder = folder, enabled: !overridden);
+        var innHint = Text(overridden ? "環境変数 IWA_INN_DIRECTORY で保存先を指定しています。"
+            : "次回起動時から、選んだフォルダーの宿を一覧に表示します。既存の宿は移動しません。",
+            NoteSize, Muted, role: FontRole.Status);
         var dialogueMode = new ComboBox
         {
             ItemsSource = new[] { "作者の指定に従う", "常に等幅", "常に通常" },
@@ -335,7 +328,7 @@ internal static class SettingsDialog
         {
             Items =
             {
-                Tab("一般", lastInn, innAutoSave, discordActivity, statusBar, folderSettings),
+                Tab("一般", lastInn, innAutoSave, discordActivity, statusBar, folderSettings, innSettings, innHint),
                 Tab("画面", fullScreen, displaySettings),
                 Tab("会話",
                     Text("会話の表示方針", BodySize, role: FontRole.FieldLabel), dialogueMode,
@@ -344,19 +337,10 @@ internal static class SettingsDialog
                 Tab("サウンド", soundSettings)
             }
         };
-        var title = Heading("設定", 22);
-        var dialog = new CenteredActionDialog
+        dialog.Content = new Grid
         {
-            XamlRoot = screen.XamlRoot, Title = title, PrimaryButtonText = "保存", CloseButtonText = "キャンセル",
-            DefaultButton = ContentDialogButton.Primary,
-            RequestedTheme = DisplayTheme,
-            Background = PopupPaper, Foreground = Ink, BorderBrush = Binding, CornerRadius = new CornerRadius(3),
-            FontFamily = UiFonts.For(FontRole.Body),
-            Content = new Grid
-            {
-                RowDefinitions = { new RowDefinition(), new RowDefinition { Height = GridLength.Auto } },
-                Children = { tabs, pickerPage, status }
-            }
+            RowDefinitions = { new RowDefinition(), new RowDefinition { Height = GridLength.Auto } },
+            Children = { tabs, pickerPage, status }
         };
         AutomationProperties.SetName(dialog, "設定");
         dialog.Resources["AccentFillColorDefaultBrush"] = Seal;
@@ -406,43 +390,9 @@ internal static class SettingsDialog
             soundFont.Path, midiMode.SelectedIndex == 1 ? midiDestination.Id : null,
             midiMode.SelectedIndex == 1 && midiDestination.Id is not null ? midiDestination.Label : null,
             midiMode.SelectedIndex == 1, editSupported ? innAutoSave.IsChecked == true : original.InnAutoSave,
-            original.BattleRoundCollapsed);
+            original.BattleRoundCollapsed, innFolder);
 
-        void SetScreenshotFolder(string? folder)
-        {
-            screenshotFolder = folder;
-            folderPath.Text = folder ?? ClientSettings.DefaultScreenshotFolder;
-            ToolTipService.SetToolTip(folderPath, folderPath.Text);
-            resetFolder.IsEnabled = folder is not null;
-            status.Visibility = Visibility.Collapsed;
-        }
-        resetFolder.Click += (_, _) => SetScreenshotFolder(null);
-        chooseFolder.Click += async (_, _) =>
-        {
-            chooseFolder.IsEnabled = false;
-            dialog.IsPrimaryButtonEnabled = false;
-            status.Visibility = Visibility.Collapsed;
-            try
-            {
-                var picker = new FolderPicker { SuggestedStartLocation = PickerLocationId.PicturesLibrary };
-                picker.FileTypeFilter.Add("*");
-                WinRT.Interop.InitializeWithWindow.Initialize(picker,
-                    Microsoft.UI.Win32Interop.GetWindowFromWindowId(screen.XamlRoot.ContentIslandEnvironment.AppWindowId));
-                if (await picker.PickSingleFolderAsync() is { Path.Length: > 0 } folder)
-                    SetScreenshotFolder(folder.Path);
-            }
-            catch (Exception error)
-            {
-                System.Diagnostics.Trace.TraceWarning("Could not choose the screenshot folder: {0}", error);
-                status.Text = "フォルダーを選択できませんでした。";
-                status.Visibility = Visibility.Visible;
-            }
-            finally
-            {
-                chooseFolder.IsEnabled = true;
-                dialog.IsPrimaryButtonEnabled = true;
-            }
-        };
+
 
         resetSoundFont.Click += (_, _) =>
         {
@@ -514,6 +464,77 @@ internal static class SettingsDialog
                 status.Visibility = Visibility.Visible;
             }
         };
+        Border FolderControl(string folderLabel, string currentPath, string defaultPath, bool canReset,
+            string chooseName, string resetName, PickerLocationId location, Action<string?> changed, bool enabled = true)
+        {
+            var folderPath = new CenteredEntry
+            {
+                IsReadOnly = true, Text = currentPath, TextWrapping = TextWrapping.Wrap
+            };
+            StyleEntry(folderPath, NoteSize, FieldHeight);
+            ToolTipService.SetToolTip(folderPath, folderPath.Text);
+            AutomationProperties.SetName(folderPath, folderLabel);
+            var chooseFolder = Button("変更…", ButtonRole.Standard, accessibleName: chooseName);
+            var resetFolder = Button("既定に戻す", ButtonRole.Subtle, accessibleName: resetName);
+            chooseFolder.IsEnabled = enabled;
+            resetFolder.IsEnabled = enabled && canReset;
+            var folderSettings = new Border
+            {
+                Margin = new Thickness(0, 6, 0, 0),
+                Padding = new Thickness(10, 8, 10, 8),
+                BorderBrush = Edge,
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(2),
+                Child = new StackPanel
+                {
+                    Spacing = 4,
+                    Children =
+                    {
+                        Text(folderLabel, BodySize, role: FontRole.FieldLabel),
+                        folderPath,
+                        SettingsRow(chooseFolder, resetFolder)
+                    }
+                }
+            };
+            void SetFolder(string? folder)
+            {
+                changed(folder);
+                folderPath.Text = folder ?? defaultPath;
+                ToolTipService.SetToolTip(folderPath, folderPath.Text);
+                resetFolder.IsEnabled = folder is not null;
+                status.Visibility = Visibility.Collapsed;
+            }
+            resetFolder.Click += (_, _) => SetFolder(null);
+            chooseFolder.Click += async (_, _) =>
+            {
+                chooseFolder.IsEnabled = false;
+                dialog.IsPrimaryButtonEnabled = false;
+                status.Visibility = Visibility.Collapsed;
+                try
+                {
+                    var picker = new FolderPicker { SuggestedStartLocation = location };
+                    picker.FileTypeFilter.Add("*");
+                    WinRT.Interop.InitializeWithWindow.Initialize(picker,
+                        Microsoft.UI.Win32Interop.GetWindowFromWindowId(screen.XamlRoot.ContentIslandEnvironment.AppWindowId));
+                    if (await picker.PickSingleFolderAsync() is { Path.Length: > 0 } folder)
+                        SetFolder(folder.Path);
+                }
+                catch (Exception error)
+                {
+                    System.Diagnostics.Trace.TraceWarning("Could not choose a folder: {0}", error);
+                    status.Text = "フォルダーを選択できませんでした。";
+                    status.Visibility = Visibility.Visible;
+                }
+                finally
+                {
+                    chooseFolder.IsEnabled = true;
+                    dialog.IsPrimaryButtonEnabled = true;
+                }
+            };
+
+            return folderSettings;
+        }
+
         // Reserve the dialog title and footer even when the game layout is scaled down.
         var root = dialog.XamlRoot;
         void FitSettings() => tabs.Height = Math.Clamp(root.Size.Height - 210, 160, 420);

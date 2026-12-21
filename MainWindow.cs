@@ -134,6 +134,8 @@ internal sealed partial class MainWindow : WindowEx
 
     public MainWindow()
     {
+        // Keep the same directory for all operations until the next launch.
+        EngineClient.InnDirectory = _settings.InnDirectory;
         ApplyTheme(_settings.ThemeColor, _settings.DarkMode);
         _audio = new GameAudio(DispatcherQueue, _settings.PlaybackVolumes, _settings.MidiSoundFontPath,
             _settings.MidiOutputId is { Length: > 0 } id

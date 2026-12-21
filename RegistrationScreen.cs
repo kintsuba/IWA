@@ -46,7 +46,7 @@ internal sealed class RegistrationScreen : Grid
         ("武骨", "繊細"), ("硬派", "軟派"), ("お人好し", "ひねくれ者"), ("名誉こそ命", "愛に生きる")
     ];
 
-    private static string PortraitDirectory => Path.GetFullPath(Path.Combine(EngineClient.InnDirectory, "..", "Portraits"));
+    private static string PortraitDirectory => Path.GetFullPath(Path.Combine(ClientSettings.DirectoryPath, "Portraits"));
     private static string ClassicPortraitDirectory => Path.Combine(AppContext.BaseDirectory, "ClassicTitle", "Face");
 
     private readonly Func<AdventurerDraft, Task> _register;

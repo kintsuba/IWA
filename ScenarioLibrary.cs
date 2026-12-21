@@ -10,7 +10,7 @@ internal sealed record ScenarioBookmark(ScenarioView Work, bool Favorite = false
 
 internal sealed class ScenarioLibrary
 {
-    private static string LibraryPath => Path.GetFullPath(Path.Combine(EngineClient.InnDirectory, "..", "scenario-library.json"));
+    private static string LibraryPath => Path.GetFullPath(Path.Combine(ClientSettings.DirectoryPath, "scenario-library.json"));
     private readonly Dictionary<string, ScenarioBookmark> _entries = new(StringComparer.OrdinalIgnoreCase);
     internal IEnumerable<ScenarioBookmark> Entries => _entries.Values;
 
