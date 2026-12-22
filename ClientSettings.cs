@@ -21,7 +21,7 @@ internal sealed record ClientSettings(int Music = 30, int Effects = 30, bool Pla
     string? MidiOutputId = null, string? MidiOutputName = null, bool? PreferExternalMidi = null, bool InnAutoSave = true,
     bool BattleRoundCollapsed = false, string? InnFolder = null,
     string? DataFolder = null, string? ScenarioFolder = null, string? PortraitFolder = null,
-    string? ImportedPortraitFolder = null, bool HasFolderSettings = false, CardNameStyle NameStyle = CardNameStyle.DarkGradient)
+    string? ImportedPortraitFolder = null, bool HasFolderSettings = false, CardNameStyle NameStyle = CardFace.DefaultNameStyle)
 {
     internal static string DirectoryPath
     {
@@ -46,7 +46,7 @@ internal sealed record ClientSettings(int Music = 30, int Effects = 30, bool Pla
             if (File.Exists(path) && JsonSerializer.Deserialize<ClientSettings>(File.ReadAllText(path)) is { } saved)
                 return saved with
                 {
-                    NameStyle = Enum.IsDefined(saved.NameStyle) ? saved.NameStyle : CardNameStyle.DarkGradient,
+                    NameStyle = Enum.IsDefined(saved.NameStyle) ? saved.NameStyle : CardFace.DefaultNameStyle,
                     Music = Math.Clamp(saved.Music, 0, 100),
                     Effects = Math.Clamp(saved.Effects, 0, 100),
                     DialogueFontMode = Enum.IsDefined(saved.DialogueFontMode) ? saved.DialogueFontMode : DialogueFontMode.Author,

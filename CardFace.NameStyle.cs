@@ -16,7 +16,8 @@ internal enum CardNameStyle
 
 internal sealed partial class CardFace
 {
-    private static CardNameStyle _nameStyle;
+    internal const CardNameStyle DefaultNameStyle = CardNameStyle.Shadow;
+    private static CardNameStyle _nameStyle = DefaultNameStyle;
     private static event Action<CardNameStyle>? NameStyleChanged;
     private readonly Grid _captionLayers = new() { HorizontalAlignment = HorizontalAlignment.Left };
     private readonly Border _fade = new() { VerticalAlignment = VerticalAlignment.Top, IsHitTestVisible = false };
