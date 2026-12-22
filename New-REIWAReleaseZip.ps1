@@ -3,6 +3,7 @@ param(
     [Parameter(Mandatory)][string]$EngineRoot,
     [Parameter(Mandatory)][string]$OutputZip,
     [string]$LauncherIcon,
+    [switch]$IncludeOpeningMusic,
     [string]$ApprovedClassicAssets
 )
 $ErrorActionPreference = 'Stop'
@@ -66,7 +67,15 @@ if ($version.IWA -ne $iwaRevision -or $version.CardWirthRE -ne $engineRevision -
     throw 'The source checkouts changed during the build.'
 }
 
-# Retain the published runtime and licenses, never a local save/library or optional SoundFont.
+$musicNote = if ($IncludeOpeningMusic) {
+    if (!$ApprovedClassicAssets) { throw 'Opening music requires the Classic notices in -ApprovedClassicAssets.' }
+    Add-ReleaseFile (Join-Path $engine 'references/CardWirthPy/Data/Skin/Classic/Bgm/DefOpen.mid') 'app/ClassicAudio/DefOpen.mid'
+    Add-ReleaseFile (Join-Path $build 'Audio/Aspirin.sf2') 'app/Audio/Aspirin.sf2'
+    '起動曲はCardWirthPy ClassicのBgm/DefOpen.mid（groupAsk・赤塚晋也）です。利用条件はapp\CardWirthPy-Classic-Skin-ReadMe.txt、同梱音源の出典はapp\Audio\SoundFont.txtをご覧ください。'
+} else {
+    '起動曲とSoundFontは同梱していません。MIDIの再生には設定でSoundFontまたはWindows MIDI Servicesの出力先を指定してください。'
+}
+
 foreach ($item in Get-ChildItem -LiteralPath $build -Recurse -File -Force) {
     $name = $item.FullName.Substring($build.Length + 1).Replace('\', '/')
     if ($item.Extension -in '.pdb', '.sf2') { continue }
@@ -93,7 +102,10 @@ $temporaryZip = Join-Path $outputDir ".$id.tmp"
 try {
     $compilerArgs = @('/nologo', '/target:winexe', '/platform:x64', '/optimize+', '/codepage:65001',
         '/reference:System.Windows.Forms.dll', "/out:$launcher")
-    if ($icon) { $compilerArgs += "/win32icon:$icon" }
+    if ($icon) {
+        $compilerArgs += "/win32icon:$icon"
+        Add-ReleaseFile $icon 'app/REIWA.ico'
+    }
     & $compiler @compilerArgs (Join-Path $PSScriptRoot 'tools/ReleaseLauncher.cs.txt') | Out-Host
     if ($LASTEXITCODE) { throw 'Launcher build failed.' }
     $assetNote = if ($ApprovedClassicAssets) { '原作画像の出典・利用条件は app\CLASSIC-ASSET-NOTICES.txt を参照してください。' }
@@ -110,9 +122,9 @@ $date
 3. 「スタート」から試遊用の新しい宿を作ります。作品はゲーム内の取り込みで追加してください。
 
 ■ このα版について
-シナリオ、宿データ、原作の起動アイコン、SoundFontは同梱していません。
+シナリオ、宿データ、原作の起動アイコンは同梱していません。
 宿は通常 %LOCALAPPDATA%\CardWirth REIWA\Inns に保存されます。
-MIDIを鳴らすには、設定で手持ちのSoundFont（.sf2）またはWindows MIDI Servicesの出力先を指定してください。
+$musicNote
 起動ファイルは未署名です。Windowsが実行を止めた場合は、保護機能を変更せず配布元までお知らせください。
 
 $assetNote

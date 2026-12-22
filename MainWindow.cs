@@ -166,6 +166,8 @@ internal sealed partial class MainWindow : WindowEx
         MinHeight = 320;
         this.CenterOnScreen();
         ConfigureTitleBar();
+        var windowIcon = System.IO.Path.Combine(AppContext.BaseDirectory, "REIWA.ico");
+        if (System.IO.File.Exists(windowIcon)) AppWindow.SetIcon(windowIcon);
         _fullScreen.Invoked += (_, args) => { ToggleFullScreen(); args.Handled = true; };
         _layout.RequestedTheme = DisplayTheme;
         _layout.RowDefinitions.Add(new RowDefinition());
