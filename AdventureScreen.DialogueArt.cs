@@ -20,6 +20,22 @@ internal sealed partial class AdventureScreen
 
     private void ShowLargeDialogueArt(JsonNode result, ImageSource? portrait)
     {
+        if (portrait is WriteableBitmap full && ScenarioImageLayers.IsFullDialogueComposite(full))
+        {
+            _speakerPortrait.Opacity = 0;
+            _largeDialogueArtLayer.Margin = new Thickness(0);
+            _largeDialogueArtLayer.Clip = new RectangleGeometry { Rect = new Rect(0, 0, DialogueWidth, DialogueHeight) };
+            _largeDialogueArt.Source = full;
+            _largeDialogueArt.Stretch = Stretch.Fill;
+            Canvas.SetTop(_largeDialogueArt, 0);
+            _largeDialogueArt.Width = DialogueWidth;
+            _largeDialogueArt.Height = DialogueHeight;
+            _largeDialogueArtLayer.Visibility = Visibility.Visible;
+            return;
+        }
+        _largeDialogueArtLayer.Margin = new Thickness(15, 0, 0, 0);
+        _largeDialogueArtLayer.Clip = new RectangleGeometry { Rect = new Rect(0, 0, DialogueWidth - 15, DialogueHeight) };
+        _largeDialogueArt.Stretch = Stretch.None;
         if (IsNativeDialogueArt(result) && portrait is WriteableBitmap bitmap &&
             !ScenarioArtViewport.IsStandardCard(bitmap.PixelWidth, bitmap.PixelHeight))
         {

@@ -13,11 +13,13 @@ internal static class ScenarioImageLayers
     internal sealed record Layer(byte[] Image, string Position, int Density, int? PcNumber, string? BaseCardType = null);
     private sealed class Marker { }
     private static readonly ConditionalWeakTable<ImageSource, Marker> Composites = new();
+    private static readonly ConditionalWeakTable<ImageSource, Marker> FullDialogueComposites = new();
     private const int MaxBytes = 2 * 1024 * 1024;
     private const int MaxLayers = 16;
     private const int RasterScale = 2;
 
     internal static bool IsComposite(ImageSource source) => Composites.TryGetValue(source, out _);
+    internal static bool IsFullDialogueComposite(ImageSource source) => FullDialogueComposites.TryGetValue(source, out _);
 
     internal static Layer[]? Read(JsonNode? value)
     {
@@ -116,14 +118,24 @@ internal static class ScenarioImageLayers
         }
         if (decoded.Count == 0) return null;
         const int maxWidth = 455, maxHeight = 180;
+        // Static Center is relative to the entire original message window, not
+        // the left-hand speaker portrait. Keep all layers in one raster so a
+        // dynamic speaker and a static overlay can overlap in authored order.
+        bool fullWindow = decoded.Any(p => p.Layer.BaseCardType is null && p.Layer.Position == "center");
         // Ordinary Talk sources are 74x94. Preserve larger logical art (bounded
         // to the original dialogue rectangle) instead of rescaling each layer.
-        int width = Math.Min(maxWidth, decoded.Max(p => (p.Bitmap.PixelWidth + p.Density - 1) / p.Density +
+        int width = fullWindow ? 470 : Math.Min(maxWidth, decoded.Max(p => (p.Bitmap.PixelWidth + p.Density - 1) / p.Density +
             (p.Layer.BaseCardType == "normal" ? 3 : 0)));
-        int height = Math.Min(maxHeight, decoded.Max(p => (p.Bitmap.PixelHeight + p.Density - 1) / p.Density +
+        int height = fullWindow ? maxHeight : Math.Min(maxHeight, decoded.Max(p => (p.Bitmap.PixelHeight + p.Density - 1) / p.Density +
             (p.Layer.BaseCardType == "normal" ? 10 : 0)));
         if (width <= 0 || height <= 0) return null;
         var target = new byte[width * RasterScale * height * RasterScale * 4];
+        int xmove = fullWindow ? decoded.Max(p =>
+        {
+            var size = DialogueCardOffset(p.Layer, (double)p.Bitmap.PixelWidth / p.Density,
+                (double)p.Bitmap.PixelHeight / p.Density);
+            return Math.Max(0, -size.X);
+        }) : 0;
         foreach (var (layer, bitmap, density) in decoded)
         {
             var pixels = new byte[checked(bitmap.PixelWidth * bitmap.PixelHeight * 4)];
@@ -133,13 +145,34 @@ internal static class ScenarioImageLayers
             int dx = layer.BaseCardType == "normal" ? 3 : layer.Position == "center" ?
                 (int)Math.Floor((width - logicalWidth) / 2) : 0;
             int dy = (int)Math.Floor((height - logicalHeight) / 2) + (layer.BaseCardType == "normal" ? 5 : 0);
+            if (fullWindow)
+            {
+                var offset = DialogueCardOffset(layer, logicalWidth, logicalHeight);
+                dx = layer.BaseCardType is not null ? 15 + offset.X :
+                    layer.Position == "center" ? (int)Math.Floor((470 - logicalWidth) / 2) : 15;
+                dx += xmove;
+                dy = layer.BaseCardType is not null ? offset.Y : (int)Math.Floor((180 - logicalHeight) / 2);
+            }
             BlitAt(target, width * RasterScale, height * RasterScale, pixels, bitmap.PixelWidth,
                 bitmap.PixelHeight, density, RasterScale, dx * RasterScale, dy * RasterScale);
         }
         var result = new WriteableBitmap(width * RasterScale, height * RasterScale);
         using (var output = result.PixelBuffer.AsStream()) output.Write(target);
         result.Invalidate();
+        if (fullWindow) FullDialogueComposites.Add(result, new Marker());
         return result;
+    }
+
+    private static (int X, int Y) DialogueCardOffset(Layer layer, double width, double height)
+    {
+        if (layer.BaseCardType is null) return (0, 0);
+        bool large = layer.BaseCardType == "large";
+        int cardWidth = large ? 95 : 80, cardHeight = large ? 130 : 110;
+        bool center = layer.Position == "center" || layer.Position != "top_left" && large;
+        int x = center ? (int)Math.Floor((cardWidth - width) / 2) : large ? 11 : 3;
+        int y = center ? (int)Math.Floor((cardHeight - height) / 2) : large ? 18 : 13;
+        if (large) x -= 10;
+        return (x, (180 - cardHeight) / 2 + y);
     }
 
     // Pure BGRA-premultiplied compositing, split from the WinUI decoder for tests.
