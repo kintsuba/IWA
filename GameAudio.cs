@@ -22,6 +22,9 @@ internal sealed class GameAudio : IDisposable
 
     internal MidiSoundFont SoundFont { get; set; }
     internal WindowsMidiDestination MidiDestination { get; set; }
+    internal string? OriginalAudioFolder { get; set; }
+
+    private static string BundledAudioDirectory => Path.Combine(AppContext.BaseDirectory, "ClassicAudio");
 
     internal GameAudio(DispatcherQueue dispatcher, AudioVolumes initialVolumes, string? soundFontPath,
         WindowsMidiDestination midiDestination)
@@ -74,7 +77,7 @@ internal sealed class GameAudio : IDisposable
                             item["loopcount"]?.GetValue<int>() ?? 0, fade);
                         break;
                     case "sound":
-                        if (assetPath(name) is { } path)
+                        if (ResolveScenarioAudio(name, assetPath, music: false) is { } path)
                             PlayFile(path, _scenarioEffects, channel, level,
                                 item["loopcount"]?.GetValue<int>() ?? 1, fade);
                         break;
@@ -101,18 +104,8 @@ internal sealed class GameAudio : IDisposable
     private void ApplyMusic(string? name, Func<string?, string?> assetPath, Action<string> status,
         int channel = 0, double level = 1, int loops = 0, int fade = 0)
     {
-        var file = name?.Replace('\\', '/');
-        var defaultTrack = file?.StartsWith("Bgm/", StringComparison.OrdinalIgnoreCase) == true ? file[4..] : file;
-        var path = assetPath(name) ?? (defaultTrack?.ToUpperInvariant() switch
-        {
-            "DEFOPEN.MID" => SystemAudioPath("DefOpen.mid"),
-            "DEFINN.MID" => SystemAudioPath("DefInn.mid"),
-            "DEFBATTLE.MID" => SystemAudioPath("DefBattle.mid"),
-            "DEFOVER.MID" => SystemAudioPath("DefOver.mid"),
-            _ => null
-        });
-        if (path is null && !string.IsNullOrWhiteSpace(name) &&
-            !string.Equals(Path.GetFileNameWithoutExtension(name), "DefReset", StringComparison.OrdinalIgnoreCase))
+        var path = ResolveScenarioAudio(name, assetPath, music: true);
+        if (path is null && !string.IsNullOrWhiteSpace(name) && !OriginalAudioFiles.IsReset(name))
             status("BGMのファイルが見つかりません。");
         PlayFile(path, _music, channel, level, loops, fade, status);
     }
@@ -128,8 +121,16 @@ internal sealed class GameAudio : IDisposable
 
     internal void PlaySystemEffect(string effect)
     {
-        if (SystemAudioPath(effect + ".ogg") is { } path)
-            PlayFile(path);
+        string bundled = Path.Combine(BundledAudioDirectory, effect + ".ogg");
+        string? original = effect switch
+        {
+            "Click" => "システム・クリック.wav",
+            "Screenshot" => "システム・スクリーンショット.wav",
+            _ => null
+        };
+        string? path = File.Exists(bundled) ? bundled : OriginalAudioFiles.ResolveShared(
+            original ?? effect + ".ogg", music: false, OriginalAudioFolder, BundledAudioDirectory);
+        if (path is not null) PlayFile(path);
     }
 
     internal void PlayEffectBoosterWave(string? wavBase64)
@@ -155,11 +156,11 @@ internal sealed class GameAudio : IDisposable
         if (_effectBoosterSound is { } playback) Remove(playback.Player);
     }
 
-    private static string? SystemAudioPath(string file)
-    {
-        string path = Path.Combine(AppContext.BaseDirectory, "ClassicAudio", file);
-        return File.Exists(path) ? path : null;
-    }
+    private string? SystemAudioPath(string file) => OriginalAudioFiles.ResolveShared(
+        file, music: true, OriginalAudioFolder, BundledAudioDirectory);
+
+    private string? ResolveScenarioAudio(string? file, Func<string?, string?> scenarioPath, bool music) =>
+        OriginalAudioFiles.ResolveScenario(file, scenarioPath, music, OriginalAudioFolder, BundledAudioDirectory);
 
     private void PlayLegacyEffects(JsonNode result, Func<string?, string?> assetPath, bool includePaths)
     {
@@ -174,7 +175,7 @@ internal sealed class GameAudio : IDisposable
                 if (effect?["sound_bytes"] is not JsonArray bytes || bytes.Count == 0) continue;
                 if (_volumes.Effects > 0) Start(() => OpenEmbedded(bytes), false, 1, 0, 1, null);
             }
-            if (i < count && assetPath(sounds![i]?.GetValue<string>()) is { } path)
+            if (i < count && ResolveScenarioAudio(sounds![i]?.GetValue<string>(), assetPath, music: false) is { } path)
                 PlayFile(path);
         }
     }

@@ -1,0 +1,56 @@
+using IWA;
+string root = Path.Combine(AppContext.BaseDirectory, "fixture");
+string bundle = Path.Combine(root, "bundle"), original = Path.Combine(root, "native"), py = Path.Combine(root, "py");
+string local = Path.Combine(root, "scenario");
+string FileAt(string directory, string name)
+{
+    Directory.CreateDirectory(directory);
+    var path = Path.Combine(directory, name);
+    File.WriteAllBytes(path, [0]); // Resolution test only, not real media.
+    return path;
+}
+string? Scenario(string? name)
+{
+    if (name is null) return null;
+    string p = Path.Combine(local, name);
+    return File.Exists(p) ? p : null;
+}
+void Check(string? expected, string? actual)
+{
+    if (expected != actual) throw new Exception($"Expected {expected}, got {actual}");
+}
+string? Resolve(string? name, bool music = true, string? selected = null) =>
+    OriginalAudioFiles.ResolveScenario(name, Scenario, music, selected, bundle);
+string nativeMidi = FileAt(Path.Combine(original, "Data", "Midi"), "BeyonedMyHeart.mid");
+string nativeWave = FileAt(Path.Combine(original, "Data", "Wave"), "効果（攻撃）.wav");
+string bundledMidi = FileAt(bundle, "BeyonedMyHeart.mid");
+string bundledDef = FileAt(bundle, "DefInn.mid");
+FileAt(Path.Combine(original, "Data", "Midi"), "DefInn.mid");
+Check(nativeMidi, Resolve("BeyonedMyHeart.mid", selected: original));
+Check(nativeMidi, Resolve(@"Bgm\BeyonedMyHeart.mid", selected: original));
+Check(nativeMidi, Resolve("./BeyonedMyHeart.mid", selected: original));
+Check(nativeMidi, Resolve("BeyonedMyHeart.mid", selected: Path.Combine(original, "Data")));
+Check(nativeMidi, Resolve("BeyonedMyHeart.mid", selected: Path.Combine(original, "Data", "Midi")));
+Check(nativeWave, Resolve("効果（攻撃）.wav", music: false, selected: original));
+Check(bundledMidi, Resolve("BeyonedMyHeart.mid"));
+Check(bundledDef, Resolve("DefInn.mid", selected: original));
+string localDef = FileAt(local, "DefInn.mid");
+Check(localDef, Resolve("DefInn.mid", selected: original));
+string localMidi = FileAt(local, "BeyonedMyHeart.mid");
+Check(localMidi, Resolve("BeyonedMyHeart.mid", selected: original));
+string pyMusic = FileAt(Path.Combine(py, "Bgm"), "ScarletPlain.ogg");
+string pySound = FileAt(Path.Combine(py, "Sound"), "効果（回復）.ogg");
+Check(pyMusic, Resolve("ScarletPlain.mid", selected: py));
+Check(pySound, Resolve("効果（回復）.wav", music: false, selected: py));
+Check(null, Resolve("ScarletPlain.mid", selected: null));
+Check(null, Resolve("効果（攻撃）.wav", music: false, selected: original + "-missing"));
+Check(null, Resolve("missing.mp3", selected: original));
+FileAt(local, "DefReset.mid");
+Check(null, Resolve("DefReset.mid", selected: original));
+Check(null, Resolve("", selected: original));
+foreach (string invalid in new[] { "../BeyonedMyHeart.mid", "/BeyonedMyHeart.mid", "C:\\BeyonedMyHeart.mid",
+    "Bgm/../BeyonedMyHeart.mid", "Bgm:/BeyonedMyHeart.mid", "BeyonedMyHeart.mid:stream", "NUL.mid", "LPT1.mid" })
+{
+    Check(null, OriginalAudioFiles.ResolveScenario(invalid, _ => throw new Exception("Unsafe scenario lookup"), true, original, bundle));
+}
+Console.WriteLine("Original audio resolution checks passed.");

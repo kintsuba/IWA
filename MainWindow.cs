@@ -160,7 +160,7 @@ internal sealed partial class MainWindow : WindowEx
         _audio = new GameAudio(DispatcherQueue, _settings.PlaybackVolumes, _settings.MidiSoundFontPath,
             _settings.MidiOutputId is { Length: > 0 } id
                 ? new WindowsMidiDestination(id, _settings.MidiOutputName ?? "以前選んだ出力先")
-                : WindowsMidiDestination.Internal);
+                : WindowsMidiDestination.Internal) { OriginalAudioFolder = _settings.OriginalAudioFolder };
         MinWidth = 480;
         MinHeight = 320;
         this.CenterOnScreen();

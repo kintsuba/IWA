@@ -21,7 +21,8 @@ internal sealed record ClientSettings(int Music = 30, int Effects = 30, bool Pla
     string? MidiOutputId = null, string? MidiOutputName = null, bool? PreferExternalMidi = null, bool InnAutoSave = true,
     bool BattleRoundCollapsed = false, string? InnFolder = null,
     string? DataFolder = null, string? ScenarioFolder = null, string? PortraitFolder = null,
-    string? ImportedPortraitFolder = null, bool HasFolderSettings = false, CardNameStyle NameStyle = CardFace.DefaultNameStyle)
+    string? ImportedPortraitFolder = null, bool HasFolderSettings = false, CardNameStyle NameStyle = CardFace.DefaultNameStyle,
+    string? OriginalAudioFolder = null)
 {
     internal static string DirectoryPath
     {
@@ -54,6 +55,7 @@ internal sealed record ClientSettings(int Music = 30, int Effects = 30, bool Pla
                     DataFolder = Absolute(saved.DataFolder),
                     PortraitFolder = Absolute(saved.PortraitFolder),
                     ImportedPortraitFolder = Absolute(saved.ImportedPortraitFolder),
+                    OriginalAudioFolder = Absolute(saved.OriginalAudioFolder),
                     ScenarioFolder = saved.HasFolderSettings ? Absolute(saved.ScenarioFolder) : ScenarioFiles.LegacyDirectory(),
                     ScreenshotFolder = saved.ScreenshotFolder is { } folder && Path.IsPathFullyQualified(folder) ? folder : null,
                     ThemeColor = saved.ThemeColor switch
@@ -335,6 +337,11 @@ internal static class SettingsDialog
         copyHint.Visibility = Visibility.Collapsed;
         var rootSettings = FolderControl("データの保存先", () => folders.DataFolder ?? ClientSettings.DirectoryPath,
             () => folders.DataFolder, path => folders = folders with { DataFolder = path }, canSwitch);
+        soundSettings.Children.Add(FolderControl("原作の音声素材フォルダー",
+            () => folders.OriginalAudioFolder ?? Path.Combine(AppContext.BaseDirectory, "ClassicAudio"),
+            () => folders.OriginalAudioFolder, path => folders = folders with { OriginalAudioFolder = path }, true));
+        soundSettings.Children.Add(Text("シナリオに音声がない場合、指定したCardWirthのフォルダーから探します。元のファイルは変更しません。",
+            NoteSize, Muted, role: FontRole.Status));
         var details = new Expander
         {
             Header = Text("保存先を個別に設定する", BodySize, role: FontRole.FieldLabel),
@@ -448,7 +455,8 @@ internal static class SettingsDialog
             midiMode.SelectedIndex == 1 && midiDestination.Id is not null ? midiDestination.Label : null,
             midiMode.SelectedIndex == 1, editSupported ? innAutoSave.IsChecked == true : original.InnAutoSave,
             original.BattleRoundCollapsed, folders.InnFolder, folders.DataFolder, folders.ScenarioFolder,
-            folders.PortraitFolder, folders.ImportedPortraitFolder, true, (CardNameStyle)nameStyle.SelectedIndex);
+            folders.PortraitFolder, folders.ImportedPortraitFolder, true, (CardNameStyle)nameStyle.SelectedIndex,
+            folders.OriginalAudioFolder);
 
         resetSoundFont.Click += (_, _) =>
         {
@@ -634,6 +642,7 @@ internal static class SettingsDialog
             audio.SetVolumes(saved.PlaybackVolumes);
             audio.SoundFont = savedSoundFont;
             audio.MidiDestination = savedMidiDestination;
+            audio.OriginalAudioFolder = saved.OriginalAudioFolder;
             ApplyTheme(saved.ThemeColor, saved.DarkMode);
             screen.RequestedTheme = DisplayTheme;
         }
