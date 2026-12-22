@@ -109,7 +109,7 @@ internal sealed partial class AdventureScreen
                 }
                 token.ThrowIfCancellationRequested();
                 _dialog.Visibility = Visibility.Collapsed;
-                _area.Opacity = _positionedHost.Opacity = _campCards.Opacity = _campShade.Opacity = _battle.Opacity = 0;
+                _area.Opacity = _frontHost.Opacity = _positionedHost.Opacity = _campCards.Opacity = _campShade.Opacity = _battle.Opacity = 0;
                 _menuPlaybackCards.Children.Clear();
                 foreach (var (tile, _) in views) _menuPlaybackCards.Children.Add(tile);
                 _menuPlaybackHost.Visibility = Visibility.Visible;
@@ -142,7 +142,7 @@ internal sealed partial class AdventureScreen
         if (_menuPlaybackHost.Visibility != Visibility.Visible) return;
         _menuPlaybackHost.Visibility = Visibility.Collapsed;
         _menuPlaybackCards.Children.Clear();
-        _area.Opacity = _positionedHost.Opacity = _campCards.Opacity = _campShade.Opacity = _battle.Opacity = 1;
+        _area.Opacity = _frontHost.Opacity = _positionedHost.Opacity = _campCards.Opacity = _campShade.Opacity = _battle.Opacity = 1;
         FitSceneLayers(_scene.ActualWidth, _sceneViewportHeight);
     }
 

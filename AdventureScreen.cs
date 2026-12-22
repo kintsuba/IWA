@@ -79,7 +79,11 @@ internal sealed partial class AdventureScreen : Grid
     private readonly StackPanel _areaRows = new() { Spacing = CardGap };
     private readonly List<Viewbox> _areaCards = [];
     private HashSet<(int Id, string Label, string? ImagePath)> _visibleAreaCards = [];
-    private readonly Canvas _positionedCards = new()
+    private readonly Canvas _positionedCards = CardPlane();
+    private readonly Canvas _frontCards = CardPlane();
+    private readonly Canvas _frontHost = new() { Visibility = Visibility.Collapsed };
+    private bool HasPositionedCards => _positionedCards.Children.Count + _frontCards.Children.Count > 0;
+    private static Canvas CardPlane() => new()
     {
         Width = SceneWidth, Height = SceneHeight,
         Clip = new RectangleGeometry { Rect = new Windows.Foundation.Rect(0, 0, SceneWidth, SceneHeight) }
@@ -121,6 +125,8 @@ internal sealed partial class AdventureScreen : Grid
     private double _sceneViewportHeight;
     private readonly Canvas _viewport = new();
     private bool _temporaryClassicLayout;
+    private bool _overlapsParty;
+    private bool SharedTable => ClassicLayout || _overlapsParty;
     private bool ClassicLayout => _temporaryClassicLayout && _inspectView?["battle"] is not JsonObject;
     private bool _campAllowed;
     private bool _camping;
@@ -175,8 +181,6 @@ internal sealed partial class AdventureScreen : Grid
         Children.Add(_campShade);
         _scene.RowDefinitions.Add(new RowDefinition());
         _scene.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        _scene.Children.Add(_party);
-        AddLayers(_scene, _foreground, 2);
         _viewport.Children.Add(_scene);
         Children.Add(_viewport);
         _viewport.SizeChanged += (_, _) => ResizeScene();
@@ -206,6 +210,12 @@ internal sealed partial class AdventureScreen : Grid
         _menuPlaybackCards.RenderTransform = _scenePosition;
         _menuPlaybackHost.Children.Add(_menuPlaybackCards);
         _scene.Children.Add(_menuPlaybackHost);
+        // WinUI hit-tests siblings in reverse paint order. Keep the party between both planes.
+        _scene.Children.Add(_party);
+        AddLayers(_scene, _foreground, 2);
+        _frontCards.RenderTransform = _scenePosition;
+        _frontHost.Children.Add(_frontCards);
+        _scene.Children.Add(_frontHost);
         AddLayers(_scene, _effectBoosterBackdrop, 2);
         AddLayers(_scene, _effectBoosterTop, 2);
         _scene.AddHandler(PointerPressedEvent, new PointerEventHandler((_, args) =>
@@ -599,7 +609,7 @@ internal sealed partial class AdventureScreen : Grid
         _busy = true;
         _leave.IsEnabled = false;
         _area.IsEnabled = false;
-        _positionedCards.IsHitTestVisible = false;
+        _frontCards.IsHitTestVisible = _positionedCards.IsHitTestVisible = false;
         if (selectingOrder) _battle.SelectionLocked = true;
         else _battle.SetInputEnabled(false);
         RefreshCamp();
@@ -617,7 +627,7 @@ internal sealed partial class AdventureScreen : Grid
         _busy = false;
         _leave.IsEnabled = true;
         _area.IsEnabled = !_disconnected && !_waitingForScenario;
-        _positionedCards.IsHitTestVisible = !_disconnected && !_waitingForScenario;
+        _frontCards.IsHitTestVisible = _positionedCards.IsHitTestVisible = !_disconnected && !_waitingForScenario;
         _battle.SetInputEnabled(!_disconnected && !_waitingForScenario);
         _battle.SelectionLocked = false;
         RefreshCamp();
@@ -713,7 +723,7 @@ internal sealed partial class AdventureScreen : Grid
         }
         _disconnected = true;
         _area.IsEnabled = false;
-        _positionedCards.IsHitTestVisible = false;
+        _frontCards.IsHitTestVisible = _positionedCards.IsHitTestVisible = false;
         _battle.SetInputEnabled(false);
         _leaveLabel = "宿へ戻る";
         RefreshCamp();
@@ -722,17 +732,19 @@ internal sealed partial class AdventureScreen : Grid
 
     private void ResizeScene()
     {
-        bool classic = ClassicLayout;
-        _scene.Width = classic ? SceneWidth : _viewport.ActualWidth;
-        _scene.Height = classic ? SceneHeight : _viewport.ActualHeight;
-        _party.SetClassicLayout(classic);
-        _dialog.Spacing = classic ? 0 : 8;
-        _dialogueBorder.Visibility = classic ? Visibility.Collapsed : Visibility.Visible;
-        _dialogueBackground.Color = classic ? AdventureChoicePanel.ClassicBackground : Windows.UI.Color.FromArgb(234, 35, 29, 46);
-        _choices.SetClassicLayout(classic);
-        Grid.SetRowSpan(_positionedHost, classic ? 2 : 1);
-        Grid.SetRowSpan(_menuPlaybackHost, classic ? 2 : 1);
-        _scene.Clip = classic ? SceneClip() : null;
+        bool shared = SharedTable;
+        _scene.Width = shared ? SceneWidth : _viewport.ActualWidth;
+        _scene.Height = shared ? SceneHeight : _viewport.ActualHeight;
+        _party.SetClassicLayout(shared);
+        bool classicDialogue = ClassicLayout;
+        _dialog.Spacing = classicDialogue ? 0 : 8;
+        _dialogueBorder.Visibility = classicDialogue ? Visibility.Collapsed : Visibility.Visible;
+        _dialogueBackground.Color = classicDialogue ? AdventureChoicePanel.ClassicBackground : Windows.UI.Color.FromArgb(234, 35, 29, 46);
+        _choices.SetClassicLayout(classicDialogue);
+        Grid.SetRowSpan(_frontHost, shared ? 2 : 1);
+        Grid.SetRowSpan(_positionedHost, shared ? 2 : 1);
+        Grid.SetRowSpan(_menuPlaybackHost, shared ? 2 : 1);
+        _scene.Clip = shared ? SceneClip() : null;
         // Offstage cells must stay hidden until the scenario moves them into view.
         _background.Clip = SceneClip();
         _foreground.Clip = SceneClip();
@@ -744,7 +756,7 @@ internal sealed partial class AdventureScreen : Grid
 
     private void FitSceneLayers(double sceneWidth, double sceneHeight)
     {
-        if (ClassicLayout)
+        if (SharedTable)
         {
             // The background lives outside the scene so it can also cover the footer in normal mode.
             double zoom = Math.Min(_viewport.ActualWidth / SceneWidth, _viewport.ActualHeight / SceneHeight);
@@ -764,7 +776,7 @@ internal sealed partial class AdventureScreen : Grid
         bool contain = _dialogueOverPositionedCards || _hasAuthoredBackgroundContent || _frozenEffectBoosterOverlay is not null ||
             _effectBoosterBackdrop.Source is not null ||
             _menuPlaybackHost.Visibility == Visibility.Visible ||
-            ((_inArea || _waitingForScenario) && _positionedCards.Children.Count > 0);
+            ((_inArea || _waitingForScenario) && HasPositionedCards);
         double width = contain ? sceneWidth : ActualWidth;
         double height = contain ? sceneHeight : ActualHeight;
         double scale = contain ? Math.Min(width / SceneWidth, height / SceneHeight)
@@ -789,7 +801,7 @@ internal sealed partial class AdventureScreen : Grid
         bool showCamp = _inArea && _camping && !_disconnected;
         bool showTable = (_inArea || _waitingForScenario) && !showCamp && !_disconnected;
         _area.Visibility = showTable && _areaCards.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
-        _positionedHost.Visibility = showTable && _positionedCards.Children.Count > 0
+        _frontHost.Visibility = _positionedHost.Visibility = showTable && HasPositionedCards
             ? Visibility.Visible : Visibility.Collapsed;
         FitSceneLayers(_scene.ActualWidth, _sceneViewportHeight);
         _campShade.Visibility = _campCards.Visibility = showCamp ? Visibility.Visible : Visibility.Collapsed;
@@ -986,7 +998,11 @@ internal sealed partial class AdventureScreen : Grid
         cancellation.ThrowIfCancellationRequested();
         bool wasClassic = ClassicLayout;
         _inspectView = result;
-        if (wasClassic != ClassicLayout) ResizeScene();
+        bool overlap = OverlapsParty(result) ||
+            (_overlapsParty && String(result["phase"]) == "message" && result["battle"] is not JsonObject);
+        bool resize = wasClassic != ClassicLayout || overlap != _overlapsParty;
+        _overlapsParty = overlap;
+        if (resize) ResizeScene();
         _advanceMessage = _autoAdvanceMessage = null;
         _messageChoice = false;
         _scenarioWaitTimer.Stop();
@@ -1013,7 +1029,7 @@ internal sealed partial class AdventureScreen : Grid
             if (phase != "capture_stage") ClearEffectBoosterOverlay();
         }
         _area.IsEnabled = !_waitingForScenario;
-        _positionedCards.IsHitTestVisible = !_waitingForScenario;
+        _frontCards.IsHitTestVisible = _positionedCards.IsHitTestVisible = !_waitingForScenario;
         var scenes = result["background_layers"] is JsonArray layers
             ? layers.ToArray() : [result["background"]];
         await LoadLayersAsync(scenes, cancellation);
@@ -1029,7 +1045,7 @@ internal sealed partial class AdventureScreen : Grid
         bool finished = result["finished"]?.GetValue<bool>() == true;
         // Dialogue clears the table. Remember its framing through consecutive messages.
         _dialogueOverPositionedCards = phase == "message" && !finished && !inBattle &&
-            (_dialogueOverPositionedCards || _positionedCards.Children.Count > 0);
+            (_dialogueOverPositionedCards || HasPositionedCards);
         _inArea = !finished && phase == "area";
         _campAllowed = _inArea && result["restrictions"]?["camp"]?.GetValue<bool>() != true;
         _backpackAllowed = result["restrictions"]?["backpack"]?.GetValue<bool>() != true;
@@ -1142,7 +1158,8 @@ internal sealed partial class AdventureScreen : Grid
         else if (_battle.Visibility == Visibility.Visible) _battle.FocusCurrentAction();
         else if (_camping) _camp.Focus(FocusState.Programmatic);
         else if (_positionedHost.Visibility == Visibility.Visible &&
-            FocusManager.FindFirstFocusableElement(_positionedCards) is Control positioned)
+            (FocusManager.FindFirstFocusableElement(_positionedCards) ??
+             FocusManager.FindFirstFocusableElement(_frontCards)) is Control positioned)
             positioned.Focus(FocusState.Programmatic);
         else if (_area.Visibility == Visibility.Visible && FocusManager.FindFirstFocusableElement(_areaRows) is Control card)
             card.Focus(FocusState.Programmatic);
@@ -1320,7 +1337,7 @@ internal sealed partial class AdventureScreen : Grid
     private async Task DisplayAreaAsync(JsonArray? cards, CancellationToken cancellation, bool animateNew = true)
     {
         var display = new List<Viewbox>();
-        var positioned = new List<Viewbox>();
+        var positioned = new List<(int Layer, int Id, Viewbox View)>();
         var current = new HashSet<(int Id, string Label, string? ImagePath)>();
         var newlyVisible = new List<Viewbox>();
         bool atTable = _inArea && !_camping;
@@ -1349,7 +1366,7 @@ internal sealed partial class AdventureScreen : Grid
                     view.Height = TableCardHeight * percentage / 100;
                     view.StretchDirection = StretchDirection.Both;
                     Place(view, position);
-                    positioned.Add(view);
+                    positioned.Add((tableCard.Layer, id, view));
                 }
                 else display.Add(view);
             }
@@ -1357,7 +1374,9 @@ internal sealed partial class AdventureScreen : Grid
         _areaCards.Clear();
         _areaCards.AddRange(display);
         _positionedCards.Children.Clear();
-        foreach (var view in positioned) _positionedCards.Children.Add(view);
+        _frontCards.Children.Clear();
+        foreach (var (layer, _, view) in positioned.OrderBy(c => c.Layer).ThenBy(c => c.Id))
+            (layer > PartyLayer ? _frontCards : _positionedCards).Children.Add(view);
         _areaColumns = 0;
         ArrangeAreaCards(_area.ActualWidth);
         _area.ChangeView(null, 0, null, true);

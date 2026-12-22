@@ -82,7 +82,7 @@ internal sealed partial class AdventureScreen
         _effectBoosterBackdrop.Visibility = Visibility.Visible;
         // Delta colors are calculated using this exact raster. The live flow layout may
         // use different card sizes, so don't leave those controls visible underneath it.
-        _party.Opacity = _area.Opacity = _positionedHost.Opacity = _battle.Opacity = _foreground.Opacity = 0;
+        _party.Opacity = _area.Opacity = _frontHost.Opacity = _positionedHost.Opacity = _battle.Opacity = _foreground.Opacity = 0;
         return true;
     }
 
@@ -92,7 +92,7 @@ internal sealed partial class AdventureScreen
         if (_effectBoosterBackdrop.Source is null) return;
         _effectBoosterBackdrop.Source = null;
         _effectBoosterBackdrop.Visibility = Visibility.Collapsed;
-        _party.Opacity = _area.Opacity = _positionedHost.Opacity = _battle.Opacity = _foreground.Opacity = 1;
+        _party.Opacity = _area.Opacity = _frontHost.Opacity = _positionedHost.Opacity = _battle.Opacity = _foreground.Opacity = 1;
     }
 
     private async Task<bool> ShowEffectBoosterFrameAsync(JsonNode view, CancellationToken cancellation)

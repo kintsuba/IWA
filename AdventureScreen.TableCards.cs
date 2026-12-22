@@ -22,6 +22,7 @@ internal sealed partial class AdventureScreen
         internal (int Id, string Label, string? ImagePath) RequiredKey =>
             (Data["id"]!.GetValue<int>(), Data["label"]!.GetValue<string>(), Data["image_path"]?.GetValue<string>());
 
+        internal int Layer => Integer(Data["layer"]) ?? 100;
         internal int? Id => Integer(Data["id"]);
         internal string? Label => String(Data["label"]);
         internal string? ImagePath => String(Data["image_path"]);
@@ -34,6 +35,28 @@ internal sealed partial class AdventureScreen
         internal double LivePercentage => Percentage is double percent && percent > 0 ? percent : 100;
         internal double SnapshotPercentage => Math.Clamp(Percentage ?? 100, 1, 1000);
         internal double SnapshotScale => SnapshotPercentage / 100;
+    }
+
+    private const int PartyLayer = 200;
+
+    // Use one coordinate system when a scenario places labels or artwork across the party.
+    private bool OverlapsParty(JsonNode scene)
+    {
+        if (scene["battle"] is JsonObject || scene["party_visible"]?.GetValue<bool>() == false ||
+            (scene["cards"] ?? scene["scene_cards"]) is not JsonArray cards) return false;
+        foreach (var item in cards.OfType<JsonObject>())
+        {
+            var card = new TableCard(item);
+            if (card.Position is not Point p) continue;
+            double scale = card.LivePercentage / 100;
+            if (p.Y >= PartyRow.ClassicTop + 130 || p.Y + TableCardHeight * scale <= PartyRow.ClassicTop) continue;
+            for (int slot = 0; slot < Math.Min(_inn.Members.Length, 6); slot++)
+            {
+                double left = PartyRow.ClassicLeft + PartyRow.ClassicStep * slot;
+                if (p.X < left + PartyRow.ClassicWidth && p.X + TableCardWidth * scale > left) return true;
+            }
+        }
+        return false;
     }
 
     private static FrameworkElement TableCardArt(ImageSource? source, Symbol placeholder, bool withMargin) =>
