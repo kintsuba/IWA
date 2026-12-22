@@ -13,7 +13,6 @@ internal sealed class AdventureChoicePanel : Panel
     internal static readonly Windows.UI.Color ClassicBackground = Windows.UI.Color.FromArgb(166, 35, 29, 46);
     private bool _classic;
     private int? _preferredColumns;
-    private bool _equalColumns;
     private readonly List<Row> _rows = [];
 
     internal void SetClassicLayout(bool classic)
@@ -85,19 +84,16 @@ internal sealed class AdventureChoicePanel : Panel
         _rows.Clear();
         if (_classic) return LayoutClassic(arrange: false);
         double availableWidth = availableSize.Width;
-        int columns = _preferredColumns is int requested ? Math.Min(requested, Math.Max(1, Children.Count)) : int.MaxValue;
-        _equalColumns = _preferredColumns.HasValue && columns > 1 && double.IsFinite(availableWidth);
-        if (_equalColumns)
-            columns = Math.Max(1, Math.Min(columns, (int)((availableWidth + Gap) / (PreferredButtonWidth + Gap))));
-        double columnWidth = _equalColumns ? Math.Max(0, (availableWidth - (columns - 1) * Gap) / columns) : 0;
+        // Authored columns are a fixed-size presentation rule of the original layout.
+        // The responsive layout packs labels in source order, even for the WSN default of one column.
 
         var row = new Row();
         foreach (var child in Children)
         {
             // First measure the natural width; the second measure wraps long labels within the slot.
-            child.Measure(new Size(_equalColumns ? columnWidth : availableWidth, double.PositiveInfinity));
-            double width = _equalColumns ? columnWidth : Math.Min(availableWidth, Math.Max(PreferredButtonWidth, child.DesiredSize.Width));
-            if (row.Cells.Count > 0 && (row.Cells.Count >= columns || row.Width + Gap + width > availableWidth + .01))
+            child.Measure(new Size(availableWidth, double.PositiveInfinity));
+            double width = Math.Min(availableWidth, Math.Max(PreferredButtonWidth, child.DesiredSize.Width));
+            if (row.Cells.Count > 0 && row.Width + Gap + width > availableWidth + .01)
             {
                 _rows.Add(row);
                 row = new Row();
@@ -109,7 +105,7 @@ internal sealed class AdventureChoicePanel : Panel
         }
         if (row.Cells.Count > 0) _rows.Add(row);
         double height = _rows.Sum(r => r.Height) + Math.Max(0, _rows.Count - 1) * Gap;
-        double desiredWidth = _equalColumns ? availableWidth : (_rows.Count == 0 ? 0 : _rows.Max(r => r.Width));
+        double desiredWidth = _rows.Count == 0 ? 0 : _rows.Max(r => r.Width);
         return new Size(desiredWidth, height);
     }
 
@@ -123,7 +119,7 @@ internal sealed class AdventureChoicePanel : Panel
         double y = 0;
         foreach (var row in _rows)
         {
-            double x = _equalColumns ? 0 : Math.Max(0, (finalSize.Width - row.Width) / 2);
+            double x = Math.Max(0, (finalSize.Width - row.Width) / 2);
             foreach (var (child, width) in row.Cells)
             {
                 child.Arrange(new Rect(x, y, Math.Max(0, Math.Min(width, finalSize.Width - x)), row.Height));

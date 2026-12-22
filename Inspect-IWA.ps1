@@ -393,7 +393,7 @@ try {
                     [IwaWindowCapture]::PointInput($windowHandle, $request.x, $request.y, $delta, ($request.command -ceq 'left-click'))
                     @{ x = $request.x; y = $request.y }
                 }
-                { $_ -cin 'activate', 'set', 'set-range', 'wait', 'focus' } {
+                { $_ -cin 'activate', 'set', 'set-range', 'wait', 'focus', 'scroll' } {
                     foreach ($field in 'name', 'id', 'type') {
                         if ($null -ne $request.$field -and $request.$field -isnot [string]) { throw "$field must be a string." }
                     }
@@ -425,6 +425,12 @@ try {
                     $name = $target.Current.Name
                     if ($request.command -ceq 'focus') {
                         $target.SetFocus()
+                    } elseif ($request.command -ceq 'scroll') {
+                        $scroll = Get-Pattern $target ([System.Windows.Automation.ScrollPattern]::Pattern)
+                        if (!$scroll -or !$scroll.Current.VerticallyScrollable) { throw 'The control cannot scroll vertically.' }
+                        if (($request.percent -isnot [int] -and $request.percent -isnot [long] -and $request.percent -isnot [double]) -or
+                            $request.percent -lt 0 -or $request.percent -gt 100) { throw 'Specify a scroll percentage from 0 to 100.' }
+                        $scroll.SetScrollPercent(-1, [double]$request.percent)
                     } elseif ($request.command -ceq 'set') {
                         if ($request.value -isnot [string]) { throw 'Specify a string value.' }
                         $value = Get-Pattern $target ([System.Windows.Automation.ValuePattern]::Pattern)
@@ -453,7 +459,7 @@ try {
                     }
                     @{ name = $name }
                 }
-                default { throw 'Unknown command. Use state, activate, focus, key, set, set-range, wait, resize, left-click, right-click, wheel, screenshot or quit.' }
+                default { throw 'Unknown command. Use state, activate, focus, key, set, set-range, scroll, wait, resize, left-click, right-click, wheel, screenshot or quit.' }
             }
             Write-Reply @{ ok = $true; result = $result }
         } catch {

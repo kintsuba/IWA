@@ -325,7 +325,46 @@ internal sealed partial class AdventureScreen : Grid
         var frame = new Viewbox { Child = narration };
         _dialog.Children.Add(WithShadow(frame, blur: 16, depth: 5));
         _choiceScroll.Content = _choices;
-        _dialog.Children.Add(_choiceScroll);
+        AutomationProperties.SetAutomationId(_choiceScroll, "AdventureChoices");
+        AutomationProperties.SetName(_choiceScroll, "選択肢");
+        // The Windows overlay scrollbar may disappear until hovered. Give overflowing choice lists
+        // persistent page controls without adding a row, altering the authored bars, or shrinking text.
+        var choiceHost = new Grid { Children = { _choiceScroll } };
+        var choicePageUp = CompactIconButton(Symbol.Up, "上の選択肢を見る");
+        var choicePageDown = CompactIconButton(Symbol.Up, "下の選択肢を見る");
+        if (choicePageDown.Content is FrameworkElement downGlyph)
+        {
+            downGlyph.RenderTransformOrigin = new(.5, .5);
+            downGlyph.RenderTransform = new RotateTransform { Angle = 180 };
+        }
+        choicePageUp.VerticalAlignment = VerticalAlignment.Top;
+        choicePageDown.VerticalAlignment = VerticalAlignment.Bottom;
+        var choicePaging = new Grid
+        {
+            Width = 36, HorizontalAlignment = HorizontalAlignment.Right,
+            RenderTransform = new TranslateTransform { X = 36 }, Visibility = Visibility.Collapsed,
+            Children = { choicePageUp, choicePageDown }
+        };
+        choiceHost.Children.Add(choicePaging);
+        double pageStep() => Math.Max(44, _choiceScroll.ViewportHeight - 44);
+        choicePageUp.Click += (_, _) => _choiceScroll.ChangeView(null,
+            Math.Max(0, _choiceScroll.VerticalOffset - pageStep()), null);
+        choicePageDown.Click += (_, _) => _choiceScroll.ChangeView(null,
+            Math.Min(_choiceScroll.ScrollableHeight, _choiceScroll.VerticalOffset + pageStep()), null);
+        void UpdateChoicePaging()
+        {
+            if (_choiceScroll.ViewportHeight <= 0) return;
+            bool overflow = _choiceScroll.ScrollableHeight > 1;
+            var visibility = overflow ? Visibility.Visible : Visibility.Collapsed;
+            if (choicePaging.Visibility != visibility) choicePaging.Visibility = visibility;
+            bool canGoUp = _choiceScroll.VerticalOffset > 1;
+            bool canGoDown = _choiceScroll.VerticalOffset < _choiceScroll.ScrollableHeight - 1;
+            if (choicePageUp.IsEnabled != canGoUp) choicePageUp.IsEnabled = canGoUp;
+            if (choicePageDown.IsEnabled != canGoDown) choicePageDown.IsEnabled = canGoDown;
+        }
+        _choiceScroll.LayoutUpdated += (_, _) => UpdateChoicePaging();
+        _choiceScroll.ViewChanged += (_, _) => UpdateChoicePaging();
+        _dialog.Children.Add(choiceHost);
         var dialogueArea = new Grid { IsHitTestVisible = false };
         _scene.Children.Add(dialogueArea);
         SetRowSpan(_dialog, 2);
@@ -341,7 +380,6 @@ internal sealed partial class AdventureScreen : Grid
         };
         _area.SizeChanged += (_, args) => ArrangeAreaCards(args.NewSize.Width);
         // Reserve the same reading position even when a scene hides its party.
-        // Only the available scrolling space below the frame depends on the party.
         _scene.SizeChanged += (_, _) => FitDialogue();
         void FitDialogue()
         {
@@ -354,10 +392,11 @@ internal sealed partial class AdventureScreen : Grid
             _dialog.Margin = new Thickness(0, top, 0, 0);
             _dialog.Width = frame.Width = DialogueWidth * scale;
             frame.Height = DialogueHeight * scale;
-            // Classic choices overlay the party and scroll only at the bottom of the scene.
+            // Like the original, a large choice list can cover the party while a dialogue is open.
+            // Keep the ordinary reading position and scroll only when the full scene is exhausted.
             _choiceScroll.MaxHeight = ClassicLayout
                 ? SceneHeight - DialogueTop - DialogueHeight
-                : Math.Max(48, dialogueArea.ActualHeight - top - frame.Height - 16);
+                : Math.Max(48, height - top - frame.Height - _dialog.Spacing - 8);
         }
         _dialog.Visibility = Visibility.Collapsed;
         _party.Visibility = Visibility.Collapsed;
