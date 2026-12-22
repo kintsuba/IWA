@@ -16,12 +16,6 @@ internal static class OriginalAudioFiles
         return ResolveShared(file, music, selectedDirectory, bundledDirectory);
     }
 
-    internal static string? ResolveLocal(string? name, Func<string?, string?> scenarioPath, bool music)
-    {
-        if (FileName(name) is not { } file || (music && IsReset(file))) return null;
-        return scenarioPath(name);
-    }
-
     internal static string? ResolveShared(string? name, bool music, string? selectedDirectory, string bundledDirectory)
     {
         if (FileName(name) is not { } file || (music && IsReset(file))) return null;
@@ -87,6 +81,19 @@ internal static class OriginalAudioFiles
     private static string? ExistingFile(string directory, string file)
     {
         string path = Path.Combine(directory, file);
-        return File.Exists(path) ? path : null;
+        try
+        {
+            if (!File.Exists(path) || File.GetAttributes(path).HasFlag(FileAttributes.ReparsePoint)) return null;
+            // The legacy resolver is used only without the engine command and
+            // for built-in system cues. Never follow a link out of a configured
+            // material directory (including a Windows junction or symlink).
+            for (DirectoryInfo? parent = new(directory); parent is not null; parent = parent.Parent)
+                if (parent.Attributes.HasFlag(FileAttributes.ReparsePoint)) return null;
+            return path;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            return null;
+        }
     }
 }

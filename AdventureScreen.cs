@@ -610,6 +610,7 @@ internal sealed partial class AdventureScreen : Grid
         _audio.StopEffectBoosterSound();
         _lifetime.Cancel();
         await _pending;
+        await _audio.ReleaseScenarioAsync();
         await _engine.DisposeAsync();
         _lifetime.Dispose();
     }

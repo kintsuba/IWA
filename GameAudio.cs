@@ -35,11 +35,23 @@ internal sealed class GameAudio : IDisposable
         }
         Func<string?, string?> local = archive ? _ => null : assetPath;
         var requested = new List<(string Path, bool Music)>();
+        // Key by the particular cue, not its authored filename. Owned and
+        // scenario-local cards may request different bytes under the same name.
+        var retained = new Dictionary<JsonNode, string?>();
         if (result["audio"] is JsonArray audio)
         {
-            foreach (var item in audio)
-                if (item?["path"]?.GetValue<string>() is { Length: > 0 } name)
-                    requested.Add((name, item?["kind"]?.GetValue<string>() == "bgm"));
+            foreach (var item in audio.OfType<JsonObject>())
+            {
+                cancellation.ThrowIfCancellationRequested();
+                if (item.ContainsKey("data_base64"))
+                {
+                    retained[item] = await _materialCache.StoreAsync(item["data_base64"]?.GetValue<string>(),
+                        item["extension"]?.GetValue<string>(), cancellation);
+                    continue;
+                }
+                if (item["path"]?.GetValue<string>() is { Length: > 0 } name)
+                    requested.Add((name, item["kind"]?.GetValue<string>() == "bgm"));
+            }
         }
         else
         {
@@ -56,30 +68,36 @@ internal sealed class GameAudio : IDisposable
             string? resolved = null;
             try
             {
-                // For an archive, only the engine may resolve a scenario member;
-                // don't accidentally load an unrelated neighboring file. For an
-                // expanded scenario keep the existing fast exact-file path.
-                if (!archive && OriginalAudioFiles.ResolveLocal(key.Path, local, key.Music) is { } direct)
-                    resolved = direct;
-                else
+                // All new-engine lookups go through the same bounded, scoped
+                // resolver. A refused or absent resource is not permission to
+                // try a different file on the client's filesystem.
+                var resource = await request(new JsonObject
                 {
-                    var resource = await request(new JsonObject
-                    {
-                        ["command"] = "scenario_material", ["path"] = key.Path,
-                        ["kind"] = key.Music ? "music" : "sound"
-                    }, cancellation);
-                    resolved = await _materialCache.StoreAsync(resource["data_base64"]?.GetValue<string>(),
-                        resource["extension"]?.GetValue<string>(), cancellation);
-                }
+                    ["command"] = "scenario_material", ["path"] = key.Path,
+                    ["kind"] = key.Music ? "music" : "sound"
+                }, cancellation);
+                string? extension = resource["extension"]?.GetValue<string>();
+                // Only an engine-validated loose-file response may bypass the
+                // bounded archive byte transfer. Gameplay cues cannot supply it.
+                resolved = ScenarioAudioCache.EngineFile(resource["file_path"]?.GetValue<string>(), extension)
+                    ?? await _materialCache.StoreAsync(resource["data_base64"]?.GetValue<string>(), extension, cancellation);
+            }
+            catch (EngineFailure error) when (error.Code == "engine.unknown_command")
+            {
+                // Compatibility only for old engines. AssetPath itself rejects
+                // escapes and reparse points; archives never read neighbors.
+                resolved = OriginalAudioFiles.ResolveScenario(key.Path, local, key.Music,
+                    OriginalAudioFolder, BundledAudioDirectory);
             }
             catch (EngineFailure error)
             {
-                // A missing or rejected material must not consume a scenario action.
                 Trace.TraceWarning("Scenario audio material could not load: {0}", error.Message);
             }
-            if (resolved is not null) _materialPaths[key] = resolved;
+            // Remember a negative result too. Otherwise repeated missing files
+            // would make an API request or silently fall through to another root.
+            _materialPaths[key] = resolved;
         }
-        ApplyResponse(result, local, status);
+        ApplyResponse(result, status, retained);
     }
 
     internal MidiSoundFont SoundFont { get; set; }
@@ -121,7 +139,7 @@ internal sealed class GameAudio : IDisposable
         _externalMusic?.SetUserVolume(_volumes.Music / 100.0);
     }
 
-    internal void ApplyResponse(JsonNode result, Func<string?, string?> assetPath, Action<string> status)
+    private void ApplyResponse(JsonNode result, Action<string> status, IReadOnlyDictionary<JsonNode, string?> retained)
     {
         if (result["audio"] is JsonArray audio)
         {
@@ -132,24 +150,25 @@ internal sealed class GameAudio : IDisposable
                 string? name = item["path"]?.GetValue<string>();
                 double level = Math.Clamp(item["volume"]?.GetValue<int>() ?? 100, 0, 100) / 100.0;
                 int fade = Math.Max(0, item["fadein"]?.GetValue<int>() ?? 0);
+                bool hasRetained = retained.TryGetValue(item, out string? ownedPath);
                 switch (item["kind"]?.GetValue<string>())
                 {
                     case "bgm":
-                        ApplyMusic(name, assetPath, status, channel, level,
+                        ApplyMusic(name, status, hasRetained ? ownedPath : ResolveScenarioAudio(name, music: true), channel, level,
                             item["loopcount"]?.GetValue<int>() ?? 0, fade);
                         break;
                     case "sound":
-                        if (ResolveScenarioAudio(name, assetPath, music: false) is { } path)
+                        if ((hasRetained ? ownedPath : ResolveScenarioAudio(name, music: false)) is { } path)
                             PlayFile(path, _scenarioEffects, channel, level,
                                 item["loopcount"]?.GetValue<int>() ?? 1, fade);
                         break;
                 }
             }
-            PlayLegacyEffects(result, assetPath, includePaths: false);
+            PlayLegacyEffects(result, includePaths: false);
         }
         else
         {
-            PlayLegacyEffects(result, assetPath, includePaths: true);
+            PlayLegacyEffects(result, includePaths: true);
         }
 
         if (result["phase"]?.GetValue<string>() is ("game_over" or "battle_defeat") &&
@@ -159,14 +178,14 @@ internal sealed class GameAudio : IDisposable
         }
         else if (result["audio"] is not JsonArray && result["bgm"] is JsonArray { Count: > 0 } music)
         {
-            ApplyMusic(music.Last()?.GetValue<string>(), assetPath, status);
+            ApplyMusic(music.Last()?.GetValue<string>(), status,
+                ResolveScenarioAudio(music.Last()?.GetValue<string>(), music: true));
         }
     }
 
-    private void ApplyMusic(string? name, Func<string?, string?> assetPath, Action<string> status,
+    private void ApplyMusic(string? name, Action<string> status, string? path,
         int channel = 0, double level = 1, int loops = 0, int fade = 0)
     {
-        var path = ResolveScenarioAudio(name, assetPath, music: true);
         if (path is null && !string.IsNullOrWhiteSpace(name) && !OriginalAudioFiles.IsReset(name))
             status("BGMのファイルが見つかりません。");
         PlayFile(path, _music, channel, level, loops, fade, status);
@@ -229,11 +248,11 @@ internal sealed class GameAudio : IDisposable
     private string? SystemAudioPath(string file) => OriginalAudioFiles.ResolveShared(
         file, music: true, OriginalAudioFolder, BundledAudioDirectory);
 
-    private string? ResolveScenarioAudio(string? file, Func<string?, string?> scenarioPath, bool music) =>
+    private string? ResolveScenarioAudio(string? file, bool music) =>
         file is not null && _materialPaths.TryGetValue((file, music), out string? material) ? material :
-        OriginalAudioFiles.ResolveScenario(file, scenarioPath, music, OriginalAudioFolder, BundledAudioDirectory);
+        null;
 
-    private void PlayLegacyEffects(JsonNode result, Func<string?, string?> assetPath, bool includePaths)
+    private void PlayLegacyEffects(JsonNode result, bool includePaths)
     {
         var sounds = includePaths ? result["sounds"] as JsonArray : null;
         int count = sounds?.Count ?? 0;
@@ -246,7 +265,7 @@ internal sealed class GameAudio : IDisposable
                 if (effect?["sound_bytes"] is not JsonArray bytes || bytes.Count == 0) continue;
                 if (_volumes.Effects > 0) Start(() => OpenEmbedded(bytes), false, 1, 0, 1, null);
             }
-            if (i < count && ResolveScenarioAudio(sounds![i]?.GetValue<string>(), assetPath, music: false) is { } path)
+            if (i < count && ResolveScenarioAudio(sounds![i]?.GetValue<string>(), music: false) is { } path)
                 PlayFile(path);
         }
     }
@@ -478,6 +497,25 @@ internal sealed class GameAudio : IDisposable
     {
         foreach (var playback in _playing.Values.Where(p => !p.Music).ToArray())
             Remove(playback.Player);
+    }
+
+    // Engine-owned large archive files remain alive until the adventure
+    // connection closes. Release Windows media handles first so the engine
+    // can delete its temporary cache on graceful process exit.
+    internal async Task ReleaseScenarioAsync()
+    {
+        StopExternal();
+        foreach (var player in _playing.Keys.ToArray()) Remove(player);
+        _materialPaths.Clear();
+        _materialScenario = null;
+        try { await _externalTask.WaitAsync(TimeSpan.FromSeconds(1)); }
+        catch (TimeoutException) { }
+        catch (Exception error) when (IsMediaError(error))
+        {
+            Trace.TraceWarning("MIDI cleanup failed: {0}", error.Message);
+        }
+        if (_externalTask.IsCompleted)
+            _materialCache.ReleaseUnused(new HashSet<string>(StringComparer.OrdinalIgnoreCase));
     }
 
     public void Dispose()

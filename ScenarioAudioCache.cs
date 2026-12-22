@@ -1,5 +1,4 @@
 using System.Security.Cryptography;
-using System.Text.Json.Nodes;
 
 namespace IWA;
 
@@ -14,6 +13,29 @@ internal sealed class ScenarioAudioCache : IDisposable
     private readonly Dictionary<string, (string Path, int Size)> _files = new(StringComparer.Ordinal);
     private string? _directory;
     private int _size;
+
+    // This accepts only the trusted engine's canonical path response, never
+    // a filename carried in a gameplay cue. Check the returned type and scope
+    // invariants again before passing the file to Windows' media APIs.
+    internal static string? EngineFile(string? path, string? extension)
+    {
+        extension = extension?.TrimStart('.').ToLowerInvariant();
+        if (path is null || extension is null || !Extensions.Contains(extension) ||
+            !Path.IsPathFullyQualified(path) || !Path.GetExtension(path).Equals("." + extension, StringComparison.OrdinalIgnoreCase)) return null;
+        try
+        {
+            if (path.StartsWith(@"\\?\UNC\", StringComparison.OrdinalIgnoreCase)) path = @"\\" + path[8..];
+            else if (path.StartsWith(@"\\?\", StringComparison.OrdinalIgnoreCase)) path = path[4..];
+            if (!File.Exists(path) || File.GetAttributes(path).HasFlag(FileAttributes.ReparsePoint)) return null;
+            for (DirectoryInfo? directory = new FileInfo(path).Directory; directory is not null; directory = directory.Parent)
+                if (directory.Attributes.HasFlag(FileAttributes.ReparsePoint)) return null;
+            return path;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            return null;
+        }
+    }
 
     internal async Task<string?> StoreAsync(string? data, string? extension, CancellationToken token)
     {

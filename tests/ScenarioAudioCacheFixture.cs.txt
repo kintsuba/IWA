@@ -4,6 +4,10 @@ var data = Convert.ToBase64String(new byte[] { 1, 2, 3, 4 });
 string? first = await cache.StoreAsync(data, "wav", CancellationToken.None);
 if (first is null || !File.ReadAllBytes(first).SequenceEqual(new byte[] { 1, 2, 3, 4 }))
     throw new Exception("Bounded audio bytes did not round-trip");
+if (ScenarioAudioCache.EngineFile(first, "wav") != first ||
+    ScenarioAudioCache.EngineFile(first, "mp3") is not null ||
+    ScenarioAudioCache.EngineFile(Path.GetFileName(first), "wav") is not null)
+    throw new Exception("Engine loose-file type/path validation failed");
 if (first != await cache.StoreAsync(data, ".WAV", CancellationToken.None))
     throw new Exception("Repeated resource got a new path, breaking BGM continuity");
 if (await cache.StoreAsync(data, "../escaped", CancellationToken.None) is not null ||
