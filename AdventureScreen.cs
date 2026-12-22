@@ -122,6 +122,7 @@ internal sealed partial class AdventureScreen : Grid
     private bool _disconnected;
     private bool _inArea;
     private bool _dialogueOverPositionedCards;
+    private bool? _sceneFrameRequired;
     private double _sceneViewportHeight;
     private readonly Canvas _viewport = new();
     private bool _temporaryClassicLayout;
@@ -794,6 +795,12 @@ internal sealed partial class AdventureScreen : Grid
             new() { Rect = new Windows.Foundation.Rect(0, 0, SceneWidth, SceneHeight) };
     }
 
+    private void ReadSceneFraming(JsonNode? snapshot)
+    {
+        _sceneFrameRequired = snapshot?["scene_frame_required"] is JsonValue hint && hint.TryGetValue<bool>(out bool required)
+            ? required : null;
+    }
+
     private void FitSceneLayers(double sceneWidth, double sceneHeight)
     {
         if (_inspectView?["battle"]?["auto_arrange"]?.GetValue<bool>() == false &&
@@ -827,11 +834,12 @@ internal sealed partial class AdventureScreen : Grid
             return;
         }
         _scene.RenderTransform = null;
-        // Keep authored text, portraits and positioned menus inside the viewport; other backdrops can fill it.
-        bool contain = _dialogueOverPositionedCards || _hasAuthoredBackgroundContent || _frozenEffectBoosterOverlay is not null ||
-            _effectBoosterBackdrop.Source is not null ||
-            _menuPlaybackHost.Visibility == Visibility.Visible ||
+        // Keep the authored area frame stable even while its menu cards are hidden.
+        // Older engines have no hint: use the previous visible-card heuristic for those.
+        bool legacyCardFrame = _dialogueOverPositionedCards || _menuPlaybackHost.Visibility == Visibility.Visible ||
             ((_inArea || _waitingForScenario) && HasPositionedCards);
+        bool contain = (_sceneFrameRequired ?? legacyCardFrame) || _hasAuthoredBackgroundContent ||
+            _frozenEffectBoosterOverlay is not null || _effectBoosterBackdrop.Source is not null;
         double width = contain ? sceneWidth : ActualWidth;
         double height = contain ? sceneHeight : ActualHeight;
         double scale = contain ? Math.Min(width / SceneWidth, height / SceneHeight)
@@ -1052,6 +1060,7 @@ internal sealed partial class AdventureScreen : Grid
     {
         cancellation.ThrowIfCancellationRequested();
         bool wasClassic = ClassicLayout;
+        ReadSceneFraming(result);
         _inspectView = result;
         bool overlap = OverlapsParty(result) ||
             (_overlapsParty && String(result["phase"]) == "message" && result["battle"] is not JsonObject);

@@ -126,6 +126,7 @@ internal sealed partial class AdventureScreen
                 _area.Opacity = _frontHost.Opacity = _positionedHost.Opacity = _campCards.Opacity = _campShade.Opacity = _battle.Opacity = 0;
                 _menuPlaybackCards.Children.Clear();
                 foreach (var (tile, _) in views) _menuPlaybackCards.Children.Add(tile);
+                ReadSceneFraming(snapshot ?? result);
                 _menuPlaybackHost.Visibility = Visibility.Visible;
                 FitSceneLayers(_scene.ActualWidth, _sceneViewportHeight);
                 settle = () =>
