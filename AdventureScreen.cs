@@ -726,8 +726,6 @@ internal sealed partial class AdventureScreen : Grid
         _scene.Width = classic ? SceneWidth : _viewport.ActualWidth;
         _scene.Height = classic ? SceneHeight : _viewport.ActualHeight;
         _party.SetClassicLayout(classic);
-        foreach (Viewbox view in _positionedCards.Children) AlignMenuCard(view, classic);
-        foreach (Viewbox view in _menuPlaybackCards.Children) AlignMenuCard(view, classic);
         _dialog.Spacing = classic ? 0 : 8;
         _dialogueBorder.Visibility = classic ? Visibility.Collapsed : Visibility.Visible;
         _dialogueBackground.Color = classic ? AdventureChoicePanel.ClassicBackground : Windows.UI.Color.FromArgb(234, 35, 29, 46);
@@ -1350,7 +1348,6 @@ internal sealed partial class AdventureScreen : Grid
                     view.Width = TableCardWidth * percentage / 100;
                     view.Height = TableCardHeight * percentage / 100;
                     view.StretchDirection = StretchDirection.Both;
-                    AlignMenuCard(view, ClassicLayout);
                     Place(view, position);
                     positioned.Add(view);
                 }

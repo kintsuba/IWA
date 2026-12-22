@@ -97,22 +97,19 @@ internal sealed class PartyRow : Grid
 
     internal const int ClassicLeft = 9, ClassicStep = 104;
     internal const double ClassicWidth = 95;
-    private const double ClassicSlotHeight = 130;
-    // Original party slots start at y=285. Share the inset with stage captures.
-    private const double ClassicInset = (ClassicSlotHeight - ClassicWidth * CardFace.HeightRatio) / 2;
-    internal const double ClassicTop = 285 + ClassicInset;
+    internal const int ClassicTop = 285;
     private bool _classicLayout;
 
     internal void SetClassicLayout(bool classic)
     {
         if (_classicLayout == classic) return;
         _classicLayout = classic;
-        Margin = classic ? new Thickness(0, ClassicInset, 0, 5 + ClassicInset)
+        Margin = classic ? new Thickness(0, 0, 0, 5)
             : new Thickness(LedgerTheme.CoverMargin, 0, LedgerTheme.CoverMargin, 10);
         if (!classic) return;
         Padding = new Thickness(ClassicLeft, 0, 8, 0);
         ColumnSpacing = ClassicStep - ClassicWidth;
-        foreach (var card in _cards) CardFace.Resize(card.Frame, ClassicWidth);
+        foreach (var card in _cards) CardFace.Resize(card.Frame, ClassicWidth, portrait: true);
     }
 
     protected override Size MeasureOverride(Size availableSize)
@@ -127,7 +124,7 @@ internal sealed class PartyRow : Grid
             double column = (availableSize.Width - 2 * inset - (Columns - 1) * ColumnSpacing) / Columns;
             double width = Math.Clamp(Math.Floor(column), 64, CardFace.DefaultWidth);
             foreach (var card in _cards)
-                if (card.Frame.Width != width) CardFace.Resize(card.Frame, width);
+                if (card.Frame.Width != width) CardFace.Resize(card.Frame, width, portrait: true);
         }
         return base.MeasureOverride(availableSize);
     }
@@ -181,7 +178,7 @@ internal sealed class PartyRow : Grid
             : Math.Clamp(column - CompactColumnGap, 0, CompactCardWidth);
         foreach (var card in _cards)
         {
-            CardFace.Resize(card.Frame, cardWidth);
+            CardFace.Resize(card.Frame, cardWidth, portrait: true);
             card.View.Margin = placeAtSides ? new Thickness(0, 0, SideGutter, 0) : new Thickness(0);
             card.Face.SetCaptionActionHeight(placeAtSides ? actions.Remove.Height : 0);
         }
@@ -189,7 +186,7 @@ internal sealed class PartyRow : Grid
         if (RowDefinitions[1].Height != reservedHeight) RowDefinitions[1].Height = reservedHeight;
         if (_selected < 0) return;
 
-        double cardHeight = CardFace.HeightFor(cardWidth);
+        double cardHeight = CardFace.HeightFor(cardWidth, portrait: true);
         double center = _selected * column + (column - (placeAtSides ? SideGutter : 0)) / 2;
         double right = center + cardWidth / 2;
         if (placeAtSides)

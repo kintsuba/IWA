@@ -33,6 +33,7 @@ internal sealed partial class CardFace : Grid
     private static readonly SolidColorBrush Transparent = new(Microsoft.UI.Colors.Transparent);
 
     private readonly string _name;
+    private readonly bool _portrait;
     private readonly TextBlock _caption;
     private readonly Border _nameBand;
     private SolidColorBrush? _injuryPaper;
@@ -49,6 +50,7 @@ internal sealed partial class CardFace : Grid
         CardUses uses = default, CardNameStyle? sampleStyle = null)
     {
         _name = name;
+        _portrait = portrait;
         Background = CardPaper;
         BorderThickness = new Thickness(2);
         BorderBrush = NormalEdge;
@@ -269,7 +271,7 @@ internal sealed partial class CardFace : Grid
         FrameworkElement element = button is null ? this : button;
         var frame = WithShadow(element, blur: 8, depth: 4);
         frame.Background = Transparent;
-        Resize(frame, width);
+        Resize(frame, width, _portrait);
         AutomationProperties.SetName(element, _name);
         if (button is not null) AutomationProperties.SetAccessibilityView(_caption, AccessibilityView.Raw);
         frame.PointerEntered += (_, args) => TrackHover(args);
@@ -349,13 +351,16 @@ internal sealed partial class CardFace : Grid
         else _preview?.Blur(this);
     }
 
-    internal const double HeightRatio = 94d / 74;
-    internal static double HeightFor(double width) => width * HeightRatio;
+    // Classic NORMAL and LARGE are the outer frames, independent of the artwork.
+    internal const double HeightRatio = 110d / 80;
+    internal const double CharacterHeightRatio = 130d / 95;
+    internal static double HeightFor(double width, bool portrait = false) =>
+        width * (portrait ? CharacterHeightRatio : HeightRatio);
 
-    internal static void Resize(FrameworkElement frame, double width)
+    internal static void Resize(FrameworkElement frame, double width, bool portrait = false)
     {
         frame.Width = width;
-        frame.Height = HeightFor(width);
+        frame.Height = HeightFor(width, portrait);
     }
 
     internal void SetState(bool unavailable = false, bool selected = false, bool target = false)
@@ -398,7 +403,7 @@ internal sealed partial class CardFace : Grid
             }
             _caption.FontSize = lower;
         }
-        _fade.Height = Math.Min(HeightFor(width), _nameBand.Height * 1.7);
+        _fade.Height = Math.Min(HeightFor(width, _portrait), _nameBand.Height * 1.7);
         foreach (TextBlock layer in _captionLayers.Children) layer.FontSize = _caption.FontSize;
         if (_art is Viewbox fallback) fallback.MaxWidth = fallback.MaxHeight = Math.Clamp(width * 0.36, 20, 48);
     }

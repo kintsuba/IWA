@@ -85,8 +85,7 @@ internal sealed partial class AdventureScreen
                     var artElement = TableCardArt(source, Symbol.MapPin, withMargin: true);
                     double scale = tableCard.SnapshotScale;
                     var tile = CreateSnapshotCard(label, artElement, TableCardWidth * scale,
-                        TableCardHeight * scale, rawAccessibility: true);
-                    AlignMenuCard(tile, ClassicLayout);
+                        rawAccessibility: true);
                     Place(tile, moves ? move.From : position);
                     if (moves)
                         CardMotion.AddAuthorMove(animation, tile, move.To.X - move.From.X, move.To.Y - move.From.Y,

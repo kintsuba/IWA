@@ -111,9 +111,9 @@ internal sealed partial class AdventureScreen
                 var portrait = await StagePortraitAsync(slot, cancellation);
                 if (_temporaryClassicLayout && !inBattle)
                     AddStageCard(stage, _inn.Members[slot], portrait,
-                        PartyRow.ClassicLeft + slot * PartyRow.ClassicStep, PartyRow.ClassicTop, PartyRow.ClassicWidth);
+                        PartyRow.ClassicLeft + slot * PartyRow.ClassicStep, PartyRow.ClassicTop, PartyRow.ClassicWidth, character: true);
                 else
-                    AddStageCard(stage, _inn.Members[slot], portrait, 19 + slot * 104, 302, TableCardWidth);
+                    AddStageCard(stage, _inn.Members[slot], portrait, 19 + slot * 104, 302, TableCardWidth, character: true);
             }
         }
         foreach (var (element, foreground) in elements)
@@ -177,7 +177,7 @@ internal sealed partial class AdventureScreen
             double width = TableCardWidth * tableCard.SnapshotPercentage / 100;
             double x = tableCard.X ?? (SceneWidth / (count + 1) * (index + 1) - width / 2);
             double y = tableCard.Y ?? (battlefield ? 62 : 124);
-            AddStageCard(stage, tableCard.CaptureLabel, art, x, y, width, classicMenu: _temporaryClassicLayout && !battlefield);
+            AddStageCard(stage, tableCard.CaptureLabel, art, x, y, width, character: battlefield);
         }
     }
 
@@ -203,10 +203,9 @@ internal sealed partial class AdventureScreen
     }
 
     private static void AddStageCard(Canvas stage, string label, FrameworkElement art,
-        double x, double y, double width, bool classicMenu = false)
+        double x, double y, double width, bool character)
     {
-        var tile = CreateSnapshotCard(label, art, width, CardFace.HeightFor(width));
-        if (classicMenu) AlignMenuCard(tile, true);
+        var tile = CreateSnapshotCard(label, art, width, portrait: character);
         Place(tile, new Point(x, y));
         stage.Children.Add(tile);
     }

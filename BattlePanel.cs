@@ -734,12 +734,12 @@ internal sealed class BattlePanel : Grid
         double enemyPadding = FighterRowPadding(width, _enemies);
         double allyPadding = FighterRowPadding(width, _allies) + (Ready ? _intentStripHeight + IntentGap + _allyRouteGap : 0);
         double overhead = enemyPadding + allyPadding + _board.RowSpacing;
-        _board.Height = Math.Max(height, 2 * CardFace.HeightFor(MinimumCardWidth) + overhead);
+        _board.Height = Math.Max(height, 2 * CardFace.HeightFor(MinimumCardWidth, portrait: true) + overhead);
         _board.RowDefinitions[0].Height = new GridLength((_board.Height - overhead) / 2 + enemyPadding);
         double cardHeight = (_board.Height - overhead) / 2;
-        _fighterWidth = CardWidth(Math.Min(Math.Min(enemyWidth, allyWidth), cardHeight / CardFace.HeightRatio));
-        foreach (var card in _enemyCards.Values) CardFace.Resize(card.Host, _fighterWidth);
-        foreach (var card in _memberCards.Values) CardFace.Resize(card.Host, _fighterWidth);
+        _fighterWidth = CardWidth(Math.Min(Math.Min(enemyWidth, allyWidth), cardHeight / CardFace.CharacterHeightRatio));
+        foreach (var card in _enemyCards.Values) CardFace.Resize(card.Host, _fighterWidth, portrait: true);
+        foreach (var card in _memberCards.Values) CardFace.Resize(card.Host, _fighterWidth, portrait: true);
         foreach (var unit in _allies.Children.OfType<StackPanel>())
             unit.Width = _fighterWidth;
     }
