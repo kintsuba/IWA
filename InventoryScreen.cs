@@ -14,7 +14,7 @@ namespace IWA;
 
 internal sealed record InventoryCard(int Index, string Kind, string Name, string Description,
     uint Quantity, uint? Remaining, bool Movable, byte[]? Image, int? SkillLevel, string? Rarity, bool HasRarity,
-    uint? MaxUses, bool Recycle, string? Scenario = null, string? Author = null)
+    uint? MaxUses, bool Recycle, string? Scenario = null, string? Author = null, ScenarioImageLayers.Layer[]? ImageLayers = null)
 {
     internal CardUses Uses => new(Kind, Remaining, MaxUses, Recycle);
 }
@@ -648,17 +648,30 @@ internal sealed class InventoryScreen : Grid
         var symbol = Icon(card.Kind switch { "skill" => Symbol.Tag, "beast" => Symbol.Favorite, _ => Symbol.ShowBcc });
 
         art.Children.Add(symbol);
-        if (card.Image is { Length: > 0 } bytes)
+        if (card.Image is { Length: > 0 } || card.ImageLayers is { Length: > 0 })
         {
             var picture = new Image { Stretch = Stretch.Uniform };
             art.Children.Add(picture);
+            bool loadStarted = false;
             picture.Loaded += async (_, _) =>
             {
-                if (picture.Source is not null) return;
+                if (loadStarted) return;
+                loadStarted = true;
                 try
                 {
-                    using var stream = new MemoryStream(bytes, writable: false);
-                    picture.Source = await ScenarioImages.ReadCardArtAsync(stream, 132, cardMask: true);
+                    if (await ScenarioImageLayers.ComposeAsync(card.ImageLayers, portrait: false) is { } composite)
+                    {
+                        art.Margin = new Thickness(-2);
+                        var plane = ScenarioArtViewport.Menu(composite)!;
+                        art.Children.Remove(picture);
+                        art.Children.Add(plane);
+                    }
+                    else if (card.Image is { Length: > 0 } bytes)
+                    {
+                        using var stream = new MemoryStream(bytes, writable: false);
+                        picture.Source = await ScenarioImages.ReadCardArtAsync(stream, 132, cardMask: true);
+                    }
+                    else return;
                     symbol.Visibility = Visibility.Collapsed;
                 }
                 catch (Exception error) { System.Diagnostics.Trace.TraceWarning("Card artwork: {0}", error.Message); }

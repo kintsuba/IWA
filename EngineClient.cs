@@ -302,7 +302,7 @@ internal static class EngineClient
             card["image"]?.AsArray().Select(value => value!.GetValue<byte>()).ToArray(),
             card["skill_level"]?.GetValue<int>(), card["rarity"]?.GetValue<string>(), card.AsObject().ContainsKey("rarity"),
             card["max_uses"]?.GetValue<uint>(), card["recycle"]?.GetValue<bool>() == true,
-            card["scenario"]?.GetValue<string>(), card["author"]?.GetValue<string>())).ToArray();
+            card["scenario"]?.GetValue<string>(), card["author"]?.GetValue<string>(), ScenarioImageLayers.Read(card["image_layers"]))).ToArray();
 
     internal static async Task<InnEditStatus> EditAsync(string command, string path, string editId, string? revision = null)
     {

@@ -39,12 +39,14 @@ internal sealed class ScenarioArtViewport : Grid
 
     internal static ScenarioArtViewport? Menu(ImageSource source)
     {
+        if (ScenarioImageLayers.IsComposite(source)) return new(source, 80, 110, 80, 110, 0, 0);
         var (width, height) = PixelSize(source);
         return IsStandardCard(width, height) ? null : new(source, width, height, 80, 110, 3, 13);
     }
 
     internal static ScenarioArtViewport? Cast(ImageSource source)
     {
+        if (ScenarioImageLayers.IsComposite(source)) return new(source, 95, 130, 95, 130, 0, 0);
         var (width, height) = PixelSize(source);
         const double frameWidth = 95, frameHeight = 130;
         return IsStandardCard(width, height) ? null :
@@ -53,6 +55,7 @@ internal sealed class ScenarioArtViewport : Grid
 
     internal static ScenarioArtViewport? Status(ImageSource source)
     {
+        if (ScenarioImageLayers.IsComposite(source)) return Cast(source);
         var (width, height) = PixelSize(source);
         return IsStandardCard(width, height) ? null : TopLeft(source, width, height, 187, 100);
     }

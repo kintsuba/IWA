@@ -78,7 +78,7 @@ internal sealed partial class AdventureScreen
                     string label = tableCard.Label ?? "";
                     string asset = tableCard.ImagePath ?? "";
                     ImageSource? source;
-                    if (card["image"] is JsonArray { Count: > 0 } image)
+                    if ((card["image_layers"] ?? card["image"]) is JsonArray { Count: > 0 } image)
                     {
                         // Different embedded cards have the same empty path. Snapshots may also
                         // reuse an ID after an area change, so compare the actual image bytes.
