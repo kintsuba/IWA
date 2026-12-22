@@ -22,7 +22,7 @@ ZIP全体を読み返して元ファイルとの一致を確認してから出�
   `CLASSIC-ASSET-NOTICES.txt` に列挙された画像と原文のReadMeだけを追加し、旧版のバイナリや他のファイルはコピーしません。
   この指定はα版で確認済みの素材に限り、後続の配布に流用する場合は利用条件を再確認してください。
 
-- 起動曲を加える場合は `-ApprovedClassicAssets` と `-IncludeOpeningMusic` を併用します。エンジン側の `references/CardWirthPy/Data/Skin/Classic/Bgm/DefOpen.mid` と IWA の `Audio/Aspirin.sf2` を同梱します。
+- BGM・効果音・背景を加える場合は `-ApprovedClassicAssets` と `-IncludeClassicMedia` を併用します。エンジン側の `references/CardWirthPy/Data/Skin/Classic` 内で [同梱リスト](../tools/ClassicMedia.txt) にある素材 と IWA の `Audio/Aspirin.sf2` を同梱します。
 
 初期設定では外部素材を使用しません。GitHub Actionsで実行する場合はWindowsランナーで
 両リポジトリのコミットを固定してチェックアウトし、同じコマンドで生成したZIPを成果物にできます。

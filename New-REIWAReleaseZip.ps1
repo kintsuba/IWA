@@ -1,9 +1,9 @@
-﻿[CmdletBinding()]
+[CmdletBinding()]
 param(
     [Parameter(Mandatory)][string]$EngineRoot,
     [Parameter(Mandatory)][string]$OutputZip,
     [string]$LauncherIcon,
-    [switch]$IncludeOpeningMusic,
+    [switch]$IncludeClassicMedia,
     [string]$ApprovedClassicAssets
 )
 $ErrorActionPreference = 'Stop'
@@ -67,11 +67,16 @@ if ($version.IWA -ne $iwaRevision -or $version.CardWirthRE -ne $engineRevision -
     throw 'The source checkouts changed during the build.'
 }
 
-$musicNote = if ($IncludeOpeningMusic) {
-    if (!$ApprovedClassicAssets) { throw 'Opening music requires the Classic notices in -ApprovedClassicAssets.' }
-    Add-ReleaseFile (Join-Path $engine 'references/CardWirthPy/Data/Skin/Classic/Bgm/DefOpen.mid') 'app/ClassicAudio/DefOpen.mid'
+$musicNote = if ($IncludeClassicMedia) {
+    if (!$ApprovedClassicAssets) { throw 'Classic media requires the Classic notices in -ApprovedClassicAssets.' }
+    $skin = Join-Path $engine 'references/CardWirthPy/Data/Skin/Classic'
+    foreach ($relative in Get-Content -LiteralPath (Join-Path $PSScriptRoot 'tools/ClassicMedia.txt') -Encoding UTF8) {
+        if ($relative -notmatch '^(Bgm|Sound|Table)/([^/\\:]+\.(mid|ogg|png))$') { throw "Invalid media path: $relative" }
+        $folder = if ($Matches[1] -eq 'Table') { 'ClassicTable' } else { 'ClassicAudio' }
+        Add-ReleaseFile (Join-Path $skin $relative) "app/$folder/$($Matches[2])"
+    }
     Add-ReleaseFile (Join-Path $build 'Audio/Aspirin.sf2') 'app/Audio/Aspirin.sf2'
-    '起動曲はCardWirthPy ClassicのBgm/DefOpen.mid（groupAsk・赤塚晋也）です。利用条件はapp\CardWirthPy-Classic-Skin-ReadMe.txt、同梱音源の出典はapp\Audio\SoundFont.txtをご覧ください。'
+    'BGM・効果音・追加背景はCardWirthPy Classicより（groupAsk・赤塚晋也、ループ情報等の改変はハルキゲニア）。一部の効果音は含まれません。利用条件はapp\CardWirthPy-Classic-Skin-ReadMe.txt、同梱音源の出典はapp\Audio\SoundFont.txtをご覧ください。'
 } else {
     '起動曲とSoundFontは同梱していません。MIDIの再生には設定でSoundFontまたはWindows MIDI Servicesの出力先を指定してください。'
 }
