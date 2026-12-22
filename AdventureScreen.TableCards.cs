@@ -14,6 +14,14 @@ internal sealed partial class AdventureScreen
     private const double TableCardWidth = 80;
     private const double TableCardHeight = TableCardWidth * CardFace.HeightRatio;
 
+    // Keep authored coordinates and motion deltas in the original 80 × 110 slots.
+    // A layout margin follows the scale without changing the animation transform.
+    private static void AlignMenuCard(Viewbox view, bool classic)
+    {
+        double inset = classic ? (110 - TableCardHeight) / 2 * (view.Width / TableCardWidth) : 0;
+        view.Margin = new Thickness(0, inset, 0, 0);
+    }
+
     // The live table requires a valid identity; retrospective draw snapshots are tolerant
     // and use their own bounds. Keep those policies explicit rather than making either
     // surface inherit another surface's defaults or failure handling.

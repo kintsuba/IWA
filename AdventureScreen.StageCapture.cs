@@ -177,7 +177,7 @@ internal sealed partial class AdventureScreen
             double width = TableCardWidth * tableCard.SnapshotPercentage / 100;
             double x = tableCard.X ?? (SceneWidth / (count + 1) * (index + 1) - width / 2);
             double y = tableCard.Y ?? (battlefield ? 62 : 124);
-            AddStageCard(stage, tableCard.CaptureLabel, art, x, y, width);
+            AddStageCard(stage, tableCard.CaptureLabel, art, x, y, width, classicMenu: _temporaryClassicLayout && !battlefield);
         }
     }
 
@@ -203,9 +203,10 @@ internal sealed partial class AdventureScreen
     }
 
     private static void AddStageCard(Canvas stage, string label, FrameworkElement art,
-        double x, double y, double width)
+        double x, double y, double width, bool classicMenu = false)
     {
         var tile = CreateSnapshotCard(label, art, width, CardFace.HeightFor(width));
+        if (classicMenu) AlignMenuCard(tile, true);
         Place(tile, new Point(x, y));
         stage.Children.Add(tile);
     }

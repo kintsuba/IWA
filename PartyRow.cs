@@ -95,20 +95,23 @@ internal sealed class PartyRow : Grid
         PositionCards();
     }
 
-    internal const int ClassicLeft = 9, ClassicTop = 285, ClassicStep = 104;
+    internal const int ClassicLeft = 9, ClassicStep = 104;
     internal const double ClassicWidth = 95;
+    private const double ClassicSlotHeight = 130;
+    // Original party slots start at y=285. Share the inset with stage captures.
+    private const double ClassicInset = (ClassicSlotHeight - ClassicWidth * CardFace.HeightRatio) / 2;
+    internal const double ClassicTop = 285 + ClassicInset;
     private bool _classicLayout;
 
     internal void SetClassicLayout(bool classic)
     {
         if (_classicLayout == classic) return;
         _classicLayout = classic;
-        Margin = classic ? new Thickness(0, 0, 0, 5)
+        Margin = classic ? new Thickness(0, ClassicInset, 0, 5 + ClassicInset)
             : new Thickness(LedgerTheme.CoverMargin, 0, LedgerTheme.CoverMargin, 10);
         if (!classic) return;
-        // Py uses 95 × 130 slots. Fit the card to the slot width.
         Padding = new Thickness(ClassicLeft, 0, 8, 0);
-        ColumnSpacing = ClassicStep - 95;
+        ColumnSpacing = ClassicStep - ClassicWidth;
         foreach (var card in _cards) CardFace.Resize(card.Frame, ClassicWidth);
     }
 
