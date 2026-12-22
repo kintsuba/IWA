@@ -17,4 +17,3 @@ Copy-Item -LiteralPath "$PSScriptRoot/ScenarioAudioCacheFixture.cs.txt" -Destina
 '<configuration><packageSources><clear /></packageSources></configuration>' | Set-Content "$run/NuGet.Config"
 dotnet run --project "$run/Test.csproj"
 if ($LASTEXITCODE) { throw 'Scenario audio cache checks failed.' }
-
