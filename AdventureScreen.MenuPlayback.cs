@@ -34,6 +34,7 @@ internal sealed partial class AdventureScreen
 
         var table = _lastNextTable ?? result["cards"] as JsonArray;
         var art = new Dictionary<string, ImageSource?>(StringComparer.Ordinal);
+        var embeddedArt = new Dictionary<int, (JsonArray Image, ImageSource? Source)>();
         using var skip = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
         skip.CancelAfter(TimeSpan.FromSeconds(3));
         _menuPlayback = skip;
@@ -76,7 +77,20 @@ internal sealed partial class AdventureScreen
                     bool moves = moving.ContainsKey(id);
                     string label = tableCard.Label ?? "";
                     string asset = tableCard.ImagePath ?? "";
-                    if (!art.TryGetValue(asset, out var source))
+                    ImageSource? source;
+                    if (card["image"] is JsonArray { Count: > 0 } image)
+                    {
+                        // Different embedded cards have the same empty path. Snapshots may also
+                        // reuse an ID after an area change, so compare the actual image bytes.
+                        if (embeddedArt.TryGetValue(id, out var cached) && JsonNode.DeepEquals(cached.Image, image))
+                            source = cached.Source;
+                        else
+                        {
+                            source = await ReadCardImageAsync(card);
+                            embeddedArt[id] = (image, source);
+                        }
+                    }
+                    else if (!art.TryGetValue(asset, out source))
                     {
                         source = asset.Length == 0 ? null : await ReadCardImageAsync(card);
                         art[asset] = source;
