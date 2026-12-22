@@ -205,7 +205,7 @@ internal sealed class CardNamePreview : Canvas
             }
         }
         var display = new BandLayout(new Rect(left, top, width, anchor.Height), fontSize,
-            face.NameBand.Background, face.CaptionInk, face == _focused, overflow);
+            LedgerTheme.CaptionPaper, LedgerTheme.Ink, face == _focused, overflow);
         if (_displayed == display) return;
         _displayed = display;
         _caption.Foreground = display.Foreground;

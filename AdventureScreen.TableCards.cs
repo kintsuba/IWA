@@ -12,7 +12,7 @@ namespace IWA;
 internal sealed partial class AdventureScreen
 {
     private const double TableCardWidth = 80;
-    private const double TableCardHeight = 110;
+    private const double TableCardHeight = TableCardWidth * CardFace.HeightRatio;
 
     // The live table requires a valid identity; retrospective draw snapshots are tolerant
     // and use their own bounds. Keep those policies explicit rather than making either

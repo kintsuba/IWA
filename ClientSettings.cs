@@ -21,7 +21,7 @@ internal sealed record ClientSettings(int Music = 30, int Effects = 30, bool Pla
     string? MidiOutputId = null, string? MidiOutputName = null, bool? PreferExternalMidi = null, bool InnAutoSave = true,
     bool BattleRoundCollapsed = false, string? InnFolder = null,
     string? DataFolder = null, string? ScenarioFolder = null, string? PortraitFolder = null,
-    string? ImportedPortraitFolder = null, bool HasFolderSettings = false)
+    string? ImportedPortraitFolder = null, bool HasFolderSettings = false, CardNameStyle NameStyle = CardNameStyle.DarkGradient)
 {
     internal static string DirectoryPath
     {
@@ -46,6 +46,7 @@ internal sealed record ClientSettings(int Music = 30, int Effects = 30, bool Pla
             if (File.Exists(path) && JsonSerializer.Deserialize<ClientSettings>(File.ReadAllText(path)) is { } saved)
                 return saved with
                 {
+                    NameStyle = Enum.IsDefined(saved.NameStyle) ? saved.NameStyle : CardNameStyle.DarkGradient,
                     Music = Math.Clamp(saved.Music, 0, 100),
                     Effects = Math.Clamp(saved.Effects, 0, 100),
                     DialogueFontMode = Enum.IsDefined(saved.DialogueFontMode) ? saved.DialogueFontMode : DialogueFontMode.Author,
@@ -276,6 +277,24 @@ internal static class SettingsDialog
         };
         var colorCode = Text("", NoteSize);
         var resetColor = Button("既定色に戻す", ButtonRole.Subtle, () => picker.Color = ColorFromRgb(DefaultThemeColor));
+        var nameStyle = new ComboBox
+        {
+            ItemsSource = new[] { "暗いグラデーション", "明るいグラデーション", "半透明の墨色", "半透明の生成り",
+                "白文字に濃い縁取り", "黒文字に白い影" },
+            SelectedIndex = (int)original.NameStyle,
+            HorizontalAlignment = HorizontalAlignment.Stretch
+        };
+        StylePaperComboBox(nameStyle, standardSize: true);
+        AutomationProperties.SetName(nameStyle, "カード名の装飾");
+        var sample = new CardFace("貼紙を見る", ClassicPictures.HasPicture("COMMAND6")
+            ? ClassicPictures.Picture("COMMAND6", Microsoft.UI.Composition.CompositionStretch.Uniform)
+            : Icon(Symbol.Document), sampleStyle: original.NameStyle);
+        var sampleFrame = sample.Frame(width: 104);
+        sampleFrame.HorizontalAlignment = HorizontalAlignment.Center;
+        nameStyle.SelectionChanged += (_, _) =>
+        {
+            if (nameStyle.SelectedIndex >= 0) sample.ApplyNameStyle((CardNameStyle)nameStyle.SelectedIndex);
+        };
         var displaySettings = new StackPanel
         {
             Spacing = 8,
@@ -283,7 +302,8 @@ internal static class SettingsDialog
             {
                 SettingsRow(Text("表示モード", BodySize, role: FontRole.FieldLabel), mode),
                 SettingsRow(Text("テーマカラー", BodySize, role: FontRole.FieldLabel), swatch, colorCode),
-                SettingsRow(colorButton, resetColor)
+                SettingsRow(colorButton, resetColor),
+                Text("カード名の装飾", BodySize, role: FontRole.FieldLabel), nameStyle, sampleFrame
             }
         };
         var innAutoSave = Check("宿のオートセーブ", original.InnAutoSave);
@@ -428,7 +448,7 @@ internal static class SettingsDialog
             midiMode.SelectedIndex == 1 && midiDestination.Id is not null ? midiDestination.Label : null,
             midiMode.SelectedIndex == 1, editSupported ? innAutoSave.IsChecked == true : original.InnAutoSave,
             original.BattleRoundCollapsed, folders.InnFolder, folders.DataFolder, folders.ScenarioFolder,
-            folders.PortraitFolder, folders.ImportedPortraitFolder, true);
+            folders.PortraitFolder, folders.ImportedPortraitFolder, true, (CardNameStyle)nameStyle.SelectedIndex);
 
         resetSoundFont.Click += (_, _) =>
         {

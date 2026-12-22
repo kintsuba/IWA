@@ -1345,7 +1345,7 @@ internal sealed partial class AdventureScreen : Grid
                 if (tableCard.Position is Windows.Foundation.Point position)
                 {
                     double percentage = tableCard.LivePercentage;
-                    // CardWirth menu coordinates are in logical 80×110 card units.
+                    // Keep the authored origin and 80-unit width while fitting the new face.
                     view.Width = TableCardWidth * percentage / 100;
                     view.Height = TableCardHeight * percentage / 100;
                     view.StretchDirection = StretchDirection.Both;

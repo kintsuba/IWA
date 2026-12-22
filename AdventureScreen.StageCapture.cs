@@ -205,7 +205,7 @@ internal sealed partial class AdventureScreen
     private static void AddStageCard(Canvas stage, string label, FrameworkElement art,
         double x, double y, double width)
     {
-        var tile = CreateSnapshotCard(label, art, width, width * 11 / 8);
+        var tile = CreateSnapshotCard(label, art, width, CardFace.HeightFor(width));
         Place(tile, new Point(x, y));
         stage.Children.Add(tile);
     }

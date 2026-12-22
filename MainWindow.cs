@@ -86,6 +86,7 @@ internal sealed partial class MainWindow : WindowEx
                 SelectedInn?.View.SupportsInnEditSessions == true,
                 _screenHost.Child is TitleScreen || _screenHost.Child == _pickerScreen);
             var previous = DataFolders.Current;
+            CardFace.SetNameStyle(_settings.NameStyle);
             DataFolders.Current = DataFolders.Resolve(_settings);
             if (previous.Inns != DataFolders.Current.Inns)
             {
@@ -154,6 +155,7 @@ internal sealed partial class MainWindow : WindowEx
     public MainWindow()
     {
         DataFolders.Current = DataFolders.Resolve(_settings);
+        CardFace.SetNameStyle(_settings.NameStyle);
         ApplyTheme(_settings.ThemeColor, _settings.DarkMode);
         _audio = new GameAudio(DispatcherQueue, _settings.PlaybackVolumes, _settings.MidiSoundFontPath,
             _settings.MidiOutputId is { Length: > 0 } id

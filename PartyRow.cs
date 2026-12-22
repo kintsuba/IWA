@@ -96,7 +96,7 @@ internal sealed class PartyRow : Grid
     }
 
     internal const int ClassicLeft = 9, ClassicTop = 285, ClassicStep = 104;
-    internal const double ClassicWidth = 130d * 8 / 11;
+    internal const double ClassicWidth = 95;
     private bool _classicLayout;
 
     internal void SetClassicLayout(bool classic)
@@ -106,7 +106,7 @@ internal sealed class PartyRow : Grid
         Margin = classic ? new Thickness(0, 0, 0, 5)
             : new Thickness(LedgerTheme.CoverMargin, 0, LedgerTheme.CoverMargin, 10);
         if (!classic) return;
-        // Py uses 95 × 130 slots. Keep the face at 8:11 inside each slot.
+        // Py uses 95 × 130 slots. Fit the card to the slot width.
         Padding = new Thickness(ClassicLeft, 0, 8, 0);
         ColumnSpacing = ClassicStep - 95;
         foreach (var card in _cards) CardFace.Resize(card.Frame, ClassicWidth);

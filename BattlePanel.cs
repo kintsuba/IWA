@@ -737,7 +737,7 @@ internal sealed class BattlePanel : Grid
         _board.Height = Math.Max(height, 2 * CardFace.HeightFor(MinimumCardWidth) + overhead);
         _board.RowDefinitions[0].Height = new GridLength((_board.Height - overhead) / 2 + enemyPadding);
         double cardHeight = (_board.Height - overhead) / 2;
-        _fighterWidth = CardWidth(Math.Min(Math.Min(enemyWidth, allyWidth), cardHeight * 8 / 11));
+        _fighterWidth = CardWidth(Math.Min(Math.Min(enemyWidth, allyWidth), cardHeight / CardFace.HeightRatio));
         foreach (var card in _enemyCards.Values) CardFace.Resize(card.Host, _fighterWidth);
         foreach (var card in _memberCards.Values) CardFace.Resize(card.Host, _fighterWidth);
         foreach (var unit in _allies.Children.OfType<StackPanel>())
@@ -753,7 +753,7 @@ internal sealed class BattlePanel : Grid
 
     private static double CardWidth(double desired) => desired >= CardFace.DefaultWidth
         ? CardFace.DefaultWidth
-        : Math.Max(MinimumCardWidth, Math.Floor(desired / 8) * 8);
+        : Math.Max(MinimumCardWidth, Math.Floor(desired));
 
     private void OpenHand(int slot)
     {

@@ -22,7 +22,7 @@ internal readonly record struct CardUses(string? Kind, uint? Remaining, uint? Ma
             1 => "残量　わずか", 0 => "残量　なし", _ => "" };
 }
 
-internal sealed class CardFace : Grid
+internal sealed partial class CardFace : Grid
 {
     internal const double DefaultWidth = 132;
     private static readonly SolidColorBrush NormalEdge = Brush(0x5C4136);
@@ -46,7 +46,7 @@ internal sealed class CardFace : Grid
     private CardNamePreview? _preview;
 
     internal CardFace(string name, FrameworkElement art, bool portrait = false, string status = "", string count = "",
-        CardUses uses = default)
+        CardUses uses = default, CardNameStyle? sampleStyle = null)
     {
         _name = name;
         Background = CardPaper;
@@ -62,35 +62,34 @@ internal sealed class CardFace : Grid
         Children.Add(texture);
 
         _caption = Caption(name.Replace("\r\n", " ").Replace('\r', ' ').Replace('\n', ' '));
-        // The line box is centered, but Japanese glyphs sit above its optical center.
-        _caption.RenderTransform = new TranslateTransform { Y = 2 };
+        _caption.TextAlignment = TextAlignment.Left;
+        _captionLayers.Children.Add(_caption);
         _nameBand = new Border
         {
-            Child = _caption, Background = CaptionPaper, BorderBrush = Edge,
-            BorderThickness = new Thickness(0, 0, 0, 1), Padding = new Thickness(3, 0, 3, 0),
-            IsHitTestVisible = false
+            Child = _captionLayers, Padding = new Thickness(3, 0, 3, 0), IsHitTestVisible = false
         };
-        Children.Add(_nameBand);
         _targetMark = new Border { BorderBrush = TargetEdge, BorderThickness = new Thickness(0, 2, 0, 0),
             IsHitTestVisible = false, Visibility = Visibility.Collapsed };
-        Children.Add(_targetMark);
 
         _art = art is SymbolIcon icon ? new Viewbox { Child = icon } : art;
         _art.IsHitTestVisible = false;
-        if (_art is ScenarioArtViewport)
-        {
-            // Exceptional portraits can cover the whole card. Keep HP and target cues above them.
-            _art.Margin = new Thickness(-2);
-            SetRowSpan(_art, 3);
-            Children.Remove(_targetMark);
-        }
-        else
-        {
-            _art.Margin = new Thickness(portrait ? 0 : 4);
-            SetRow(_art, 1);
-        }
+        _art.Margin = new Thickness(_art is ScenarioArtViewport ? -2 : portrait ? 0 : 4);
+        SetRowSpan(_art, 3);
         Children.Add(_art);
-        if (_art is ScenarioArtViewport) Children.Add(_targetMark);
+        SetRowSpan(_fade, 3);
+        Children.Add(_fade);
+        Children.Add(_nameBand);
+        Children.Add(_targetMark);
+        ApplyNameStyle(sampleStyle ?? _nameStyle);
+        if (sampleStyle is null)
+        {
+            Loaded += (_, _) =>
+            {
+                ApplyNameStyle(_nameStyle);
+                NameStyleChanged += ApplyNameStyle;
+            };
+            Unloaded += (_, _) => NameStyleChanged -= ApplyNameStyle;
+        }
 
         if (uses.SkillMark is int mark)
         {
@@ -311,9 +310,7 @@ internal sealed class CardFace : Grid
     internal double CaptionSize { get; private set; }
     internal bool NameNeedsExpansion { get; private set; }
     internal double CaptionActionHeight { get; private set; }
-    internal SolidColorBrush CaptionInk => _injuryPaper == FaintPaper ? Ivory
-        : _unavailable && _injuryPaper is null ? Muted : Ink;
-    internal void ShowInlineCaption(bool visible) => _caption.Opacity = visible ? 1 : 0;
+    internal void ShowInlineCaption(bool visible) => _captionLayers.Opacity = visible ? 1 : 0;
 
     internal void SetCaptionActionHeight(double height)
     {
@@ -352,8 +349,8 @@ internal sealed class CardFace : Grid
         else _preview?.Blur(this);
     }
 
-    // Classic's NORMAL.png card face is 80 × 110.
-    internal static double HeightFor(double width) => width * 11 / 8;
+    internal const double HeightRatio = 94d / 74;
+    internal static double HeightFor(double width) => width * HeightRatio;
 
     internal static void Resize(FrameworkElement frame, double width)
     {
@@ -374,8 +371,6 @@ internal sealed class CardFace : Grid
         BorderBrush = _selected ? SelectedEdge : _target ? TargetEdge :
             _focused ? FocusEdge : _hovered && !_unavailable ? HoverEdge : NormalEdge;
         _targetMark.Visibility = _selected && _target ? Visibility.Visible : Visibility.Collapsed;
-        _nameBand.Background = _injuryPaper ?? (_focused ? Selection : _hovered ? PaperHover : CaptionPaper);
-        _caption.Foreground = CaptionInk;
         _art.Opacity = _unavailable ? 0.52 : 1;
     }
 
@@ -386,7 +381,7 @@ internal sealed class CardFace : Grid
         CaptionSize = size;
         _nameBand.Height = Math.Ceiling(size * 1.5) + 4;
         double available = Math.Max(0, width - BorderThickness.Left - BorderThickness.Right -
-            _nameBand.Padding.Left - _nameBand.Padding.Right);
+            _nameBand.Padding.Left - _nameBand.Padding.Right - _captionLayers.Padding.Left - _captionLayers.Padding.Right);
         NameNeedsExpansion = MeasureCaption(size) > available;
         if (NameNeedsExpansion)
         {
@@ -403,6 +398,8 @@ internal sealed class CardFace : Grid
             }
             _caption.FontSize = lower;
         }
+        _fade.Height = Math.Min(HeightFor(width), _nameBand.Height * 1.7);
+        foreach (TextBlock layer in _captionLayers.Children) layer.FontSize = _caption.FontSize;
         if (_art is Viewbox fallback) fallback.MaxWidth = fallback.MaxHeight = Math.Clamp(width * 0.36, 20, 48);
     }
 
