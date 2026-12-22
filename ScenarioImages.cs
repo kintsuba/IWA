@@ -80,6 +80,25 @@ internal static class ScenarioImages
         return decoded;
     }
 
+    internal static async Task<ImageSource> ReadBackgroundAsync(Stream stream, bool mask)
+    {
+        if (mask) return await ReadCardArtAsync(stream, 0, backgroundMask: true);
+        using var source = stream.AsRandomAccessStream();
+        // RE bounds the compressed material transfer; also bound decoded pixels
+        // before WinUI allocates a bitmap from the returned byte buffer.
+        if (stream is MemoryStream)
+        {
+            var decoder = await BitmapDecoder.CreateAsync(source);
+            if (decoder.PixelWidth == 0 || decoder.PixelHeight == 0 ||
+                (ulong)decoder.PixelWidth * decoder.PixelHeight > 16_777_216)
+                throw new IOException("The scenario background image is too large.");
+            source.Seek(0);
+        }
+        var bitmap = new BitmapImage();
+        await bitmap.SetSourceAsync(source);
+        return bitmap;
+    }
+
     private static bool HasPngAlpha(Stream stream)
     {
         try

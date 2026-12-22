@@ -25,7 +25,8 @@ internal sealed partial class AdventureScreen
                 !IsKnownStageCapture(result))
                 return result; // Fail closed; display the current scene so the player can still abort.
 
-            _audio.ApplyResponse(result, AssetPath, SetStatus);
+            await _audio.ApplyScenarioResponseAsync(result, AssetPath, SetStatus, _scenarioPath,
+                (request, token) => _engine.RequestAsync(request, token), cancellation);
             await PlayVisualTimelineAsync(result, cancellation);
             EndNextMenuPlayback();
             try
@@ -173,12 +174,13 @@ internal sealed partial class AdventureScreen
         {
             var card = (JsonObject)cards[index]!;
             var tableCard = new TableCard(card);
-            var source = await ReadCardImageAsync(card);
+            var source = await ReadCardImageAsync(card, portrait: battlefield);
             cancellation.ThrowIfCancellationRequested();
             if (source is null && IsEffectBoosterAlias(tableCard.ImagePath))
                 throw new InvalidOperationException("A required virtual card image is unavailable.");
-            FrameworkElement art = tableCard.PortraitSlot is int slot
-                ? await StagePortraitAsync(slot, cancellation)
+            FrameworkElement art = source is not null && ScenarioImageLayers.IsComposite(source)
+                ? TableCardArt(source, battlefield ? Symbol.Flag : Symbol.MapPin, withMargin: false)
+                : tableCard.PortraitSlot is int slot ? await StagePortraitAsync(slot, cancellation)
                 : TableCardArt(source, battlefield ? Symbol.Flag : Symbol.MapPin, withMargin: false);
             // Keep the prior operation order for the capture raster's rounding.
             double width = (authoredBattle ? PartyRow.ClassicWidth : TableCardWidth) * tableCard.SnapshotPercentage / 100;

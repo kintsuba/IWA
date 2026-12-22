@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Automation.Peers;
@@ -22,7 +23,8 @@ internal sealed record ClientSettings(int Music = 30, int Effects = 30, bool Pla
     bool BattleRoundCollapsed = false, string? InnFolder = null,
     string? DataFolder = null, string? ScenarioFolder = null, string? PortraitFolder = null,
     string? ImportedPortraitFolder = null, bool HasFolderSettings = false, CardNameStyle NameStyle = CardFace.DefaultNameStyle,
-    string? OriginalAudioFolder = null)
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? OriginalAudioFolder = null,
+    string? MaterialFolder = null)
 {
     internal static string DirectoryPath
     {
@@ -55,7 +57,9 @@ internal sealed record ClientSettings(int Music = 30, int Effects = 30, bool Pla
                     DataFolder = Absolute(saved.DataFolder),
                     PortraitFolder = Absolute(saved.PortraitFolder),
                     ImportedPortraitFolder = Absolute(saved.ImportedPortraitFolder),
-                    OriginalAudioFolder = Absolute(saved.OriginalAudioFolder),
+                    // The old audio-only choice also remains valid for the unified lookup.
+                    MaterialFolder = Absolute(saved.MaterialFolder) ?? Absolute(saved.OriginalAudioFolder),
+                    OriginalAudioFolder = null,
                     ScenarioFolder = saved.HasFolderSettings ? Absolute(saved.ScenarioFolder) : ScenarioFiles.LegacyDirectory(),
                     ScreenshotFolder = saved.ScreenshotFolder is { } folder && Path.IsPathFullyQualified(folder) ? folder : null,
                     ThemeColor = saved.ThemeColor switch
@@ -91,7 +95,7 @@ internal sealed record ClientSettings(int Music = 30, int Effects = 30, bool Pla
 internal static class SettingsDialog
 {
     internal static async Task<ClientSettings> ShowAsync(FrameworkElement screen, ClientSettings original, GameAudio audio,
-        bool discordAvailable, bool editSupported, bool canSwitch)
+        bool discordAvailable, bool editSupported, bool canSwitch, bool canChangeMaterial)
     {
         var playMusic = Check("BGMを再生する", original.PlayMusic);
         var music = VolumeSlider("BGM", original.Music, playMusic, out var musicRow);
@@ -337,11 +341,13 @@ internal static class SettingsDialog
         copyHint.Visibility = Visibility.Collapsed;
         var rootSettings = FolderControl("データの保存先", () => folders.DataFolder ?? ClientSettings.DirectoryPath,
             () => folders.DataFolder, path => folders = folders with { DataFolder = path }, canSwitch);
-        soundSettings.Children.Add(FolderControl("原作の音声素材フォルダー",
-            () => folders.OriginalAudioFolder ?? Path.Combine(AppContext.BaseDirectory, "ClassicAudio"),
-            () => folders.OriginalAudioFolder, path => folders = folders with { OriginalAudioFolder = path }, true));
-        soundSettings.Children.Add(Text("シナリオに音声がない場合、指定したCardWirthのフォルダーから探します。元のファイルは変更しません。",
-            NoteSize, Muted, role: FontRole.Status));
+        var materialFolder = FolderControl("原作・Pyの素材フォルダー",
+            () => folders.MaterialFolder ?? "同梱素材のみ",
+            () => folders.MaterialFolder, path => folders = folders with { MaterialFolder = path }, canChangeMaterial);
+        var materialHint = Text(canChangeMaterial
+            ? "CardWirth本体またはPyのフォルダーを指定すると、シナリオにない画像・BGM・効果音を探します。元のファイルは変更しません。"
+            : "冒険を中断するか、宿に戻ると素材フォルダーを変更できます。",
+            NoteSize, Muted, role: FontRole.Status);
         var details = new Expander
         {
             Header = Text("保存先を個別に設定する", BodySize, role: FontRole.FieldLabel),
@@ -392,7 +398,8 @@ internal static class SettingsDialog
         {
             Items =
             {
-                Tab("一般", lastInn, innAutoSave, discordActivity, statusBar, rootSettings, folderHint, copy, copyHint, details),
+                Tab("一般", lastInn, innAutoSave, discordActivity, statusBar, rootSettings, folderHint, copy, copyHint, details,
+                    materialFolder, materialHint),
                 Tab("画面", fullScreen, displaySettings),
                 Tab("会話",
                     Text("会話の表示方針", BodySize, role: FontRole.FieldLabel), dialogueMode,
@@ -456,7 +463,7 @@ internal static class SettingsDialog
             midiMode.SelectedIndex == 1, editSupported ? innAutoSave.IsChecked == true : original.InnAutoSave,
             original.BattleRoundCollapsed, folders.InnFolder, folders.DataFolder, folders.ScenarioFolder,
             folders.PortraitFolder, folders.ImportedPortraitFolder, true, (CardNameStyle)nameStyle.SelectedIndex,
-            folders.OriginalAudioFolder);
+            OriginalAudioFolder: null, MaterialFolder: folders.MaterialFolder);
 
         resetSoundFont.Click += (_, _) =>
         {
@@ -642,7 +649,7 @@ internal static class SettingsDialog
             audio.SetVolumes(saved.PlaybackVolumes);
             audio.SoundFont = savedSoundFont;
             audio.MidiDestination = savedMidiDestination;
-            audio.OriginalAudioFolder = saved.OriginalAudioFolder;
+            audio.OriginalAudioFolder = saved.MaterialFolder;
             ApplyTheme(saved.ThemeColor, saved.DarkMode);
             screen.RequestedTheme = DisplayTheme;
         }

@@ -16,13 +16,19 @@ internal sealed class EngineConnection : IAsyncDisposable
         if (!File.Exists(executable))
             throw new LocalizedException(L.Get("Error.EngineMissing"));
         var utf8 = new UTF8Encoding(false);
-        _engine = Process.Start(new ProcessStartInfo(executable)
+        var start = new ProcessStartInfo(executable)
         {
             Environment = { ["CARDWIRTH_MANAGED_PORTRAITS"] = DataFolders.Current.Portraits },
             UseShellExecute = false, CreateNoWindow = true,
             RedirectStandardInput = true, RedirectStandardOutput = true,
             StandardInputEncoding = utf8, StandardOutputEncoding = utf8
-        }) ?? throw new LocalizedException(L.Get("Error.EngineStart"));
+        };
+        // Only this process receives the path selected in IWA. Neither the
+        // scenario nor an inherited environment variable may choose a root.
+        start.Environment.Remove("CARDWIRTH_MATERIAL_ROOT");
+        if (ClientSettings.Load().MaterialFolder is { } material)
+            start.Environment["CARDWIRTH_MATERIAL_ROOT"] = material;
+        _engine = Process.Start(start) ?? throw new LocalizedException(L.Get("Error.EngineStart"));
         _engine.StandardInput.AutoFlush = true;
     }
 

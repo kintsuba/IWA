@@ -84,7 +84,8 @@ internal sealed partial class MainWindow : WindowEx
         {
             _settings = await SettingsDialog.ShowAsync(_layout, _settings, _audio, _discord.IsAvailable,
                 SelectedInn?.View.SupportsInnEditSessions == true,
-                _screenHost.Child is TitleScreen || _screenHost.Child == _pickerScreen);
+                _screenHost.Child is TitleScreen || _screenHost.Child == _pickerScreen,
+                _screenHost.Child is not AdventureScreen);
             var previous = DataFolders.Current;
             CardFace.SetNameStyle(_settings.NameStyle);
             DataFolders.Current = DataFolders.Resolve(_settings);
@@ -160,7 +161,7 @@ internal sealed partial class MainWindow : WindowEx
         _audio = new GameAudio(DispatcherQueue, _settings.PlaybackVolumes, _settings.MidiSoundFontPath,
             _settings.MidiOutputId is { Length: > 0 } id
                 ? new WindowsMidiDestination(id, _settings.MidiOutputName ?? "以前選んだ出力先")
-                : WindowsMidiDestination.Internal) { OriginalAudioFolder = _settings.OriginalAudioFolder };
+                : WindowsMidiDestination.Internal) { OriginalAudioFolder = _settings.MaterialFolder };
         MinWidth = 480;
         MinHeight = 320;
         this.CenterOnScreen();

@@ -128,7 +128,7 @@ Classic・NEXTから取り込んだ技能カード、アイテムカード、召
 
 Classicの音声素材があるセット版では、タイトルと宿の選択で `DefOpen.mid`、入った宿とそのメニューで `DefInn.mid`、全滅時に `DefOver.mid` が流れます。冒険中はシナリオのBGM指定に従います。タイトルと宿のカード、冒険のカードや会話の選択、スクリーンショットの保存には効果音が付きます。
 
-「設定」→「サウンド」の「原作の音声素材フォルダー」で、お持ちのCardWirthのフォルダーを選べます。`Data/Midi` と `Data/Wave` のある本体フォルダー、`Data`、個別の `Midi` / `Wave`、Pyの `Bgm` / `Sound` のあるスキン、または音声を直接置いた `ClassicAudio` などを指定できます。シナリオに音声がない場合だけ指定先の同名素材を探し、見つからなければ従来の `ClassicAudio` を参照します（同梱済みの4種の標準BGMは従来どおり優先します）。次に再生する音から反映されます。素材のコピーやインストール先の変更は行いません。
+「設定」→「一般」の「原作・Pyの素材フォルダー」で、お持ちのCardWirth本体やPyのフォルダーを指定できます。シナリオ自身の画像・BGM・効果音を優先し、見つからない場合だけ、指定したフォルダーと同梱素材を探します。以前「原作の音声素材フォルダー」を指定していた場合は、その設定が引き継がれます。冒険中は素材の参照先が変わらないように、宿に戻ってから変更してください。素材のコピーやインストール先の変更は行いません。
 
 ## 画面と起動時の設定
 
@@ -211,7 +211,7 @@ $iwa = .\Build-REIWA.ps1 -EngineRoot ..\CardWirthRE
 
 開発時は `CARDWIRTHRE_ENGINE` 環境変数にビルド済みの `cardwirth-engine.exe` の絶対パスを指定して接続先を切り替えられます。通信には UTF-8 の JSON Lines を使用します。
 
-エンジンの `references/CardWirthPy/Data/Skin/Classic` があれば、セット版の `ClassicTitle` に画面やカードの素材、`ClassicTable` に背景画像、`ClassicAudio` に音声を取り込みます。冒険中に指定された背景画像がシナリオ内にない場合は、`ClassicTable` から同名の画像を `.png`、`.bmp`、`.gif`、`.jpg` の順に探します。別の Classic 素材を使う場合は、`Build-REIWA.ps1` の `-ClassicSkinRoot` で `Data/Skin/Classic` を指定します。画像素材がない場合、宿やタイトルのメニューカードにはアイコンが表示されます。シナリオに同梱された音声は Classic 素材の有無にかかわらず再生できます。
+エンジンの `references/CardWirthPy/Data/Skin/Classic` があれば、セット版の `ClassicTitle` に画面やカードの素材、`ClassicTable` に背景画像、`ClassicAudio` に音声を取り込みます。冒険中に指定された画像がシナリオ内にない場合は、設定した原作・Pyの素材フォルダーおよび `ClassicTable` の同名素材を参照します。別の Classic 素材を使う場合は、`Build-REIWA.ps1` の `-ClassicSkinRoot` で `Data/Skin/Classic` を指定します。画像素材がない場合、宿やタイトルのメニューカードにはアイコンが表示されます。シナリオに同梱された音声は Classic 素材の有無にかかわらず再生できます。
 
 ## コマンドから画面を確認する
 

@@ -29,6 +29,7 @@ internal sealed partial class AdventureScreen : Grid
     private readonly bool _next;
     private readonly bool _wsn;
     private readonly Func<bool, Task> _returnToInn;
+    private readonly string _scenarioPath;
     private readonly string _assetDirectory;
     private readonly CancellationTokenSource _lifetime = new();
     private readonly GameAudio _audio;
@@ -156,6 +157,7 @@ internal sealed partial class AdventureScreen : Grid
         _next = work.Format == "NEXT";
         _wsn = work.Format == "WSN";
         _returnToInn = returnToInn;
+        _scenarioPath = work.Path;
         _assetDirectory = Path.GetDirectoryName(work.Path)!;
         _audio = audio;
         _settings = getSettings;
@@ -620,7 +622,8 @@ internal sealed partial class AdventureScreen : Grid
         {
             cancellation.ThrowIfCancellationRequested();
             result = await ResolveStageCapturesAsync(result, cancellation);
-            _audio.ApplyResponse(result, AssetPath, SetStatus);
+            await _audio.ApplyScenarioResponseAsync(result, AssetPath, SetStatus, _scenarioPath,
+                (request, token) => _engine.RequestAsync(request, token), cancellation);
             var message = new AdventureMessage(result);
             await message.DecodeGlyphsAsync(cancellation);
             _log.AddMessage(message);
@@ -685,7 +688,8 @@ internal sealed partial class AdventureScreen : Grid
             var result = await _engine.RequestAsync(input, cancellation);
             cancellation.ThrowIfCancellationRequested();
             result = await ResolveStageCapturesAsync(result, cancellation);
-            _audio.ApplyResponse(result, AssetPath, SetStatus);
+            await _audio.ApplyScenarioResponseAsync(result, AssetPath, SetStatus, _scenarioPath,
+                (request, token) => _engine.RequestAsync(request, token), cancellation);
             if (selectingOrder && _battle.ApplyOrders(result))
             {
                 _canSave = result["can_save"]?.GetValue<bool>() == true;
@@ -1197,7 +1201,7 @@ internal sealed partial class AdventureScreen : Grid
             (portrait is not null || (phase != "battle" && message.Text.Length > 0) || _choices.Children.Count > 0)
             ? Visibility.Visible : Visibility.Collapsed;
         if (_waitingForScenario) _battle.SetInputEnabled(false);
-        await _battle.DisplayAsync(result, ReadCardImageAsync, cancellation, resumed);
+        await _battle.DisplayAsync(result, card => ReadCardImageAsync(card, portrait: true), cancellation, resumed);
         FitSceneLayers(_scene.ActualWidth, _sceneViewportHeight);
         _advanceMessage = advanceMessage;
         _autoAdvanceMessage = autoAdvanceMessage;
@@ -1483,23 +1487,42 @@ internal sealed partial class AdventureScreen : Grid
         foreach (var card in _areaCards) card.Width = cardWidth;
     }
 
-    private async Task<ImageSource?> ReadCardImageAsync(JsonObject card)
+    private async Task<ImageSource?> ReadCardImageAsync(JsonObject card, bool portrait = false)
     {
         try
         {
+            if (card["image_layers"] is JsonArray { Count: > 0 } layers &&
+                await ScenarioImageLayers.ComposeAsync(layers, portrait, ReadLayerPartyPortraitAsync) is { } composite)
+                return composite;
             string? asset = String(card["image_path"]);
-            if (IsEffectBoosterAlias(asset))
+            var embedded = EmbeddedImage(card["image"]);
+            if (embedded is null && IsEffectBoosterAlias(asset))
                 return await ReadEffectBoosterAsync(asset!, mask: false, _lifetime.Token);
-            using Stream? stream = card["image"] is JsonArray { Count: > 0 } image
-                ? new MemoryStream(image.Select(value => value!.GetValue<byte>()).ToArray())
-                : AssetPath(card["image_path"]?.GetValue<string>()) is string path ? File.OpenRead(path) : null;
+            using Stream? stream = embedded ?? await OpenScenarioMaterialAsync(asset, _lifetime.Token);
             if (stream is null) return null;
             return await ScenarioImages.ReadCardArtAsync(stream, 264, preservePixelSize: true, cardMask: true);
         }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Runtime.InteropServices.COMException
-            or ArgumentException or InvalidOperationException or FormatException)
+        catch (Exception error) when (error is not EngineDisconnectedException &&
+            (error is IOException or UnauthorizedAccessException or System.Runtime.InteropServices.COMException
+            or ArgumentException or InvalidOperationException or FormatException))
         {
             System.Diagnostics.Trace.TraceWarning("Could not load adventure card art: {0}", error.Message);
+            return null;
+        }
+    }
+
+    private async Task<ImageSource?> ReadLayerPartyPortraitAsync(int slot)
+    {
+        if (_inn.MemberPortraits.ElementAtOrDefault(slot) is not { Length: > 0 } portrait) return null;
+        try
+        {
+            using var file = File.OpenRead(RegistrationScreen.PortraitFile(portrait));
+            return await ScenarioImages.ReadCardArtAsync(file, 0, preservePixelSize: true);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Runtime.InteropServices.COMException
+            or ArgumentException or InvalidOperationException)
+        {
+            System.Diagnostics.Trace.TraceWarning("Could not load a party portrait for a card image layer: {0}", error.Message);
             return null;
         }
     }
@@ -1510,26 +1533,29 @@ internal sealed partial class AdventureScreen : Grid
         {
             string? asset = String(result["portrait"]);
             bool nativeSize = IsNativeDialogueArt(result);
+            if (result["portrait_layers"] is JsonArray { Count: > 0 } layers &&
+                await ScenarioImageLayers.ComposeDialogueAsync(layers, ReadLayerPartyPortraitAsync) is { } composite)
+                return composite;
+            using var embedded = EmbeddedImage(result["portrait_image"]);
+            if (embedded is not null)
+                return await ScenarioImages.ReadCardArtAsync(embedded, 264, preservePixelSize: nativeSize,
+                    cardMask: result["speaker_slot"] is null);
             if (result["speaker_slot"] is null && IsEffectBoosterAlias(asset))
                 return await ReadEffectBoosterAsync(asset!, mask: false, _lifetime.Token);
-            if (result["portrait_image"] is JsonArray { Count: > 0 } image)
-            {
-                using var stream = new MemoryStream(image.Select(value => value!.GetValue<byte>()).ToArray());
-                return await ScenarioImages.ReadCardArtAsync(stream, 264, preservePixelSize: nativeSize,
-                    cardMask: result["speaker_slot"] is null);
-            }
 
-            string? path = result["speaker_slot"]?.GetValue<int>() is int slot &&
+            // A selected member uses a managed inn portrait, never the original-engine
+            // material lookup (which accepts scenario-relative names only).
+            using Stream? file = result["speaker_slot"]?.GetValue<int>() is int slot &&
                 _inn.MemberPortraits.ElementAtOrDefault(slot) is { Length: > 0 } memberPortrait
-                ? RegistrationScreen.PortraitFile(memberPortrait)
-                : AssetPath(result["portrait"]?.GetValue<string>());
-            if (path is null) return null;
-            using var file = File.OpenRead(path);
+                ? File.OpenRead(RegistrationScreen.PortraitFile(memberPortrait))
+                : await OpenScenarioMaterialAsync(asset, _lifetime.Token);
+            if (file is null) return null;
             return await ScenarioImages.ReadCardArtAsync(file, 264, preservePixelSize: nativeSize,
                 cardMask: result["speaker_slot"] is null);
         }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Runtime.InteropServices.COMException
-            or ArgumentException or InvalidOperationException or FormatException)
+        catch (Exception error) when (error is not EngineDisconnectedException &&
+            (error is IOException or UnauthorizedAccessException or System.Runtime.InteropServices.COMException
+            or ArgumentException or InvalidOperationException or FormatException))
         {
             System.Diagnostics.Trace.TraceWarning("Could not load adventure speaker portrait: {0}", error.Message);
             return null;
@@ -1599,10 +1625,11 @@ internal sealed partial class AdventureScreen : Grid
             }
             string? asset = layer["image_path"]?.GetValue<string>();
             var embedded = layer["image_bytes"] as JsonArray;
-            if (string.IsNullOrWhiteSpace(asset) && embedded is null) continue;
+            bool hasEmbedded = embedded is { Count: > 0 };
+            if (string.IsNullOrWhiteSpace(asset) && !hasEmbedded) continue;
             asset ??= "";
             string extension = Path.GetExtension(asset).ToLowerInvariant();
-            if (extension is ".jpy1" or ".jptx" or ".jpdc" || IsEffectBoosterAlias(asset))
+            if (!hasEmbedded && (extension is ".jpy1" or ".jptx" or ".jpdc" || IsEffectBoosterAlias(asset)))
             {
                 var effectImage = await ReadEffectBoosterAsync(asset, layer["mask"]?.GetValue<bool>() == true, cancellation);
                 cancellation.ThrowIfCancellationRequested();
@@ -1615,30 +1642,21 @@ internal sealed partial class AdventureScreen : Grid
                     throw new InvalidOperationException("A required EffectBooster stage layer is unavailable.");
                 continue;
             }
-            string? path = embedded is null ? AssetPath(asset, useClassicTable: true) : null;
-            if (path is null && embedded is null)
-            {
-                if (reportErrors) SetStatus("背景画像のファイルが見つかりません。");
-                continue;
-            }
             try
             {
-                using Stream file = embedded is null ? File.OpenRead(path!) :
-                    new MemoryStream(embedded.Select(value => value!.GetValue<byte>()).ToArray(), writable: false);
-                ImageSource source;
-                if (layer["mask"]?.GetValue<bool>() == true)
-                    source = await ScenarioImages.ReadCardArtAsync(file, 0, backgroundMask: true);
-                else
+                using Stream? file = EmbeddedImage(embedded) ?? await OpenScenarioMaterialAsync(asset, cancellation);
+                if (file is null)
                 {
-                    using var stream = file.AsRandomAccessStream();
-                    var bitmap = new BitmapImage();
-                    await bitmap.SetSourceAsync(stream);
-                    source = bitmap;
+                    if (reportErrors) SetStatus("背景画像のファイルが見つかりません。");
+                    continue;
                 }
+                var source = await ScenarioImages.ReadBackgroundAsync(file, layer["mask"]?.GetValue<bool>() == true);
                 cancellation.ThrowIfCancellationRequested();
                 AddLayer(new Image { Source = source, Width = width, Height = height, Stretch = Stretch.Fill }, layer);
             }
-            catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Runtime.InteropServices.COMException)
+            catch (Exception error) when (error is not EngineDisconnectedException &&
+                (error is IOException or UnauthorizedAccessException or System.Runtime.InteropServices.COMException
+                     or ArgumentException or InvalidOperationException or FormatException))
             {
                 System.Diagnostics.Trace.TraceWarning("Could not load adventure background: {0}", error.Message);
                 if (reportErrors) SetStatus("背景画像を表示できませんでした。");
@@ -1655,25 +1673,30 @@ internal sealed partial class AdventureScreen : Grid
         }
     }
 
-    private string? AssetPath(string? relativePath) => AssetPath(relativePath, useClassicTable: false);
-
-    private string? AssetPath(string? relativePath, bool useClassicTable)
+    // Local assets remain available for audio and loose scenario files. Archive
+    // resources and original-engine fallback are resolved by CardWirthRE.
+    private string? AssetPath(string? relativePath)
     {
-        if (string.IsNullOrWhiteSpace(relativePath) || Path.IsPathRooted(relativePath)) return null;
-        string path = Path.GetFullPath(relativePath, _assetDirectory);
-        if (Path.GetRelativePath(_assetDirectory, path).Split(Path.DirectorySeparatorChar)[0] == "..") return null;
-        if (File.Exists(path)) return path;
-        if (!useClassicTable) return null;
-
-        string extension = Path.GetExtension(path).ToLowerInvariant();
-        if (extension is ".jpy1" or ".jptx" or ".jpdc") return null;
-        string name = Path.GetFileNameWithoutExtension(path);
-        foreach (string imageExtension in new[] { ".png", ".bmp", ".gif", ".jpg" })
+        if (!IsRelativeMaterialName(relativePath)) return null;
+        try
         {
-            string skinPath = Path.Combine(AppContext.BaseDirectory, "ClassicTable", name + imageExtension);
-            if (File.Exists(skinPath)) return skinPath;
+            string path = Path.GetFullPath(relativePath!, _assetDirectory);
+            string[] relative = Path.GetRelativePath(_assetDirectory, path).Split(Path.DirectorySeparatorChar);
+            if (relative[0] == ".." || !File.Exists(path)) return null;
+            // A scenario-controlled symbolic link or junction cannot extend the
+            // selected scenario directory. RE independently validates its roots.
+            string current = _assetDirectory;
+            foreach (string part in relative)
+            {
+                current = Path.Combine(current, part);
+                if ((File.GetAttributes(current) & FileAttributes.ReparsePoint) != 0) return null;
+            }
+            return path;
         }
-        return null;
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            return null;
+        }
     }
 
     private void SetStatus(string text)
