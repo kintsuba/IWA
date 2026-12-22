@@ -1446,7 +1446,7 @@ internal sealed partial class AdventureScreen : Grid
                 ? new MemoryStream(image.Select(value => value!.GetValue<byte>()).ToArray())
                 : AssetPath(card["image_path"]?.GetValue<string>()) is string path ? File.OpenRead(path) : null;
             if (stream is null) return null;
-            return await ScenarioImages.ReadCardArtAsync(stream, 264, preservePixelSize: true);
+            return await ScenarioImages.ReadCardArtAsync(stream, 264, preservePixelSize: true, cardMask: true);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Runtime.InteropServices.COMException
             or ArgumentException or InvalidOperationException or FormatException)
@@ -1467,7 +1467,8 @@ internal sealed partial class AdventureScreen : Grid
             if (result["portrait_image"] is JsonArray { Count: > 0 } image)
             {
                 using var stream = new MemoryStream(image.Select(value => value!.GetValue<byte>()).ToArray());
-                return await ScenarioImages.ReadCardArtAsync(stream, 264, preservePixelSize: nativeSize);
+                return await ScenarioImages.ReadCardArtAsync(stream, 264, preservePixelSize: nativeSize,
+                    cardMask: result["speaker_slot"] is null);
             }
 
             string? path = result["speaker_slot"]?.GetValue<int>() is int slot &&
@@ -1476,7 +1477,8 @@ internal sealed partial class AdventureScreen : Grid
                 : AssetPath(result["portrait"]?.GetValue<string>());
             if (path is null) return null;
             using var file = File.OpenRead(path);
-            return await ScenarioImages.ReadCardArtAsync(file, 264, preservePixelSize: nativeSize);
+            return await ScenarioImages.ReadCardArtAsync(file, 264, preservePixelSize: nativeSize,
+                cardMask: result["speaker_slot"] is null);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Runtime.InteropServices.COMException
             or ArgumentException or InvalidOperationException or FormatException)

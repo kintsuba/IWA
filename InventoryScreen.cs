@@ -658,7 +658,7 @@ internal sealed class InventoryScreen : Grid
                 try
                 {
                     using var stream = new MemoryStream(bytes, writable: false);
-                    picture.Source = await ScenarioImages.ReadCardArtAsync(stream, 132);
+                    picture.Source = await ScenarioImages.ReadCardArtAsync(stream, 132, cardMask: true);
                     symbol.Visibility = Visibility.Collapsed;
                 }
                 catch (Exception error) { System.Diagnostics.Trace.TraceWarning("Card artwork: {0}", error.Message); }

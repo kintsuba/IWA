@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Runtime.InteropServices.WindowsRuntime;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
@@ -30,21 +31,26 @@ internal static class ScenarioImages
     }
 
     internal static async Task<ImageSource> ReadCardArtAsync(Stream stream, int decodeWidth, uint? maxEdge = null,
-        bool preservePixelSize = false, bool backgroundMask = false)
+        bool preservePixelSize = false, bool backgroundMask = false, bool cardMask = false)
     {
         bool bitmap = stream.ReadByte() == 'B' && stream.ReadByte() == 'M';
         stream.Position = 0;
+        // A PNG may explicitly supply alpha even when every decoded pixel is opaque.
+        // Only assets without that information should inherit the original corner mask.
+        bool pngHasAlpha = cardMask && HasPngAlpha(stream);
         using var source = stream.AsRandomAccessStream();
         bool colorKey = bitmap || stream is FileStream file && file.Name.EndsWith(".cwkey", StringComparison.Ordinal);
-        if (colorKey || maxEdge.HasValue || preservePixelSize || backgroundMask)
+        if (colorKey || maxEdge.HasValue || preservePixelSize || backgroundMask || cardMask)
         {
             var decoder = await BitmapDecoder.CreateAsync(source);
             if (decoder.PixelWidth == 0 || decoder.PixelHeight == 0 ||
                 (ulong)decoder.PixelWidth * decoder.PixelHeight > 8_000_000 ||
                 (maxEdge is uint limit && (decoder.PixelWidth > limit || decoder.PixelHeight > limit)))
                 throw new IOException("The scenario bitmap is too large to preview.");
-            // Preserve intrinsic transparency. Py-Reboot ignores JPEG masks for modern scenarios.
-            bool useCorner = backgroundMask && decoder.DecoderInformation.CodecId != BitmapDecoder.JpegDecoderId;
+            // CardWirth/Py apply corner masking to card and speaker art. A background
+            // cell instead opts in, and Py-Reboot ignores modern JPEG background masks.
+            bool useCorner = (cardMask && !pngHasAlpha) ||
+                (backgroundMask && decoder.DecoderInformation.CodecId != BitmapDecoder.JpegDecoderId);
             var data = await decoder.GetPixelDataAsync(BitmapPixelFormat.Bgra8,
                 colorKey ? BitmapAlphaMode.Ignore : BitmapAlphaMode.Premultiplied,
                 new BitmapTransform(), ExifOrientationMode.IgnoreExifOrientation, ColorManagementMode.DoNotColorManage);
@@ -72,5 +78,37 @@ internal static class ScenarioImages
         var decoded = new BitmapImage { DecodePixelWidth = decodeWidth };
         await decoded.SetSourceAsync(source);
         return decoded;
+    }
+
+    private static bool HasPngAlpha(Stream stream)
+    {
+        try
+        {
+            Span<byte> signature = stackalloc byte[8];
+            if (stream.ReadAtLeast(signature, signature.Length, throwOnEndOfStream: false) != signature.Length ||
+                !signature.SequenceEqual(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 })) return false;
+            Span<byte> chunk = stackalloc byte[8];
+            Span<byte> ihdr = stackalloc byte[13];
+            while (stream.ReadAtLeast(chunk, chunk.Length, throwOnEndOfStream: false) == chunk.Length)
+            {
+                uint length = BinaryPrimitives.ReadUInt32BigEndian(chunk);
+                if ((long)length + 4 > stream.Length - stream.Position) break;
+                var type = chunk[4..];
+                if (type.SequenceEqual("IHDR"u8) && length == ihdr.Length)
+                {
+                    stream.ReadExactly(ihdr);
+                    if (ihdr[9] is 4 or 6) return true;
+                    stream.Seek(4, SeekOrigin.Current); // CRC
+                }
+                else
+                {
+                    if (type.SequenceEqual("tRNS"u8)) return true;
+                    if (type.SequenceEqual("IDAT"u8) || type.SequenceEqual("IEND"u8)) break;
+                    stream.Seek((long)length + 4, SeekOrigin.Current);
+                }
+            }
+            return false;
+        }
+        finally { stream.Position = 0; }
     }
 }
