@@ -766,14 +766,22 @@ internal sealed partial class ScenarioBoard : Grid
     {
         try
         {
-            var bytes = await EngineClient.GetScenarioImageAsync(work.Path, cancellation);
+            var (bytes, variants) = await EngineClient.GetScenarioImageAsync(work.Path, cancellation);
             cancellation.ThrowIfCancellationRequested();
-            using var stream = new MemoryStream(bytes);
-            var bitmap = await ScenarioImages.ReadCardArtAsync(stream, 328, preservePixelSize: true);
+            var bitmap = await ScenarioDensityArt.NoticeAsync(bytes, variants);
             if (cancellation.IsCancellationRequested) return;
-            illustration.Child = ScenarioArtViewport.Notice(bitmap) is { } legacy
-                ? legacy : new Image { Source = bitmap, MaxHeight = 116, MaxWidth = 164, Stretch = Stretch.Uniform };
-            illustration.Visibility = Visibility.Visible;
+            if (bitmap is not null)
+            {
+                if (ScenarioArtViewport.Notice(bitmap) is { } legacy)
+                    illustration.Child = legacy;
+                else
+                {
+                    var image = new Image { MaxHeight = 116, MaxWidth = 164, Stretch = Stretch.Uniform };
+                    ScenarioDensityArt.SetSource(image, bitmap);
+                    illustration.Child = image;
+                }
+                illustration.Visibility = Visibility.Visible;
+            }
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { return; }
         catch (Exception error) { System.Diagnostics.Trace.TraceWarning("Could not show scenario image: {0}", error.Message); }

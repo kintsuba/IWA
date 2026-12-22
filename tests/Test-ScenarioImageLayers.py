@@ -49,9 +49,11 @@ with subprocess.Popen(["powershell.exe","-NoProfile","-File",str(root / "Inspect
         path=scratch/(label+".png"); req("screenshot",path=str(path));
         with Image.open(path) as im:
             colors={rgb:count for count,rgb in im.convert("RGB").getcolors(20_000_000)}
-        for rgb in [(234,12,31),(0,70,240),(230,0,210),(4,210,220)]:
+        for rgb in [(234,12,31),(0,70,240),(230,0,210)]:
             assert colors.get(rgb,0)>40,(label,rgb,colors.get(rgb,0))
         assert colors.get((0,255,0),0)==0,(label,"corner mask")
+        if label == "menu-narrow":
+            assert colors.get((4,210,220),0)==0,(label,"2x asset should not be selected at narrow scale")
     req("resize",width=1200,height=800)
     activate("スタート");activate("画像合成の宿","ListItem");activate("入る")
     activate("貼紙を見る");activate("依頼を受ける");req("wait",name="重ね札",type="Button")

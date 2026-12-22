@@ -1143,7 +1143,7 @@ internal sealed partial class AdventureScreen : Grid
         var portrait = phase == "message" ? await ReadSpeakerPortraitAsync(result) : null;
         cancellation.ThrowIfCancellationRequested();
         _messageBody.ColumnDefinitions[0].Width = new GridLength(portrait is null ? 0 : DialogueLines.PortraitInset);
-        _speakerPortrait.Source = portrait;
+        ScenarioDensityArt.SetSource(_speakerPortrait, portrait);
         _speakerPortrait.Visibility = portrait is null ? Visibility.Collapsed : Visibility.Visible;
         ShowLargeDialogueArt(result, portrait);
         _useWsnMessageLayout = _wsn || result["message_layout"] is JsonObject;
@@ -1488,12 +1488,12 @@ internal sealed partial class AdventureScreen : Grid
         foreach (var card in _areaCards) card.Width = cardWidth;
     }
 
-    private async Task<ImageSource?> ReadCardImageAsync(JsonObject card, bool portrait = false)
+    private async Task<ImageSource?> ReadCardImageAsync(JsonObject card, bool portrait = false, int initialScale = 1)
     {
         try
         {
             if (card["image_layers"] is JsonArray { Count: > 0 } layers &&
-                await ScenarioImageLayers.ComposeAsync(layers, portrait, ReadLayerPartyPortraitAsync) is { } composite)
+                await ScenarioImageLayers.ComposeAsync(layers, portrait, ReadLayerPartyPortraitAsync, initialScale) is { } composite)
                 return composite;
             string? asset = String(card["image_path"]);
             var embedded = EmbeddedImage(card["image"]);
@@ -1627,6 +1627,19 @@ internal sealed partial class AdventureScreen : Grid
             string? asset = layer["image_path"]?.GetValue<string>();
             var embedded = layer["image_bytes"] as JsonArray;
             bool hasEmbedded = embedded is { Count: > 0 };
+            int materialBytes = embedded?.Count ?? 0;
+            var variants = ScenarioImageLayers.ReadVariants(layer["image_variants"], ref materialBytes);
+            if (variants.Length > 0)
+            {
+                var primary = embedded?.Select(b => b!.GetValue<byte>()).ToArray() ?? [];
+                var source = await ScenarioDensityArt.BackgroundAsync(primary, variants, width, height,
+                    layer["mask"]?.GetValue<bool>() == true);
+                cancellation.ThrowIfCancellationRequested();
+                var image = new Image { Width = width, Height = height, Stretch = Stretch.Fill };
+                ScenarioDensityArt.SetSource(image, source, adaptive: !requireEffectBooster);
+                AddLayer(image, layer);
+                continue;
+            }
             if (string.IsNullOrWhiteSpace(asset) && !hasEmbedded) continue;
             asset ??= "";
             string extension = Path.GetExtension(asset).ToLowerInvariant();

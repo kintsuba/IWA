@@ -25,7 +25,7 @@ internal sealed partial class AdventureScreen
             _speakerPortrait.Opacity = 0;
             _largeDialogueArtLayer.Margin = new Thickness(0);
             _largeDialogueArtLayer.Clip = new RectangleGeometry { Rect = new Rect(0, 0, DialogueWidth, DialogueHeight) };
-            _largeDialogueArt.Source = full;
+            ScenarioDensityArt.SetSource(_largeDialogueArt, full);
             _largeDialogueArt.Stretch = Stretch.Fill;
             Canvas.SetTop(_largeDialogueArt, 0);
             _largeDialogueArt.Width = DialogueWidth;
@@ -40,7 +40,7 @@ internal sealed partial class AdventureScreen
             !ScenarioArtViewport.IsStandardCard(bitmap.PixelWidth, bitmap.PixelHeight))
         {
             _speakerPortrait.Opacity = 0; // Keep the original text inset and accessible portrait.
-            _largeDialogueArt.Source = bitmap;
+            ScenarioDensityArt.SetSource(_largeDialogueArt, bitmap);
             Canvas.SetTop(_largeDialogueArt, (DialogueHeight - bitmap.PixelHeight) / 2);
             _largeDialogueArt.Width = bitmap.PixelWidth;
             _largeDialogueArt.Height = bitmap.PixelHeight;
@@ -49,7 +49,7 @@ internal sealed partial class AdventureScreen
         else
         {
             _speakerPortrait.Opacity = 1;
-            _largeDialogueArt.Source = null;
+            ScenarioDensityArt.SetSource(_largeDialogueArt, null);
             _largeDialogueArtLayer.Visibility = Visibility.Collapsed;
         }
     }

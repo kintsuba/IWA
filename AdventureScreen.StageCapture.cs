@@ -174,16 +174,17 @@ internal sealed partial class AdventureScreen
         {
             var card = (JsonObject)cards[index]!;
             var tableCard = new TableCard(card);
-            var source = await ReadCardImageAsync(card, portrait: battlefield);
+            double width = (authoredBattle ? PartyRow.ClassicWidth : TableCardWidth) * tableCard.SnapshotPercentage / 100;
+            int density = ScenarioDensityArt.Bucket(width / (battlefield ? 95 : 80));
+            var source = await ReadCardImageAsync(card, portrait: battlefield, initialScale: density);
             cancellation.ThrowIfCancellationRequested();
             if (source is null && IsEffectBoosterAlias(tableCard.ImagePath))
                 throw new InvalidOperationException("A required virtual card image is unavailable.");
             FrameworkElement art = source is not null && ScenarioImageLayers.IsComposite(source)
-                ? TableCardArt(source, battlefield ? Symbol.Flag : Symbol.MapPin, withMargin: false)
+                ? TableCardArt(source, battlefield ? Symbol.Flag : Symbol.MapPin, withMargin: false, adaptive: false)
                 : tableCard.PortraitSlot is int slot ? await StagePortraitAsync(slot, cancellation)
-                : TableCardArt(source, battlefield ? Symbol.Flag : Symbol.MapPin, withMargin: false);
+                : TableCardArt(source, battlefield ? Symbol.Flag : Symbol.MapPin, withMargin: false, adaptive: false);
             // Keep the prior operation order for the capture raster's rounding.
-            double width = (authoredBattle ? PartyRow.ClassicWidth : TableCardWidth) * tableCard.SnapshotPercentage / 100;
             double x = tableCard.X ?? (SceneWidth / (count + 1) * (index + 1) - width / 2);
             double y = tableCard.Y ?? (battlefield ? 62 : 124);
             AddStageCard(tableCard.Layer > PartyLayer ? front : stage,

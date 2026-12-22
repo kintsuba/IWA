@@ -12,7 +12,7 @@ namespace IWA;
 internal sealed class ScenarioArtViewport : Grid
 {
     private ScenarioArtViewport(ImageSource source, double pixelWidth, double pixelHeight,
-        double width, double height, double left, double top)
+        double width, double height, double left, double top, bool adaptive = true)
     {
         IsHitTestVisible = false;
         var plane = new Canvas
@@ -20,7 +20,8 @@ internal sealed class ScenarioArtViewport : Grid
             Width = width, Height = height,
             Clip = new RectangleGeometry { Rect = new Rect(0, 0, width, height) }
         };
-        var image = new Image { Source = source, Width = pixelWidth, Height = pixelHeight, Stretch = Stretch.Fill };
+        var image = new Image { Width = pixelWidth, Height = pixelHeight, Stretch = Stretch.Fill };
+        ScenarioDensityArt.SetSource(image, source, adaptive);
         Canvas.SetLeft(image, left);
         Canvas.SetTop(image, top);
         plane.Children.Add(image);
@@ -37,16 +38,16 @@ internal sealed class ScenarioArtViewport : Grid
     internal static bool IsStandardCard(int width, int height) =>
         width <= 74 && height <= 94 || width == 148 && height == 188;
 
-    internal static ScenarioArtViewport? Menu(ImageSource source)
+    internal static ScenarioArtViewport? Menu(ImageSource source, bool adaptive = true)
     {
-        if (ScenarioImageLayers.IsComposite(source)) return new(source, 80, 110, 80, 110, 0, 0);
+        if (ScenarioImageLayers.IsComposite(source)) return new(source, 80, 110, 80, 110, 0, 0, adaptive);
         var (width, height) = PixelSize(source);
         return IsStandardCard(width, height) ? null : new(source, width, height, 80, 110, 3, 13);
     }
 
-    internal static ScenarioArtViewport? Cast(ImageSource source)
+    internal static ScenarioArtViewport? Cast(ImageSource source, bool adaptive = true)
     {
-        if (ScenarioImageLayers.IsComposite(source)) return new(source, 95, 130, 95, 130, 0, 0);
+        if (ScenarioImageLayers.IsComposite(source)) return new(source, 95, 130, 95, 130, 0, 0, adaptive);
         var (width, height) = PixelSize(source);
         const double frameWidth = 95, frameHeight = 130;
         return IsStandardCard(width, height) ? null :

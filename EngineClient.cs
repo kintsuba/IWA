@@ -240,11 +240,14 @@ internal static class EngineClient
             item["has_image"]?.GetValue<bool>() ?? false, item["error"] is not null)).ToArray();
     }
 
-    public static async Task<byte[]> GetScenarioImageAsync(string path, CancellationToken cancellation)
+    internal static async Task<(byte[] Primary, ScenarioImageLayers.Variant[] Variants)> GetScenarioImageAsync(string path, CancellationToken cancellation)
     {
         var result = await RequestAsync(new() { ["command"] = "scenario_image", ["path"] = path }, cancellation)
             .ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
-        return result["image"]!.AsArray().Select(value => value!.GetValue<byte>()).ToArray();
+        var image = result["image"]!.AsArray();
+        int total = image.Count;
+        return (image.Select(value => value!.GetValue<byte>()).ToArray(),
+            ScenarioImageLayers.ReadVariants(result["image_variants"], ref total));
     }
 
     internal static async Task<InspectorCard[]> InspectInnAdventurerAsync(string path, long id,
