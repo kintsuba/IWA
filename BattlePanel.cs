@@ -11,7 +11,7 @@ using static IWA.LedgerTheme;
 
 namespace IWA;
 
-internal sealed class BattlePanel : Grid
+internal sealed partial class BattlePanel : Grid
 {
     private const double MinimumCardWidth = 64;
     private const double SixHandCardWidth = 72;
@@ -29,6 +29,11 @@ internal sealed class BattlePanel : Grid
     private readonly Dictionary<int, IntentView> _intents = [];
     private readonly StackPanel _enemies = CardRow();
     private readonly StackPanel _allies = CardRow();
+    private readonly ScrollViewer _enemyScroll;
+    private readonly ScrollViewer _allyScroll;
+    private readonly Grid _layout;
+    private readonly Grid _roundLayer;
+    private readonly StackPanel _table;
     private readonly StackPanel _hand = CardRow();
     private readonly TextBlock _report = Text("", 14, Brush(0xE5CEAE), role: FontRole.Status);
     private readonly TextBlock _handLabel = Text("", 16, Ivory, role: FontRole.Status);
@@ -144,11 +149,14 @@ internal sealed class BattlePanel : Grid
         _board = new Grid { RowSpacing = 5, Margin = new Thickness(14, 4, 14, 7) };
         _board.RowDefinitions.Add(new RowDefinition());
         _board.RowDefinitions.Add(new RowDefinition());
-        var enemies = ScrollCards(_enemies, "敵");
-        _board.Children.Add(enemies);
-        var allies = ScrollCards(_allies, "味方");
-        SetRow(allies, 1);
-        _board.Children.Add(allies);
+        _enemyScroll = ScrollCards(_enemies, "敵");
+        _board.Children.Add(_enemyScroll);
+        _allyScroll = ScrollCards(_allies, "味方");
+        SetRow(_allyScroll, 1);
+        _board.Children.Add(_allyScroll);
+        SetRowSpan(_authoredArena, 2);
+        _authoredArena.Children.Add(_authoredFighters);
+        _board.Children.Add(_authoredArena);
         SetRowSpan(_targetLines, 2);
         _board.Children.Add(_targetLines);
         var cue = new CardFace("戦闘開始", Icon(Symbol.Flag)).Frame(width: 86);
@@ -162,12 +170,13 @@ internal sealed class BattlePanel : Grid
         SetRowSpan(_entryCue, 2);
         _board.Children.Add(_entryCue);
         _board.LayoutUpdated += (_, _) => _targetLines.Refresh();
-        enemies.ViewChanged += (_, _) => _targetLines.Refresh();
-        allies.ViewChanged += (_, _) => _targetLines.Refresh();
-        var table = new StackPanel { Children = { _reportBanner, _board } };
+        _enemyScroll.ViewChanged += (_, _) => _targetLines.Refresh();
+        _allyScroll.ViewChanged += (_, _) => _targetLines.Refresh();
+        _authoredFighters.LayoutUpdated += (_, _) => NotifyAuthoredLayoutChanged();
+        _table = new StackPanel { Children = { _reportBanner, _board } };
         _tableScroll = new ScrollViewer
         {
-            Content = table, MaxWidth = TableWidth, HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            Content = _table, MaxWidth = TableWidth, HorizontalContentAlignment = HorizontalAlignment.Stretch,
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollMode = ScrollMode.Disabled,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled
         };
@@ -178,20 +187,22 @@ internal sealed class BattlePanel : Grid
             FitHand();
             FitFighterCards();
         };
-        var layout = new Grid();
-        layout.RowDefinitions.Add(new RowDefinition());
-        layout.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        layout.Children.Add(_tableScroll);
-        var roundLayer = new Grid { MaxWidth = TableWidth, Children = { _roundBadge } };
-        layout.Children.Add(roundLayer);
-        roundLayer.SizeChanged += (_, args) => _roundBadge.FitToWidth(args.NewSize.Width);
-        _roundBadge.SizeChanged += (_, args) =>
-            _reportBanner.Margin = new Thickness(Math.Max(144, args.NewSize.Width + 8), 0, 8, 0);
-        SetRow(_shelf, 1);
-        layout.Children.Add(_shelf);
+        _layout = new Grid();
+        _layout.RowDefinitions.Add(new RowDefinition { Height = new GridLength(0) });
+        _layout.RowDefinitions.Add(new RowDefinition());
+        _layout.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        SetRow(_tableScroll, 1);
+        _layout.Children.Add(_tableScroll);
+        _roundLayer = new Grid { MaxWidth = TableWidth, Children = { _roundBadge } };
+        SetRow(_roundLayer, 1);
+        _layout.Children.Add(_roundLayer);
+        _roundLayer.SizeChanged += (_, args) => _roundBadge.FitToWidth(args.NewSize.Width);
+        _roundBadge.SizeChanged += (_, args) => UpdateReportMargin(args.NewSize.Width);
+        SetRow(_shelf, 2);
+        _layout.Children.Add(_shelf);
         _content = new ContentControl
         {
-            Content = layout, HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            Content = _layout, HorizontalContentAlignment = HorizontalAlignment.Stretch,
             VerticalContentAlignment = VerticalAlignment.Stretch, IsTabStop = false
         };
         RowDefinitions.Add(new RowDefinition());
@@ -293,6 +304,7 @@ internal sealed class BattlePanel : Grid
             _enemyArt.Clear();
             _visibleEnemies.Clear();
             _report.Text = "";
+            SetAuthoredLayout(false);
             return;
         }
 
@@ -406,6 +418,11 @@ internal sealed class BattlePanel : Grid
         _allyRouteGap = BattleTargetLines.AllyRouteHeight(allyTargeters);
         _enemies.Children.Clear();
         _allies.Children.Clear();
+        _authoredFighters.Children.Clear();
+        foreach (var intent in _intents.Values)
+            _authoredArena.Children.Remove(intent.Container);
+        bool authored = UsesAuthoredLayout;
+        SetAuthoredLayout(authored);
         _enemyCards.Clear();
         _memberCards.Clear();
         _intents.Clear();
@@ -424,7 +441,12 @@ internal sealed class BattlePanel : Grid
             if (CanReadOwnedCards(enemy))
                 DetailInspector.Bind(card.Host, () => ShowEnemyOwnedCards(card.Host, id));
             _enemyCards.Add(id, card);
-            _enemies.Children.Add(card.Host);
+            if (authored)
+            {
+                Canvas.SetZIndex(card.Host, enemy["layer"]?.GetValue<int>() ?? 100);
+                _authoredFighters.Children.Add(card.Host);
+            }
+            else _enemies.Children.Add(card.Host);
             var key = (id, cast);
             current.Add(key);
             if (!_visibleEnemies.Contains(key)) newlyVisible.Add(card.Host);
@@ -442,15 +464,25 @@ internal sealed class BattlePanel : Grid
             card.Update(Ready, false, false);
             DetailInspector.Bind(card.Host, () => !SelectionLocked && InspectMember?.Invoke(card.Host, slot) == true);
             _memberCards.Add(slot, card);
-            var unit = new StackPanel { Width = _fighterWidth, Children = { card.Host } };
+            var unit = new StackPanel { Width = _fighterWidth };
+            if (authored)
+            {
+                Canvas.SetZIndex(card.Host, 200);
+                _authoredFighters.Children.Add(card.Host);
+            }
+            else unit.Children.Add(card.Host);
             if (Ready)
             {
                 var intent = CreateIntent(slot);
-                intent.Container.Margin = new Thickness(0, IntentGap + _allyRouteGap, 0, 0);
                 _intents.Add(slot, intent);
-                unit.Children.Add(intent.Container);
+                if (authored) _authoredArena.Children.Add(intent.Container);
+                else
+                {
+                    intent.Container.Margin = new Thickness(0, IntentGap + _allyRouteGap, 0, 0);
+                    unit.Children.Add(intent.Container);
+                }
             }
-            _allies.Children.Add(unit);
+            if (!authored) _allies.Children.Add(unit);
             WatchFighter(card);
         }
         FitFighterCards();
@@ -585,7 +617,8 @@ internal sealed class BattlePanel : Grid
         {
             var order = Element(_view?["battle_orders"], slot);
             if (order?["enemy_id"]?.GetValue<int>() is int enemy && _enemyCards.TryGetValue(enemy, out var opponent))
-                routes.Add(new(actor.Element, opponent.Element, IsAlly: false));
+                routes.Add(new(actor.Element, opponent.Element, IsAlly: false,
+                    AuthoredBounds: UsesAuthoredLayout ? _authoredFighters : null));
             else if (order?["target_member_slot"]?.GetValue<int>() is int ally && _memberCards.TryGetValue(ally, out var companion))
                 routes.Add(new(actor.Element, companion.Element, IsAlly: true));
         }
@@ -725,6 +758,12 @@ internal sealed class BattlePanel : Grid
     private void FitFighterCards()
     {
         if (_tableScroll.ActualHeight <= 0) return;
+        if (UsesAuthoredLayout)
+        {
+            FitAuthoredFighters();
+            return;
+        }
+        _board.RowDefinitions[1].Height = new GridLength(1, GridUnitType.Star);
         _board.RowSpacing = Ready ? Math.Clamp(_tableScroll.ActualHeight * 0.065, 28, 44) : 5;
         double height = _tableScroll.ActualHeight - _reportBanner.ActualHeight -
             _board.Margin.Top - _board.Margin.Bottom;

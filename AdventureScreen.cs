@@ -207,6 +207,7 @@ internal sealed partial class AdventureScreen : Grid
         };
         Grid.SetRowSpan(_battle, 2);
         _scene.Children.Add(_battle);
+        _battle.AuthoredLayoutChanged += () => FitSceneLayers(_scene.ActualWidth, _sceneViewportHeight);
         _menuPlaybackCards.RenderTransform = _scenePosition;
         _menuPlaybackHost.Children.Add(_menuPlaybackCards);
         _scene.Children.Add(_menuPlaybackHost);
@@ -756,6 +757,21 @@ internal sealed partial class AdventureScreen : Grid
 
     private void FitSceneLayers(double sceneWidth, double sceneHeight)
     {
+        if (_inspectView?["battle"]?["auto_arrange"]?.GetValue<bool>() == false &&
+            _battle.TryGetAuthoredTransform(this, out var backgroundTransform) &&
+            _battle.TryGetAuthoredTransform(_scene, out var stageTransform))
+        {
+            // The background and foreground cells share the live authored battle coordinates.
+            _scene.RenderTransform = null;
+            _background.RenderTransform = backgroundTransform;
+            _foreground.RenderTransform = stageTransform;
+            _effectBoosterBackdrop.RenderTransform = stageTransform;
+            _effectBoosterTop.RenderTransform = stageTransform;
+            _scenePosition.ScaleX = _scenePosition.ScaleY = stageTransform!.ScaleX;
+            _scenePosition.TranslateX = stageTransform.TranslateX;
+            _scenePosition.TranslateY = stageTransform.TranslateY;
+            return;
+        }
         if (SharedTable)
         {
             // The background lives outside the scene so it can also cover the footer in normal mode.
@@ -1134,6 +1150,7 @@ internal sealed partial class AdventureScreen : Grid
             ? Visibility.Visible : Visibility.Collapsed;
         if (_waitingForScenario) _battle.SetInputEnabled(false);
         await _battle.DisplayAsync(result, ReadCardImageAsync, cancellation, resumed);
+        FitSceneLayers(_scene.ActualWidth, _sceneViewportHeight);
         _advanceMessage = advanceMessage;
         _autoAdvanceMessage = autoAdvanceMessage;
         _messageChoice = phase == "message" && !finished && _choices.Children.Count > 0;

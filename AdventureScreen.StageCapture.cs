@@ -96,13 +96,14 @@ internal sealed partial class AdventureScreen
             if (!foreground) stage.Children.Add(element);
 
         bool inBattle = snapshot["battle"] is JsonObject;
+        bool authoredBattle = snapshot["battle"]?["auto_arrange"]?.GetValue<bool>() == false;
         var front = new Canvas { Width = SceneWidth, Height = SceneHeight };
         if (inBattle && snapshot["battle"]?["enemies"] is JsonArray enemies)
-            await AddStageCardsAsync(stage, front, enemies, cancellation, battlefield: true);
+            await AddStageCardsAsync(stage, front, enemies, cancellation, battlefield: true, authoredBattle: authoredBattle);
         else if ((snapshot["scene_cards"] ?? snapshot["cards"]) is JsonArray scenery)
             await AddStageCardsAsync(stage, front, scenery, cancellation, battlefield: false);
 
-        bool sharedTable = !inBattle && (_temporaryClassicLayout || OverlapsParty(snapshot));
+        bool sharedTable = authoredBattle || !inBattle && (_temporaryClassicLayout || OverlapsParty(snapshot));
         if (inBattle || snapshot["party_visible"]?.GetValue<bool>() != false)
         {
             for (int slot = 0; slot < Math.Min(_inn.Members.Length, 6); slot++)
@@ -162,7 +163,8 @@ internal sealed partial class AdventureScreen
         finally { Children.Remove(offscreenHost); }
     }
 
-    private async Task AddStageCardsAsync(Canvas stage, Canvas front, JsonArray cards, CancellationToken cancellation, bool battlefield)
+    private async Task AddStageCardsAsync(Canvas stage, Canvas front, JsonArray cards, CancellationToken cancellation,
+        bool battlefield, bool authoredBattle = false)
     {
         int count = Math.Min(cards.Count, 64);
         var ordered = Enumerable.Range(0, count).Where(i => cards[i] is JsonObject)
@@ -179,7 +181,7 @@ internal sealed partial class AdventureScreen
                 ? await StagePortraitAsync(slot, cancellation)
                 : TableCardArt(source, battlefield ? Symbol.Flag : Symbol.MapPin, withMargin: false);
             // Keep the prior operation order for the capture raster's rounding.
-            double width = TableCardWidth * tableCard.SnapshotPercentage / 100;
+            double width = (authoredBattle ? PartyRow.ClassicWidth : TableCardWidth) * tableCard.SnapshotPercentage / 100;
             double x = tableCard.X ?? (SceneWidth / (count + 1) * (index + 1) - width / 2);
             double y = tableCard.Y ?? (battlefield ? 62 : 124);
             AddStageCard(tableCard.Layer > PartyLayer ? front : stage,

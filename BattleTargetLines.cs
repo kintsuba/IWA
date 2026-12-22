@@ -33,12 +33,13 @@ internal sealed class BattleTargetLines : Canvas
 
     private static double AllyLaneDepth(int lane) => FirstAllyLane + AllyLaneSpacing * lane;
 
-    internal sealed record Route(FrameworkElement Actor, FrameworkElement Target, bool IsAlly)
+    internal sealed record Route(FrameworkElement Actor, FrameworkElement Target, bool IsAlly, FrameworkElement? AuthoredBounds = null)
     {
         internal bool Matches(FrameworkElement? fighter) => Actor == fighter || !IsAlly && Target == fighter;
     }
 
-    private readonly record struct Placement(Point From, Point To, bool IsAlly, double Depth, bool Highlighted);
+    private readonly record struct Placement(Point From, Point To, bool IsAlly, double Depth, bool Highlighted,
+        Point Outward, bool Authored);
 
     internal void SetRoutes(IEnumerable<Route> routes)
     {
@@ -106,7 +107,41 @@ internal sealed class BattleTargetLines : Canvas
                     ? new Point(actorOrigin.X + actor.ActualWidth * 0.14, actorOrigin.Y + actor.ActualHeight + 3)
                     : new Point(actorOrigin.X + actor.ActualWidth * 0.5, actorOrigin.Y - 3);
                 double depth = route.IsAlly ? AllyLaneDepth(allyLanes[route]) : 0;
-                yield return new(start, end, route.IsAlly, depth, route.Matches(_highlight));
+                var outward = new Point(0, 1);
+                if (route.AuthoredBounds is { } stage)
+                {
+                    // The logical canvas can clip a large enemy at its edge. Use
+                    // its visible bounds, not an offscreen endpoint or the area
+                    // covered by the party at the bottom of the canvas.
+                    var origin = stage.TransformToVisual(this).TransformPoint(default);
+                    double left = Math.Max(targetOrigin.X, origin.X);
+                    double right = Math.Min(targetOrigin.X + target.ActualWidth, origin.X + stage.ActualWidth);
+                    double top = Math.Max(targetOrigin.Y, origin.Y);
+                    double bottom = Math.Min(targetOrigin.Y + target.ActualHeight, origin.Y + stage.ActualHeight);
+                    if (right <= left || bottom <= top) continue;
+                    if (bottom + 3 < start.Y)
+                        end = new Point(left + (right - left) * share, bottom + 3);
+                    else
+                    {
+                        // Overlap is legitimate. Aim at a visible side above the
+                        // party, or the top when the card spans that side too.
+                        double exposedBottom = Math.Min(bottom, start.Y - 3);
+                        bool fromLeft = start.X < (left + right) / 2;
+                        bool sideVisible = fromLeft ? targetOrigin.X >= origin.X
+                            : targetOrigin.X + target.ActualWidth <= origin.X + stage.ActualWidth;
+                        if (exposedBottom > top + 8 && sideVisible)
+                        {
+                            outward = new Point(fromLeft ? -1 : 1, 0);
+                            end = new Point(fromLeft ? left - 3 : right + 3, top + (exposedBottom - top) * share);
+                        }
+                        else
+                        {
+                            outward = new Point(0, -1);
+                            end = new Point(left + (right - left) * share, top - 3);
+                        }
+                    }
+                }
+                yield return new(start, end, route.IsAlly, depth, route.Matches(_highlight), outward, route.AuthoredBounds is not null);
             }
         }
     }
@@ -127,8 +162,10 @@ internal sealed class BattleTargetLines : Canvas
         // stretched curve. Stop the shaft inside its base, not at its tip.
         var tip = placement.To;
         var head = new PathFigure { StartPoint = tip, IsClosed = true, IsFilled = true };
-        head.Segments.Add(Line(tip.X - 4.5, tip.Y + HeadLength));
-        head.Segments.Add(Line(tip.X + 4.5, tip.Y + HeadLength));
+        var outward = placement.Outward;
+        var basis = new Point(tip.X + outward.X * HeadLength, tip.Y + outward.Y * HeadLength);
+        head.Segments.Add(Line(basis.X - outward.Y * 4.5, basis.Y + outward.X * 4.5));
+        head.Segments.Add(Line(basis.X + outward.Y * 4.5, basis.Y - outward.X * 4.5));
         Children.Add(new Path { Data = new PathGeometry { Figures = { head } },
             Fill = ink, Stroke = Outline, StrokeThickness = 1, StrokeLineJoin = PenLineJoin.Round,
             Stretch = Stretch.None, Opacity = opacity });
@@ -138,8 +175,8 @@ internal sealed class BattleTargetLines : Canvas
 
     private static PathGeometry Shaft(Placement placement)
     {
-        var (from, tip, ally, depth, _) = placement;
-        var to = new Point(tip.X, tip.Y + HeadLength - 1);
+        var (from, tip, ally, depth, _, outward, authored) = placement;
+        var to = new Point(tip.X + outward.X * (HeadLength - 1), tip.Y + outward.Y * (HeadLength - 1));
         var shaft = new PathFigure { StartPoint = from, IsFilled = false };
         double dx = to.X - from.X;
         if (ally)
@@ -154,6 +191,17 @@ internal sealed class BattleTargetLines : Canvas
             shaft.Segments.Add(Line(to.X - sign * bend, lane));
             shaft.Segments.Add(Turn(new(to.X, lane), new(to.X, lane - exit)));
             shaft.Segments.Add(Line(to.X, to.Y));
+        }
+        else if (authored && outward != new Point(0, 1))
+        {
+            // Enter the selected visible edge perpendicular to its boundary.
+            double distance = Math.Clamp(Math.Sqrt(dx * dx + (to.Y - from.Y) * (to.Y - from.Y)) * 0.3, 12, 70);
+            shaft.Segments.Add(new BezierSegment
+            {
+                Point1 = new Point(from.X, from.Y - distance),
+                Point2 = new Point(to.X + outward.X * distance, to.Y + outward.Y * distance),
+                Point3 = to
+            });
         }
         else
         {
