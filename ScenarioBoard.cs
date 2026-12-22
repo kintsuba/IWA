@@ -34,7 +34,7 @@ internal sealed partial class ScenarioBoard : Grid
     private readonly ContentControl _startDetails = new() { Visibility = Visibility.Collapsed };
     private readonly TextBlock _startStatus = Text("", 16, Muted, role: FontRole.Status);
     private readonly Button _up;
-    private readonly Button _chooseDirectory = ToolbarIcon(Symbol.Folder, "シナリオフォルダー…");
+    private readonly Button _chooseDirectory = ToolbarIcon(Symbol.Folder, "シナリオフォルダーを選択");
     private readonly Button _entryAction = Button("詳細", ButtonRole.Standard);
     private readonly Border _detail = new();
     private readonly CancellationTokenSource _lifetime = new();
@@ -395,7 +395,7 @@ internal sealed partial class ScenarioBoard : Grid
             }
             else OpenFolder(folder);
             if (!exists)
-                _status.Text = "「シナリオフォルダー…」から展開済みのシナリオがある場所を選んでください。";
+                _status.Text = "検索欄の右にあるフォルダーアイコンから、シナリオの保存場所を選んでください。";
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
         catch (Exception error)
