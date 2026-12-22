@@ -424,7 +424,7 @@ internal sealed partial class AdventureScreen : Grid
             ApplyMessageFont();
         };
         documents.Items.Add(temporaryFont);
-        var classicLayout = new ToggleMenuFlyoutItem { Text = "一時的に原作のレイアウトを使う" };
+        var classicLayout = new ToggleMenuFlyoutItem { Text = "互換レイアウトを使う" };
         classicLayout.Click += (_, _) =>
         {
             _temporaryClassicLayout = classicLayout.IsChecked;

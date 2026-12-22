@@ -77,8 +77,8 @@ with subprocess.Popen(['powershell.exe','-NoProfile','-File', str(root/'Inspect-
     act('OK');req('wait',name='露出札',type='Button');visible=pair('visible');check_same(before,visible)
     act('露出札');req('wait',name='OK',type='Button');clicked=pair('clicked');check_same(before,clicked)
     act('OK');req('wait',name='OK',type='Button');hidden=pair('hidden');check_same(before,hidden)
-    act('冒険のメニュー');act('一時的に原作のレイアウトを使う','MenuItem');pair('compat')
-    act('冒険のメニュー');act('一時的に原作のレイアウトを使う','MenuItem');check_same(before,pair('normal-again'))
+    act('冒険のメニュー');act('互換レイアウトを使う','MenuItem');pair('compat')
+    act('冒険のメニュー');act('互換レイアウトを使う','MenuItem');check_same(before,pair('normal-again'))
     act('OK');req('wait',name='OK',type='Button');plain=pair('plain')
     assert plain[0][1]-plain[0][0] >= 1000,plain
     assert before[0][1]-before[0][0] < plain[0][1]-plain[0][0],(before,plain)

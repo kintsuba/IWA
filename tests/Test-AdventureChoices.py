@@ -92,7 +92,7 @@ with subprocess.Popen(["powershell.exe", "-NoProfile", "-File", str(root / "Insp
         b=snap('normal-small-top')
         assert labels[0] in b and b[labels[0]]['height']>=29,b
     req("resize",width=1600,height=900)
-    activate('冒険のメニュー'); activate('一時的に原作のレイアウトを使う','MenuItem')
+    activate('冒険のメニュー'); activate('互換レイアウトを使う','MenuItem')
     c=snap("classic-wide")
     assert set(c)==set(labels),c
     for i in range(0,12,3):
