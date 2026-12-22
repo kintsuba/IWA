@@ -68,6 +68,7 @@ internal class EngineFailure(string message, string code, string? name = null, E
             "destination_directory must be an existing scenario folder" => "scenario.destination_missing",
             "cannot stage an import inside its source folder" => "scenario.nested_destination",
             "too many copies of this scenario already exist" => "scenario.duplicates",
+            "scenario required coupons are not met" => "scenario.requirements_unmet",
             "missing WSN start area" or
                 "missing Classic start area" or
                 "invalid binary scenario format" or

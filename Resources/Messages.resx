@@ -26,6 +26,8 @@
   <data name="Engine.scenario.duplicates" xml:space="preserve"><value>同じ名前の作品が多すぎます。取り込み先を整理してください。</value></data>
   <data name="Engine.scenario.missing_resource" xml:space="preserve"><value>シナリオのファイルが見つかりません（{0}）。</value></data>
   <data name="Engine.scenario.unsupported_content" xml:space="preserve"><value>このシナリオの命令には対応していません（{0}）。</value></data>
+  <data name="Error.ScenarioRequirementsEngine" xml:space="preserve"><value>必要称号を確認できないエンジンです。最新版のREIWAを使用してください。</value></data>
+  <data name="Engine.scenario.requirements_unmet" xml:space="preserve"><value>このシナリオを遊ぶために必要な称号がありません。</value></data>
   <data name="Engine.scenario.invalid" xml:space="preserve"><value>シナリオのデータを読み取れませんでした。ファイルを確認してください。</value></data>
   <data name="Engine.inn.exists" xml:space="preserve"><value>同じ名前の宿がすでに存在します。別の名前を指定してください。</value></data>
   <data name="Engine.inn.missing" xml:space="preserve"><value>宿が見つかりません。保存先を確認してください。</value></data>

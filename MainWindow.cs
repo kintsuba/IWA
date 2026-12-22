@@ -516,7 +516,7 @@ internal sealed partial class MainWindow : WindowEx
             string? startProblem = inn.View.HasCheckpoint ? "この宿には中断中の冒険があります。"
                 : inn.View.Members.Length == 0 ? "「パーティ編成」で冒険者を編入してください。" : null;
             ShowScreen(new ScenarioBoard(SaveScenarioDirectory, OpenInn, (work, cancellation) => OpenAdventureAsync(inn, work, cancellation),
-                startProblem, _statusHost), inn.View);
+                startProblem, _statusHost, inn.Path, EditIdFor(inn.Path)), inn.View);
         }
 
         void OpenGuild()

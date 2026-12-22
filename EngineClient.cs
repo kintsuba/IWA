@@ -229,15 +229,24 @@ internal static class EngineClient
         return result["scenarios"]!.AsArray().Count;
     }
 
-    public static async Task<ScenarioView[]> ListScenariosAsync(string directory, CancellationToken cancellation)
+    public static async Task<ScenarioView[]> ListScenariosAsync(string? directory, string innPath, string? editId,
+        IEnumerable<string> additionalPaths, CancellationToken cancellation)
     {
-        var result = await RequestAsync(new() { ["command"] = "list", ["directory"] = directory }, cancellation)
+        var request = new JsonObject { ["command"] = "list", ["inn_path"] = innPath,
+            ["additional_paths"] = JsonSerializer.SerializeToNode(additionalPaths) };
+        if (directory is not null) request["directory"] = directory;
+        if (editId is not null) request["edit_id"] = editId;
+        var result = await RequestAsync(request, cancellation)
             .ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
-        return result["scenarios"]!.AsArray().Select(item => new ScenarioView(
+        var rows = result["scenarios"]!.AsArray();
+        if (rows.Any(item => item?["error"] is null && item?["requirements_met"] is null))
+            throw new LocalizedException(L.Get("Error.ScenarioRequirementsEngine"));
+        return rows.Select(item => new ScenarioView(
             item!["path"]!.GetValue<string>(), item["title"]?.GetValue<string>(), item["author"]?.GetValue<string>(),
             item["description"]?.GetValue<string>(), item["format"]?.GetValue<string>(),
             item["level_min"]?.GetValue<uint>(), item["level_max"]?.GetValue<uint>(),
-            item["has_image"]?.GetValue<bool>() ?? false, item["error"] is not null)).ToArray();
+            item["has_image"]?.GetValue<bool>() ?? false, item["error"] is not null,
+            RequiresCoupons: item["requires_coupons"]?.GetValue<bool>(), RequirementsMet: item["requirements_met"]?.GetValue<bool>())).ToArray();
     }
 
     internal static async Task<(byte[] Primary, ScenarioImageLayers.Variant[] Variants)> GetScenarioImageAsync(string path, CancellationToken cancellation)

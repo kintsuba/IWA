@@ -3,7 +3,7 @@ using System.Text;
 namespace IWA;
 
 internal sealed record ScenarioView(string Path, string? Title, string? Author, string? Description,
-    string? Format, uint? LevelMin, uint? LevelMax, bool HasImage, bool Unreadable, bool Missing = false)
+    string? Format, uint? LevelMin, uint? LevelMax, bool HasImage, bool Unreadable, bool Missing = false, bool? RequiresCoupons = null, bool? RequirementsMet = null)
 {
     internal string Name => string.IsNullOrWhiteSpace(Title) ? Directory.GetParent(Path)!.Name : Title;
     internal string? Level => (LevelMin, LevelMax) switch

@@ -51,11 +51,15 @@ internal sealed partial class ScenarioBoard : Grid
     private bool _readingCompact;
     private bool _starting;
     private readonly string? _startProblem;
+    private readonly string _innPath;
+    private readonly string? _editId;
 
     private readonly Action<string> _saveDirectory;
 
-    internal ScenarioBoard(Action<string> saveDirectory, Action back, Func<ScenarioView, CancellationToken, Task> start, string? startProblem, FrameworkElement statusBar)
+    internal ScenarioBoard(Action<string> saveDirectory, Action back, Func<ScenarioView, CancellationToken, Task> start, string? startProblem, FrameworkElement statusBar, string innPath, string? editId)
     {
+        _innPath = innPath;
+        _editId = editId;
         _saveDirectory = saveDirectory;
         _startProblem = startProblem;
         ConfigureImport();
@@ -374,7 +378,8 @@ internal sealed partial class ScenarioBoard : Grid
             var bookmarks = _library.Entries.ToArray();
             var (knownWorks, folder, missingWorks) = await Task.Run(async () =>
             {
-                var scenarios = exists ? await EngineClient.ListScenariosAsync(directory, cancellation) : [];
+                var scenarios = await EngineClient.ListScenariosAsync(exists ? directory : null, _innPath, _editId,
+                    bookmarks.Select(bookmark => bookmark.Path).Where(File.Exists), cancellation);
                 var known = scenarios.DistinctBy(work => work.Path, StringComparer.OrdinalIgnoreCase)
                     .ToDictionary(work => work.Path, StringComparer.OrdinalIgnoreCase);
                 var missing = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -383,7 +388,7 @@ internal sealed partial class ScenarioBoard : Grid
                     cancellation.ThrowIfCancellationRequested();
                     if (!known.ContainsKey(bookmark.Path) && !File.Exists(bookmark.Path)) missing.Add(bookmark.Path);
                 }
-                return (known, ScenarioFolder.FromListing(directory, scenarios), missing);
+                return (known, ScenarioFolder.FromListing(directory, scenarios.Where(work => work.RequirementsMet == true || work.Unreadable)), missing);
             }, cancellation);
             cancellation.ThrowIfCancellationRequested();
             _knownWorks = knownWorks;
@@ -445,7 +450,8 @@ internal sealed partial class ScenarioBoard : Grid
                 ? filtered ? folder.AllScenarios() : folder.Scenarios
                 : _library.Entries.Where(entry => _collection.SelectedIndex == 1 ? entry.Favorite : entry.LastPlayed.HasValue)
                     .Select(entry => _knownWorks.TryGetValue(entry.Path, out var current) ? current :
-                        entry.Work with { Missing = _missingWorks.Contains(entry.Path) });
+                        entry.Work with { Missing = _missingWorks.Contains(entry.Path), RequirementsMet = null })
+                    .Where(work => work.RequirementsMet == true || (work.Missing && work.RequiresCoupons == false) || (work.Unreadable && !work.Missing));
             if (query.Length > 0)
                 works = works.Where(work => work.Name.Contains(query, StringComparison.CurrentCultureIgnoreCase)
                     || work.Author?.Contains(query, StringComparison.CurrentCultureIgnoreCase) == true
