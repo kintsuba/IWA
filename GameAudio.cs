@@ -19,6 +19,68 @@ internal sealed class GameAudio : IDisposable
     private AudioVolumes _volumes;
     private ExternalMusic? _externalMusic;
     private Task _externalTask = Task.CompletedTask;
+    private readonly ScenarioAudioCache _materialCache = new();
+    private readonly Dictionary<(string Path, bool Music), string?> _materialPaths = new();
+    private string? _materialScenario;
+
+    internal async Task ApplyScenarioResponseAsync(JsonNode result, Func<string?, string?> assetPath,
+        Action<string> status, string scenarioPath,
+        Func<JsonObject, CancellationToken, Task<JsonNode>> request, CancellationToken cancellation)
+    {
+        bool archive = Path.GetExtension(scenarioPath).Equals(".wsn", StringComparison.OrdinalIgnoreCase);
+        if (!string.Equals(_materialScenario, scenarioPath, StringComparison.OrdinalIgnoreCase))
+        {
+            _materialScenario = scenarioPath;
+            _materialPaths.Clear();
+        }
+        Func<string?, string?> local = archive ? _ => null : assetPath;
+        var requested = new List<(string Path, bool Music)>();
+        if (result["audio"] is JsonArray audio)
+        {
+            foreach (var item in audio)
+                if (item?["path"]?.GetValue<string>() is { Length: > 0 } name)
+                    requested.Add((name, item?["kind"]?.GetValue<string>() == "bgm"));
+        }
+        else
+        {
+            if (result["bgm"] is JsonArray { Count: > 0 } music && music.Last()?.GetValue<string>() is { Length: > 0 } bgm)
+                requested.Add((bgm, true));
+            if (result["sounds"] is JsonArray sounds)
+                foreach (var item in sounds)
+                    if (item?.GetValue<string>() is { Length: > 0 } name) requested.Add((name, false));
+        }
+        foreach (var key in requested.Distinct())
+        {
+            cancellation.ThrowIfCancellationRequested();
+            if (_materialPaths.ContainsKey(key) || (key.Music && OriginalAudioFiles.IsReset(key.Path))) continue;
+            string? resolved = null;
+            try
+            {
+                // For an archive, only the engine may resolve a scenario member;
+                // don't accidentally load an unrelated neighboring file. For an
+                // expanded scenario keep the existing fast exact-file path.
+                if (!archive && OriginalAudioFiles.ResolveLocal(key.Path, local, key.Music) is { } direct)
+                    resolved = direct;
+                else
+                {
+                    var resource = await request(new JsonObject
+                    {
+                        ["command"] = "scenario_material", ["path"] = key.Path,
+                        ["kind"] = key.Music ? "music" : "sound"
+                    }, cancellation);
+                    resolved = await _materialCache.StoreAsync(resource["data_base64"]?.GetValue<string>(),
+                        resource["extension"]?.GetValue<string>(), cancellation);
+                }
+            }
+            catch (EngineFailure error)
+            {
+                // A missing or rejected material must not consume a scenario action.
+                Trace.TraceWarning("Scenario audio material could not load: {0}", error.Message);
+            }
+            if (resolved is not null) _materialPaths[key] = resolved;
+        }
+        ApplyResponse(result, local, status);
+    }
 
     internal MidiSoundFont SoundFont { get; set; }
     internal WindowsMidiDestination MidiDestination { get; set; }
@@ -110,7 +172,15 @@ internal sealed class GameAudio : IDisposable
         PlayFile(path, _music, channel, level, loops, fade, status);
     }
 
-    internal void PlaySystemMusic(string track) => PlaySystemMusicPath(SystemAudioPath(track + ".mid"));
+    internal void PlaySystemMusic(string track)
+    {
+        _materialPaths.Clear();
+        _materialScenario = null;
+        PlaySystemMusicPath(SystemAudioPath(track + ".mid"));
+        if (_externalTask.IsCompleted)
+            _materialCache.ReleaseUnused(_playing.Values.Select(playback => playback.Path)
+                .Append(_externalMusic?.Path).OfType<string>().ToHashSet(StringComparer.OrdinalIgnoreCase));
+    }
 
     private void PlaySystemMusicPath(string? path)
     {
@@ -160,6 +230,7 @@ internal sealed class GameAudio : IDisposable
         file, music: true, OriginalAudioFolder, BundledAudioDirectory);
 
     private string? ResolveScenarioAudio(string? file, Func<string?, string?> scenarioPath, bool music) =>
+        file is not null && _materialPaths.TryGetValue((file, music), out string? material) ? material :
         OriginalAudioFiles.ResolveScenario(file, scenarioPath, music, OriginalAudioFolder, BundledAudioDirectory);
 
     private void PlayLegacyEffects(JsonNode result, Func<string?, string?> assetPath, bool includePaths)
@@ -416,6 +487,7 @@ internal sealed class GameAudio : IDisposable
         _externalTask.Wait(TimeSpan.FromMilliseconds(250));
         _fadeTimer.Stop();
         foreach (var player in _playing.Keys.ToArray()) Remove(player);
+        _materialCache.Dispose();
     }
 
     private sealed record VolumeFade(double From, double To, long Start, int Duration, bool Stop);

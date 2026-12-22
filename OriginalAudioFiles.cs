@@ -16,6 +16,12 @@ internal static class OriginalAudioFiles
         return ResolveShared(file, music, selectedDirectory, bundledDirectory);
     }
 
+    internal static string? ResolveLocal(string? name, Func<string?, string?> scenarioPath, bool music)
+    {
+        if (FileName(name) is not { } file || (music && IsReset(file))) return null;
+        return scenarioPath(name);
+    }
+
     internal static string? ResolveShared(string? name, bool music, string? selectedDirectory, string bundledDirectory)
     {
         if (FileName(name) is not { } file || (music && IsReset(file))) return null;
