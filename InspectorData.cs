@@ -32,7 +32,8 @@ internal static class InspectorData
         return new(name, Number(details?["level"]) ?? Number(member?["level"]),
             Text(details?["description"]) ?? Text(member?["description"]) ?? "", traits,
             portrait, titles, conditions, [], Number(details?["ep"]),
-            Strings(profile?["traits"]).ToArray() is { Length: > 0 } names ? string.Join(" ・ ", names) : null);
+            Strings(profile?["traits"]).ToArray() is { Length: > 0 } names ? string.Join(" ・ ", names) : null,
+            Numeric: NumericInspector.Read(details?["numeric_details"]));
     }
 
     private static string? Condition(string key) => key switch
@@ -55,16 +56,21 @@ internal static class InspectorData
         var kind = Text(raw["kind"]) ?? "";
         return new(Text(raw["name"]) ?? "カード", CardKind(kind), Text(raw["description"]) ?? "",
             Text(raw["scenario"]), Text(raw["author"]),
-            raw["target"] is null ? "使用不可" : null);
+            raw["target"] is null ? "使用不可" : null, Numeric: NumericInspector.Read(raw["numeric_details"]), Uses: ReadUses(raw));
     }
 
     internal static InspectorCard OwnedBattleCard(JsonObject raw) =>
         new(Text(raw["name"]) ?? "カード", CardKind(Text(raw["kind"])), Text(raw["description"]) ?? "",
-            Text(raw["scenario"]), Text(raw["author"]));
+            Text(raw["scenario"]), Text(raw["author"]), Numeric: NumericInspector.Read(raw["numeric_details"]), Uses: ReadUses(raw));
 
     internal static InspectorCard Card(InventoryCard entry, int? owner = null, Action? operations = null) =>
         new(entry.Name, CardKind(entry.Kind), entry.Description,
-            entry.Scenario, entry.Author, InventoryScreen.IsDepleted(entry, owner) ? "使用不可" : null, operations, entry);
+            entry.Scenario, entry.Author, InventoryScreen.IsDepleted(entry, owner) ? "使用不可" : null, operations, entry, entry.Numeric);
+
+    private static CardUses ReadUses(JsonObject raw) => new(Text(raw["kind"]) == "summon" ? "beast" : Text(raw["kind"]),
+        raw["remaining_uses"] is JsonValue r && r.TryGetValue<uint>(out uint remaining) ? remaining : null,
+        raw["max_uses"] is JsonValue m && m.TryGetValue<uint>(out uint maximum) ? maximum : null,
+        raw["recycle"] is JsonValue b && b.TryGetValue<bool>(out bool recycle) && recycle);
 
     internal static bool ShowInn(FrameworkElement anchor, InnView inn, int slot,
         Func<Task<(InnView Inn, InventoryView Inventory)>>? load = null, InventoryView? existing = null)
@@ -77,6 +83,12 @@ internal static class InspectorData
                 return person with { Cards = (existing.Pockets.ElementAtOrDefault(index) ?? []).Select(c => Card(c, index)).ToArray() };
             return load is null ? person : person with
             {
+                LoadNumeric = person.Numeric is null ? async () =>
+                {
+                    var current = await load();
+                    if (current.Inn.Revision != inn.Revision) return null;
+                    return current.Inn.InspectorMembers?.ElementAtOrDefault(index)?.Numeric;
+                } : null,
                 LoadCards = async () =>
                 {
                     var current = await load();

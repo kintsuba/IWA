@@ -21,16 +21,18 @@ internal sealed partial class AdventureScreen
 
     private async Task PlayVisualTimelineAsync(JsonNode result, CancellationToken cancellation)
     {
-        if (!_active || !CardMotion.Enabled || CtrlDown()) return;
+        if (!_active || CtrlDown() || (!CardMotion.Enabled && !NumericDisplay.ShowNumbers)) return;
+        bool motionEnabled = CardMotion.Enabled;
 
         // The opt-in stream has exact per-command snapshots. Do not replay the same commands
         // from the legacy movement list when the engine already sent the ordered stream.
         bool hasTimeline = result["visual_events"] is JsonArray;
         if ((result["visual_events"] ?? result["movements"]) is not JsonArray stream) return;
         var frames = stream.OfType<JsonObject>()
-            .Where(frame => ((_next || frame["wsn"]?.GetValue<bool>() == true) &&
+            .Where(frame => (motionEnabled && (((_next || frame["wsn"]?.GetValue<bool>() == true) &&
                     String(frame["kind"]) == "menu_cards" && frame["cards"] is JsonArray) ||
-                (hasTimeline && (String(frame["kind"]) is "card_effect" or "wsn_enemy_cards"))).ToArray();
+                (hasTimeline && (String(frame["kind"]) is "card_effect" or "wsn_enemy_cards")))) ||
+                (hasTimeline && NumericDisplay.ShowNumbers && String(frame["kind"]) == "life_change")).ToArray();
         if (frames.Length == 0) return;
 
         var table = _lastNextTable ?? result["cards"] as JsonArray;
@@ -44,9 +46,26 @@ internal sealed partial class AdventureScreen
         int duration = Math.Clamp(1000 / frames.Length, 45, 175);
         try
         {
-            foreach (var frame in frames)
+            for (int i = 0; i < frames.Length; i++)
             {
+                var frame = frames[i];
                 token.ThrowIfCancellationRequested();
+                if (CtrlDown()) break;
+                if (String(frame["kind"]) == "life_change")
+                {
+                    if (_battle.Visibility == Visibility.Visible && _menuPlaybackHost.Visibility == Visibility.Visible)
+                        EndNextMenuPlayback();
+                    // Animate distinct targets simultaneously, but don't merge separate
+                    // hit/heal events affecting the same fighter.
+                    string? Key(JsonObject effect) => effect["target"]?.ToJsonString();
+                    var targets = new HashSet<string?> { Key(frame) };
+                    int end = i + 1;
+                    while (end < frames.Length && String(frames[end]["kind"]) == "life_change" &&
+                        targets.Add(Key(frames[end]))) end++;
+                    await PlayNumericEffectAsync(frames[i..end], motionEnabled, duration, token);
+                    i = end - 1;
+                    continue;
+                }
                 if (String(frame["kind"]) == "card_effect")
                 {
                     // The current party stays on screen during NEXT menu movement.

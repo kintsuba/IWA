@@ -57,6 +57,7 @@ internal sealed class EngineConnection : IAsyncDisposable
     private async Task<JsonNode> ExchangeAsync(JsonObject request, CancellationToken cancellation, TimeSpan? operationTimeout)
     {
         request["version"] = 1;
+        if (NumericDisplay.ShowNumbers) request["numeric_display"] = NumericDisplay.Debug ? "debug" : "numeric";
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
         timeout.CancelAfter(RequestTimeout(request, operationTimeout));
         try

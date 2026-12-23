@@ -7,6 +7,45 @@ internal sealed partial class AdventureScreen
 {
     private JsonNode? _inspectView;
 
+    private async Task RefreshNumericSnapshotAsync()
+    {
+        // Hide debug-only data immediately, including when an older engine has no
+        // read-only snapshot command. No start/choose actions are replayed.
+        _battle.RefreshNumericDisplay();
+        if (_busy || _closing is not null || _disconnected || _inspectView is not JsonObject view) return;
+        _busy = true;
+        RefreshCamp();
+        async Task FetchAsync()
+        {
+            try
+            {
+                var snapshot = await _engine.RequestAsync(new() { ["command"] = "numeric_snapshot" }, _lifetime.Token);
+                if (!ReferenceEquals(view, _inspectView)) return;
+                if (snapshot["members"] is JsonArray members && members.Count > 0)
+                    view["members"] = members.DeepClone();
+                _battle.RefreshNumericDisplay(snapshot);
+            }
+            catch (EngineFailure error)
+            {
+                // Optional in protocol v1. Existing HP and skill fields still work.
+                System.Diagnostics.Trace.TraceWarning("Numeric snapshot: {0}", error.Message);
+            }
+            catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
+            catch (EngineDisconnectedException error) { HandleDisconnect(error); }
+        }
+        try
+        {
+            var refresh = FetchAsync();
+            _pending = refresh;
+            await refresh;
+        }
+        finally
+        {
+            _busy = false;
+            RefreshCamp();
+        }
+    }
+
     private bool OpenMemberInspector(FrameworkElement anchor, int selected) => OpenMemberInspector(anchor, selected, null);
 
     private bool OpenMemberInspector(FrameworkElement anchor, int selected, InventoryView? inventory)
@@ -27,7 +66,7 @@ internal sealed partial class AdventureScreen
             var person = InspectorData.ReadPerson(member, _inn.Members[slot], portrait);
             var standby = _inn.InspectorMembers?.ElementAtOrDefault(slot);
             if (member?["details"] is null && standby is not null)
-                person = standby with { Conditions = person.Conditions };
+                person = standby with { Conditions = person.Conditions, Numeric = person.Numeric ?? standby.Numeric };
             int requestSlot = slot;
             if (member?["details"] is not null)
                 person = person with

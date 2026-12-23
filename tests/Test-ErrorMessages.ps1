@@ -3,7 +3,7 @@ $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $probe = Join-Path $root ('out/error-tests-' + [Guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path "$probe/Resources" | Out-Null
-foreach ($file in 'Localization.cs','EngineFailure.cs','EngineConnection.cs','ErrorMessages.cs','Resources/Messages.resx') {
+foreach ($file in 'Localization.cs','EngineFailure.cs','EngineConnection.cs','NumericDisplay.cs','ErrorMessages.cs','Resources/Messages.resx') {
     Copy-Item -LiteralPath (Join-Path $root $file) -Destination (Join-Path $probe $file)
 }
 Copy-Item "$PSScriptRoot/ErrorMessages.cs.txt" "$probe/Program.cs"

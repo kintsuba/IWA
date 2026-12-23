@@ -175,6 +175,13 @@ internal sealed partial class DetailInspector
         content.Children.Add(new StackPanel { Spacing = 3, Children = { heading, Line(kind, 14, Muted) } });
         content.Children.Add(new Border { Height = 1, Background = Edge, Opacity = 0.45 });
         content.Children.Add(Line(string.IsNullOrWhiteSpace(card.Description) ? "解説はありません。" : card.Description, 16, Ink));
+        if (NumericDisplay.ShowNumbers)
+        {
+            var uses = card.Uses ?? card.Inventory?.Uses;
+            if (uses is { } readout && readout.Description.Length > 0)
+                content.Children.Add(Line(readout.Description, 14, AccentText));
+            if (card.Numeric is { } numeric) content.Children.Add(NumericInspector.Card(numeric));
+        }
         var source = string.Join("　／　", new[] { card.Scenario, card.Author }.Where(s => !string.IsNullOrWhiteSpace(s)));
         if (source.Length > 0) content.Children.Add(Line(source, 14, Muted));
         if (card.Operations is { } operations)

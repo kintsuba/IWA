@@ -394,8 +394,8 @@ try {
                     [IwaWindowCapture]::Resize($windowHandle, $request.width, $request.height)
                 }
                 'key' {
-                    $keys = @{ Tab = 9; Enter = 13; Escape = 27; Space = 32 }
-                    if ($request.key -isnot [string] -or !$keys.ContainsKey($request.key)) { throw 'Use Tab, Enter, Escape or Space.' }
+                    $keys = @{ Tab = 9; Enter = 13; Escape = 27; Space = 32; F10 = 121 }
+                    if ($request.key -isnot [string] -or !$keys.ContainsKey($request.key)) { throw 'Use Tab, Enter, Escape, Space or F10.' }
                     if ($null -ne $request.shift -and $request.shift -isnot [bool]) { throw 'shift must be boolean.' }
                     [IwaWindowCapture]::Press($windowHandle, $keys[$request.key], [bool]$request.shift)
                 }

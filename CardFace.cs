@@ -16,8 +16,10 @@ internal readonly record struct CardUses(string? Kind, uint? Remaining, uint? Ma
     // Reboot の get_uselimit_level と同じく、満タンの判定を残り1回より優先する。
     internal int? SkillMark => Kind != "skill" || Maximum is not > 0 || Remaining is null ? null :
         Remaining >= Maximum ? 4 : Remaining == 1 ? 1 : Remaining > Maximum / 2 ? 3 : Remaining > 0 ? 2 : 0;
-    internal bool Numbered => Kind is "item" or "beast" && Remaining.HasValue;
-    internal string Description => Numbered ? $"残り {Remaining} 回" + (Recycle ? "（リサイクル）" : "") :
+    internal bool Numbered => Remaining.HasValue &&
+        (Kind is "item" or "beast" || NumericDisplay.ShowNumbers && Kind is "skill" or "summon");
+    internal string Description => Numbered ? Kind == "skill" && Maximum is > 0
+        ? $"残り {Remaining}/{Maximum} 回" : $"残り {Remaining} 回" + (Recycle ? "（リサイクル）" : "") :
         SkillMark switch { 4 => "残量　満タン", 3 => "残量　多い", 2 => "残量　少ない",
             1 => "残量　わずか", 0 => "残量　なし", _ => "" };
 }
@@ -93,22 +95,49 @@ internal sealed partial class CardFace : Grid
             Unloaded += (_, _) => NameStyleChanged -= ApplyNameStyle;
         }
 
-        if (uses.SkillMark is int mark)
+        if (uses.Remaining.HasValue)
         {
-            var stone = SkillStone(mark);
-            SetRow(stone, 1);
-            Children.Add(stone);
-        }
-        if (uses.Numbered)
-        {
-            var number = Badge(uses.Remaining.ToString()!, HorizontalAlignment.Left);
-            number.VerticalAlignment = VerticalAlignment.Bottom;
-            number.Background = Binding;
-            if (uses.Recycle) ((TextBlock)number.Child).Foreground = Brush(0xFFDE46);
-            number.IsHitTestVisible = false;
-            SetRow(number, 1);
-            if (status.Length == 0) SetRowSpan(number, 2);
-            Children.Add(number);
+            FrameworkElement? badge = null;
+            void UpdateUses()
+            {
+                if (badge is not null) Children.Remove(badge);
+                badge = null;
+                if (uses.Numbered)
+                {
+                    string label = uses.Kind == "skill" && uses.Maximum is > 0
+                        ? $"{uses.Remaining}/{uses.Maximum}" : uses.Remaining.ToString()!;
+                    var number = Badge(label, HorizontalAlignment.Left);
+                    number.VerticalAlignment = VerticalAlignment.Bottom;
+                    number.Background = Binding;
+                    if (uses.Recycle) ((TextBlock)number.Child).Foreground = Brush(0xFFDE46);
+                    number.IsHitTestVisible = false;
+                    SetRow(number, 1);
+                    if (status.Length == 0) SetRowSpan(number, 2);
+                    badge = number;
+                }
+                else if (uses.SkillMark is int mark)
+                {
+                    badge = SkillStone(mark);
+                    SetRow(badge, 1);
+                }
+                if (badge is not null) Children.Add(badge);
+                if (uses.Kind == "skill")
+                {
+                    for (DependencyObject? parent = VisualTreeHelper.GetParent(this); parent is not null;
+                        parent = VisualTreeHelper.GetParent(parent))
+                    {
+                        if (parent is not Button button) continue;
+                        AutomationProperties.SetItemStatus(button, status.Length != 0 ? status : uses.Description);
+                        break;
+                    }
+                }
+            }
+            UpdateUses();
+            if (uses.Kind == "skill")
+            {
+                Loaded += (_, _) => { UpdateUses(); NumericDisplay.Changed += UpdateUses; };
+                Unloaded += (_, _) => NumericDisplay.Changed -= UpdateUses;
+            }
         }
 
         if (status.Length > 0 || count.Length > 0)
@@ -155,7 +184,7 @@ internal sealed partial class CardFace : Grid
         };
     }
 
-    internal void ShowHealth(string injury, int? hp, int? maximum, IReadOnlyList<BattleEffect> effects)
+    internal void ShowHealth(string injury, int? hp, int? maximum, IReadOnlyList<BattleEffect> effects, bool allowNumeric = true)
     {
         // 顔画像が背景を覆っても、名前欄と状態名で判別できるようにする。
         _injuryPaper = injury switch
@@ -194,6 +223,31 @@ internal sealed partial class CardFace : Grid
         }
 
         if (hp is not >= 0 || maximum is not > 0) return;
+        if (allowNumeric && NumericDisplay.ShowNumbers)
+        {
+            // Stars keep the exact ratio during resizing. The label is inside the card,
+            // just like the hidden-mode pips; it does not change the card's outer size.
+            var numericTrack = new Grid { Height = 5, Background = Brush(0x59464A) };
+            double ratio = Math.Clamp((double)hp.Value / maximum.Value, 0, 1);
+            numericTrack.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(ratio, GridUnitType.Star) });
+            numericTrack.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1 - ratio, GridUnitType.Star) });
+            if (ratio > 0) numericTrack.Children.Add(new Border { Background = Brush(0xCE5445) });
+            var label = Text($"{hp}/{maximum}", 15, Ivory, role: FontRole.Status);
+            label.TextAlignment = TextAlignment.Center;
+            label.TextWrapping = TextWrapping.NoWrap;
+            var readout = new StackPanel { Spacing = 1, Children = {
+                new Viewbox { Height = 17, StretchDirection = StretchDirection.DownOnly, Child = label }, numericTrack
+            }};
+            var numericStrip = new Border
+            {
+                Background = Brush(0x30262A), Padding = new Thickness(4, 2, 4, 2), IsHitTestVisible = false,
+                Child = readout
+            };
+            AutomationProperties.SetName(numericStrip, $"HP {hp}/{maximum}");
+            SetRow(numericStrip, 2);
+            Children.Add(numericStrip);
+            return;
+        }
         // REIWA intentionally shows only whole pips, not Py's exact pixel fill.
         // Round up so every conscious fighter has at least one visible pip.
         const int segmentCount = 5;

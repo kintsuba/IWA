@@ -449,9 +449,11 @@ internal sealed partial class AdventureScreen : Grid
         {
             if (_closing is not null) return;
             bool previousDefaultLayout = _settings().DefaultClassicLayout;
+            var previousNumeric = _settings().NumericDisplay;
             await WithOverlayAsync(showSettings);
             if (previousDefaultLayout != _settings().DefaultClassicLayout)
                 SetAdventureLayout(_settings().DefaultClassicLayout);
+            if (previousNumeric != _settings().NumericDisplay) await WithOverlayAsync(RefreshNumericSnapshotAsync);
             ApplyMessageFont();
         });
         _leave.Foreground = Ivory;
@@ -480,6 +482,8 @@ internal sealed partial class AdventureScreen : Grid
         Children.Add(notice);
         Grid.SetRow(_footer, 1);
         Children.Add(_footer);
+        SetRowSpan(_numericEffectLayer, 2);
+        Children.Add(_numericEffectLayer);
         Children.Add(_panel);
         SizeChanged += (_, args) =>
         {

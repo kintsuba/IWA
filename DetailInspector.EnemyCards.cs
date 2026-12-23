@@ -38,10 +38,10 @@ internal sealed partial class DetailInspector
     }
 
     internal static bool ShowEnemyOwnedCards(FrameworkElement anchor, FrameworkElement handShelf, string name,
-        FrameworkElement row, FrameworkElement? statusArt = null)
+        FrameworkElement row, FrameworkElement? statusArt = null, Action? inspectStats = null)
     {
         if (Find(anchor) is not { } host || host._overlay.Visibility == Visibility.Visible) return false;
-        host.OpenEnemyOwnedCards(anchor, handShelf, name, row, statusArt);
+        host.OpenEnemyOwnedCards(anchor, handShelf, name, row, statusArt, inspectStats);
         return true;
     }
 
@@ -49,7 +49,7 @@ internal sealed partial class DetailInspector
         Find(source)?.DismissEnemyOwnedCards(restoreFocus: false);
 
     private void OpenEnemyOwnedCards(FrameworkElement anchor, FrameworkElement handShelf, string name,
-        FrameworkElement row, FrameworkElement? statusArt)
+        FrameworkElement row, FrameworkElement? statusArt, Action? inspectStats)
     {
         DismissEnemyOwnedCards(restoreFocus: false);
         DismissCardTooltip(restoreFocus: false);
@@ -69,6 +69,15 @@ internal sealed partial class DetailInspector
             body.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star), MaxWidth = 187 });
             SetColumn(statusArt, 1);
             body.Children.Add(statusArt);
+        }
+        if (inspectStats is not null)
+        {
+            body.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            var stats = Button("能力値", ButtonRole.Standard, inspectStats);
+            stats.Foreground = Ivory;
+            AutomationProperties.SetAutomationId(stats, "EnemyNumericDetails");
+            SetColumn(stats, body.ColumnDefinitions.Count - 1);
+            body.Children.Add(stats);
         }
         body.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         body.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });

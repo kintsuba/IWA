@@ -10,11 +10,12 @@ using static IWA.LedgerTheme;
 namespace IWA;
 
 internal sealed record InspectorCard(string Name, string Kind, string Description,
-    string? Scenario = null, string? Author = null, string? Availability = null, Action? Operations = null, InventoryCard? Inventory = null);
+    string? Scenario = null, string? Author = null, string? Availability = null, Action? Operations = null, InventoryCard? Inventory = null, JsonObject? Numeric = null, CardUses? Uses = null);
 
 internal sealed record InspectorPerson(string Name, int? Level, string Description, string Traits,
     string? Portrait, string[] History, string[] Conditions, InspectorCard[] Cards, int? Ep = null,
-    string? Notes = null, Func<Task<InspectorCard[]>>? LoadCards = null, bool LoadingCards = false, bool CardsFailed = false);
+    string? Notes = null, Func<Task<InspectorCard[]>>? LoadCards = null, bool LoadingCards = false, bool CardsFailed = false, JsonObject? Numeric = null,
+    Func<Task<JsonObject?>>? LoadNumeric = null, bool LoadingNumeric = false, bool NumericOnly = false);
 
 internal sealed partial class DetailInspector : Grid
 {
@@ -153,12 +154,12 @@ internal sealed partial class DetailInspector : Grid
         };
     }
 
-    internal static bool ShowPeople(FrameworkElement anchor, IReadOnlyList<InspectorPerson> people, int selected)
+    internal static bool ShowPeople(FrameworkElement anchor, IReadOnlyList<InspectorPerson> people, int selected, bool numericTab = false)
     {
         if (Find(anchor) is not { } host || selected < 0 || selected >= people.Count) return false;
         host._people = people.ToArray();
         host._person = selected;
-        host._tab = 0;
+        host._tab = numericTab && NumericDisplay.ShowNumbers ? 3 : 0;
         host.Show(anchor);
         return true;
     }
@@ -223,6 +224,7 @@ internal sealed partial class DetailInspector : Grid
         else if (_links.Children.Contains(alternative) && alternative.IsEnabled) alternative.Focus(FocusState.Programmatic);
         else _close.Focus(FocusState.Programmatic);
         if (_tab == 2) FetchCards();
+        if (_tab == 3) FetchNumeric();
     }
 
     private async void FetchCards()
@@ -250,6 +252,25 @@ internal sealed partial class DetailInspector : Grid
         }
     }
 
+    private async void FetchNumeric()
+    {
+        if (_people is not { } people || people[_person].LoadNumeric is not { } load) return;
+        int index = _person;
+        var person = people[index];
+        if (person.LoadingNumeric) return;
+        people[index] = person with { LoadingNumeric = true };
+        Render();
+        JsonObject? numeric = null;
+        try { numeric = await load(); }
+        catch (Exception error)
+        {
+            System.Diagnostics.Trace.TraceWarning("Inspector numeric details: {0}", error.Message);
+        }
+        // Do not replace concurrently loaded card information.
+        people[index] = people[index] with { Numeric = numeric, LoadingNumeric = false, LoadNumeric = null };
+        if (!_closingPerson && ReferenceEquals(_people, people) && _person == index && _tab == 3) Render();
+    }
+
     private void Render()
     {
         _links.Children.Clear();
@@ -270,10 +291,19 @@ internal sealed partial class DetailInspector : Grid
         var body = new StackPanel { Spacing = 11 };
         var subtitle = string.Join("　", new[] { person.Level is int lv ? $"Lv. {lv}" : "",
             person.Traits, person.Ep is int ep ? $"EP {ep}" : "" }.Where(value => value.Length > 0));
+        if (person.NumericOnly)
+        {
+            _tabs = [];
+            body.Children.Add(Line(person.Name, 21, Ink));
+            if (subtitle.Length > 0) body.Children.Add(Line(subtitle, 14, Muted));
+            if (NumericDisplay.ShowNumbers && person.Numeric is { } only) body.Children.Add(NumericInspector.Person(only));
+            return body;
+        }
         body.Children.Add(Header(person.Name, subtitle,
             RegistrationScreen.PortraitPicture(person.Portrait, Stretch.UniformToFill)));
         if (person.Conditions.Length > 0) body.Children.Add(Line(string.Join(" ・ ", person.Conditions), 15, AccentText));
-        var groups = new[] { "解説", "経歴", "所有カード" };
+        var groups = NumericDisplay.ShowNumbers ? new[] { "解説", "経歴", "所有カード", "能力値" } : new[] { "解説", "経歴", "所有カード" };
+        if (_tab >= groups.Length) _tab = 0;
         var tabGrid = new Grid { ColumnSpacing = 5 };
         _tabs = new Button[groups.Length];
         for (int i = 0; i < groups.Length; i++)
@@ -286,6 +316,7 @@ internal sealed partial class DetailInspector : Grid
                 Render();
                 _tabs[index].Focus(FocusState.Programmatic);
                 if (index == 2) FetchCards();
+                if (index == 3) FetchNumeric();
             });
             button.HorizontalAlignment = HorizontalAlignment.Stretch;
             AutomationProperties.SetAutomationId(button, "InspectorPersonTab" + i);
@@ -303,6 +334,12 @@ internal sealed partial class DetailInspector : Grid
         {
             if (person.History.Length == 0) body.Children.Add(Line("表示できる経歴はありません。", 15, Muted));
             foreach (var title in person.History) body.Children.Add(Line(title, 16, Ink));
+        }
+        else if (_tab == 3)
+        {
+            if (person.LoadingNumeric) body.Children.Add(Line("能力値を読み込んでいます…", 15, Muted));
+            else if (person.Numeric is { } numeric) body.Children.Add(NumericInspector.Person(numeric));
+            else body.Children.Add(Line("利用できる数値情報がありません。", 15, Muted));
         }
         else
         {

@@ -14,7 +14,7 @@ namespace IWA;
 
 internal sealed record InventoryCard(int Index, string Kind, string Name, string Description,
     uint Quantity, uint? Remaining, bool Movable, byte[]? Image, int? SkillLevel, string? Rarity, bool HasRarity,
-    uint? MaxUses, bool Recycle, string? Scenario = null, string? Author = null, ScenarioImageLayers.Layer[]? ImageLayers = null)
+    uint? MaxUses, bool Recycle, string? Scenario = null, string? Author = null, ScenarioImageLayers.Layer[]? ImageLayers = null, System.Text.Json.Nodes.JsonObject? Numeric = null)
 {
     internal CardUses Uses => new(Kind, Remaining, MaxUses, Recycle);
 }
@@ -697,7 +697,10 @@ internal sealed class InventoryScreen : Grid
         var caption = Text(string.Join("　", labels), 15, Muted);
         var description = Text(card.Description.Trim(), 16, Ink);
         description.TextWrapping = TextWrapping.Wrap;
-        var textScroll = new ScrollViewer { Content = description, MaxHeight = 220, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+        var descriptionStack = new StackPanel { Spacing = 5, Children = { description } };
+        if (NumericDisplay.ShowNumbers && card.Numeric is { } numeric)
+            descriptionStack.Children.Add(NumericInspector.Card(numeric));
+        var textScroll = new ScrollViewer { Content = descriptionStack, MaxHeight = 220, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
         var move = Button(source.Owner is not null ? "荷物袋に戻す"
             : _inn.Members.ElementAtOrDefault(_member) is { } member ? $"{member}に渡す" : "仲間に渡す", primary: true);
         move.IsEnabled = CanMove(source);

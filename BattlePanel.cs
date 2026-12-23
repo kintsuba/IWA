@@ -405,6 +405,22 @@ internal sealed partial class BattlePanel : Grid
             _ => null
         })?.Element;
 
+    internal void RefreshNumericDisplay(JsonNode? snapshot = null)
+    {
+        if (Visibility != Visibility.Visible || _view is not JsonObject view) return;
+        if (snapshot is JsonObject)
+        {
+            // Hands may be absent while an authored dialogue interrupts the round.
+            // Keep action orders and existing phase, and refresh only presentation records.
+            foreach (var key in new[] { "battle", "battle_hands" })
+                if (snapshot[key] is { } current) view[key] = current.DeepClone();
+        }
+        DetailInspector.CloseEnemyOwnedCards(this);
+        RebuildFighters(animateNew: false);
+        RebuildHand();
+        RefreshSelection();
+    }
+
     private void RebuildFighters(bool animateNew)
     {
         HideFighterTip();
@@ -440,6 +456,8 @@ internal sealed partial class BattlePanel : Grid
             card.Update(Ready, false, false);
             if (CanReadOwnedCards(enemy))
                 DetailInspector.Bind(card.Host, () => ShowEnemyOwnedCards(card.Host, id));
+            else if (EnemyStats(enemy) is not null)
+                DetailInspector.Bind(card.Host, () => ShowEnemyStats(card.Host, enemy, id));
             _enemyCards.Add(id, card);
             if (authored)
             {
@@ -537,6 +555,7 @@ internal sealed partial class BattlePanel : Grid
             var view = BattleCard(name, details, art, $"BattleCard{handIndex}",
                 cardTarget is not null ? () => SelectCard(handIndex, cardTarget) : null, _handWidth, status: status, uses: uses, legacyDetails: false);
             int selected = detailIndex++;
+            detailCards[selected] = detailCards[selected] with { Uses = uses };
             detailAnchors.Add(view.Host);
             DetailInspector.Bind(view.Host, () => !SelectionLocked &&
                 DetailInspector.ShowCards(view.Host, detailCards, selected, i => detailAnchors.ElementAtOrDefault(i)));
@@ -900,17 +919,38 @@ internal sealed partial class BattlePanel : Grid
         _ => "対象を選んでください"
     };
 
-    private static bool CanReadOwnedCards(JsonNode fighter) =>
-        fighter["owned_cards"] is JsonArray && fighter["reversed"]?.GetValue<bool>() != true;
+    private static JsonArray? VisibleOwnedCards(JsonNode fighter) =>
+        fighter["reversed"]?.GetValue<bool>() == true ? null :
+        (NumericDisplay.Debug ? fighter["debug_details"]?["owned_cards"] as JsonArray : null) ??
+        fighter["owned_cards"] as JsonArray;
+
+    private static bool CanReadOwnedCards(JsonNode fighter) => VisibleOwnedCards(fighter) is not null;
+
+    private static JsonObject? EnemyStats(JsonNode fighter)
+    {
+        if (!NumericDisplay.ShowNumbers || fighter["reversed"]?.GetValue<bool>() == true) return null;
+        return NumericInspector.Read((NumericDisplay.Debug ? fighter["debug_details"]?["numeric_details"] : null) ??
+            fighter["numeric_details"]);
+    }
+
+    private bool ShowEnemyStats(FrameworkElement anchor, JsonNode fighter, int id)
+    {
+        if (!Ready || SelectionLocked || !_content.IsEnabled || EnemyStats(fighter) is not { } numeric) return false;
+        var level = ((NumericDisplay.Debug ? fighter["debug_details"]?["level"] : null) ?? fighter["level"])?.GetValue<int>();
+        var person = new InspectorPerson(BattleEnemyName(id), level, "", "", null, [], [], [], Numeric: numeric, NumericOnly: true);
+        HideFighterTip();
+        return DetailInspector.ShowPeople(anchor, new[] { person }, 0, numericTab: true);
+    }
 
     private bool ShowEnemyOwnedCards(FrameworkElement anchor, int id)
     {
         if (!Ready || SelectionLocked || !_content.IsEnabled ||
             Enemies.FirstOrDefault(enemy => enemy?["id"]?.GetValue<int>() == id) is not JsonObject fighter ||
-            !CanReadOwnedCards(fighter) || fighter["owned_cards"] is not JsonArray owned) return false;
+            VisibleOwnedCards(fighter) is not JsonArray owned) return false;
 
         HideFighterTip();
         string enemyName = BattleEnemyName(id);
+        Action? inspectStats = EnemyStats(fighter) is not null ? () => ShowEnemyStats(anchor, fighter, id) : null;
         FrameworkElement? statusArt = fighter["portrait_slot"] is null &&
             IntegerCast(fighter["cast_id"]) is int cast && _enemyArt.GetValueOrDefault(cast) is { } source
             ? ScenarioArtViewport.Status(source) : null;
@@ -920,7 +960,7 @@ internal sealed partial class BattlePanel : Grid
             .Where(card => KindOrder(card["kind"]?.GetValue<string>()) >= 0)
             .OrderBy(card => KindOrder(card["kind"]?.GetValue<string>())).ToArray();
         if (entries.Length == 0)
-            return DetailInspector.ShowEnemyOwnedCards(anchor, _shelf, enemyName, Text("所有カードはありません。", 15, Ivory), statusArt);
+            return DetailInspector.ShowEnemyOwnedCards(anchor, _shelf, enemyName, Text("所有カードはありません。", 15, Ivory), statusArt, inspectStats);
 
         var details = entries.Select(InspectorData.OwnedBattleCard).ToArray();
         var row = CardRow();
@@ -953,7 +993,7 @@ internal sealed partial class BattlePanel : Grid
             double width = CardWidth(Math.Min(_handWidth, WidthForRow(scroll.ActualWidth, row, Math.Min(6, entries.Length))));
             foreach (var card in anchors) CardFace.Resize(card, width);
         };
-        return DetailInspector.ShowEnemyOwnedCards(anchor, _shelf, enemyName, scroll, statusArt);
+        return DetailInspector.ShowEnemyOwnedCards(anchor, _shelf, enemyName, scroll, statusArt, inspectStats);
 
         static int? IntegerCast(JsonNode? value) =>
             value is JsonValue number && number.TryGetValue<int>(out int id) ? id : null;
@@ -965,8 +1005,10 @@ internal sealed partial class BattlePanel : Grid
     private CardView Fighter(JsonNode fighter, string name, string category, FrameworkElement art, string id, Action? click,
         bool enemy = false)
     {
-        int? hp = fighter["hp"]?.GetValue<int>();
-        int? max = fighter["max_hp"]?.GetValue<int>();
+        bool allowNumeric = !enemy || fighter["reversed"]?.GetValue<bool>() != true;
+        var debug = enemy && NumericDisplay.Debug && allowNumeric ? fighter["debug_details"] as JsonObject : null;
+        int? hp = (debug?["hp"] ?? fighter["hp"])?.GetValue<int>();
+        int? max = (debug?["max_hp"] ?? fighter["max_hp"])?.GetValue<int>();
         // Public status icons are independent of disclosure of enemy HP.
         bool disclosed = !enemy || (hp.HasValue && max is > 0);
         string injury = fighter["injury"]?.GetValue<string>() switch
@@ -980,10 +1022,11 @@ internal sealed partial class BattlePanel : Grid
         string condition = !disclosed ? "" : fighter["reversed"]?.GetValue<bool>() == true ? "反転" :
             fighter["active"]?.GetValue<bool>() == false && hp != 0 ? "行動不可" : "";
         string summary = string.Join("　", new[] { category, injury, condition }.Where(line => line.Length > 0));
+        if (allowNumeric && NumericDisplay.ShowNumbers && hp.HasValue && max is > 0) summary += $"　HP {hp}/{max}";
         var view = BattleCard(name, summary, art, id, click, _fighterWidth, portrait: true, effects: effects,
-            legacyDetails: enemy ? !CanReadOwnedCards(fighter) : InspectMember is null,
+            legacyDetails: enemy ? !CanReadOwnedCards(fighter) && EnemyStats(fighter) is null : InspectMember is null,
             hasTip: effects.Count > 0 || injury.Length > 0 || condition.Length > 0);
-        view.Face.ShowHealth(injury, hp, max, effects);
+        view.Face.ShowHealth(injury, hp, max, effects, allowNumeric);
         return view;
     }
 

@@ -24,7 +24,7 @@ internal sealed record ClientSettings(int Music = 30, int Effects = 30, bool Pla
     string? DataFolder = null, string? ScenarioFolder = null, string? PortraitFolder = null,
     string? ImportedPortraitFolder = null, bool HasFolderSettings = false, CardNameStyle NameStyle = CardFace.DefaultNameStyle,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? OriginalAudioFolder = null,
-    string? MaterialFolder = null, bool DefaultClassicLayout = false)
+    string? MaterialFolder = null, bool DefaultClassicLayout = false, NumericDisplayMode NumericDisplay = NumericDisplayMode.Standard)
 {
     internal static string DirectoryPath
     {
@@ -50,6 +50,7 @@ internal sealed record ClientSettings(int Music = 30, int Effects = 30, bool Pla
                 return saved with
                 {
                     NameStyle = Enum.IsDefined(saved.NameStyle) ? saved.NameStyle : CardFace.DefaultNameStyle,
+                    NumericDisplay = Enum.IsDefined(saved.NumericDisplay) ? saved.NumericDisplay : NumericDisplayMode.Standard,
                     Music = Math.Clamp(saved.Music, 0, 100),
                     Effects = Math.Clamp(saved.Effects, 0, 100),
                     DialogueFontMode = Enum.IsDefined(saved.DialogueFontMode) ? saved.DialogueFontMode : DialogueFontMode.Author,
@@ -261,6 +262,23 @@ internal static class SettingsDialog
         };
         StylePaperComboBox(adventureLayout, standardSize: true);
         AutomationProperties.SetName(adventureLayout, "冒険のレイアウト");
+        var numericDisplay = new ComboBox
+        {
+            ItemsSource = new[] { "標準（数値を隠す）", "数値表示", "デバッグ表示" },
+            SelectedIndex = (int)original.NumericDisplay,
+            HorizontalAlignment = HorizontalAlignment.Stretch
+        };
+        StylePaperComboBox(numericDisplay, standardSize: true);
+        AutomationProperties.SetName(numericDisplay, "ゲーム内の数値表示");
+        var numericHint = Text("", NoteSize, Muted, role: FontRole.Status);
+        void ShowNumericHint() => numericHint.Text = numericDisplay.SelectedIndex switch
+        {
+            1 => "HPや能力値、カード性能などを数値で確認します。暴露していない敵の情報は隠します。",
+            2 => "暴露していない敵の情報も表示します。シナリオの攻略や検証向けです。",
+            _ => "CardWirth従来の段階表示で遊びます。"
+        };
+        numericDisplay.SelectionChanged += (_, _) => ShowNumericHint();
+        ShowNumericHint();
         var picker = new ColorPicker
         {
             Color = ColorFromRgb(original.ThemeColor),
@@ -316,6 +334,7 @@ internal static class SettingsDialog
             {
                 SettingsRow(Text("表示モード", BodySize, role: FontRole.FieldLabel), mode),
                 Text("冒険のレイアウト", BodySize, role: FontRole.FieldLabel), adventureLayout,
+                Text("ゲーム内の数値表示", BodySize, role: FontRole.FieldLabel), numericDisplay, numericHint,
                 SettingsRow(Text("テーマカラー", BodySize, role: FontRole.FieldLabel), swatch, colorCode),
                 SettingsRow(colorButton, resetColor),
                 Text("カード名の装飾", BodySize, role: FontRole.FieldLabel), nameStyle, sampleFrame
@@ -473,7 +492,7 @@ internal static class SettingsDialog
             original.BattleRoundCollapsed, folders.InnFolder, folders.DataFolder, folders.ScenarioFolder,
             folders.PortraitFolder, folders.ImportedPortraitFolder, true, (CardNameStyle)nameStyle.SelectedIndex,
             OriginalAudioFolder: null, MaterialFolder: folders.MaterialFolder,
-            DefaultClassicLayout: adventureLayout.SelectedIndex == 1);
+            DefaultClassicLayout: adventureLayout.SelectedIndex == 1, NumericDisplay: (NumericDisplayMode)numericDisplay.SelectedIndex);
 
         resetSoundFont.Click += (_, _) =>
         {

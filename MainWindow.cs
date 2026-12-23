@@ -80,6 +80,7 @@ internal sealed partial class MainWindow : WindowEx
         if (_settingsOpen || _busy || _layout.XamlRoot is not { } root) return;
         _settingsOpen = true;
         bool previousAutoSave = _settings.InnAutoSave;
+        var previousNumeric = _settings.NumericDisplay;
         try
         {
             _settings = await SettingsDialog.ShowAsync(_layout, _settings, _audio, _discord.IsAvailable,
@@ -88,6 +89,7 @@ internal sealed partial class MainWindow : WindowEx
                 _screenHost.Child is not AdventureScreen);
             var previous = DataFolders.Current;
             CardFace.SetNameStyle(_settings.NameStyle);
+            NumericDisplay.Apply(_settings.NumericDisplay);
             DataFolders.Current = DataFolders.Resolve(_settings);
             if (previous.Inns != DataFolders.Current.Inns)
             {
@@ -120,6 +122,23 @@ internal sealed partial class MainWindow : WindowEx
                     }
                     finally { _screenHost.Visibility = Visibility.Visible; _busy = false; UpdateControls(); }
                 }
+            }
+            if (previousNumeric != _settings.NumericDisplay && NumericDisplay.ShowNumbers && SelectedInn is { } selected &&
+                (_screenHost.Child is InnScreen || _screenHost.Child == _pickerScreen))
+            {
+                // The current inn's detail records were read with the previous settings.
+                // Read-only; use the active edit session so unsaved adventurers stay visible.
+                _busy = true;
+                try
+                {
+                    var view = await EngineClient.GetAsync(selected.Path, EditIdFor(selected.Path));
+                    if (SelectedInn?.Path == selected.Path) ReplaceInn(selected, view, _partyList.SelectedIndex);
+                }
+                catch (Exception error)
+                {
+                    System.Diagnostics.Trace.TraceWarning("Inn numeric details: {0}", error.Message);
+                }
+                finally { _busy = false; UpdateControls(); }
             }
             if (_screenHost.Child is TitleScreen title) title.SetMidiNotice(_audio.SoundFont.FallbackNotice);
             _discord.SetEnabled(_settings.ShareDiscordActivity);
@@ -157,6 +176,7 @@ internal sealed partial class MainWindow : WindowEx
     {
         DataFolders.Current = DataFolders.Resolve(_settings);
         CardFace.SetNameStyle(_settings.NameStyle);
+        NumericDisplay.Apply(_settings.NumericDisplay);
         ApplyTheme(_settings.ThemeColor, _settings.DarkMode);
         _audio = new GameAudio(DispatcherQueue, _settings.PlaybackVolumes, _settings.MidiSoundFontPath,
             _settings.MidiOutputId is { Length: > 0 } id
