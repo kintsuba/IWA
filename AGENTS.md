@@ -35,3 +35,11 @@
 
 - IWA に限り、変更に応じた確認後に `main` にコミットし、個別の指示を待たず毎回 `origin/main` に push する。
 - 最終回答には成果物への直接リンクを必ず載せる。実行して確認できる修正では検証に使った REIWA セット版の `IWA.exe`、実行ファイルを作らない変更では変更ファイルや公開成果物を示す。ローカルは絶対パスを使う。
+
+## 作業場所と worktree
+
+- 通常の調査・実装・テストは既存の main チェックアウトで行う。読み取り専用のレビューに別チェックアウトは作らない。並行して別のコードを編集する必要がある場合のみ、Codex の Worktree（管理された Git worktree）を main を起点に利用する。git subtree やリポジトリの複製で分離しない。
+- Codex の管理機能を利用できない場合は、既存リポジトリに対し一時ディレクトリ（Windows では $env:TEMP\REIWA-worktrees\一意の作業名）に git worktree add --detach を行う。Documents\ChatGPT の直下に検証用・エージェント用チェックアウトやプレビューを増やさない。
+- 変更は main に統合して検証する。未コミット変更・未統合コミット・必要な検証ログを確認して保全してから、使い終わった worktree を管理機能で整理する。手動の worktree は git worktree remove（強制削除なし）を使用する。他の作業が使用中の checkout は移動・削除しない。
+- 生成物や一時ログは既存の target、out または一時ディレクトリに置く。配布物、共有検証データ、ユーザーの宿やシナリオ、権利確認が必要な素材は一時 worktree に置かない。既存の参照資料・相手側リポジトリは正本の絶対パスにより参照し、巨大素材やビルドキャッシュを各 worktree へ複製しない。IWA のビルドは対象 RE の -EngineRoot を明示する（必要なら -ClassicSkinRoot、-TestScenarioRoot も指定）。
+- 参考: https://learn.chatgpt.com/docs/environments/git-worktrees
