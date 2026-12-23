@@ -8,6 +8,7 @@ re = root.parent / "CardWirthRE"
 sys.path.insert(0, str(re / "tests"))
 from coupon_roundtrip import write_summary, write_next_area, next_node, next_message, next_text, compact
 from next_combat_cards import effect, life_motion
+from dialogue import number
 from skill_roundtrip import next_menu
 scratch = root / "out" / ("field-health-ui-" + uuid.uuid4().hex[:8])
 inns = scratch / "Inns"
@@ -23,12 +24,20 @@ def change_reverse(op, scope, message):
 reverse = next_node(12, children=[
     next_node(0, "○", [change_reverse(32, 0, "選んだ仲間を裏返しました。")]),
     next_message("キャンセルしました。", name="×")], payload=b"\0\0")
+vanish = next_node(12, children=[
+    next_node(0, "○", [effect(0, bytes([6,8,7,0,0,0,0,0]), next_message("選んだ仲間を消去しました。"), visual=1)]),
+    next_message("キャンセルしました。", name="×")], payload=b"\0\0")
 write_next_area(scenario, next_node(0), [
     next_menu("ダメージ", effect(2,life_motion(1,5),next_message("全員が負傷しました。"),visual=2), 70),
     next_menu("意識不明", ko, 190),
     next_menu("全回復", effect(2,life_motion(0,0,2),next_message("全回復しました。"),visual=1), 310),
     next_menu("裏返す", reverse, 430),
     next_menu("表に戻す", change_reverse(39, 2, "裏返しを解除しました。"), 550),
+    next_menu("消去", vanish, 70, y=250),
+    next_menu("呪縛", effect(2, bytes([4,8,4,0,0,0,0,0]) + number(30),
+                            next_message("呪縛状態になりました。")), 190, y=250),
+    next_menu("呪縛解除", effect(2, bytes([4,8,4,0,0,0,0,1]) + number(0),
+                              next_message("呪縛状態を解除しました。")), 310, y=250),
 ])
 settings = scratch / "settings.json"
 settings.write_text(json.dumps(dict(PlayMusic=False, PlayEffects=False, InnAutoSave=False,
@@ -56,9 +65,11 @@ with subprocess.Popen(["powershell.exe","-NoProfile","-File",str(root/"Inspect-I
     def numbers():
         import re
         return [c["name"] for c in state()["controls"] if re.fullmatch(r"(?:HP )?\d+/\d+",c["name"])]
-    def gauge_red(path):
+    def pixels(path, color):
         with Image.open(path) as im:
-            return sum(n for n,rgb in im.convert("RGB").getcolors(im.width*im.height) if rgb==(206,84,69))
+            return sum(n for n,rgb in im.convert("RGB").getcolors(im.width*im.height) if rgb==color)
+    def gauge_red(path): return pixels(path, (206,84,69))
+    def status_ink(path): return pixels(path, (255,228,184))
     def mode(label):
         act("設定");act("画面","TabItem");act("ゲーム内の数値表示","ComboBox")
         act(label,"ListItem");act("保存");time.sleep(.8)
@@ -88,6 +99,13 @@ with subprocess.Popen(["powershell.exe","-NoProfile","-File",str(root/"Inspect-I
             assert set(current) == set(initial) - set(hidden), (initial,current)
             for key, b in current.items():
                 assert all(abs(x-y) <= 1 for x,y in zip(b,initial[key])), (initial,current)
+        act("呪縛");message();act("OK");bound=shot("standard-bound");same_cards()
+        assert status_ink(bound) > status_ink(base), (status_ink(bound),status_ink(base))
+        act("呪縛解除");message();act("OK");unbound=shot("standard-unbound");same_cards()
+        assert status_ink(unbound) == status_ink(base), (status_ink(unbound),status_ink(base))
+        if "--status-only" in sys.argv:
+            print("field condition icon appeared and cleared",flush=True)
+            sys.exit(0)
         act("ダメージ");message();damaged=shot("standard-injured-dialogue");assert not numbers(),numbers()
         assert 0<gauge_red(damaged)<=gauge_red(base),(gauge_red(damaged),gauge_red(base))
         act("OK");same_cards();mode("数値表示");shot("numeric-injured");same_cards()
@@ -119,7 +137,11 @@ with subprocess.Popen(["powershell.exe","-NoProfile","-File",str(root/"Inspect-I
         req("resize",width=550,height=500);time.sleep(.7);shot("standard-healed-narrow")
         narrow=card_bounds()
         assert len(narrow) == 2 and narrow["検証者"][0] < narrow["仲間"][0], narrow
-        print("field persistent health, KO, healing, mode refresh, reversal, stable geometry, narrow display passed",flush=True)
+        req("resize",width=1100,height=760);time.sleep(.7);same_cards()
+        mode("デバッグ表示");act("消去");act("検証者");message();shot("debug-vanished-dialogue")
+        assert 0 < sum("24/24" in x for x in numbers()) < before_reverse, numbers()
+        act("OK");same_cards("検証者");shot("debug-vanished-area")
+        print("field persistent health, KO, healing, mode refresh, reversal, vanished slot, stable geometry, narrow display passed",flush=True)
     except Exception:
         try:shot("failure")
         except Exception:pass
