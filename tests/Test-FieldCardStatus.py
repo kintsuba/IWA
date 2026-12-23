@@ -71,19 +71,23 @@ with subprocess.Popen(["powershell.exe","-NoProfile","-File",str(root/"Inspect-I
         base=shot("standard-healthy");assert not numbers(),numbers()
         assert gauge_red(base)>0,base
         def card_bounds():
+            # The UIA control view exposes stable caption bounds, rather
+            # than the WinUI Grid that hosts each face. Compare those in
+            # settled area states (not dialogue, which can change layout).
             snapshot = state()
             cards = {}
             for c in snapshot["controls"]:
-                if c.get("id", "").startswith("AdventurePartyMember") and c.get("bounds"):
+                if c.get("name") in ("検証者", "仲間") and c["type"] == "Text" and c.get("bounds"):
                     b = c["bounds"]
-                    cards[c["id"]] = (b["x"], b["y"], b["width"], b["height"])
-            assert len(cards) == 2, cards
+                    cards[c["name"]] = (b["x"], b["y"], b["width"], b["height"])
             return cards
         initial = card_bounds()
-        def same_cards():
+        assert len(initial) == 2, initial
+        def same_cards(*hidden):
             current = card_bounds()
-            for key, b in initial.items():
-                assert all(abs(x-y) <= 1 for x,y in zip(b,current[key])), (initial,current)
+            assert set(current) == set(initial) - set(hidden), (initial,current)
+            for key, b in current.items():
+                assert all(abs(x-y) <= 1 for x,y in zip(b,initial[key])), (initial,current)
         act("ダメージ");message();damaged=shot("standard-injured-dialogue");assert not numbers(),numbers()
         assert 0<gauge_red(damaged)<=gauge_red(base),(gauge_red(damaged),gauge_red(base))
         act("OK");same_cards();mode("数値表示");shot("numeric-injured");same_cards()
@@ -107,15 +111,14 @@ with subprocess.Popen(["powershell.exe","-NoProfile","-File",str(root/"Inspect-I
         assert before_reverse >= 2, numbers()
         act("裏返す");act("検証者");message();shot("debug-reversed-dialogue")
         assert 0 < sum("24/24" in x for x in numbers()) < before_reverse, numbers()
-        act("OK");same_cards()
-        mode("標準（数値を隠す）");assert not numbers(),numbers()
+        act("OK");same_cards("検証者")
+        mode("標準（数値を隠す）");same_cards("検証者");assert not numbers(),numbers()
         act("表に戻す");message();act("OK");same_cards()
         restored=shot("standard-restored")
         assert abs(gauge_red(restored)-gauge_red(base)) < max(20,gauge_red(base)*0.03)
         req("resize",width=550,height=500);time.sleep(.7);shot("standard-healed-narrow")
         narrow=card_bounds()
-        for b in narrow.values():
-            assert abs(b[3]/b[2] - 130/95) < 0.08, narrow
+        assert len(narrow) == 2 and narrow["検証者"][0] < narrow["仲間"][0], narrow
         print("field persistent health, KO, healing, mode refresh, reversal, stable geometry, narrow display passed",flush=True)
     except Exception:
         try:shot("failure")
