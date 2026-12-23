@@ -24,7 +24,7 @@ internal sealed record ClientSettings(int Music = 30, int Effects = 30, bool Pla
     string? DataFolder = null, string? ScenarioFolder = null, string? PortraitFolder = null,
     string? ImportedPortraitFolder = null, bool HasFolderSettings = false, CardNameStyle NameStyle = CardFace.DefaultNameStyle,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? OriginalAudioFolder = null,
-    string? MaterialFolder = null)
+    string? MaterialFolder = null, bool DefaultClassicLayout = false)
 {
     internal static string DirectoryPath
     {
@@ -253,6 +253,14 @@ internal static class SettingsDialog
         };
         StylePaperComboBox(mode, standardSize: true);
         AutomationProperties.SetName(mode, "表示モード");
+        var adventureLayout = new ComboBox
+        {
+            ItemsSource = new[] { "レスポンシブレイアウト", "互換レイアウト" },
+            SelectedIndex = original.DefaultClassicLayout ? 1 : 0,
+            HorizontalAlignment = HorizontalAlignment.Stretch
+        };
+        StylePaperComboBox(adventureLayout, standardSize: true);
+        AutomationProperties.SetName(adventureLayout, "冒険のレイアウト");
         var picker = new ColorPicker
         {
             Color = ColorFromRgb(original.ThemeColor),
@@ -307,6 +315,7 @@ internal static class SettingsDialog
             Children =
             {
                 SettingsRow(Text("表示モード", BodySize, role: FontRole.FieldLabel), mode),
+                Text("冒険のレイアウト", BodySize, role: FontRole.FieldLabel), adventureLayout,
                 SettingsRow(Text("テーマカラー", BodySize, role: FontRole.FieldLabel), swatch, colorCode),
                 SettingsRow(colorButton, resetColor),
                 Text("カード名の装飾", BodySize, role: FontRole.FieldLabel), nameStyle, sampleFrame
@@ -463,7 +472,8 @@ internal static class SettingsDialog
             midiMode.SelectedIndex == 1, editSupported ? innAutoSave.IsChecked == true : original.InnAutoSave,
             original.BattleRoundCollapsed, folders.InnFolder, folders.DataFolder, folders.ScenarioFolder,
             folders.PortraitFolder, folders.ImportedPortraitFolder, true, (CardNameStyle)nameStyle.SelectedIndex,
-            OriginalAudioFolder: null, MaterialFolder: folders.MaterialFolder);
+            OriginalAudioFolder: null, MaterialFolder: folders.MaterialFolder,
+            DefaultClassicLayout: adventureLayout.SelectedIndex == 1);
 
         resetSoundFont.Click += (_, _) =>
         {

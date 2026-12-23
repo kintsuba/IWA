@@ -162,6 +162,7 @@ internal sealed partial class AdventureScreen : Grid
         _assetDirectory = Path.GetDirectoryName(work.Path)!;
         _audio = audio;
         _settings = getSettings;
+        _temporaryClassicLayout = getSettings().DefaultClassicLayout;
         Background = Brush(0x211A22);
         RowDefinitions.Add(new RowDefinition());
         RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
@@ -425,13 +426,17 @@ internal sealed partial class AdventureScreen : Grid
             ApplyMessageFont();
         };
         documents.Items.Add(temporaryFont);
-        var classicLayout = new ToggleMenuFlyoutItem { Text = "互換レイアウトを使う" };
-        classicLayout.Click += (_, _) =>
+        var classicLayout = new ToggleMenuFlyoutItem
         {
-            _temporaryClassicLayout = classicLayout.IsChecked;
+            Text = "互換レイアウトを使う", IsChecked = _temporaryClassicLayout
+        };
+        void SetAdventureLayout(bool classic)
+        {
+            classicLayout.IsChecked = _temporaryClassicLayout = classic;
             ResizeScene();
             FitDialogue();
-        };
+        }
+        classicLayout.Click += (_, _) => SetAdventureLayout(classicLayout.IsChecked);
         documents.Items.Add(classicLayout);
         documents.Items.Add(new MenuFlyoutSeparator());
         var screenshot = new MenuFlyoutItem { Text = "スクリーンショットを保存…" };
@@ -443,7 +448,10 @@ internal sealed partial class AdventureScreen : Grid
         var settings = StatusBar.SettingsButton(async () =>
         {
             if (_closing is not null) return;
+            bool previousDefaultLayout = _settings().DefaultClassicLayout;
             await WithOverlayAsync(showSettings);
+            if (previousDefaultLayout != _settings().DefaultClassicLayout)
+                SetAdventureLayout(_settings().DefaultClassicLayout);
             ApplyMessageFont();
         });
         _leave.Foreground = Ivory;
