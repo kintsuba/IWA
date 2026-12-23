@@ -28,8 +28,9 @@ internal sealed partial class AdventureScreen
         bool hasTimeline = result["visual_events"] is JsonArray;
         if ((result["visual_events"] ?? result["movements"]) is not JsonArray stream) return;
         var frames = stream.OfType<JsonObject>()
-            .Where(frame => (_next && String(frame["kind"]) == "menu_cards" && frame["cards"] is JsonArray) ||
-                (hasTimeline && String(frame["kind"]) == "card_effect")).ToArray();
+            .Where(frame => ((_next || frame["wsn"]?.GetValue<bool>() == true) &&
+                    String(frame["kind"]) == "menu_cards" && frame["cards"] is JsonArray) ||
+                (hasTimeline && (String(frame["kind"]) is "card_effect" or "wsn_enemy_cards"))).ToArray();
         if (frames.Length == 0) return;
 
         var table = _lastNextTable ?? result["cards"] as JsonArray;
@@ -56,6 +57,14 @@ internal sealed partial class AdventureScreen
                     await TryPlayCardEffectAsync(frame, duration, token);
                     continue;
                 }
+                if (String(frame["kind"]) == "wsn_enemy_cards")
+                {
+                    if (_menuPlaybackHost.Visibility == Visibility.Visible) EndNextMenuPlayback();
+                    if (_battle.Visibility == Visibility.Visible && frame["cards"] is JsonArray enemyMoves)
+                        await _battle.PlayWsnEnemyMovesAsync(enemyMoves, duration, token);
+                    continue;
+                }
+                bool wsn = frame["wsn"]?.GetValue<bool>() == true;
                 var snapshot = frame["scene"] as JsonObject;
                 // Old checkpoint formats may expose only movement coordinates. Use the last
                 // known table in that case; without a known table there is nothing safe to draw.
@@ -68,6 +77,7 @@ internal sealed partial class AdventureScreen
                 var views = new List<(Viewbox Tile, Point? Destination)>();
                 var nextTable = hasTimeline ? null : new JsonArray();
                 var animation = new Storyboard();
+                int frameDuration = wsn ? 0 : duration;
                 foreach (var card in cards.OfType<JsonObject>())
                 {
                     token.ThrowIfCancellationRequested();
@@ -100,11 +110,18 @@ internal sealed partial class AdventureScreen
                     double scale = tableCard.SnapshotScale;
                     var tile = CreateSnapshotCard(label, artElement, TableCardWidth * scale,
                         rawAccessibility: true);
-                    Place(tile, moves ? move.From : position);
-                    if (moves)
+                    int milliseconds = moves && wsn ? CardMotion.WsnMoveMilliseconds(move.Speed, duration) : duration;
+                    bool animate = moves && milliseconds > 0;
+                    Place(tile, animate ? move.From : position);
+                    if (wsn) Canvas.SetZIndex(tile, tableCard.Layer);
+                    if (animate)
+                    {
+                        double oldScale = wsn ? move.FromScale / Math.Max(1, move.ToScale) : 1;
                         CardMotion.AddAuthorMove(animation, tile, move.To.X - move.From.X, move.To.Y - move.From.Y,
-                            flip, duration);
-                    views.Add((tile, moves ? move.To : null));
+                            flip, milliseconds, oldScale);
+                        frameDuration = Math.Max(frameDuration, milliseconds);
+                    }
+                    views.Add((tile, animate ? move.To : null));
                     if (nextTable is not null)
                     {
                         var copy = (JsonObject)card.DeepClone();
@@ -112,7 +129,7 @@ internal sealed partial class AdventureScreen
                         nextTable.Add(copy);
                     }
                 }
-                if (animation.Children.Count == 0) continue;
+                if (animation.Children.Count == 0 && !wsn) continue;
                 if (nextTable is not null) table = nextTable;
 
                 var background = snapshot?["background_layers"] ?? snapshot?["background"];
@@ -135,13 +152,17 @@ internal sealed partial class AdventureScreen
                         if (destination is Point end) Place(tile, end);
                     animation.Stop();
                 };
-                animation.Begin();
-                await Task.Delay(duration, token);
-                settle();
+                if (animation.Children.Count > 0)
+                {
+                    animation.Begin();
+                    await Task.Delay(frameDuration, token);
+                    settle();
+                    settle = null;
+                    // Keep the completed pose for one frame. A second move in the same reply
+                    // starts from this authored destination, not from the first or last screen.
+                    await Task.Delay(25, token);
+                }
                 settle = null;
-                // Keep the completed pose for one frame. A second move in the same reply
-                // starts from this authored destination, not from the first or last screen.
-                await Task.Delay(25, token);
             }
         }
         catch (OperationCanceledException) when (!cancellation.IsCancellationRequested) { }
@@ -161,7 +182,7 @@ internal sealed partial class AdventureScreen
         FitSceneLayers(_scene.ActualWidth, _sceneViewportHeight);
     }
 
-    private readonly record struct MenuMove(Point From, Point To);
+    private readonly record struct MenuMove(Point From, Point To, double FromScale, double ToScale, int? Speed);
 
     private static Dictionary<int, MenuMove> ReadCardMoves(JsonArray cards)
     {
@@ -170,7 +191,9 @@ internal sealed partial class AdventureScreen
         {
             if (Integer(card["id"]) is int id && ReadPoint(card["from"] as JsonObject) is Point from &&
                 ReadPoint(card["to"] as JsonObject) is Point to)
-                result[id] = new(from, to);
+                result[id] = new(from, to,
+                    Number(card["from"]?["scale"]) ?? 100, Number(card["to"]?["scale"]) ?? 100,
+                    Integer(card["speed"]));
         }
         return result;
     }

@@ -55,8 +55,11 @@ internal static class CardMotion
         return motion;
     }
 
+    internal static int WsnMoveMilliseconds(int? speed, int fallback) =>
+        speed is int value ? Math.Clamp(value, 0, 10) * 32 : fallback;
+
     internal static void AddAuthorMove(Storyboard motion, FrameworkElement card, double x, double y,
-        bool flip, int milliseconds)
+        bool flip, int milliseconds, double fromScale = 1)
     {
         var transform = new CompositeTransform();
         card.RenderTransform = transform;
@@ -70,10 +73,18 @@ internal static class CardMotion
 
         int midpoint = milliseconds / 2;
         var width = new DoubleAnimationUsingKeyFrames { FillBehavior = FillBehavior.HoldEnd };
-        width.KeyFrames.Add(new LinearDoubleKeyFrame { Value = 1, KeyTime = At(0) });
+        width.KeyFrames.Add(new LinearDoubleKeyFrame { Value = fromScale, KeyTime = At(0) });
         width.KeyFrames.Add(new LinearDoubleKeyFrame { Value = 0, KeyTime = At(midpoint) });
         width.KeyFrames.Add(new LinearDoubleKeyFrame { Value = 1, KeyTime = At(milliseconds) });
         Target(width, nameof(CompositeTransform.ScaleX));
+        if (fromScale != 1)
+        {
+            var height = new DoubleAnimationUsingKeyFrames { FillBehavior = FillBehavior.HoldEnd };
+            height.KeyFrames.Add(new DiscreteDoubleKeyFrame { Value = fromScale, KeyTime = At(0) });
+            height.KeyFrames.Add(new DiscreteDoubleKeyFrame { Value = 1, KeyTime = At(midpoint) });
+            height.KeyFrames.Add(new DiscreteDoubleKeyFrame { Value = 1, KeyTime = At(milliseconds) });
+            Target(height, nameof(CompositeTransform.ScaleY));
+        }
         TeleportAtMidpoint(x, nameof(CompositeTransform.TranslateX));
         TeleportAtMidpoint(y, nameof(CompositeTransform.TranslateY));
 

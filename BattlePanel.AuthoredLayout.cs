@@ -1,6 +1,8 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Media.Animation;
+using System.Text.Json.Nodes;
 using Windows.Foundation;
 
 namespace IWA;
@@ -106,6 +108,64 @@ internal sealed partial class BattlePanel
             }
         }
         _targetLines.Refresh();
+    }
+
+    internal async Task PlayWsnEnemyMovesAsync(JsonArray moves, int fallback, CancellationToken cancellation)
+    {
+        // An auto-layout battle may first become authored after this reply; the
+        // normal final redraw places the cards there. Animate nodes that were
+        // already visible on the authored game surface without an extra rebuild.
+        if (!UsesAuthoredLayout || _authoredFighters.ActualWidth <= 0) return;
+        double stageScale = _authoredFighters.ActualWidth / AuthoredWidth;
+        var animation = new Storyboard();
+        var settle = new List<Action>();
+        int duration = 0;
+        foreach (var move in moves.OfType<JsonObject>())
+        {
+            if (move["id"]?.GetValue<int>() is not int id || !_enemyCards.TryGetValue(id, out var fighter)
+                || move["from"] is not JsonObject from || move["to"] is not JsonObject to) continue;
+            var card = fighter.Host;
+            double x0 = (from["x"]?.GetValue<double>() ?? 0) * stageScale;
+            double y0 = (from["y"]?.GetValue<double>() ?? 0) * stageScale;
+            double x1 = (to["x"]?.GetValue<double>() ?? 0) * stageScale;
+            double y1 = (to["y"]?.GetValue<double>() ?? 0) * stageScale;
+            double oldScale = Math.Max(1, from["scale"]?.GetValue<double>() ?? 100);
+            double newScale = Math.Max(1, to["scale"]?.GetValue<double>() ?? 100);
+            int layer = to["layer"]?.GetValue<int>() ?? 100;
+            int milliseconds = CardMotion.WsnMoveMilliseconds(move["speed"]?.GetValue<int>(), fallback);
+            var oldTransform = card.RenderTransform;
+            var oldOrigin = card.RenderTransformOrigin;
+            CardFace.Resize(card, PartyRow.ClassicWidth * stageScale * newScale / 100, portrait: true);
+            Canvas.SetLeft(card, milliseconds > 0 ? x0 : x1);
+            Canvas.SetTop(card, milliseconds > 0 ? y0 : y1);
+            Canvas.SetZIndex(card, layer);
+            if (milliseconds > 0)
+            {
+                CardMotion.AddAuthorMove(animation, card, x1-x0, y1-y0, true, milliseconds, oldScale/newScale);
+                duration = Math.Max(duration, milliseconds);
+            }
+            settle.Add(() =>
+            {
+                Canvas.SetLeft(card, x1);
+                Canvas.SetTop(card, y1);
+                card.RenderTransform = oldTransform;
+                card.RenderTransformOrigin = oldOrigin;
+            });
+        }
+        try
+        {
+            if (animation.Children.Count > 0)
+            {
+                cancellation.ThrowIfCancellationRequested();
+                animation.Begin();
+                await Task.Delay(duration, cancellation);
+            }
+        }
+        finally
+        {
+            if (animation.Children.Count > 0) animation.Stop();
+            foreach (var apply in settle) apply();
+        }
     }
 
     internal bool TryGetAuthoredTransform(FrameworkElement relativeTo, out CompositeTransform? transform)

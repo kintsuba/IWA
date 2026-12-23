@@ -28,6 +28,7 @@ internal sealed partial class AdventureScreen : Grid
     private readonly string _scenarioName;
     private readonly bool _next;
     private readonly bool _wsn;
+    private bool _wsnDialogueScenery;
     private readonly Func<bool, Task> _returnToInn;
     private readonly string _scenarioPath;
     private readonly string _assetDirectory;
@@ -867,7 +868,7 @@ internal sealed partial class AdventureScreen : Grid
         _table.IsEnabled = !_busy && !_disconnected;
         _areaModes.Visibility = _inArea && !_disconnected ? Visibility.Visible : Visibility.Collapsed;
         bool showCamp = _inArea && _camping && !_disconnected;
-        bool showTable = (_inArea || _waitingForScenario) && !showCamp && !_disconnected;
+        bool showTable = (_inArea || _waitingForScenario || _wsnDialogueScenery) && !showCamp && !_disconnected;
         _area.Visibility = showTable && _areaCards.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         _frontHost.Visibility = _positionedHost.Visibility = showTable && HasPositionedCards
             ? Visibility.Visible : Visibility.Collapsed;
@@ -1132,10 +1133,14 @@ internal sealed partial class AdventureScreen : Grid
             // Remember its cards so dismissing the cover does not deal them a second time.
             _visibleAreaCards = restoredCards.OfType<JsonObject>().Select(AreaCardKey).ToHashSet();
         }
-        var areaCards = _waitingForScenario && !inBattle
+        // A grouped WSN table can depict the dialogue itself, including
+        // non-interactive moved cards. Older engines omit this optional scenery.
+        _wsnDialogueScenery = _wsn && phase == "message" && !finished && !inBattle &&
+            result["scene_cards"] is JsonArray;
+        var areaCards = (_waitingForScenario || _wsnDialogueScenery) && !inBattle
             ? (result["scene_cards"] ?? result["cards"]) as JsonArray
             : _inArea ? result["cards"] as JsonArray : null;
-        await DisplayAreaAsync(areaCards, cancellation, animateNew: !resumed);
+        await DisplayAreaAsync(areaCards, cancellation, animateNew: !resumed, dialogueScenery: _wsnDialogueScenery);
         if (_inArea) FillCampCards();
         RefreshCamp();
         _leaveLabel = _inArea || inBattle || _waitingForScenario ? "冒険を中止" : "宿へ戻る";
@@ -1404,7 +1409,7 @@ internal sealed partial class AdventureScreen : Grid
     private static (int Id, string Label, string? ImagePath) AreaCardKey(JsonObject item) =>
         new TableCard(item).RequiredKey;
 
-    private async Task DisplayAreaAsync(JsonArray? cards, CancellationToken cancellation, bool animateNew = true)
+    private async Task DisplayAreaAsync(JsonArray? cards, CancellationToken cancellation, bool animateNew = true, bool dialogueScenery = false)
     {
         var display = new List<Viewbox>();
         var positioned = new List<(int Layer, int Id, Viewbox View)>();
@@ -1420,10 +1425,13 @@ internal sealed partial class AdventureScreen : Grid
                 var (id, label, _) = key;
                 var source = await ReadCardImageAsync(item);
                 cancellation.ThrowIfCancellationRequested();
-                var card = CardFace.Command(label, "", _waitingForScenario ? null : () => RunInput("click", id),
-                    TableCardArt(source, Symbol.MapPin, withMargin: true));
-                var view = new Viewbox { Child = card, StretchDirection = StretchDirection.DownOnly };
-                if (atTable)
+                var art = TableCardArt(source, Symbol.MapPin, withMargin: true);
+                var card = dialogueScenery
+                    ? new CardFace(label, art).Frame()
+                    : CardFace.Command(label, "", _waitingForScenario ? null : () => RunInput("click", id), art);
+                var view = new Viewbox { Child = card, StretchDirection = StretchDirection.DownOnly,
+                    IsHitTestVisible = !dialogueScenery };
+                if (atTable || dialogueScenery)
                 {
                     current.Add(key);
                     if (animateNew && !_visibleAreaCards.Contains(key)) newlyVisible.Add(view);
@@ -1450,8 +1458,10 @@ internal sealed partial class AdventureScreen : Grid
         _areaColumns = 0;
         ArrangeAreaCards(_area.ActualWidth);
         _area.ChangeView(null, 0, null, true);
-        // Dialogue and camp cover the table; returning to it must not re-deal the same cards.
-        if (atTable)
+        // A positioned dialogue table is visible but not interactive. Track
+        // actual visibility so newly revealed scenery deals once and resuming
+        // or returning to the table doesn't re-deal it.
+        if (atTable || dialogueScenery)
         {
             _visibleAreaCards = current;
             CardMotion.Deal(newlyVisible);
