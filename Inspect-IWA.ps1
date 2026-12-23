@@ -11,7 +11,9 @@ param(
     [Parameter(ParameterSetName = 'Attach', Mandatory)]
     [int]$ProcessId,
     [Parameter(ParameterSetName = 'Launch')]
-    [switch]$KeepOpen
+    [switch]$KeepOpen,
+    [Parameter(ParameterSetName = 'Attach')]
+    [switch]$AllowForceQuit
 )
 
 $ErrorActionPreference = 'Stop'
@@ -246,6 +248,15 @@ function Write-Reply($Reply) {
     [Console]::WriteLine(($Reply | ConvertTo-Json -Depth 6 -Compress))
 }
 
+# Only the IWA process selected by this inspector may be terminated.
+# Closing through AppWindow can be refused during an adventure.
+function Stop-InspectedIwa {
+    if ($process.HasExited) { return }
+    try { $process.Kill() }
+    catch [InvalidOperationException] { if (!$process.HasExited) { throw } }
+    if (!$process.WaitForExit(5000)) { throw 'IWA did not exit after forced termination.' }
+}
+
 function Get-Controls {
     for ($attempt = 0; $attempt -lt 5; $attempt++) {
         try {
@@ -300,6 +311,10 @@ try {
         if ($process.ProcessName -ine 'IWA') { throw 'Specify the process ID of IWA.exe.' }
         $program = $process.MainModule.FileName
     }
+    # An explicitly isolated launch is eligible for automatic cleanup.
+    # Attaching is non-owning, and needs a separate opt-in for force-quit.
+    $isIwa = [IO.Path]::GetFileName($program) -ieq 'IWA.exe' -and $process.ProcessName -ieq 'IWA'
+    $canForceQuit = $isIwa -and (($ownsProcess -and $InnDirectory) -or (!$ownsProcess -and $AllowForceQuit))
     $startup = [Diagnostics.Stopwatch]::StartNew()
     do {
         if ($process.HasExited) { throw "IWA exited during startup (code $($process.ExitCode))." }
@@ -319,6 +334,12 @@ try {
             $request = ConvertFrom-Json -InputObject $line
             if ($request.command -isnot [string]) { throw 'Specify a command string.' }
             if ($request.command -ceq 'quit') { Write-Reply @{ ok = $true }; break }
+            if ($request.command -ceq 'force-quit') {
+                if (!$canForceQuit) { throw 'force-quit requires an isolated -InnDirectory launch or an explicit -AllowForceQuit attach to a test IWA.' }
+                Stop-InspectedIwa
+                Write-Reply @{ ok = $true; result = @{ pid = $process.Id; exited = $true } }
+                break
+            }
             if ($process.HasExited) { throw 'IWA has closed.' }
             $result = switch -CaseSensitive ($request.command) {
                 'state' {
@@ -459,7 +480,7 @@ try {
                     }
                     @{ name = $name }
                 }
-                default { throw 'Unknown command. Use state, activate, focus, key, set, set-range, scroll, wait, resize, left-click, right-click, wheel, screenshot or quit.' }
+                default { throw 'Unknown command. Use state, activate, focus, key, set, set-range, scroll, wait, resize, left-click, right-click, wheel, screenshot, quit or force-quit.' }
             }
             Write-Reply @{ ok = $true; result = $result }
         } catch {
@@ -472,7 +493,12 @@ try {
 } finally {
     $requests.Dispose()
     if ($process) {
-        if ($ownsProcess -and !$KeepOpen -and !$process.HasExited) { [void]$process.CloseMainWindow() }
+        if ($ownsProcess -and !$KeepOpen -and !$process.HasExited) {
+            [void]$process.CloseMainWindow()
+            # Preserve normal close for normal save data; a test launch with an
+            # explicit inn directory must not linger on a modal close rejection.
+            if ($canForceQuit -and !$process.WaitForExit(3000)) { Stop-InspectedIwa }
+        }
         $process.Dispose()
     }
 }

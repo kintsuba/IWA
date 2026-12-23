@@ -246,6 +246,7 @@ $OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 | `wheel` | 同じ座標にポインターを置き、`direction` に `up` または `down` を指定してホイールを一目盛り回す |
 | `screenshot` | IWAのウィンドウを `path` にPNGで保存し、絶対パス・ピクセル寸法・画像内のクライアント領域の左端と上下端・DPIを返す |
 | `quit` | セッションを終了する。標準入力を閉じても終了する |
+| `force-quit` | 検証用 IWA を保存せず強制終了し、実際に終了したことを確認してセッションを終了する |
 
 `activate`、`focus`、`set`、`wait` では `name` または `id` を完全一致で指定します。同じ名前の要素がある場合は、`type` に `Button`、`Edit`、`ListItem` などを指定して絞り込めます。画面を移動した後は、移動先のボタンなどを `wait` で確認してから撮影します。
 
@@ -263,7 +264,11 @@ Windowsのデスクトップセッションで実行し、撮影時は IWA を�
 
 `{"command":"right-click","x":320,"y":280}` のように、`screenshot` と同じウィンドウ左上からの座標を指定します。`state` の操作要素を基準にする場合は、その画面座標から `window.x` と `window.y` を引きます。クリック時は IWA が前面に移り、指定位置にマウスポインターが移動します。
 
-起動済みの IWA を撮影する場合は、`-ProcessId` に `Get-Process IWA` で確認した ID を指定します。セッション終了時は、スクリプトから起動した IWA だけを閉じます。起動時に `-KeepOpen` を付けると終了後も残ります。
+起動済みの IWA を撮影する場合は、`-ProcessId` に `Get-Process IWA` で確認した ID を指定します。セッション終了時は、スクリプトから起動した IWA だけを閉じます。`-InnDirectory` で検証用の宿を指定した起動では、通常の終了が冒険中の確認画面などで拒否されても、3秒後にその IWA だけを強制終了します。通常の保存先を使う起動や既存プロセスへの接続では、自動で強制終了しません。起動時に `-KeepOpen` を付けると終了後も残ります。
+
+検証を明示的に打ち切る場合は `{"command":"force-quit"}` を送ります。未保存の変更は破棄されるため、検証用の宿でだけ使う操作です。`-InnDirectory` 指定で起動した IWA、または検証用と確認した既存 IWA に `-ProcessId <PID> -AllowForceQuit` で明示的に接続した場合のみ実行できます。`-KeepOpen` を指定していても明示的な `force-quit` は実行されます。成功時の `result` には `pid` と `exited: true` が返ります。通常のゲーム画面にはこの操作を追加していません。
+
+終了処理の回帰テストは `python tests/Test-InspectorShutdown.py <IWA.exeのパス>` で実行できます（Python の psutil が必要）。
 
 ### ページの配置
 
