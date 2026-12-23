@@ -225,23 +225,29 @@ internal sealed partial class CardFace : Grid
         if (hp is not >= 0 || maximum is not > 0) return;
         if (allowNumeric && NumericDisplay.ShowNumbers)
         {
-            // Stars keep the exact ratio during resizing. The label is inside the card,
-            // just like the hidden-mode pips; it does not change the card's outer size.
-            var numericTrack = new Grid { Height = 5, Background = Brush(0x59464A) };
+            // Keep the numbers inside the same single-row gauge so the portrait
+            // stays visible. A darker fill maintains contrast with the light text.
+            var numericTrack = new Grid { Height = 15, Background = Brush(0x59464A) };
             double ratio = Math.Clamp((double)hp.Value / maximum.Value, 0, 1);
             numericTrack.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(ratio, GridUnitType.Star) });
             numericTrack.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1 - ratio, GridUnitType.Star) });
-            if (ratio > 0) numericTrack.Children.Add(new Border { Background = Brush(0xCE5445) });
-            var label = Text($"{hp}/{maximum}", 15, Ivory, role: FontRole.Status);
+            if (ratio > 0) numericTrack.Children.Add(new Border { Background = Brush(0xA84237) });
+            var label = Text($"{hp}/{maximum}", 13, Ivory, role: FontRole.Status);
             label.TextAlignment = TextAlignment.Center;
             label.TextWrapping = TextWrapping.NoWrap;
-            var readout = new StackPanel { Spacing = 1, Children = {
-                new Viewbox { Height = 17, StretchDirection = StretchDirection.DownOnly, Child = label }, numericTrack
-            }};
+            label.FontWeight = Microsoft.UI.Text.FontWeights.SemiBold;
+            var readout = new Viewbox
+            {
+                Height = 14, Margin = new Thickness(2, 0, 2, 0),
+                VerticalAlignment = VerticalAlignment.Center,
+                StretchDirection = StretchDirection.DownOnly, Child = label
+            };
+            SetColumnSpan(readout, 2);
+            numericTrack.Children.Add(readout);
             var numericStrip = new Border
             {
-                Background = Brush(0x30262A), Padding = new Thickness(4, 2, 4, 2), IsHitTestVisible = false,
-                Child = readout
+                Background = Brush(0x30262A), Padding = new Thickness(4, 1, 4, 1), IsHitTestVisible = false,
+                Child = new Border { Child = numericTrack, BorderBrush = Brush(0xB29065), BorderThickness = new Thickness(1) }
             };
             AutomationProperties.SetName(numericStrip, $"HP {hp}/{maximum}");
             SetRow(numericStrip, 2);
