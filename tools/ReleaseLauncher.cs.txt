@@ -10,7 +10,7 @@ internal static class ReiWaLauncher
     {
         try
         {
-            string app = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "app");
+            string app = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "App");
             var start = new ProcessStartInfo(Path.Combine(app, "IWA.exe"))
             {
                 UseShellExecute = false,
@@ -22,7 +22,7 @@ internal static class ReiWaLauncher
         }
         catch (Exception ex)
         {
-            MessageBox.Show("起動できませんでした。ZIPをすべて展開し、app フォルダーと起動ファイルを同じ場所に置いてください。\n\n" +
+            MessageBox.Show("起動できませんでした。ZIPをすべて展開し、App フォルダーと起動ファイルを同じ場所に置いてください。\n\n" +
                 ex.Message, "CardWirth REIWA", MessageBoxButtons.OK, MessageBoxIcon.Error);
             return 1;
         }

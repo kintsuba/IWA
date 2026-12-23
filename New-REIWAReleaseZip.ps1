@@ -43,18 +43,34 @@ function Add-ReleaseFile([string]$Source, [string]$Name) {
 
 # The approved asset directory is optional and external to both source trees.
 # Package only the artwork enumerated in the accompanying redistribution notice.
+$noticeName = '著作権・利用条件.txt'
+$assetHeading = '■ 原作画像の出典と利用条件'
 if ($ApprovedClassicAssets) {
     $assets = (Resolve-Path -LiteralPath $ApprovedClassicAssets).Path
-    $notices = @('CLASSIC-ASSET-NOTICES.txt', 'CardWirth-1.28-ReadMe_1st_Full.txt', 'CardWirthPy-Classic-Skin-ReadMe.txt')
-    foreach ($name in $notices) { Add-ReleaseFile (Join-Path $assets $name) "app/$name" }
+    $notices = @('CardWirth-1.28-ReadMe_1st_Full.txt', 'CardWirthPy-Classic-Skin-ReadMe.txt')
+    foreach ($name in $notices) { Add-ReleaseFile (Join-Path $assets $name) "App/$name" }
+    $manifest = Join-Path $assets 'CLASSIC-ASSET-NOTICES.txt'
+    if (Test-Path -LiteralPath $manifest -PathType Leaf) {
+        $assetText = Get-Content -LiteralPath $manifest -Encoding UTF8 -Raw
+    } else {
+        $manifest = Join-Path (Split-Path -Parent $assets) $noticeName
+        $previous = Get-Content -LiteralPath $manifest -Encoding UTF8 -Raw
+        $parts = $previous -split [regex]::Escape($assetHeading), 2
+        if ($parts.Count -ne 2) { throw "Missing image notice in $manifest" }
+        $assetText = $parts[1].TrimStart()
+    }
+    # The legacy exclusion list describes one old ZIP, not the image permissions.
+    $assetText = $assetText -replace '(?m)^原作EXE由来の起動アイコン、権利の分かれるMIDI・効果音、シナリオ、NEXT由来のAspirin音源は含めていません。\r?\n', ''
+    $assetText = $assetText.Replace('app/', 'App/').Replace('appから', 'Appから').Replace(
+        '同梱の CardWirth-1.28-', '同梱の App/CardWirth-1.28-')
     $imageCount = 0
-    foreach ($line in Get-Content -LiteralPath (Join-Path $assets $notices[0]) -Encoding UTF8) {
+    foreach ($line in $assetText -split '\r?\n') {
         if ($line -match '^(Classic(?:Table|Title)/(?:[A-Za-z0-9_-]+/)*[A-Za-z0-9_-]+\.(?:bmp|png))(?: <- |$)') {
-            Add-ReleaseFile (Join-Path $assets $Matches[1]) "app/$($Matches[1])"
+            Add-ReleaseFile (Join-Path $assets $Matches[1]) "App/$($Matches[1])"
             $imageCount++
         }
     }
-    if (!$imageCount) { throw 'No approved images were listed in CLASSIC-ASSET-NOTICES.txt.' }
+    if (!$imageCount) { throw "No approved images were listed in $manifest" }
 }
 
 $iwaExe = & (Join-Path $PSScriptRoot 'Build-REIWA.ps1') -EngineRoot $engine -WithoutReferenceAssets
@@ -73,10 +89,14 @@ $musicNote = if ($IncludeClassicMedia) {
     foreach ($relative in Get-Content -LiteralPath (Join-Path $PSScriptRoot 'tools/ClassicMedia.txt') -Encoding UTF8) {
         if ($relative -notmatch '^(Bgm|Sound|Table)/([^/\\:]+\.(mid|ogg|png))$') { throw "Invalid media path: $relative" }
         $folder = if ($Matches[1] -eq 'Table') { 'ClassicTable' } else { 'ClassicAudio' }
-        Add-ReleaseFile (Join-Path $skin $relative) "app/$folder/$($Matches[2])"
+        Add-ReleaseFile (Join-Path $skin $relative) "App/$folder/$($Matches[2])"
     }
-    Add-ReleaseFile (Join-Path $build 'Audio/Aspirin.sf2') 'app/Audio/Aspirin.sf2'
-    'BGM・効果音・追加背景はCardWirthPy Classicより（groupAsk・赤塚晋也、ループ情報等の改変はハルキゲニア）。一部の効果音は含まれません。利用条件はapp\CardWirthPy-Classic-Skin-ReadMe.txt、同梱音源の出典はapp\Audio\SoundFont.txtをご覧ください。'
+    Add-ReleaseFile (Join-Path $build 'Audio/Aspirin.sf2') 'App/Audio/Aspirin.sf2'
+    'BGM・効果音・追加背景は CardWirthPy Classic に収録された素材です。
+著作権は groupAsk と赤塚晋也氏にあります。ループ情報などはハルキゲニア氏が変更しています。
+一部の効果音は含まれません。
+素材の利用条件は App\CardWirthPy-Classic-Skin-ReadMe.txt に記載されています。
+音源の出典は App\Audio\SoundFont.txt をご覧ください。'
 } else {
     '起動曲とSoundFontは同梱していません。MIDIの再生には設定でSoundFontまたはWindows MIDI Servicesの出力先を指定してください。'
 }
@@ -89,11 +109,11 @@ foreach ($item in Get-ChildItem -LiteralPath $build -Recurse -File -Force) {
         $name -in 'settings.json', 'fonts.json') {
         throw "Unexpected local data in clean publish output: $name"
     }
-    Add-ReleaseFile $item.FullName "app/$name"
+    Add-ReleaseFile $item.FullName "App/$name"
 }
 foreach ($required in @('IWA.exe', 'cardwirth-engine.exe', 'LICENSE-IWA.txt', 'LICENSE-CardWirthRE.txt',
     'THIRD-PARTY-NOTICES-RE.txt', 'versions.json')) {
-    if (!$files.ContainsKey("app/$required")) { throw "Missing required package file: $required" }
+    if (!$files.ContainsKey("App/$required")) { throw "Missing required package file: $required" }
 }
 
 $outputDir = Split-Path -Parent $destination
@@ -102,7 +122,8 @@ $id = [Guid]::NewGuid().ToString('N')
 $scratch = Join-Path ([IO.Path]::GetTempPath()) "reiwa-package-$id"
 [IO.Directory]::CreateDirectory($scratch) | Out-Null
 $launcher = Join-Path $scratch 'CardWirth REIWA.exe'
-$readmeName = if ($ApprovedClassicAssets) { 'はじめに・著作表示.txt' } else { 'はじめに.txt' }
+$readmeName = 'はじめに.txt'
+$notice = Join-Path $scratch $noticeName
 $readme = Join-Path $scratch $readmeName
 $temporaryZip = Join-Path $outputDir ".$id.tmp"
 try {
@@ -110,29 +131,53 @@ try {
         '/reference:System.Windows.Forms.dll', "/out:$launcher")
     if ($icon) {
         $compilerArgs += "/win32icon:$icon"
-        Add-ReleaseFile $icon 'app/REIWA.ico'
+        Add-ReleaseFile $icon 'App/REIWA.ico'
     }
     & $compiler @compilerArgs (Join-Path $PSScriptRoot 'tools/ReleaseLauncher.cs.txt') | Out-Host
     if ($LASTEXITCODE) { throw 'Launcher build failed.' }
-    $assetNote = if ($ApprovedClassicAssets) { '同梱した原作画像（CardWirth 1.28）の著作権は groupAsk にあります。
-画像の出典と利用条件は app\CLASSIC-ASSET-NOTICES.txt をご覧ください。' }
-        else { '原作の画像素材は同梱していません。' }
+    $assetNote = if ($ApprovedClassicAssets) {
+        '原作画像（CardWirth 1.28）の著作権は groupAsk にあります。
+CardWirthPy Classic の素材については、App\CardWirthPy-Classic-Skin-ReadMe.txt もご覧ください。'
+    } else { '原作の画像素材は同梱していません。' }
+    $rights = @"
+CardWirth REIWA　著作権・利用条件
+
+$assetNote
+
+■ プログラム
+IWA と CardWirthRE は MIT ライセンスで公開しています。
+このライセンスは、原作画像や音楽などの素材には適用されません。
+
+IWA　App\LICENSE-IWA.txt
+https://github.com/kintsuba/IWA
+CardWirthRE　App\LICENSE-CardWirthRE.txt
+https://github.com/kintsuba/CardWirthRE
+"@
+    if ($IncludeClassicMedia) {
+        $rights += "`r`n`r`n■ 音楽・効果音・追加背景`r`n$musicNote"
+    }
+    if ($ApprovedClassicAssets) {
+        $rights += "`r`n`r`n$assetHeading`r`n$($assetText.TrimEnd())"
+    }
+    [IO.File]::WriteAllText($notice, $rights + [Environment]::NewLine, [Text.UTF8Encoding]::new($true))
+    Add-ReleaseFile $notice $noticeName
     $date = [DateTime]::UtcNow.AddHours(9).ToString('yyyy-MM-dd', [Globalization.CultureInfo]::InvariantCulture)
     $contents = @"
 CardWirth REIWA α版（Windows x64）
 $date
-$assetNote
+
+素材の出典と利用条件は「$noticeName」をご覧ください。
 
 ■ 起動
 1. ZIPを右クリックし、「すべて展開」を選びます。
 2. 展開先の「CardWirth REIWA」フォルダーで「CardWirth REIWA.exe」を開きます。
-   app フォルダーは起動ファイルと同じ場所に置いたままにしてください。
+   App フォルダーは起動ファイルと同じ場所に置いたままにしてください。
 3. 「スタート」から試遊用の新しい宿を作ります。作品はゲーム内の取り込みで追加してください。
 
 ■ このα版について
 シナリオ、宿データ、原作の起動アイコンは同梱していません。
 宿は通常 %LOCALAPPDATA%\CardWirth REIWA\Inns に保存されます。
-$musicNote
+$(if (!$IncludeClassicMedia) { $musicNote } else { "一部の効果音は含まれません。" })
 起動ファイルは未署名です。Windowsが実行を止めた場合は、保護機能を変更せず配布元までお知らせください。
 
 IWA: $iwaRevision
@@ -173,7 +218,7 @@ CardWirthRE: $engineRevision
     [pscustomobject]@{ Path = $destination; SHA256 = (Get-FileHash -LiteralPath $destination).Hash;
         IWA = $iwaRevision; CardWirthRE = $engineRevision }
 } finally {
-    foreach ($file in @($temporaryZip, $launcher, $readme)) {
+    foreach ($file in @($temporaryZip, $launcher, $readme, $notice)) {
         if (Test-Path -LiteralPath $file -PathType Leaf) { [IO.File]::Delete($file) }
     }
     [IO.Directory]::Delete($scratch)
