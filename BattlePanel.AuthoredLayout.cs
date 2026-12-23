@@ -11,6 +11,9 @@ internal sealed partial class BattlePanel
 {
     private const double AuthoredWidth = 632;
     private const double AuthoredHeight = 420;
+    private const double AuthoredGutterGap = 8;
+    private static double AuthoredGutterWidth => 208 * Math.Max(1, UiFonts.Size(FontRole.Status, 17) / 17);
+    private bool _authoredSideHeader;
     private readonly Canvas _authoredArena = new()
     {
         HorizontalAlignment = HorizontalAlignment.Center,
@@ -30,10 +33,10 @@ internal sealed partial class BattlePanel
     {
         _enemyScroll.Visibility = _allyScroll.Visibility = authored ? Visibility.Collapsed : Visibility.Visible;
         _authoredArena.Visibility = authored ? Visibility.Visible : Visibility.Collapsed;
-        // The badge remains an overlay for the existing auto-layout. Declared
-        // coordinates may occupy any edge of the stage, so reserve its own row.
-        _layout.RowDefinitions[0].Height = authored ? GridLength.Auto : new GridLength(0);
-        SetRow(_roundLayer, authored ? 0 : 1);
+        // Keep the header decision across battle replies. FitAuthoredFighters
+        // changes it only when the viewport cannot safely contain both gutters.
+        if (!authored) _authoredSideHeader = false;
+        ApplyAuthoredHeader(authored);
         if (authored && _table.Children.Contains(_reportBanner))
         {
             // The action report takes the vacant space beside the badge. It
@@ -49,27 +52,67 @@ internal sealed partial class BattlePanel
             _reportBanner.MaxHeight = double.PositiveInfinity;
             _table.Children.Insert(0, _reportBanner);
         }
-        _roundLayer.MinHeight = authored ? 60 : 0;
         UpdateReportMargin(_roundBadge.ActualWidth);
         if (!authored) NotifyAuthoredLayoutChanged();
     }
 
+    private void ApplyAuthoredHeader(bool authored)
+    {
+        bool reserveRow = authored && !_authoredSideHeader;
+        _layout.RowDefinitions[0].Height = reserveRow ? GridLength.Auto : new GridLength(0);
+        SetRow(_roundLayer, reserveRow ? 0 : 1);
+        _roundLayer.MinHeight = reserveRow ? 60 : 0;
+        _roundBadge.FitToWidth(_roundLayer.ActualWidth, _authoredSideHeader ? AuthoredGutterWidth : null);
+    }
+
     private void UpdateReportMargin(double badgeWidth)
     {
-        _reportBanner.Margin = new Thickness(Math.Max(144, badgeWidth + 8), 0, 8, 0);
-        if (UsesAuthoredLayout) _reportBanner.MaxHeight = Math.Max(60, _roundBadge.ActualHeight);
+        if (UsesAuthoredLayout && _authoredSideHeader)
+        {
+            // Both gutters are sized independently of the report contents and
+            // the expanded/collapsed badge, so the authored stage never jumps.
+            _reportBanner.HorizontalAlignment = HorizontalAlignment.Right;
+            _reportBanner.VerticalAlignment = VerticalAlignment.Top;
+            _reportBanner.Margin = new Thickness(0, 0, AuthoredGutterGap, 0);
+            _reportBanner.MaxWidth = AuthoredGutterWidth;
+            _reportBanner.MaxHeight = Math.Max(60, _roundBadge.ActualHeight);
+        }
+        else
+        {
+            _reportBanner.HorizontalAlignment = HorizontalAlignment.Center;
+            _reportBanner.VerticalAlignment = UsesAuthoredLayout ? VerticalAlignment.Center : VerticalAlignment.Stretch;
+            _reportBanner.Margin = new Thickness(Math.Max(144, badgeWidth + 8), 0, 8, 0);
+            _reportBanner.MaxWidth = double.PositiveInfinity;
+            if (UsesAuthoredLayout) _reportBanner.MaxHeight = Math.Max(60, _roundBadge.ActualHeight);
+            else _reportBanner.MaxHeight = double.PositiveInfinity;
+        }
     }
 
     private void FitAuthoredFighters()
     {
         double availableWidth = Math.Max(0, _tableScroll.ActualWidth - _board.Margin.Left - _board.Margin.Right);
-        double availableHeight = Math.Max(0, _tableScroll.ActualHeight - _board.Margin.Top - _board.Margin.Bottom);
+        double upperHeight = _layout.ActualHeight - (_shelf.Visibility == Visibility.Visible ? _shelf.ActualHeight : 0);
+        double fullHeight = Math.Max(0, upperHeight - _board.Margin.Top - _board.Margin.Bottom);
         double captionHeight = Ready ? _intentStripHeight + IntentGap + _allyRouteGap : 0;
-        if (availableWidth <= 0) return;
-        // Preserve the authored proportions, using vertical scrolling only if
-        // the available height is too small even at a quarter of native size.
+        if (availableWidth <= 0 || upperHeight <= 0) return;
+        // Calculate the unobstructed stage first. Overlay the header only if
+        // the complete stage (not just visible cards) leaves both gutters safe.
+        // The calculation does not depend on the current header row height.
         double widthScale = Math.Min(availableWidth / AuthoredWidth, CardFace.DefaultWidth / PartyRow.ClassicWidth);
-        double scale = Math.Min(widthScale, Math.Max(0.25, (availableHeight - captionHeight) / AuthoredHeight));
+        double FullScale(double height) => Math.Min(widthScale, Math.Max(0.25, (height - captionHeight) / AuthoredHeight));
+        double candidate = FullScale(fullHeight);
+        double gutter = (_tableScroll.ActualWidth - candidate * AuthoredWidth) / 2;
+        bool side = gutter >= AuthoredGutterWidth + AuthoredGutterGap;
+        if (side != _authoredSideHeader)
+        {
+            _authoredSideHeader = side;
+            ApplyAuthoredHeader(authored: true);
+            UpdateReportMargin(_roundBadge.ActualWidth);
+        }
+        // Reserve the independent header row on small windows. The current
+        // battle report cannot change the amount reserved.
+        double availableHeight = side ? fullHeight : Math.Max(0, fullHeight - Math.Max(60, _roundBadge.ActualHeight));
+        double scale = FullScale(availableHeight);
         double stageWidth = AuthoredWidth * scale, stageHeight = AuthoredHeight * scale;
         _board.RowSpacing = 0;
         _board.Height = Math.Max(availableHeight, stageHeight + captionHeight);

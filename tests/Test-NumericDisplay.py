@@ -102,9 +102,10 @@ with subprocess.Popen(["powershell.exe", "-NoProfile", "-File", str(root / "Insp
         assert names().count("100/100") == 3, names()
         shot("debug")
         req("resize", width=550, height=500)
+        time.sleep(.7)  # Wait for the viewport/layout pass, not only the native window resize.
         shot("debug-narrow")
         req("resize", width=1100, height=760)
-        time.sleep(.3)
+        time.sleep(.7)
         if not skip_details:
             right("BattleMember0")
             act(id="InspectorPersonTab3")

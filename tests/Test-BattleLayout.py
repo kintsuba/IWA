@@ -1,0 +1,142 @@
+"""Keep authored stage geometry stable while making more room for fighters."""
+import json
+from pathlib import Path
+import subprocess
+import sys
+import time
+import uuid
+
+app = Path(sys.argv[1]).resolve()
+root = Path(__file__).resolve().parents[1]
+auto = "--auto" in sys.argv
+portrait_dir = Path(sys.argv[sys.argv.index("--portraits") + 1]) if "--portraits" in sys.argv else None
+sys.path.insert(0, str(root.parent / "CardWirthRE" / "tests"))
+from coupon_roundtrip import next_text
+from enemy_owned_cards import next_fixture
+
+scratch = root / "out" / ("battle-layout-" + ("auto-" if auto else "authored-") + uuid.uuid4().hex[:8])
+inns = scratch / "Inns"
+inns.mkdir(parents=True)
+scenario = scratch / "Scenario" / "戦闘配置確認"
+next_fixture(scenario)
+if auto:
+    battle_file = scenario / "Battle1.wid"
+    data = bytearray(battle_file.read_bytes())
+    prefix = b"\xff\7" + next_text("暴露状態の確認") + b"\1\0"
+    assert data.startswith(prefix) and data[len(prefix)] == 1
+    data[len(prefix)] = 0
+    battle_file.write_bytes(data)
+settings = scratch / "settings.json"
+settings.write_text(json.dumps(dict(PlayMusic=False, PlayEffects=False, InnAutoSave=False,
+                                    OpenLastInn=False, ShareDiscordActivity=False, NumericDisplay=1)), encoding="utf8")
+party = [dict(name="検証者", coupons={}, level=6, aptitudes=dict(physical=[6,7,8,9,10,11], mental=[-1,2,3,-4,5])),
+         dict(name="仲間", coupons={}, level=6)]
+if portrait_dir:
+    # Local optional comparison art; never extract or modify a real inn.
+    from PIL import Image
+    from io import BytesIO
+    for i, member in enumerate(party, 1):
+        p = Image.open(portrait_dir / f"alpha-{i}.png").convert("RGBA")
+        p.putdata([(r,g,b,0 if r>=235 and b>=235 and g<=20 else a) for r,g,b,a in p.getdata()])
+        b = BytesIO()
+        p.save(b, format="PNG")
+        member["source_profile"] = dict(portraits=[list(b.getvalue())])
+(inns / "test.json").write_text(json.dumps(dict(
+    format="reiwa-cardwirth-inn", version=7, name="戦闘配置の宿",
+    party=dict(money=0, backpack=[], members=party), adventurers=[], gossips=[], completion_stamps=[],
+    last_adventurer_id=1,
+)), encoding="utf8")
+
+with subprocess.Popen(["powershell.exe", "-NoProfile", "-File", str(root / "Inspect-IWA.ps1"),
+                       "-Executable", str(app), "-InnDirectory", str(inns), "-ScenarioDirectory", str(scenario.parent),
+                       "-FontSettings", str(settings)], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                      text=True, encoding="utf8", cwd=root) as p:
+    ready = json.loads(p.stdout.readline())
+    assert ready["ready"], ready
+    print("artifacts:", scratch, flush=True)
+
+    def req(command, **kw):
+        p.stdin.write(json.dumps(dict(command=command, **kw)) + "\n")
+        p.stdin.flush()
+        r = json.loads(p.stdout.readline())
+        assert r.get("ok"), (command, kw, r)
+        return r.get("result")
+
+    def act(name=None, kind=None, id=None):
+        query = {k: v for k, v in dict(name=name, type=kind, id=id).items() if v is not None}
+        req("wait", **query)
+        req("activate", **query)
+        time.sleep(.4)
+
+    def bounds(view, id):
+        matches = [c["bounds"] for c in view["controls"] if c["id"] == id and "bounds" in c]
+        assert len(matches) == 1, (id, matches)
+        b = matches[0]
+        return [round(b["x"]-view["window"]["x"]), round(b["y"]-view["window"]["y"]),
+                round(b["width"]), round(b["height"])]
+
+    def shot(label):
+        # UI Automation state and the capture both follow a settled layout.
+        time.sleep(.8)
+        view = req("state", text=True, bounds=True)
+        req("screenshot", path=str(scratch / (label + ".png")))
+        result = {i: bounds(view, i) for i in ("BattleEnemy0", "BattleMember0", "BattleRoundToggle", "BattleCard0")}
+        result["window"] = [view["window"]["width"], view["window"]["height"]]
+        result["hand_count"] = sum(c["id"].startswith("BattleCard") and c["id"][10:].isdigit()
+                                   for c in view["controls"] if c.get("id"))
+        (scratch / (label+".json")).write_text(json.dumps(result, ensure_ascii=False), encoding="utf8")
+        print(label, result, flush=True)
+        return result
+
+    def same_fighters(a, b):
+        for i in ("BattleEnemy0", "BattleMember0"):
+            assert all(abs(v-w) <= 2 for v,w in zip(a[i], b[i])), (a, b)
+
+    def stage(a):
+        s = a["BattleMember0"][2] / 95
+        return [a["BattleMember0"][0]-9*s, a["BattleMember0"][1]-285*s, 632*s, 420*s]
+
+    try:
+        req("resize", width=1100, height=760)
+        act("スタート", "Button")
+        act("戦闘配置の宿", "ListItem")
+        act("入る", "Button")
+        act("貼紙を見る", "Button")
+        act("依頼を受ける", "Button")
+        act("番兵と戦う", "Button")
+        req("wait", id="BattleStartRound")
+        normal = shot("normal")
+        if not auto:
+            assert normal["BattleMember0"][2] >= 90, normal
+            assert normal["BattleRoundToggle"][0] + normal["BattleRoundToggle"][2] <= stage(normal)[0], normal
+        assert normal["hand_count"] >= 7, normal
+        act(id="BattleRoundToggle")
+        collapsed = shot("collapsed")
+        same_fighters(normal, collapsed)
+        act(id="BattleRoundToggle")
+        same_fighters(normal, shot("expanded"))
+        req("resize", width=550, height=500)
+        narrow = shot("narrow")
+        if not auto:
+            assert narrow["BattleRoundToggle"][1] + narrow["BattleRoundToggle"][3] <= stage(narrow)[1] + 2, narrow
+        req("resize", width=1500, height=920)
+        wide = shot("wide")
+        req("resize", width=1100, height=760)
+        same_fighters(normal, shot("normal-again"))
+        # In authored placement the combat report lives outside the stage,
+        # so its appearance after round one cannot displace the stage.
+        if not auto:
+            act(id="BattleStartRound")
+            req("wait", id="BattleStartRound")
+            report = shot("after-round")
+            same_fighters(normal, report)
+        print("battle layout verified", flush=True)
+    except Exception:
+        try:
+            req("screenshot", path=str(scratch / "failure.png"))
+            (scratch / "failure-state.json").write_text(json.dumps(req("state", text=True, bounds=True), ensure_ascii=False), encoding="utf8")
+        except Exception:
+            pass
+        raise
+    finally:
+        assert req("force-quit")["exited"] is True

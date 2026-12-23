@@ -196,7 +196,9 @@ internal sealed partial class BattlePanel : Grid
         _roundLayer = new Grid { MaxWidth = TableWidth, Children = { _roundBadge } };
         SetRow(_roundLayer, 1);
         _layout.Children.Add(_roundLayer);
-        _roundLayer.SizeChanged += (_, args) => _roundBadge.FitToWidth(args.NewSize.Width);
+        _roundLayer.SizeChanged += (_, args) =>
+            _roundBadge.FitToWidth(args.NewSize.Width, _authoredSideHeader ? AuthoredGutterWidth : null);
+        _layout.SizeChanged += (_, _) => FitFighterCards();
         _roundBadge.SizeChanged += (_, args) => UpdateReportMargin(args.NewSize.Width);
         SetRow(_shelf, 2);
         _layout.Children.Add(_shelf);
@@ -761,10 +763,16 @@ internal sealed partial class BattlePanel : Grid
     {
         if (ActualWidth <= 0 || ActualHeight <= 0) return;
         double available = _tableScroll.ActualWidth - _shelf.Padding.Left - _shelf.Padding.Right;
-        // Fit a sixth card only when six keep a readable 72-DIP width. Extra cards still scroll.
-        double heightLimit = ActualHeight * 0.165;
+        // Let the battlefield grow before making an already readable hand larger.
+        // At larger viewport heights, restore the previous upper size gradually.
+        double battleReserve = 420 + 60 + 75 + _intentStripHeight + IntentGap + _allyRouteGap + 11;
+        double heightLimit = Math.Min(ActualHeight * 0.165,
+            Math.Max(100, (ActualHeight - battleReserve) / CardFace.HeightRatio));
+        // Seven cards fit at the original card size when the width permits.
+        // Keep the existing readable minimum and scroll extra cards when needed.
+        bool fitSeven = Math.Min(WidthForRow(available, _hand, 7), heightLimit) >= SixHandCardWidth;
         bool fitSix = Math.Min(WidthForRow(available, _hand, 6), heightLimit) >= SixHandCardWidth;
-        double rowWidth = WidthForRow(available, _hand, Math.Min(_hand.Children.Count, fitSix ? 6 : 5));
+        double rowWidth = WidthForRow(available, _hand, Math.Min(_hand.Children.Count, fitSeven ? 7 : fitSix ? 6 : 5));
         _handWidth = CardWidth(Math.Min(rowWidth, heightLimit));
         _previousHand.Visibility = _nextHand.Visibility =
             WidthForRow(available, _hand, _hand.Children.Count) < _handWidth ? Visibility.Visible : Visibility.Collapsed;
