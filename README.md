@@ -11,9 +11,7 @@ IWA は CardWirth REIWA の Windows クライアントです。[CardWirthRE](htt
 
 展開したシナリオは `IWA.exe` と同じ場所の `Scenario` フォルダー（配布ZIPでは `app/Scenario`）に置くか、貼紙のフォルダーアイコンから保存場所を選びます。
 
-## 原作素材の著作表示
-
-配布ZIPに同梱する原作画像の著作権は groupAsk にあります。画像を同梱した版では、起動用の `CardWirth REIWA.exe` と同じ場所に `原作素材の著作表示（groupAsk）.txt` があります。原作のReadMeや画像一覧は `素材の出典と利用条件` フォルダーに収めています。
+配布ZIPに含まれる原作画像の著作権は groupAsk にあります。詳しくは、起動ファイルの隣にある「はじめに・著作表示.txt」をご覧ください。
 
 ## 詳細ガイド
 
