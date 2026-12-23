@@ -246,8 +246,8 @@ internal sealed partial class CardFace : Grid
             numericTrack.Children.Add(readout);
             var numericStrip = new Border
             {
-                Background = Brush(0x30262A), Padding = new Thickness(4, 1, 4, 1), IsHitTestVisible = false,
-                Child = new Border { Child = numericTrack, BorderBrush = Brush(0xB29065), BorderThickness = new Thickness(1) }
+                Background = Brush(0x30262A), Padding = new Thickness(0, 1, 0, 1), IsHitTestVisible = false,
+                Child = new Border { Child = numericTrack, BorderBrush = Brush(0xB29065), BorderThickness = new Thickness(0, 1, 0, 1) }
             };
             AutomationProperties.SetName(numericStrip, $"HP {hp}/{maximum}");
             SetRow(numericStrip, 2);
@@ -275,8 +275,8 @@ internal sealed partial class CardFace : Grid
         }
         var strip = new Border
         {
-            IsHitTestVisible = false, Background = Brush(0x30262A), Padding = new Thickness(5, 4, 5, 4),
-            Child = new Border { Child = track, BorderBrush = Brush(0xB29065), BorderThickness = new Thickness(1) }
+            IsHitTestVisible = false, Background = Brush(0x30262A), Padding = new Thickness(0, 4, 0, 4),
+            Child = new Border { Child = track, BorderBrush = Brush(0xB29065), BorderThickness = new Thickness(0, 1, 0, 1) }
         };
         SetRow(strip, 2);
         Children.Add(strip);
