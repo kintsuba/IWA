@@ -42,16 +42,28 @@ internal static class CardMotion
         Add(motion, scale, nameof(ScaleTransform.ScaleX), .68, 1, 125);
         Add(motion, scale, nameof(ScaleTransform.ScaleY), .84, 1, 125);
 
-        var opacity = new DoubleAnimationUsingKeyFrames { FillBehavior = FillBehavior.Stop };
-        foreach (var (milliseconds, value) in new[] { (0, 0d), (70, 1d), (175, 1d), (285, 0d) })
-            opacity.KeyFrames.Add(new LinearDoubleKeyFrame
-            {
-                KeyTime = KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(milliseconds)),
-                Value = value
-            });
-        Storyboard.SetTarget(opacity, overlay);
-        Storyboard.SetTargetProperty(opacity, nameof(UIElement.Opacity));
-        motion.Children.Add(opacity);
+        AddLinearFrames(motion, overlay, nameof(UIElement.Opacity), FillBehavior.Stop,
+            (0, 0), (70, 1), (175, 1), (285, 0));
+        return motion;
+    }
+
+    internal static Storyboard Effect(CompositeTransform transform, string style, double width, int duration)
+    {
+        var motion = new Storyboard();
+        if (style == "reverse")
+        {
+            AddLinearFrames(motion, transform, nameof(CompositeTransform.ScaleX), FillBehavior.Stop,
+                (0, 1), (duration / 2d, .14), (duration, 1));
+        }
+        else
+        {
+            string property = style == "horizontal"
+                ? nameof(CompositeTransform.TranslateX) : nameof(CompositeTransform.TranslateY);
+            double amplitude = Math.Clamp(width * .045, 2, 5);
+            AddLinearFrames(motion, transform, property, FillBehavior.Stop,
+                (0, 0), (duration / 4d, amplitude), (duration / 2d, -amplitude),
+                (duration * .75, amplitude * .35), (duration, 0));
+        }
         return motion;
     }
 
@@ -72,39 +84,33 @@ internal static class CardMotion
         }
 
         int midpoint = milliseconds / 2;
-        var width = new DoubleAnimationUsingKeyFrames { FillBehavior = FillBehavior.HoldEnd };
-        width.KeyFrames.Add(new LinearDoubleKeyFrame { Value = fromScale, KeyTime = At(0) });
-        width.KeyFrames.Add(new LinearDoubleKeyFrame { Value = 0, KeyTime = At(midpoint) });
-        width.KeyFrames.Add(new LinearDoubleKeyFrame { Value = 1, KeyTime = At(milliseconds) });
-        Target(width, nameof(CompositeTransform.ScaleX));
-        if (fromScale != 1)
-        {
-            var height = new DoubleAnimationUsingKeyFrames { FillBehavior = FillBehavior.HoldEnd };
-            height.KeyFrames.Add(new DiscreteDoubleKeyFrame { Value = fromScale, KeyTime = At(0) });
-            height.KeyFrames.Add(new DiscreteDoubleKeyFrame { Value = 1, KeyTime = At(midpoint) });
-            height.KeyFrames.Add(new DiscreteDoubleKeyFrame { Value = 1, KeyTime = At(milliseconds) });
-            Target(height, nameof(CompositeTransform.ScaleY));
-        }
-        TeleportAtMidpoint(x, nameof(CompositeTransform.TranslateX));
-        TeleportAtMidpoint(y, nameof(CompositeTransform.TranslateY));
+        AddLinearFrames(motion, transform, nameof(CompositeTransform.ScaleX), FillBehavior.HoldEnd,
+            (0, fromScale), (midpoint, 0), (milliseconds, 1));
+        // Change height and position only while the card is edge-on.
+        if (fromScale != 1) Jump(nameof(CompositeTransform.ScaleY), fromScale, 1);
+        Jump(nameof(CompositeTransform.TranslateX), 0, x);
+        Jump(nameof(CompositeTransform.TranslateY), 0, y);
 
-        static KeyTime At(int time) => KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(time));
-
-        void TeleportAtMidpoint(double offset, string property)
+        void Jump(string property, double from, double to)
         {
             var jump = new DoubleAnimationUsingKeyFrames { FillBehavior = FillBehavior.HoldEnd };
-            jump.KeyFrames.Add(new DiscreteDoubleKeyFrame { Value = 0, KeyTime = At(0) });
-            jump.KeyFrames.Add(new DiscreteDoubleKeyFrame { Value = offset, KeyTime = At(midpoint) });
-            jump.KeyFrames.Add(new DiscreteDoubleKeyFrame { Value = offset, KeyTime = At(milliseconds) });
-            Target(jump, property);
+            jump.KeyFrames.Add(new DiscreteDoubleKeyFrame { Value = from, KeyTime = At(0) });
+            jump.KeyFrames.Add(new DiscreteDoubleKeyFrame { Value = to, KeyTime = At(midpoint) });
+            jump.KeyFrames.Add(new DiscreteDoubleKeyFrame { Value = to, KeyTime = At(milliseconds) });
+            Attach(motion, transform, property, jump);
         }
+    }
 
-        void Target(Timeline timeline, string property)
-        {
-            Storyboard.SetTarget(timeline, transform);
-            Storyboard.SetTargetProperty(timeline, property);
-            motion.Children.Add(timeline);
-        }
+    private static KeyTime At(double milliseconds) =>
+        KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(milliseconds));
+
+    private static void AddLinearFrames(Storyboard motion, DependencyObject target, string property,
+        FillBehavior fill, params (double Time, double Value)[] frames)
+    {
+        var timeline = new DoubleAnimationUsingKeyFrames { FillBehavior = fill };
+        foreach (var (time, value) in frames)
+            timeline.KeyFrames.Add(new LinearDoubleKeyFrame { KeyTime = At(time), Value = value });
+        Attach(motion, target, property, timeline);
     }
 
     private static void Add(Storyboard motion, DependencyObject target, string property,
@@ -117,6 +123,11 @@ internal static class CardMotion
             FillBehavior = fill,
             EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
         };
+        Attach(motion, target, property, animation);
+    }
+
+    private static void Attach(Storyboard motion, DependencyObject target, string property, Timeline animation)
+    {
         Storyboard.SetTarget(animation, target);
         Storyboard.SetTargetProperty(animation, property);
         motion.Children.Add(animation);
