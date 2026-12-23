@@ -1,0 +1,96 @@
+using System.Diagnostics;
+using System.Text.Json.Nodes;
+using IWA;
+
+static void Check(bool pass, string label)
+{
+    if (!pass) throw new Exception(label);
+}
+
+// The same executable acts as a small mock engine when started by the fixture.
+if (Environment.GetEnvironmentVariable("IWA_ENGINE_CONNECTION_FIXTURE") == "engine")
+{
+    while (await Console.In.ReadLineAsync() is { } line)
+    {
+        var request = JsonNode.Parse(line);
+        Check(request?["version"]?.GetValue<int>() == 1, "request version");
+        if (request?["command"]?.GetValue<string>() == "choose")
+            await Task.Delay(Timeout.InfiniteTimeSpan);
+        Console.WriteLine(new JsonObject
+        {
+            ["result"] = new JsonObject { ["pid"] = Environment.ProcessId }
+        }.ToJsonString());
+    }
+    return;
+}
+
+static JsonObject Request(string command) => new() { ["command"] = command };
+
+foreach (string command in new[] { "start", "resume", "choose", "click", "ack_wait", "ack_capture",
+    "ack_effect_booster_frame", "start_battle_round", "escape_battle", "use_item", "use_skill" })
+    Check(EngineConnection.RequestTimeout(Request(command)) == TimeSpan.FromSeconds(90), command + " adventure deadline");
+foreach (string command in new[] { "list", "scenario_image", "scenario_material", "effect_booster_image",
+    "inn_get", "inspect_member", "adventure_inventory", "set_battle_action", "save_adventure", "suspend" })
+    Check(EngineConnection.RequestTimeout(Request(command)) == TimeSpan.FromSeconds(15), command + " normal deadline");
+foreach (string command in new[] { "start", "inspect_scenario_import", "import_inn", "export_py_inn" })
+    Check(EngineConnection.RequestTimeout(Request(command), TimeSpan.FromMinutes(3)) == TimeSpan.FromMinutes(3),
+        command + " explicit deadline");
+
+string? previousEngine = Environment.GetEnvironmentVariable("CARDWIRTHRE_ENGINE");
+try
+{
+    Environment.SetEnvironmentVariable("CARDWIRTHRE_ENGINE", Environment.ProcessPath);
+    Environment.SetEnvironmentVariable("IWA_ENGINE_CONNECTION_FIXTURE", "engine");
+    await using var unrelated = await EngineConnection.StartAsync(default);
+    int unrelatedPid = (await unrelated.RequestAsync(Request("list"), default))["pid"]!.GetValue<int>();
+
+    foreach (bool callerCancels in new[] { false, true })
+    {
+        await using var subject = await EngineConnection.StartAsync(default);
+        int subjectPid = (await subject.RequestAsync(Request("list"), default))["pid"]!.GetValue<int>();
+        Check(subjectPid != unrelatedPid, "separate engine processes");
+        using var process = Process.GetProcessById(subjectPid);
+        using var cancellation = new CancellationTokenSource();
+        if (callerCancels) cancellation.CancelAfter(TimeSpan.FromMilliseconds(200));
+        try
+        {
+            await subject.RequestAsync(Request("choose"), cancellation.Token,
+                callerCancels ? null : TimeSpan.FromMilliseconds(200));
+            throw new Exception("expected a deadline or cancellation");
+        }
+        catch (OperationCanceledException error) when (callerCancels)
+        {
+            Check(error.CancellationToken == cancellation.Token, "caller token propagated");
+        }
+        catch (EngineDisconnectedException error) when (!callerCancels)
+        {
+            Check(error.Message == L.Get("Error.EngineTimeout"), "localized engine timeout");
+        }
+        using var exitTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        await process.WaitForExitAsync(exitTimeout.Token);
+        Check((await unrelated.RequestAsync(Request("list"), default))["pid"]!.GetValue<int>() == unrelatedPid,
+            "unrelated engine survived");
+    }
+}
+finally
+{
+    Environment.SetEnvironmentVariable("IWA_ENGINE_CONNECTION_FIXTURE", null);
+    Environment.SetEnvironmentVariable("CARDWIRTHRE_ENGINE", previousEngine);
+}
+Console.WriteLine("Engine deadlines and isolated timeout/cancellation cleanup passed.");
+
+foreach (string path in args)
+{
+    Environment.SetEnvironmentVariable("CARDWIRTHRE_ENGINE", path);
+    await using var engine = await EngineConnection.StartAsync(default);
+    try
+    {
+        await engine.RequestAsync(Request("unknown_test_command"), default);
+        throw new Exception("expected unknown command");
+    }
+    catch (EngineFailure error)
+    {
+        Check(error.Code == "engine.unknown_command", "real engine response");
+    }
+}
+Console.WriteLine($"Engine connection checks passed ({args.Length} real engine binaries).");

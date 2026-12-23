@@ -35,6 +35,21 @@ internal sealed class EngineConnection : IAsyncDisposable
     internal static Task<EngineConnection> StartAsync(CancellationToken cancellation) =>
         Task.Run(() => new EngineConnection(), cancellation);
 
+    internal static TimeSpan RequestTimeout(JsonObject request, TimeSpan? operationTimeout = null)
+    {
+        if (operationTimeout is { } specified) return specified;
+        string? command = request["command"] is JsonValue value && value.TryGetValue<string>(out var name)
+            ? name : null;
+        // These requests can run a chain of scenario events before replying.
+        return TimeSpan.FromSeconds(command switch
+        {
+            "start" or "resume" or "choose" or "click" or "ack_wait" or "ack_capture"
+                or "ack_effect_booster_frame" or "start_battle_round" or "escape_battle"
+                or "use_item" or "use_skill" => 90,
+            _ => 15
+        });
+    }
+
     // Callers wait for each reply before sending the next input to this session.
     internal Task<JsonNode> RequestAsync(JsonObject request, CancellationToken cancellation, TimeSpan? operationTimeout = null) =>
         Task.Run(() => ExchangeAsync(request, cancellation, operationTimeout));
@@ -43,7 +58,7 @@ internal sealed class EngineConnection : IAsyncDisposable
     {
         request["version"] = 1;
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
-        timeout.CancelAfter(operationTimeout ?? TimeSpan.FromSeconds(15));
+        timeout.CancelAfter(RequestTimeout(request, operationTimeout));
         try
         {
             await _engine.StandardInput.WriteLineAsync(request.ToJsonString().AsMemory(), timeout.Token);

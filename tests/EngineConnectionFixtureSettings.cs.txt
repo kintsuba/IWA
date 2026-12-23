@@ -1,0 +1,16 @@
+namespace IWA;
+
+// The headless fixture must not read or write the user's IWA settings.
+internal sealed class DataFolders
+{
+    internal static DataFolders Current { get; } = new();
+    internal string Portraits => AppContext.BaseDirectory;
+}
+
+internal sealed class ClientSettings
+{
+    internal string? MaterialFolder => null;
+    internal static ClientSettings Load() => new();
+}
+
+internal sealed class LocalizedException(string message) : InvalidOperationException(message);
