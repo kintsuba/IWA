@@ -1013,8 +1013,8 @@ internal sealed partial class BattlePanel : Grid
     private CardView Fighter(JsonNode fighter, string name, string category, FrameworkElement art, string id, Action? click,
         bool enemy = false)
     {
-        bool allowNumeric = !enemy || fighter["reversed"]?.GetValue<bool>() != true;
-        var debug = enemy && NumericDisplay.Debug && allowNumeric ? fighter["debug_details"] as JsonObject : null;
+        bool allowNumeric = !enemy || NumericDisplay.Debug || fighter["reversed"]?.GetValue<bool>() != true;
+        var debug = enemy && NumericDisplay.Debug ? fighter["debug_details"] as JsonObject : null;
         int? hp = (debug?["hp"] ?? fighter["hp"])?.GetValue<int>();
         int? max = (debug?["max_hp"] ?? fighter["max_hp"])?.GetValue<int>();
         // Public status icons are independent of disclosure of enemy HP.

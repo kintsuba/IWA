@@ -96,10 +96,10 @@ with subprocess.Popen(["powershell.exe", "-NoProfile", "-File", str(root / "Insp
         assert "100/100" not in names(), names()
         shot("standard")
         set_mode("数値表示")
-        assert "100/100" in names(), names()
+        assert names().count("100/100") == 2, names()
         shot("numeric")
         set_mode("デバッグ表示")
-        assert names().count("100/100") == 3, names()
+        assert names().count("100/100") == 4, names()
         shot("debug")
         req("resize", width=550, height=500)
         time.sleep(.7)  # Wait for the viewport/layout pass, not only the native window resize.
