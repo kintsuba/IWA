@@ -68,9 +68,12 @@ internal sealed partial class AdventureScreen
         };
 
     private static Viewbox CreateSnapshotCard(string label, FrameworkElement art, double width,
-        bool rawAccessibility = false, bool portrait = false)
+        bool rawAccessibility = false, bool portrait = false, FieldCardStatus? status = null)
     {
         var face = new CardFace(label, art, portrait);
+        // Authored capture images use the standard display, so the optional
+        // numeric/debug readouts do not become permanent parts of scenario art.
+        status?.Apply(face, allowNumeric: false);
         if (rawAccessibility) AutomationProperties.SetAccessibilityView(face, AccessibilityView.Raw);
         var view = new Viewbox
         {

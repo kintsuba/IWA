@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
@@ -21,6 +22,7 @@ internal sealed class PartyRow : Grid
     private readonly bool _selectMember;
     private readonly (Button Previous, Button Next, Button Remove)? _actions;
     private int _selected = -1;
+    private readonly HashSet<int> _concealed = [];
 
     internal PartyRow(InnView inn, Action<int>? openMember = null,
         (Button Previous, Button Next, Button Remove)? actions = null,
@@ -71,7 +73,7 @@ internal sealed class PartyRow : Grid
                 HorizontalAlignment = selectMember ? HorizontalAlignment.Center : HorizontalAlignment.Left
             };
             if (inspectMember is not null) DetailInspector.Bind(frame,
-                () => inspectMember(button is not null ? button : frame, slot));
+                () => !_concealed.Contains(slot) && inspectMember(button is not null ? button : frame, slot));
             Children.Add(card);
             _cards.Add(new MemberCard(slot, card, frame, button, face, name, portrait));
         }
@@ -129,8 +131,27 @@ internal sealed class PartyRow : Grid
         return base.MeasureOverride(availableSize);
     }
 
+    // AdventureScreen alone updates the game field; the inn/formation
+    // constructor continues to display the normal portrait cards.
+    internal void ApplyAdventureStatus(JsonNode view)
+    {
+        // During scripted party hide/show, do not flash a replacement card
+        // before the outgoing row finishes its existing slide animation.
+        if (view["party_visible"]?.GetValue<bool>() == false) return;
+        for (int slot = 0; slot < _cards.Count; slot++)
+        {
+            var card = _cards[slot];
+            var status = FieldCardStatus.At(view, slot);
+            AutomationProperties.SetAutomationId(card.Face, $"AdventurePartyMember{slot}");
+            if (status.Concealed) _concealed.Add(slot);
+            else _concealed.Remove(slot);
+            status.Apply(card.Face);
+            card.Frame.IsHitTestVisible = !status.Concealed;
+        }
+    }
+
     internal FrameworkElement? CardForEffect(int slot) =>
-        slot >= 0 && slot < _cards.Count ? _cards[slot].Frame : null;
+        slot >= 0 && slot < _cards.Count && !_concealed.Contains(slot) ? _cards[slot].Frame : null;
 
     internal IEnumerable<Button> MemberButtons => _cards.Select(card => card.Button).OfType<Button>();
 

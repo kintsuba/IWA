@@ -39,6 +39,12 @@ internal sealed partial class CardFace : Grid
     private readonly TextBlock _caption;
     private readonly Border _nameBand;
     private SolidColorBrush? _injuryPaper;
+    private readonly List<FrameworkElement> _healthLayers = [];
+    private (string Injury, int? Hp, int? Maximum, int? Segments, bool Numeric)? _healthView;
+    private IReadOnlyList<BattleEffect> _healthEffects = [];
+    private FrameworkElement? _reverseLayer;
+    private bool _fieldConcealed;
+    private AccessibilityView? _fieldNormalAccessibility;
     private readonly FrameworkElement _art;
     private readonly Border _targetMark;
     private bool _unavailable;
@@ -184,8 +190,25 @@ internal sealed partial class CardFace : Grid
         };
     }
 
-    internal void ShowHealth(string injury, int? hp, int? maximum, IReadOnlyList<BattleEffect> effects, bool allowNumeric = true)
+    internal void ShowHealth(string injury, int? hp, int? maximum, IReadOnlyList<BattleEffect> effects,
+        bool allowNumeric = true, int? hpSegments = null)
     {
+        // Use the same card decoration for exploration and battle. The field
+        // reuses its card faces between replies, so old layers must not accumulate.
+        bool numeric = allowNumeric && NumericDisplay.ShowNumbers;
+        var view = (injury, hp, maximum, hpSegments, numeric);
+        if (_healthView == view && _healthEffects.SequenceEqual(effects)) return;
+        foreach (var layer in _healthLayers) Children.Remove(layer);
+        _healthLayers.Clear();
+        _healthView = view;
+        _healthEffects = effects.ToArray();
+
+        void AddHealthLayer(FrameworkElement layer, int row)
+        {
+            SetRow(layer, row);
+            Children.Add(layer);
+            _healthLayers.Add(layer);
+        }
         // 顔画像が背景を覆っても、名前欄と状態名で判別できるようにする。
         _injuryPaper = injury switch
         {
@@ -205,30 +228,28 @@ internal sealed partial class CardFace : Grid
                 Background = _injuryPaper, IsHitTestVisible = false,
                 Opacity = injury switch { "意識不明" => 0.48, "重傷" => 0.26, _ => 0.20 }
             };
-            SetRow(tint, 1);
-            Children.Add(tint);
+            AddHealthLayer(tint, 1);
             if (injury == "意識不明")
             {
                 var shade = new Border { Background = Brush(0x000000), Opacity = 0.28, IsHitTestVisible = false };
-                SetRow(shade, 1);
-                Children.Add(shade);
+                AddHealthLayer(shade, 1);
             }
         }
 
         if (effects.Count > 0)
         {
             var icons = BattleEffect.Row(effects);
-            SetRow(icons, 1);
-            Children.Add(icons);
+            AddHealthLayer(icons, 1);
         }
 
-        if (hp is not >= 0 || maximum is not > 0) return;
-        if (allowNumeric && NumericDisplay.ShowNumbers)
+        bool exact = hp is >= 0 && maximum is > 0;
+        if (!exact && hpSegments is null) return;
+        if (numeric && exact)
         {
             // Keep the numbers inside the same single-row gauge so the portrait
             // stays visible. A darker fill maintains contrast with the light text.
             var numericTrack = new Grid { Height = 15, Background = Brush(0x59464A) };
-            double ratio = Math.Clamp((double)hp.Value / maximum.Value, 0, 1);
+            double ratio = Math.Clamp((double)hp!.Value / maximum!.Value, 0, 1);
             numericTrack.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(ratio, GridUnitType.Star) });
             numericTrack.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1 - ratio, GridUnitType.Star) });
             if (ratio > 0) numericTrack.Children.Add(new Border { Background = Brush(0xA84237) });
@@ -250,14 +271,14 @@ internal sealed partial class CardFace : Grid
                 Child = new Border { Child = numericTrack, BorderBrush = Brush(0xB29065), BorderThickness = new Thickness(0, 1, 0, 1) }
             };
             AutomationProperties.SetName(numericStrip, $"HP {hp}/{maximum}");
-            SetRow(numericStrip, 2);
-            Children.Add(numericStrip);
+            AddHealthLayer(numericStrip, 2);
             return;
         }
         // REIWA intentionally shows only whole pips, not Py's exact pixel fill.
         // Round up so every conscious fighter has at least one visible pip.
         const int segmentCount = 5;
-        int filled = (int)(((long)Math.Min(hp.Value, maximum.Value) * segmentCount + maximum.Value - 1) / maximum.Value);
+        int filled = hpSegments is int segments ? Math.Clamp(segments, 0, segmentCount)
+            : (int)(((long)Math.Min(hp!.Value, maximum!.Value) * segmentCount + maximum.Value - 1) / maximum.Value);
         var track = new Grid { Background = Brush(0x59464A), Height = 6 };
         for (int i = 0; i < segmentCount; i++)
             track.ColumnDefinitions.Add(new ColumnDefinition());
@@ -278,8 +299,64 @@ internal sealed partial class CardFace : Grid
             IsHitTestVisible = false, Background = Brush(0x30262A), Padding = new Thickness(0, 4, 0, 4),
             Child = new Border { Child = track, BorderBrush = Brush(0xB29065), BorderThickness = new Thickness(0, 1, 0, 1) }
         };
-        SetRow(strip, 2);
-        Children.Add(strip);
+        AutomationProperties.SetName(strip, $"HP {filled}/5 段階");
+        AddHealthLayer(strip, 2);
+    }
+
+    // A scenario can turn a character's card over or remove it from the party.
+    // Keep its frame and column intact, but do not expose portrait, name, or
+    // status through the live card, accessibility tree, or hover caption.
+    internal void SetFieldConcealment(bool reversed, bool vanished)
+    {
+        bool concealed = reversed || vanished;
+        if (_fieldConcealed != concealed)
+        {
+            _fieldConcealed = concealed;
+            SetHover(false);
+            SetFocus(false);
+            _art.Visibility = _nameBand.Visibility = _fade.Visibility =
+                concealed ? Visibility.Collapsed : Visibility.Visible;
+            AutomationProperties.SetName(this, concealed ? "" : _name);
+        }
+        if (concealed) ShowHealth("", null, null, [], allowNumeric: false);
+        if (reversed && !vanished)
+        {
+            if (_reverseLayer is null)
+            {
+                // Prefer a locally supplied skin's card back. The neutral,
+                // fully opaque fallback is also safe without any original assets.
+                _reverseLayer = ClassicPictures.HasPicture("REVERSE")
+                    ? ClassicPictures.Picture("REVERSE", CompositionStretch.Fill)
+                    : new Border
+                    {
+                        Background = Brush(0x453541), Padding = new Thickness(5),
+                        Child = new Border { BorderBrush = Brush(0xB29065),
+                            BorderThickness = new Thickness(2), Background = Brush(0x564350) }
+                    };
+                _reverseLayer.IsHitTestVisible = false;
+                SetRowSpan(_reverseLayer, 3);
+                Children.Add(_reverseLayer);
+            }
+            AutomationProperties.SetName(this, "裏向きのカード");
+        }
+        else if (_reverseLayer is not null)
+        {
+            Children.Remove(_reverseLayer);
+            _reverseLayer = null;
+        }
+        if (vanished) AutomationProperties.SetName(this, "");
+        Opacity = vanished ? 0 : 1;
+        IsHitTestVisible = !concealed;
+        if (vanished)
+        {
+            _fieldNormalAccessibility ??= AutomationProperties.GetAccessibilityView(this);
+            AutomationProperties.SetAccessibilityView(this, AccessibilityView.Raw);
+        }
+        else if (_fieldNormalAccessibility is { } normal)
+        {
+            AutomationProperties.SetAccessibilityView(this, normal);
+            _fieldNormalAccessibility = null;
+        }
     }
 
     internal static Grid Command(string name, string picture, Action? action, FrameworkElement? art = null) =>
@@ -393,6 +470,7 @@ internal sealed partial class CardFace : Grid
 
     internal void SetHover(bool over, Point position = default)
     {
+        if (_fieldConcealed) over = false;
         if (_hovered != over)
         {
             _hovered = over;
@@ -404,6 +482,7 @@ internal sealed partial class CardFace : Grid
 
     internal void SetFocus(bool focused)
     {
+        if (_fieldConcealed) focused = false;
         if (_focused == focused) return;
         _focused = focused;
         UpdateAppearance();

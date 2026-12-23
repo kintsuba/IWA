@@ -12,6 +12,7 @@ internal sealed partial class AdventureScreen
         // Hide debug-only data immediately, including when an older engine has no
         // read-only snapshot command. No start/choose actions are replayed.
         _battle.RefreshNumericDisplay();
+        if (_inspectView is { } field) _party.ApplyAdventureStatus(field);
         if (_busy || _closing is not null || _disconnected || _inspectView is not JsonObject view) return;
         _busy = true;
         RefreshCamp();
@@ -21,8 +22,11 @@ internal sealed partial class AdventureScreen
             {
                 var snapshot = await _engine.RequestAsync(new() { ["command"] = "numeric_snapshot" }, _lifetime.Token);
                 if (!ReferenceEquals(view, _inspectView)) return;
-                if (snapshot["members"] is JsonArray members && members.Count > 0)
+                if (snapshot["members"] is JsonArray members)
                     view["members"] = members.DeepClone();
+                // Preserve phase, choices and animations. The snapshot updates
+                // only public member records, without executing game input.
+                _party.ApplyAdventureStatus(view);
                 _battle.RefreshNumericDisplay(snapshot);
             }
             catch (EngineFailure error)
@@ -60,7 +64,8 @@ internal sealed partial class AdventureScreen
         for (int slot = 0; slot < _inn.Members.Length; slot++)
         {
             var member = members?.ElementAtOrDefault(slot);
-            if (InspectorData.HasVanished(member) || InspectorData.HasVanished(battleMembers?.ElementAtOrDefault(slot))) continue;
+            if (InspectorData.HasVanished(member) || InspectorData.HasVanished(battleMembers?.ElementAtOrDefault(slot)) ||
+                view["battle"] is null && FieldCardStatus.Read(member, battleMembers?.ElementAtOrDefault(slot)).Concealed) continue;
             if (slot == selected) index = visible.Count;
             var portrait = _inn.MemberPortraits.ElementAtOrDefault(slot);
             var person = InspectorData.ReadPerson(member, _inn.Members[slot], portrait);

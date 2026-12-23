@@ -1,0 +1,125 @@
+"""Real IWA field card health display, with isolated NEXT scenario and inn."""
+import json, subprocess, sys, time, uuid
+from pathlib import Path
+from PIL import Image
+app = Path(sys.argv[1]).resolve()
+root = Path(__file__).resolve().parents[1]
+re = root.parent / "CardWirthRE"
+sys.path.insert(0, str(re / "tests"))
+from coupon_roundtrip import write_summary, write_next_area, next_node, next_message, next_text, compact
+from next_combat_cards import effect, life_motion
+from skill_roundtrip import next_menu
+scratch = root / "out" / ("field-health-ui-" + uuid.uuid4().hex[:8])
+inns = scratch / "Inns"
+inns.mkdir(parents=True)
+scenario = scratch / "Scenario" / "冒険中の状態確認"
+write_summary(scenario, 70000, "探索中でも状態が反映されることを確認。")
+ko = next_node(12, children=[
+    next_node(0, "○", [effect(0, life_motion(1,500), next_message("選んだ仲間が意識不明です。"), visual=2)]),
+    next_message("キャンセルしました。", name="×")], payload=b"\0\0")
+def change_reverse(op, scope, message):
+    return next_node(op, children=[next_message(message)],
+                     payload=next_text("：Ｒ") + compact(0) + bytes([scope, 0]))
+reverse = next_node(12, children=[
+    next_node(0, "○", [change_reverse(32, 0, "選んだ仲間を裏返しました。")]),
+    next_message("キャンセルしました。", name="×")], payload=b"\0\0")
+write_next_area(scenario, next_node(0), [
+    next_menu("ダメージ", effect(2,life_motion(1,5),next_message("全員が負傷しました。"),visual=2), 70),
+    next_menu("意識不明", ko, 190),
+    next_menu("全回復", effect(2,life_motion(0,0,2),next_message("全回復しました。"),visual=1), 310),
+    next_menu("裏返す", reverse, 430),
+    next_menu("表に戻す", change_reverse(39, 2, "裏返しを解除しました。"), 550),
+])
+settings = scratch / "settings.json"
+settings.write_text(json.dumps(dict(PlayMusic=False, PlayEffects=False, InnAutoSave=False,
+    OpenLastInn=False, ShareDiscordActivity=False, NumericDisplay=0)), encoding="utf8")
+(inns / "test.json").write_text(json.dumps(dict(
+    format="reiwa-cardwirth-inn", version=7, name="状態確認の宿",
+    party=dict(money=0, backpack=[], members=[dict(name="検証者",coupons={},level=2),
+        dict(name="仲間",coupons={},level=2)]),
+    adventurers=[],gossips=[],completion_stamps=[],last_adventurer_id=1)),encoding="utf8")
+with subprocess.Popen(["powershell.exe","-NoProfile","-File",str(root/"Inspect-IWA.ps1"),
+    "-Executable",str(app),"-InnDirectory",str(inns),"-ScenarioDirectory",str(scenario.parent),
+    "-FontSettings",str(settings)],stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True,encoding="utf8",cwd=root) as p:
+    ready=json.loads(p.stdout.readline()); assert ready["ready"],ready
+    print("artifacts:",scratch,flush=True)
+    def req(command,**kw):
+        p.stdin.write(json.dumps(dict(command=command,**kw))+"\n");p.stdin.flush()
+        r=json.loads(p.stdout.readline());assert r.get("ok"),(command,kw,r);return r.get("result")
+    def act(name,kind="Button"):
+        req("wait",name=name,type=kind);req("activate",name=name,type=kind);time.sleep(.5)
+    def state(): return req("state",text=True,bounds=True)
+    def shot(label):
+        path=scratch/(label+".png");req("screenshot",path=str(path))
+        (scratch/(label+".json")).write_text(json.dumps(state(),ensure_ascii=False),encoding="utf8")
+        return path
+    def numbers():
+        import re
+        return [c["name"] for c in state()["controls"] if re.fullmatch(r"(?:HP )?\d+/\d+",c["name"])]
+    def gauge_red(path):
+        with Image.open(path) as im:
+            return sum(n for n,rgb in im.convert("RGB").getcolors(im.width*im.height) if rgb==(206,84,69))
+    def mode(label):
+        act("設定");act("画面","TabItem");act("ゲーム内の数値表示","ComboBox")
+        act(label,"ListItem");act("保存");time.sleep(.8)
+    def message():
+        req("wait",name="OK",type="Button");time.sleep(.5)
+    try:
+        req("resize",width=1100,height=760)
+        act("スタート");act("状態確認の宿","ListItem");act("入る");act("貼紙を見る");act("依頼を受ける")
+        req("wait",name="ダメージ",type="Button")
+        base=shot("standard-healthy");assert not numbers(),numbers()
+        assert gauge_red(base)>0,base
+        def card_bounds():
+            snapshot = state()
+            cards = {}
+            for c in snapshot["controls"]:
+                if c.get("id", "").startswith("AdventurePartyMember") and c.get("bounds"):
+                    b = c["bounds"]
+                    cards[c["id"]] = (b["x"], b["y"], b["width"], b["height"])
+            assert len(cards) == 2, cards
+            return cards
+        initial = card_bounds()
+        def same_cards():
+            current = card_bounds()
+            for key, b in initial.items():
+                assert all(abs(x-y) <= 1 for x,y in zip(b,current[key])), (initial,current)
+        act("ダメージ");message();damaged=shot("standard-injured-dialogue");assert not numbers(),numbers()
+        assert 0<gauge_red(damaged)<=gauge_red(base),(gauge_red(damaged),gauge_red(base))
+        act("OK");same_cards();mode("数値表示");shot("numeric-injured");same_cards()
+        assert any(x.split("/")[0].replace("HP ","").isdigit() and 0<int(x.split("/")[0].replace("HP ",""))<24 for x in numbers()),numbers()
+        act("意識不明")
+        # Member selection cards have the party member names; invoke via actual button.
+        act("検証者");message();shot("numeric-ko-dialogue")
+        assert any("0/24" in x for x in numbers()) and any(x.split("/")[0].replace("HP ","").isdigit() and 0<int(x.split("/")[0].replace("HP ",""))<=24 for x in numbers()),numbers()
+        act("OK");shot("numeric-ko-area");same_cards()
+        mode("標準（数値を隠す）");shot("standard-ko");assert not numbers(),numbers()
+        mode("デバッグ表示");shot("debug-ko");same_cards();assert any("0/24" in x for x in numbers()),numbers()
+        act("全回復");message();shot("debug-healed-dialogue")
+        assert any("24/24" in x for x in numbers()) and not any("0/24" in x for x in numbers()),numbers()
+        act("OK");mode("標準（数値を隠す）");healed=shot("standard-healed")
+        assert not numbers() and abs(gauge_red(healed)-gauge_red(base)) < max(20,gauge_red(base)*0.03),(numbers(),gauge_red(base),gauge_red(healed))
+        same_cards()
+        # Repeated updates must restore exactly one bar and the original
+        # geometry, and turning over one card must hide it even in debug.
+        mode("デバッグ表示");same_cards()
+        before_reverse = sum("24/24" in x for x in numbers())
+        assert before_reverse >= 2, numbers()
+        act("裏返す");act("検証者");message();shot("debug-reversed-dialogue")
+        assert 0 < sum("24/24" in x for x in numbers()) < before_reverse, numbers()
+        act("OK");same_cards()
+        mode("標準（数値を隠す）");assert not numbers(),numbers()
+        act("表に戻す");message();act("OK");same_cards()
+        restored=shot("standard-restored")
+        assert abs(gauge_red(restored)-gauge_red(base)) < max(20,gauge_red(base)*0.03)
+        req("resize",width=550,height=500);time.sleep(.7);shot("standard-healed-narrow")
+        narrow=card_bounds()
+        for b in narrow.values():
+            assert abs(b[3]/b[2] - 130/95) < 0.08, narrow
+        print("field persistent health, KO, healing, mode refresh, reversal, stable geometry, narrow display passed",flush=True)
+    except Exception:
+        try:shot("failure")
+        except Exception:pass
+        raise
+    finally:
+        reply=req("force-quit");assert reply["exited"] is True,reply

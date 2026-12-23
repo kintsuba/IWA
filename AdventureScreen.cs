@@ -1080,6 +1080,9 @@ internal sealed partial class AdventureScreen : Grid
         bool wasClassic = ClassicLayout;
         ReadSceneFraming(result);
         _inspectView = result;
+        // Do this even for pending dialogue and EffectBooster frames; the
+        // party faces are retained between all non-battle adventure replies.
+        _party.ApplyAdventureStatus(result);
         bool overlap = OverlapsParty(result) ||
             (_overlapsParty && String(result["phase"]) == "message" && result["battle"] is not JsonObject);
         bool resize = wasClassic != ClassicLayout || overlap != _overlapsParty;

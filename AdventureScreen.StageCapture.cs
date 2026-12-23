@@ -109,15 +109,16 @@ internal sealed partial class AdventureScreen
         {
             for (int slot = 0; slot < Math.Min(_inn.Members.Length, 6); slot++)
             {
-                if (inBattle && snapshot["skill_members"] is JsonArray members && slot < members.Count &&
-                    members[slot]?["vanished"]?.GetValue<bool>() == true)
-                    continue;
-                var portrait = await StagePortraitAsync(slot, cancellation);
+                var status = FieldCardStatus.At(snapshot, slot);
+                if (status.Vanished) continue;
+                // A reversed card never loads or draws the face in a logical
+                // stage capture, either. Keep the original position intact.
+                var portrait = status.Reversed ? Icon(Symbol.Contact) : await StagePortraitAsync(slot, cancellation);
                 if (sharedTable)
                     AddStageCard(stage, _inn.Members[slot], portrait,
-                        PartyRow.ClassicLeft + slot * PartyRow.ClassicStep, PartyRow.ClassicTop, PartyRow.ClassicWidth, character: true);
+                        PartyRow.ClassicLeft + slot * PartyRow.ClassicStep, PartyRow.ClassicTop, PartyRow.ClassicWidth, character: true, status: status);
                 else
-                    AddStageCard(stage, _inn.Members[slot], portrait, 19 + slot * 104, 302, TableCardWidth, character: true);
+                    AddStageCard(stage, _inn.Members[slot], portrait, 19 + slot * 104, 302, TableCardWidth, character: true, status: status);
             }
         }
         foreach (var (element, foreground) in elements)
@@ -214,9 +215,9 @@ internal sealed partial class AdventureScreen
     }
 
     private static void AddStageCard(Canvas stage, string label, FrameworkElement art,
-        double x, double y, double width, bool character)
+        double x, double y, double width, bool character, FieldCardStatus? status = null)
     {
-        var tile = CreateSnapshotCard(label, art, width, portrait: character);
+        var tile = CreateSnapshotCard(label, art, width, portrait: character, status: status);
         Place(tile, new Point(x, y));
         stage.Children.Add(tile);
     }
