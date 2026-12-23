@@ -81,6 +81,8 @@ with subprocess.Popen(["powershell.exe", "-NoProfile", "-File", str(root / "Insp
         view = req("state", text=True, bounds=True)
         req("screenshot", path=str(scratch / (label + ".png")))
         result = {i: bounds(view, i) for i in ("BattleEnemy0", "BattleMember0", "BattleRoundToggle", "BattleCard0")}
+        if any(c["id"] == "BattleRoundLabel" for c in view["controls"]):
+            result["BattleRoundLabel"] = bounds(view, "BattleRoundLabel")
         result["window"] = [view["window"]["width"], view["window"]["height"]]
         result["hand_count"] = sum(c["id"].startswith("BattleCard") and c["id"][10:].isdigit()
                                    for c in view["controls"] if c.get("id"))
@@ -119,8 +121,16 @@ with subprocess.Popen(["powershell.exe", "-NoProfile", "-File", str(root / "Insp
         narrow = shot("narrow")
         if not auto:
             assert narrow["BattleRoundToggle"][1] + narrow["BattleRoundToggle"][3] <= stage(narrow)[1] + 2, narrow
-        req("resize", width=1500, height=920)
+        req("resize", width=1600, height=900)
         wide = shot("wide")
+        # The caption starts 12 DIP from the client edge, even beyond TableWidth.
+        assert wide["BattleRoundLabel"][0] <= normal["BattleRoundLabel"][0] + 2, (normal, wide)
+        act(id="BattleRoundToggle")
+        wide_collapsed = shot("wide-collapsed")
+        assert abs(wide_collapsed["BattleRoundToggle"][0] - collapsed["BattleRoundToggle"][0]) <= 2, (collapsed, wide_collapsed)
+        same_fighters(wide, wide_collapsed)
+        act(id="BattleRoundToggle")
+        same_fighters(wide, shot("wide-expanded"))
         req("resize", width=1100, height=760)
         same_fighters(normal, shot("normal-again"))
         # In authored placement the combat report lives outside the stage,

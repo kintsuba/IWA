@@ -193,7 +193,9 @@ internal sealed partial class BattlePanel : Grid
         _layout.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         SetRow(_tableScroll, 1);
         _layout.Children.Add(_tableScroll);
-        _roundLayer = new Grid { MaxWidth = TableWidth, Children = { _roundBadge } };
+        // The folding badge belongs to the viewport edge, not to the centered
+        // card table. Keep the overlay full-width even on ultrawide windows.
+        _roundLayer = new Grid { Children = { _roundBadge } };
         SetRow(_roundLayer, 1);
         _layout.Children.Add(_roundLayer);
         _roundLayer.SizeChanged += (_, args) =>
