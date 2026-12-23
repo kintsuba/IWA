@@ -4,12 +4,16 @@ IWA は CardWirth REIWA の Windows クライアントです。[CardWirthRE](htt
 
 ## セット版で遊ぶ
 
-1. Windows x64 で REIWA セット版の `IWA.exe` を起動します。
+1. Windows x64 で配布ZIPをすべて展開し、`CardWirth REIWA.exe` を起動します。自分でビルドした場合は `IWA.exe` を起動します。
 2. 「スタート」から宿を選ぶか、新しい宿を作ります。
 3. 「パーティ編成」で冒険者を登録してパーティを組みます。
 4. 「貼紙を見る」でシナリオを選び、「依頼を受ける」を押します。
 
-展開したシナリオは `IWA.exe` と同じ場所の `Scenario` フォルダーに置くか、貼紙のフォルダーアイコンから保存場所を選びます。
+展開したシナリオは `IWA.exe` と同じ場所の `Scenario` フォルダー（配布ZIPでは `app/Scenario`）に置くか、貼紙のフォルダーアイコンから保存場所を選びます。
+
+## 原作素材の著作表示
+
+配布ZIPに同梱する原作画像の著作権は groupAsk にあります。画像を同梱した版では、起動用の `CardWirth REIWA.exe` と同じ場所に `原作素材の著作表示（groupAsk）.txt` があります。原作のReadMeや画像一覧は `素材の出典と利用条件` フォルダーに収めています。
 
 ## 詳細ガイド
 
@@ -44,4 +48,4 @@ CardWirth を作り、遊び続けられるように手を入れてきた皆さ�
 IWA の自作コードとドキュメントは [MIT License](LICENSE) です。
 依存ライブラリ、同梱の [SoundFont](Audio/SoundFont.txt)、原作の画像・音声、フォント、第三者のシナリオには、それぞれの利用条件が適用されます。IWA の MIT License は、それらの再配布を許諾するものではありません。
 
-権利を確認していない Classic 素材やシナリオを配布物に持ち込まないよう、配布用のセット版は `Build-REIWA.ps1 -WithoutReferenceAssets` で作ります。この指定は参照用素材とテストシナリオを除外するもので、同梱ライブラリや SoundFont の条件は別途確認してください。
+配布には[Windows配布ZIPの作成手順](docs/release-zip.md)を参照してください。既定では参照用素材とテストシナリオを除外します。同梱ライブラリや SoundFont の条件は別途確認してください。

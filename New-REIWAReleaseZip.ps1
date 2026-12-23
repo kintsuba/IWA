@@ -46,9 +46,15 @@ function Add-ReleaseFile([string]$Source, [string]$Name) {
 if ($ApprovedClassicAssets) {
     $assets = (Resolve-Path -LiteralPath $ApprovedClassicAssets).Path
     $notices = @('CLASSIC-ASSET-NOTICES.txt', 'CardWirth-1.28-ReadMe_1st_Full.txt', 'CardWirthPy-Classic-Skin-ReadMe.txt')
-    foreach ($name in $notices) { Add-ReleaseFile (Join-Path $assets $name) "app/$name" }
+    $noticeFolder = '素材の出典と利用条件'
+    $noticeSource = if (Test-Path -LiteralPath (Join-Path $assets $notices[0])) {
+        $assets
+    } else {
+        Join-Path (Split-Path -Parent $assets) $noticeFolder
+    }
+    foreach ($name in $notices) { Add-ReleaseFile (Join-Path $noticeSource $name) "$noticeFolder/$name" }
     $imageCount = 0
-    foreach ($line in Get-Content -LiteralPath (Join-Path $assets $notices[0]) -Encoding UTF8) {
+    foreach ($line in Get-Content -LiteralPath (Join-Path $noticeSource $notices[0]) -Encoding UTF8) {
         if ($line -match '^(Classic(?:Table|Title)/(?:[A-Za-z0-9_-]+/)*[A-Za-z0-9_-]+\.(?:bmp|png))(?: <- |$)') {
             Add-ReleaseFile (Join-Path $assets $Matches[1]) "app/$($Matches[1])"
             $imageCount++
@@ -76,7 +82,7 @@ $musicNote = if ($IncludeClassicMedia) {
         Add-ReleaseFile (Join-Path $skin $relative) "app/$folder/$($Matches[2])"
     }
     Add-ReleaseFile (Join-Path $build 'Audio/Aspirin.sf2') 'app/Audio/Aspirin.sf2'
-    'BGM・効果音・追加背景はCardWirthPy Classicより（groupAsk・赤塚晋也、ループ情報等の改変はハルキゲニア）。一部の効果音は含まれません。利用条件はapp\CardWirthPy-Classic-Skin-ReadMe.txt、同梱音源の出典はapp\Audio\SoundFont.txtをご覧ください。'
+    'BGM・効果音・追加背景はCardWirthPy Classicより（groupAsk・赤塚晋也、ループ情報等の改変はハルキゲニア）。一部の効果音は含まれません。利用条件は「素材の出典と利用条件」内の CardWirthPy-Classic-Skin-ReadMe.txt、同梱音源の出典は app\Audio\SoundFont.txt をご覧ください。'
 } else {
     '起動曲とSoundFontは同梱していません。MIDIの再生には設定でSoundFontまたはWindows MIDI Servicesの出力先を指定してください。'
 }
@@ -103,6 +109,8 @@ $scratch = Join-Path ([IO.Path]::GetTempPath()) "reiwa-package-$id"
 [IO.Directory]::CreateDirectory($scratch) | Out-Null
 $launcher = Join-Path $scratch 'CardWirth REIWA.exe'
 $readme = Join-Path $scratch 'はじめに.txt'
+$creditName = '原作素材の著作表示（groupAsk）.txt'
+$credit = Join-Path $scratch $creditName
 $temporaryZip = Join-Path $outputDir ".$id.tmp"
 try {
     $compilerArgs = @('/nologo', '/target:winexe', '/platform:x64', '/optimize+', '/codepage:65001',
@@ -113,7 +121,29 @@ try {
     }
     & $compiler @compilerArgs (Join-Path $PSScriptRoot 'tools/ReleaseLauncher.cs.txt') | Out-Host
     if ($LASTEXITCODE) { throw 'Launcher build failed.' }
-    $assetNote = if ($ApprovedClassicAssets) { '原作画像の出典・利用条件は app\CLASSIC-ASSET-NOTICES.txt を参照してください。' }
+    $assetNote = if ($ApprovedClassicAssets) {
+        $creditText = @"
+同梱した原作画像の著作権は groupAsk にあります。
+画像は CardWirth version 1.28 フルパックに収録されたもので、
+IWA と CardWirthRE の MIT ライセンスの対象外です。
+
+「$noticeFolder」フォルダーに以下の資料を収めています。
+
+■ 原作の利用条件
+CardWirth-1.28-ReadMe_1st_Full.txt（原文、Shift_JIS）
+「著作権／免責／転載に関して」第3項をご覧ください。
+
+■ 原作画像の一覧と加工内容
+CLASSIC-ASSET-NOTICES.txt
+一覧のファイル名は app フォルダーを基準にしています。
+"@
+        if ($IncludeClassicMedia) {
+            $creditText += "`r`n`r`n■ 画像一覧とは別に同梱した音楽・効果音・背景`r`n$musicNote"
+        }
+        [IO.File]::WriteAllText($credit, $creditText + [Environment]::NewLine, [Text.UTF8Encoding]::new($true))
+        Add-ReleaseFile $credit $creditName
+        "同梱した原作画像の著作権は groupAsk にあります。詳しくは「$creditName」をご覧ください。"
+    }
         else { '原作の画像素材は同梱していません。' }
     $date = [DateTime]::UtcNow.AddHours(9).ToString('yyyy-MM-dd', [Globalization.CultureInfo]::InvariantCulture)
     $contents = @"
@@ -129,10 +159,11 @@ $date
 ■ このα版について
 シナリオ、宿データ、原作の起動アイコンは同梱していません。
 宿は通常 %LOCALAPPDATA%\CardWirth REIWA\Inns に保存されます。
-$musicNote
 起動ファイルは未署名です。Windowsが実行を止めた場合は、保護機能を変更せず配布元までお知らせください。
 
+■ 素材について
 $assetNote
+$musicNote
 
 IWA: $iwaRevision
 CardWirthRE: $engineRevision
@@ -172,7 +203,7 @@ CardWirthRE: $engineRevision
     [pscustomobject]@{ Path = $destination; SHA256 = (Get-FileHash -LiteralPath $destination).Hash;
         IWA = $iwaRevision; CardWirthRE = $engineRevision }
 } finally {
-    foreach ($file in @($temporaryZip, $launcher, $readme)) {
+    foreach ($file in @($temporaryZip, $launcher, $readme, $credit)) {
         if (Test-Path -LiteralPath $file -PathType Leaf) { [IO.File]::Delete($file) }
     }
     [IO.Directory]::Delete($scratch)
