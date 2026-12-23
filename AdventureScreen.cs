@@ -1641,7 +1641,7 @@ internal sealed partial class AdventureScreen : Grid
             var variants = ScenarioImageLayers.ReadVariants(layer["image_variants"], ref materialBytes);
             if (variants.Length > 0)
             {
-                var primary = embedded?.Select(b => b!.GetValue<byte>()).ToArray() ?? [];
+                byte[] primary = embedded is null ? [] : ScenarioImageLayers.ReadBytes(embedded);
                 var source = await ScenarioDensityArt.BackgroundAsync(primary, variants, width, height,
                     layer["mask"]?.GetValue<bool>() == true);
                 cancellation.ThrowIfCancellationRequested();

@@ -14,7 +14,7 @@ internal sealed partial class AdventureScreen
     private bool _materialLookupUnavailable;
 
     private static MemoryStream? EmbeddedImage(JsonNode? image) => image is JsonArray { Count: > 0 } bytes
-        ? new MemoryStream(bytes.Select(value => value!.GetValue<byte>()).ToArray(), writable: false) : null;
+        ? new MemoryStream(ScenarioImageLayers.ReadBytes(bytes), writable: false) : null;
 
     private async Task<Stream?> OpenScenarioMaterialAsync(string? asset, CancellationToken cancellation)
     {

@@ -468,14 +468,16 @@ internal sealed partial class ScenarioBoard : Grid
             if (folderView && !filtered)
                 foreach (var subfolder in folder.Folders.Values.OrderBy(item => item.Name, StringComparer.CurrentCultureIgnoreCase))
                     rows.Add(new(subfolder, Symbol.Folder, subfolder.Name, $"{subfolder.Count}件"));
-            var order = _sort.SelectedIndex switch
+            var primaryOrder = _sort.SelectedIndex switch
             {
                 1 => works.OrderBy(work => work.LevelMin ?? uint.MaxValue).ThenBy(work => work.LevelMax ?? uint.MaxValue),
                 2 => works.OrderBy(work => _library.Get(work).Position ?? int.MaxValue),
                 3 => works.OrderByDescending(work => _library.Get(work).LastPlayed),
-                _ => works.OrderBy(work => work.Name, StringComparer.CurrentCultureIgnoreCase)
+                _ => null
             };
-            foreach (var work in order.ThenBy(work => work.Name, StringComparer.CurrentCultureIgnoreCase))
+            var order = primaryOrder?.ThenBy(work => work.Name, StringComparer.CurrentCultureIgnoreCase)
+                ?? works.OrderBy(work => work.Name, StringComparer.CurrentCultureIgnoreCase);
+            foreach (var work in order)
             {
                 var entry = _library.Get(work);
                 rows.Add(new(work, entry.Favorite ? Symbol.Favorite : Symbol.Mail, work.Name,
@@ -722,10 +724,13 @@ internal sealed partial class ScenarioBoard : Grid
         notice.Visibility = _libraryProblem is null ? Visibility.Collapsed : Visibility.Visible;
         bool available = _libraryProblem is null;
         favorite.IsEnabled = edit.IsEnabled = saveTags.IsEnabled = tags.IsEnabled = available;
-        var visible = _entries.Items.Cast<BoardEntry>().Select(item => item.Value).OfType<ScenarioView>().ToArray();
+        bool manual = _sort.SelectedIndex == 2;
+        ScenarioView[] visible = available && manual
+            ? _entries.Items.Cast<BoardEntry>().Select(item => item.Value).OfType<ScenarioView>().ToArray()
+            : [];
         int current = Array.FindIndex(visible, item => StringComparer.OrdinalIgnoreCase.Equals(item.Path, work.Path));
-        earlier.IsEnabled = available && _sort.SelectedIndex == 2 && current > 0;
-        later.IsEnabled = available && _sort.SelectedIndex == 2 && current >= 0 && current < visible.Length - 1;
+        earlier.IsEnabled = current > 0;
+        later.IsEnabled = current >= 0 && current < visible.Length - 1;
         void Save(params ScenarioBookmark[] updates)
         {
             try
@@ -763,7 +768,7 @@ internal sealed partial class ScenarioBoard : Grid
         var reorder = Stack(2, earlier, later);
         reorder.Orientation = Orientation.Horizontal;
         reorder.HorizontalAlignment = HorizontalAlignment.Right;
-        reorder.Visibility = _sort.SelectedIndex == 2 ? Visibility.Visible : Visibility.Collapsed;
+        reorder.Visibility = manual ? Visibility.Visible : Visibility.Collapsed;
         return Stack(4, tagPanel, reorder, notice);
     }
 

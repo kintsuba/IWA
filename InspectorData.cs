@@ -7,7 +7,8 @@ internal static class InspectorData
 {
     private static string? Text(JsonNode? value) => value is JsonValue v && v.TryGetValue<string>(out var text) ? text : null;
     private static int? Number(JsonNode? value) => value is JsonValue v && v.TryGetValue<int>(out var i) ? i : null;
-    private static string[] Strings(JsonNode? node) => node is JsonArray list ? list.Select(Text).OfType<string>().ToArray() : [];
+    private static IEnumerable<string> Strings(JsonNode? node) =>
+        node is JsonArray list ? list.Select(Text).OfType<string>() : [];
     internal static bool HasVanished(JsonNode? member) =>
         member?["vanished"] is JsonValue v && v.TryGetValue<bool>(out bool gone) && gone;
 
@@ -31,7 +32,7 @@ internal static class InspectorData
         return new(name, Number(details?["level"]) ?? Number(member?["level"]),
             Text(details?["description"]) ?? Text(member?["description"]) ?? "", traits,
             portrait, titles, conditions, [], Number(details?["ep"]),
-            Strings(profile?["traits"]) is { Length: > 0 } names ? string.Join(" ・ ", names) : null);
+            Strings(profile?["traits"]).ToArray() is { Length: > 0 } names ? string.Join(" ・ ", names) : null);
     }
 
     private static string? Condition(string key) => key switch

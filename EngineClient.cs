@@ -148,7 +148,7 @@ internal static class EngineClient
     private static string? CachePortrait(JsonNode? image)
     {
         if (image is not JsonArray { Count: > 0 and <= 2097152 } pixels) return null;
-        byte[] data = pixels.Select(p => p!.GetValue<byte>()).ToArray();
+        byte[] data = ScenarioImageLayers.ReadBytes(pixels);
         string key = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(data));
         string directory = DataFolders.Current.ImportedPortraits;
         // Py uses a color key on images without their own transparency.
@@ -255,7 +255,7 @@ internal static class EngineClient
             .ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
         var image = result["image"]!.AsArray();
         int total = image.Count;
-        return (image.Select(value => value!.GetValue<byte>()).ToArray(),
+        return (ScenarioImageLayers.ReadBytes(image),
             ScenarioImageLayers.ReadVariants(result["image_variants"], ref total));
     }
 
@@ -311,7 +311,7 @@ internal static class EngineClient
             card!["index"]!.GetValue<int>(), card["kind"]!.GetValue<string>(), card["name"]!.GetValue<string>(),
             card["description"]!.GetValue<string>(), card["quantity"]!.GetValue<uint>(),
             card["remaining_uses"]?.GetValue<uint>(), card["movable"]!.GetValue<bool>(),
-            card["image"]?.AsArray().Select(value => value!.GetValue<byte>()).ToArray(),
+            card["image"]?.AsArray() is { } image ? ScenarioImageLayers.ReadBytes(image) : null,
             card["skill_level"]?.GetValue<int>(), card["rarity"]?.GetValue<string>(), card.AsObject().ContainsKey("rarity"),
             card["max_uses"]?.GetValue<uint>(), card["recycle"]?.GetValue<bool>() == true,
             card["scenario"]?.GetValue<string>(), card["author"]?.GetValue<string>(), ScenarioImageLayers.Read(card["image_layers"]))).ToArray();

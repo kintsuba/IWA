@@ -20,6 +20,14 @@ internal static class ScenarioImageLayers
     private const int MaxLayers = 16;
     internal static bool ValidDensity(int density) => density is 1 or 2 or 4 or 8 or 16;
 
+    internal static byte[] ReadBytes(JsonArray data)
+    {
+        var bytes = new byte[data.Count];
+        for (int i = 0; i < bytes.Length; i++)
+            bytes[i] = data[i]!.GetValue<byte>();
+        return bytes;
+    }
+
     internal static Variant[] ReadVariants(JsonNode? node, ref int total)
     {
         if (node is not JsonArray variants) return [];
@@ -32,7 +40,7 @@ internal static class ScenarioImageLayers
             if (data.Count > MaxBytes - total) continue;
             try
             {
-                byte[] bytes = data.Select(b => b!.GetValue<byte>()).ToArray();
+                byte[] bytes = ReadBytes(data);
                 total += bytes.Length;
                 result.Add(new(density, bytes));
             }
@@ -99,7 +107,7 @@ internal static class ScenarioImageLayers
             var bytes = entry["image"] as JsonArray;
             total = checked(total + (bytes?.Count ?? 0));
             if (total > MaxBytes) throw new IOException("The scenario image layers are too large.");
-            byte[] image = bytes?.Select(b => b!.GetValue<byte>()).ToArray() ?? [];
+            byte[] image = bytes is null ? [] : ReadBytes(bytes);
             string position = entry["position"]?.GetValue<string>() ?? "default";
             int density = entry["density"]?.GetValue<int>() ?? 1;
             if (!ValidDensity(density)) density = 1;
