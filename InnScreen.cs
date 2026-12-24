@@ -15,7 +15,7 @@ internal sealed class InnScreen : Grid
 
     public InnScreen(InnView? inn, bool camping, Action<bool> changeMode,
         Action openFormation, Action<int> openParty, Action openBoard, Action openGuild, Action openInventory, Action openStorage,
-        Action resume, Action leave, Action save, Func<Task> showSettings, Func<Task> editFunds, Action? discardCheckpoint = null, Action? openAlbum = null, Func<Task<(InnView Inn, InventoryView Inventory)>>? loadInventory = null)
+        Action resume, Action leave, Action save, Func<Task> showSettings, Func<Task> editFunds, Action? discardCheckpoint = null, Action? openAlbum = null, Func<Task<(InnView Inn, InventoryView Inventory)>>? loadInventory = null, Action? openSkinSystem = null)
     {
         bool party = inn?.Members.Length > 0;
         camping &= party;
@@ -29,6 +29,9 @@ internal sealed class InnScreen : Grid
             "冒険者を登録し、パーティに加えたり、待機に戻したりします。並べ替えや解散もできます。");
         if (inn is not null)
         {
+            if (openSkinSystem is not null)
+                commands.Add("スキンの宿画面", "COMMAND0", openSkinSystem,
+                    "選択中のPyスキン独自の宿画面やイベントを開きます。従来の宿画面にも戻れます。");
             commands.Add("アルバム", "COMMAND3", inn.SupportsInnAlbum ? openAlbum : null,
                 "冒険の途中で亡くなった冒険者の記録を読みます。");
             commands.Add("冒険の再開", "COMMAND4", inn.HasCheckpoint ? resume : null,

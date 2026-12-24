@@ -30,6 +30,9 @@ internal sealed partial class AdventureScreen : Grid
     private readonly bool _wsn;
     private bool _wsnDialogueScenery;
     private readonly Func<bool, Task> _returnToInn;
+    private readonly bool _skinSystem;
+    private readonly Func<JsonObject, Task>? _returnFromSkinCommand;
+    private JsonObject? _skinCommand;
     private readonly string _scenarioPath;
     private readonly string _assetDirectory;
     private readonly CancellationTokenSource _lifetime = new();
@@ -149,7 +152,8 @@ internal sealed partial class AdventureScreen : Grid
 
     internal AdventureScreen(ScenarioView work, InnView inn, EngineConnection engine, JsonNode arrival,
         GameAudio audio, Action toggleFullScreen, Func<Task> showSettings, Func<ClientSettings> getSettings,
-        Action<bool> saveBattleRoundPreference, Func<bool, Task> returnToInn, Window window, bool resumed)
+        Action<bool> saveBattleRoundPreference, Func<bool, Task> returnToInn, Window window, bool resumed,
+        Func<JsonObject, Task>? returnFromSkinCommand = null)
     {
         _engine = engine;
         _inn = inn;
@@ -158,11 +162,14 @@ internal sealed partial class AdventureScreen : Grid
         _next = work.Format == "NEXT";
         _wsn = work.Format == "WSN";
         _returnToInn = returnToInn;
+        _skinSystem = arrival["skin_system"]?.GetValue<bool>() == true;
+        _returnFromSkinCommand = returnFromSkinCommand;
+        if (_skinSystem && returnFromSkinCommand is null) throw new ArgumentException("Skin system requires a client command handler.");
         _scenarioPath = work.Path;
         _assetDirectory = Path.GetDirectoryName(work.Path)!;
         _audio = audio;
         _settings = getSettings;
-        _temporaryClassicLayout = getSettings().DefaultClassicLayout;
+        _temporaryClassicLayout = _skinSystem || getSettings().DefaultClassicLayout;
         Background = Brush(0x211A22);
         RowDefinitions.Add(new RowDefinition());
         RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
@@ -417,7 +424,7 @@ internal sealed partial class AdventureScreen : Grid
         attachments.Click += async (_, _) => await WithOverlayAsync(() => ReadAttachmentsAsync(work));
         var history = new MenuFlyoutItem { Text = "会話ログ", KeyboardAcceleratorTextOverride = "F5" };
         history.Click += async (_, _) => await ShowLogAsync();
-        documents.Items.Add(attachments);
+        if (!_skinSystem) documents.Items.Add(attachments);
         documents.Items.Add(history);
         var temporaryFont = new ToggleMenuFlyoutItem { Text = "一時的に等幅フォントを使う" };
         temporaryFont.Click += (_, _) =>
@@ -513,6 +520,31 @@ internal sealed partial class AdventureScreen : Grid
         if (_busy || _closing is not null) return;
         _busy = true;
         RefreshCamp();
+        if (_skinSystem)
+        {
+            try
+            {
+                bool cancel = !_inArea || _waitingForScenario;
+                if (cancel && !_disconnected && XamlRoot is { } systemRoot)
+                {
+                    var confirmation = new CenteredActionDialog
+                    {
+                        XamlRoot = systemRoot, Title = "スキンの宿画面を閉じますか？",
+                        Content = "実行中のイベントと、この画面を開いてからの変更を取り消します。",
+                        PrimaryButtonText = "取り消して戻る", CloseButtonText = "キャンセル",
+                        DefaultButton = ContentDialogButton.Close
+                    };
+                    if (await confirmation.ShowAsync() != ContentDialogResult.Primary) return;
+                }
+                if (!_disconnected)
+                    await _engine.RequestAsync(new() { ["command"] = cancel ? "skin_system_cancel" : "skin_system_close" }, _lifetime.Token);
+                await CloseAsync();
+                await _returnToInn(false);
+            }
+            catch (Exception error) { SetStatus(ErrorMessages.Describe(error)); }
+            finally { _busy = false; if (_closing is null) RefreshCamp(); }
+            return;
+        }
         if (confirmAbort && XamlRoot is { } root)
         {
             var confirmation = new CenteredActionDialog
@@ -536,6 +568,7 @@ internal sealed partial class AdventureScreen : Grid
         await _returnToInn(_disconnected);
     }
 
+    internal bool IsSkinSystem => _skinSystem;
     internal Task CloseAsync() => _closing ??= ReleaseAsync();
 
     private async Task SaveScreenshotAsync()
@@ -643,6 +676,8 @@ internal sealed partial class AdventureScreen : Grid
             _log.AddMessage(message);
             if (!resumed) await PlayVisualTimelineAsync(result, cancellation);
             await DisplayAsync(result, message, cancellation, resumed);
+            if (await CloseForSkinCommandAsync(result, cancellation))
+                DispatcherQueue.TryEnqueue(async () => await ReturnAfterSkinCommandAsync());
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
         catch (EngineDisconnectedException error) { HandleDisconnect(error); }
@@ -678,8 +713,8 @@ internal sealed partial class AdventureScreen : Grid
         if (_closing is not null) return;
         if (returnToInn)
         {
-            await CloseAsync();
-            await _returnToInn(false);
+            if (_skinCommand is not null) await ReturnAfterSkinCommandAsync();
+            else { await CloseAsync(); await _returnToInn(false); }
             return;
         }
         _busy = false;
@@ -716,6 +751,7 @@ internal sealed partial class AdventureScreen : Grid
             await message.DecodeGlyphsAsync(cancellation);
             _log.AddMessage(message);
             await PlayVisualTimelineAsync(result, cancellation);
+            if (await CloseForSkinCommandAsync(result, cancellation)) return true;
             if (result["finished"]?.GetValue<bool>() == true &&
                 result["phase"]?.GetValue<string>() is not ("game_over" or "battle_defeat"))
                 return true;
@@ -731,6 +767,25 @@ internal sealed partial class AdventureScreen : Grid
         }
         finally { EndNextMenuPlayback(); }
         return false;
+    }
+
+    private async Task<bool> CloseForSkinCommandAsync(JsonNode result, CancellationToken cancellation)
+    {
+        if (!_skinSystem || result["skin_command"] is not JsonObject command) return false;
+        // The engine validates the vocabulary and saves the working inn before
+        // any client UI is opened. Never dynamically invoke an authored method.
+        var closed = await _engine.RequestAsync(new() { ["command"] = "skin_system_close" }, cancellation);
+        if (closed["inn_saved"]?.GetValue<bool>() != true)
+            throw new LocalizedException("スキンの宿画面の変更を保存できませんでした。");
+        _skinCommand = (JsonObject)command.DeepClone();
+        return true;
+    }
+
+    private async Task ReturnAfterSkinCommandAsync()
+    {
+        if (_closing is not null || _skinCommand is not { } command || _returnFromSkinCommand is null) return;
+        await CloseAsync();
+        await _returnFromSkinCommand(command);
     }
 
     private bool CanSwitchCamp(bool open) =>
@@ -878,7 +933,7 @@ internal sealed partial class AdventureScreen : Grid
         _table.IsChecked = !_camping;
         _camp.IsEnabled = !_busy && !_disconnected && _campAllowed;
         _table.IsEnabled = !_busy && !_disconnected;
-        _areaModes.Visibility = _inArea && !_disconnected ? Visibility.Visible : Visibility.Collapsed;
+        _areaModes.Visibility = !_skinSystem && _inArea && !_disconnected ? Visibility.Visible : Visibility.Collapsed;
         bool showCamp = _inArea && _camping && !_disconnected;
         bool showTable = (_inArea || _waitingForScenario || _wsnDialogueScenery) && !showCamp && !_disconnected;
         _area.Visibility = showTable && _areaCards.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -1132,9 +1187,9 @@ internal sealed partial class AdventureScreen : Grid
         _dialogueOverPositionedCards = phase == "message" && !finished && !inBattle &&
             (_dialogueOverPositionedCards || HasPositionedCards);
         _inArea = !finished && phase == "area";
-        _campAllowed = _inArea && result["restrictions"]?["camp"]?.GetValue<bool>() != true;
+        _campAllowed = !_skinSystem && _inArea && result["restrictions"]?["camp"]?.GetValue<bool>() != true;
         _backpackAllowed = result["restrictions"]?["backpack"]?.GetValue<bool>() != true;
-        _canSave = !finished && !_waitingForScenario && result["can_save"]?.GetValue<bool>() == true;
+        _canSave = !_skinSystem && !finished && !_waitingForScenario && result["can_save"]?.GetValue<bool>() == true;
         _camping = _campAllowed && result["camp_open"]?.GetValue<bool>() == true;
         if (_next)
         {
@@ -1156,9 +1211,9 @@ internal sealed partial class AdventureScreen : Grid
             ? (result["scene_cards"] ?? result["cards"]) as JsonArray
             : _inArea ? result["cards"] as JsonArray : null;
         await DisplayAreaAsync(areaCards, cancellation, animateNew: !resumed, dialogueScenery: _wsnDialogueScenery);
-        if (_inArea) FillCampCards();
+        if (_inArea && !_skinSystem) FillCampCards();
         RefreshCamp();
-        _leaveLabel = _inArea || inBattle || _waitingForScenario ? "冒険を中止" : "宿へ戻る";
+        _leaveLabel = _skinSystem ? "通常の宿へ戻る" : _inArea || inBattle || _waitingForScenario ? "冒険を中止" : "宿へ戻る";
         RefreshCamp();
         var portrait = phase == "message" ? await ReadSpeakerPortraitAsync(result) : null;
         cancellation.ThrowIfCancellationRequested();
@@ -1441,9 +1496,13 @@ internal sealed partial class AdventureScreen : Grid
                 var source = await ReadCardImageAsync(item);
                 cancellation.ThrowIfCancellationRequested();
                 var art = TableCardArt(source, Symbol.MapPin, withMargin: true);
-                var card = dialogueScenery
-                    ? new CardFace(label, art).Frame()
-                    : CardFace.Command(label, "", _waitingForScenario ? null : () => RunInput("click", id), art);
+                Grid card;
+                if (dialogueScenery) card = new CardFace(label, art).Frame();
+                else
+                {
+                    card = CardFace.Command(label, "", _waitingForScenario ? null : () => RunInput("click", id), out var button, art);
+                    if (_skinSystem) AutomationProperties.SetAutomationId(button, $"SkinSystemCard{id}");
+                }
                 var view = new Viewbox { Child = card, StretchDirection = StretchDirection.DownOnly,
                     IsHitTestVisible = !dialogueScenery };
                 if (atTable || dialogueScenery)

@@ -807,6 +807,99 @@ internal sealed partial class MainWindow : WindowEx
             finally { _busy = false; UpdateControls(); }
         }
 
+        bool SkinSystemAvailable(InnView? view)
+        {
+            if (view is not { HasCheckpoint: false, Skin.Available: true } || view.Skin is not { } skin) return false;
+            string root = Path.Combine(DataFolders.Current.Skins, skin.Id);
+            if (!File.Exists(Path.Combine(root, "Skin.xml"))) return false;
+            return Directory.Exists(Path.Combine(root, "Resource", "Xml", "Yado")) ||
+                Directory.Exists(Path.Combine(Path.GetDirectoryName(DataFolders.Current.Skins)!, "SkinBase", "Resource", "Xml", "Yado"));
+        }
+
+        async Task HandleSkinCommandAsync(InnEntry inn, JsonObject command)
+        {
+            string name = command["command"]?.GetValue<string>() ?? "";
+            string arg = command["arg"]?.GetValue<string>() ?? "";
+            try
+            {
+                // skin_system_close saved the edit working copy. Refresh its
+                // revision before the next normal IWA operation.
+                var view = await EngineClient.GetAsync(inn.Path, EditIdFor(inn.Path));
+                ReplaceInn(inn, view, -1);
+                switch (name, arg)
+                {
+                    case ("ShowDialog", "ALBUM"): OpenAlbum(); return;
+                    case ("ShowDialog", "PARTYEDIT" or "PLAYERSELECT" or "PARTYSELECT"):
+                    case ("LoadParty", ""):
+                    case ("DissolveParty", ""):
+                    case ("ChangeToSpecialArea", "-3"): OpenFormationFromInn(); return;
+                    case ("ShowDialog", "BACKPACK"): OpenInventory(); return;
+                    case ("ShowDialog", "STOREHOUSE"): OpenInventory(storage: true); return;
+                    case ("ShowDialog", "SAVE"): ShowInnSnapshots(); return;
+                    case ("ShowDialog", "SCENARIOSELECT"):
+                    case ("StartScenario", ""): OpenScenarioBoard(); return;
+                    case ("ShowDialog", "RETURNTITLE"):
+                    case ("MoveToTitle", ""):
+                        if (await FinishEditingForExitAsync()) OpenPicker(); else OpenInn();
+                        return;
+                    case ("MoveToYado", ""):
+                    case ("Load", ""): OpenInn(); return;
+                    default:
+                        OpenInn();
+                        if (_layout.XamlRoot is { } root)
+                            await InnEditing.NotifyAsync(root, "スキンの操作", $"この操作はまだREIWAに対応していません。{name} {arg}".Trim());
+                        return;
+                }
+            }
+            catch (Exception error)
+            {
+                OpenInn();
+                if (_layout.XamlRoot is { } root) await InnEditing.NotifyAsync(root, "スキンの操作", ErrorMessages.Describe(error));
+            }
+        }
+
+        async void OpenSkinSystem()
+        {
+            if (_busy || closing || SelectedInn is not { } inn || !SkinSystemAvailable(inn.View)) return;
+            var previous = _screenHost.Child;
+            _busy = true;
+            EngineConnection? engine = null;
+            try
+            {
+                string path = Path.Combine(DataFolders.Current.Skins, inn.View.Skin!.Id, "Skin.xml");
+                engine = await EngineConnection.StartAsync(CancellationToken.None);
+                if (_screenHost.Child != previous || closing) return;
+                var request = new JsonObject
+                {
+                    ["command"] = "skin_system_open", ["inn_path"] = inn.Path,
+                    ["area_id"] = inn.View.Members.Length > 0 ? 2 : 1,
+                    ["visual_playback"] = true, ["yield_waits"] = true,
+                    ["capture_stage"] = true, ["effect_booster_playback"] = true,
+                    ["effect_booster_blend_capture"] = true
+                };
+                EngineClient.WithEdit(request, EditIdFor(inn.Path));
+                var arrival = await engine.RequestAsync(request, CancellationToken.None);
+                if (arrival["skin_system"]?.GetValue<bool>() != true)
+                    throw new LocalizedException("スキンの宿画面を開けませんでした。");
+                if (_screenHost.Child != previous || closing) return;
+                var work = new ScenarioView(path, inn.View.Skin.Definition?.Name ?? inn.View.Skin.Id, null, null, "WSN", null, null, false, false);
+                _audio.StopEffects();
+                var screen = new AdventureScreen(work, inn.View, engine, arrival, _audio, ToggleFullScreen,
+                    ShowSettingsAsync, () => _settings, SaveBattleRoundPreference,
+                    _ => ReloadAndOpenInnAsync(inn), this, resumed: false,
+                    returnFromSkinCommand: command => HandleSkinCommandAsync(inn, command));
+                Title = "CardWirth REIWA · " + work.Name;
+                ShowScreen(screen, showStatusBar: false);
+                engine = null; // AdventureScreen owns the active connection.
+            }
+            catch (Exception error)
+            {
+                if (!closing && _screenHost.Child == previous && _layout.XamlRoot is { } root)
+                    await InnEditing.NotifyAsync(root, "スキンの宿画面", ErrorMessages.Describe(error));
+            }
+            finally { if (engine is not null) await engine.DisposeAsync(); _busy = false; UpdateControls(); }
+        }
+
         async void OpenInn()
         {
             if (openingInn || closing) return;
@@ -832,7 +925,8 @@ internal sealed partial class MainWindow : WindowEx
                 WithCardSound(ResumeAdventure), WithCardSound(LeaveInn),
                 WithCardSound(ShowInnSnapshots), ShowSettingsAsync, EditInnFundsAsync,
                 SelectedInn?.View.HasCheckpoint == true ? DiscardSuspendedAdventure : null, WithCardSound(OpenAlbum), SelectedInn is { } inspectionInn
-                    ? () => EngineClient.GetInnInventoryAsync(inspectionInn.Path, EditIdFor(inspectionInn.Path)) : null);
+                    ? () => EngineClient.GetInnInventoryAsync(inspectionInn.Path, EditIdFor(inspectionInn.Path)) : null,
+                SkinSystemAvailable(SelectedInn?.View) ? WithCardSound(OpenSkinSystem) : null);
             ShowScreen(screen, bottomBar: screen.BottomBar);
         }
         void OpenTitle()
@@ -947,7 +1041,16 @@ internal sealed partial class MainWindow : WindowEx
 
         AppWindow.Closing += async (_, args) =>
         {
-            if (closingApproved || !_innEditing.IsActive) return;
+            if (closingApproved) return;
+            if (_screenHost.Child is AdventureScreen { IsSkinSystem: true })
+            {
+                args.Cancel = true;
+                if (_layout.XamlRoot is { } skinRoot)
+                    await new CenteredActionDialog { XamlRoot = skinRoot, Title = "スキンの宿画面を閉じてください",
+                        Content = "「通常の宿へ戻る」から変更を保存するか、取り消してから終了してください。", CloseButtonText = "戻る" }.ShowAsync();
+                return;
+            }
+            if (!_innEditing.IsActive) return;
             args.Cancel = true;
             if (_busy || openingInn || _settingsOpen) return;
             if (_screenHost.Child is AdventureScreen)

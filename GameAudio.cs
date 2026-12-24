@@ -186,7 +186,7 @@ internal sealed class GameAudio : IDisposable
     private void ApplyMusic(string? name, Action<string> status, string? path,
         int channel = 0, double level = 1, int loops = 0, int fade = 0)
     {
-        if (path is null && !string.IsNullOrWhiteSpace(name) && !OriginalAudioFiles.IsReset(name))
+        if (_volumes.Music > 0 && path is null && !string.IsNullOrWhiteSpace(name) && !OriginalAudioFiles.IsReset(name))
             status("BGMのファイルが見つかりません。");
         PlayFile(path, _music, channel, level, loops, fade, status);
     }
