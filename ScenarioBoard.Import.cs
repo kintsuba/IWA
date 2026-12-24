@@ -11,10 +11,10 @@ namespace IWA;
 
 internal sealed partial class ScenarioBoard
 {
-    private const int ImportBatchLimit = 10;
     private readonly Button _importButton = Button("＋ シナリオを追加", ButtonRole.Standard, accessibleName: "シナリオを追加");
     private readonly TextBlock _importStatus = Text("", 16, Muted, role: FontRole.Status);
     private bool _importing;
+    private bool CanImport => !_starting && !_importing && !_lifetime.IsCancellationRequested && XamlRoot is not null;
 
     private void ConfigureImport()
     {
@@ -25,61 +25,119 @@ internal sealed partial class ScenarioBoard
         AllowDrop = true;
         Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Transparent);
         const string help = "ZIPなどの書庫や、展開済みのシナリオの Summary.wsm / Summary.xml を選択します。\n"
-            + "フォルダーや書庫を貼紙にドラッグしても追加できます。";
+            + "フォルダーや書庫を貼紙にドラッグしても追加できます。Webのリンクは、先にブラウザーでファイルを入手してください。";
         AutomationProperties.SetHelpText(_importButton, help);
         ToolTipService.SetToolTip(_importButton, help);
         _importButton.Click += async (_, _) => await ChooseImportAsync();
         DragOver += (_, args) =>
         {
-            if (_starting || _importing || !args.DataView.Contains(StandardDataFormats.StorageItems))
+            args.Handled = true;
+            args.AcceptedOperation = DataPackageOperation.None;
+            if (!CanImport) return;
+            string? rejection = ScenarioImportPolicy.DropRejection(args.DataView);
+            if (rejection is not null)
+            {
+                ShowDropRejection(rejection);
+                args.DragUIOverride.Caption = L.Get(rejection);
                 return;
+            }
             args.AcceptedOperation = DataPackageOperation.Copy;
             args.DragUIOverride.Caption = "シナリオを追加";
-            args.Handled = true;
         };
         Drop += async (_, args) =>
         {
-            if (_starting || _importing || !args.DataView.Contains(StandardDataFormats.StorageItems))
-                return;
-            var deferral = args.GetDeferral();
-            args.AcceptedOperation = DataPackageOperation.Copy;
             args.Handled = true;
-            IReadOnlyList<IStorageItem>? items = null;
-            try { items = await args.DataView.GetStorageItemsAsync(); }
-            catch (Exception error)
+            args.AcceptedOperation = DataPackageOperation.None;
+            if (!CanImport) return;
+            string? rejection = ScenarioImportPolicy.DropRejection(args.DataView);
+            if (rejection is not null)
             {
-                if (!_lifetime.IsCancellationRequested) _status.Text = L.Format("Error.ImportReceive", ErrorMessages.Describe(error));
+                ShowDropRejection(rejection);
+                return;
             }
-            finally { deferral.Complete(); }
-            if (items is not null)
+
+            args.AcceptedOperation = DataPackageOperation.Copy;
+            var deferral = args.GetDeferral();
+            bool completed = false;
+            void CompleteDrop()
             {
-                try { await ImportItemsAsync(items); }
-                catch (Exception error)
+                if (completed) return;
+                completed = true;
+                deferral.Complete();
+            }
+            // Reserve the board before awaiting the shell's items, and complete
+            // the drag as soon as they are received (not after confirmation).
+            try
+            {
+                await RunImportAsync(async () =>
                 {
-                    if (!_lifetime.IsCancellationRequested) _status.Text = L.Format("Error.ImportFailed", ErrorMessages.Describe(error));
-                }
+                    try { return await args.DataView.GetStorageItemsAsync(); }
+                    finally { CompleteDrop(); }
+                }, "Error.ImportReceive", fromPicker: false);
             }
+            finally { CompleteDrop(); }
         };
+    }
+
+    private void ShowDropRejection(string key)
+    {
+        // Rejected drag payloads may never raise Drop. Keep the reason visible
+        // in the footer after the pointer leaves, without accepting the drop.
+        string explanation = L.Get(key);
+        if (_importStatus.Text != explanation) _importStatus.Text = explanation;
     }
 
     private async Task ChooseImportAsync()
     {
-        if (_starting || _importing || XamlRoot is not { } root) return;
-        var window = Microsoft.UI.Win32Interop.GetWindowFromWindowId(root.ContentIslandEnvironment.AppWindowId);
-        _importButton.IsEnabled = false;
-        try
+        if (!CanImport || XamlRoot is not { } root) return;
+        await RunImportAsync(async () =>
         {
+            var window = Microsoft.UI.Win32Interop.GetWindowFromWindowId(root.ContentIslandEnvironment.AppWindowId);
             var picker = new FileOpenPicker { SuggestedStartLocation = PickerLocationId.Downloads };
             foreach (string extension in new[] { ".zip", ".wsn", ".wsm", ".xml", ".cab", ".lzh", ".lha" })
                 picker.FileTypeFilter.Add(extension);
             WinRT.Interop.InitializeWithWindow.Initialize(picker, window);
-            await ImportItemsAsync(await picker.PickMultipleFilesAsync());
+            return await picker.PickMultipleFilesAsync();
+        }, "Error.ImportPick", fromPicker: true);
+    }
+
+    private async Task RunImportAsync(Func<Task<IReadOnlyList<IStorageItem>>> receive, string receiveError, bool fromPicker)
+    {
+        // Only called after CanImport on the UI thread, before any await.
+        _importing = true;
+        try
+        {
+            _importStatus.Text = "";
+            UpdateImportControls();
+            IReadOnlyList<IStorageItem> items;
+            try { items = await receive(); }
+            catch (Exception error)
+            {
+                if (!_lifetime.IsCancellationRequested) _importStatus.Text = L.Format(receiveError, ErrorMessages.Describe(error));
+                return;
+            }
+            if (_lifetime.IsCancellationRequested) return;
+            if (items.Count == 0)
+            {
+                _importStatus.Text = fromPicker ? L.Get("Error.ImportCancelled") : L.Get("Error.ImportDropUnsupported");
+                return;
+            }
+            await ImportItemsAsync(items);
         }
+        catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
         catch (Exception error)
         {
-            if (!_lifetime.IsCancellationRequested) _status.Text = L.Format("Error.ImportPick", ErrorMessages.Describe(error));
+            if (!_lifetime.IsCancellationRequested)
+            {
+                _status.Text = "";
+                _importStatus.Text = L.Format("Error.ImportFailed", ErrorMessages.Import(error));
+            }
         }
-        finally { _importButton.IsEnabled = !_importing && !_starting; }
+        finally
+        {
+            _importing = false;
+            if (!_lifetime.IsCancellationRequested) UpdateImportControls();
+        }
     }
 
     private static bool IsLocalImport(string path)
@@ -96,23 +154,20 @@ internal sealed partial class ScenarioBoard
 
     private async Task ImportItemsAsync(IReadOnlyList<IStorageItem> items)
     {
-        if (items.Count == 0 || _starting || _importing || _lifetime.IsCancellationRequested || XamlRoot is not { } root) return;
+        if (items.Count == 0 || _starting || _lifetime.IsCancellationRequested || XamlRoot is not { } root) return;
         string? destination = _collection.SelectedIndex == 0 ? _folder?.DirectoryPath : _directory;
         if (destination is null || !IsLocalImport(destination) || !Directory.Exists(destination))
         {
             _status.Text = L.Get("Error.ImportDestination");
             return;
         }
-        if (items.Count > ImportBatchLimit)
+        if (items.Count > ScenarioImportPolicy.BatchLimit)
         {
-            _status.Text = L.Format("Error.ImportLimit", ImportBatchLimit);
+            _status.Text = L.Format("Error.ImportLimit", ScenarioImportPolicy.BatchLimit);
             return;
         }
 
         var cancellation = _lifetime.Token;
-        _importing = true;
-        _importStatus.Text = "";
-        UpdateImportControls();
         try
         {
             _status.Text = "取り込めるシナリオを確認しています…";
@@ -122,9 +177,10 @@ internal sealed partial class ScenarioBoard
             foreach (var item in items)
             {
                 cancellation.ThrowIfCancellationRequested();
-                if (!IsLocalImport(item.Path) || Path.GetExtension(item.Path).Equals(".url", StringComparison.OrdinalIgnoreCase))
+                string? rejection = ScenarioImportPolicy.ItemRejection(item.Path, item is StorageFolder, IsLocalImport(item.Path));
+                if (rejection is not null)
                 {
-                    failures.Add(L.Format("Error.ImportItem", item.Name, L.Get("Error.ImportNotLocal")));
+                    failures.Add(L.Format("Error.ImportItem", item.Name, L.Get(rejection)));
                     continue;
                 }
                 if (!visited.Add(item.Path)) continue;
@@ -176,7 +232,7 @@ internal sealed partial class ScenarioBoard
             if (await confirmation.ShowAsync() != ContentDialogResult.Primary)
             {
                 _status.Text = "";
-                _importStatus.Text = "取り込みをキャンセルしました。";
+                _importStatus.Text = L.Get("Error.ImportCancelled");
                 return;
             }
 
@@ -207,11 +263,6 @@ internal sealed partial class ScenarioBoard
             if (failures.Count > 0) await ShowImportResultAsync(root, _importStatus.Text, failures);
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
-        finally
-        {
-            _importing = false;
-            if (!cancellation.IsCancellationRequested) UpdateImportControls();
-        }
     }
 
     private void UpdateImportControls()
@@ -221,6 +272,7 @@ internal sealed partial class ScenarioBoard
             _collection.IsEnabled = _level.IsEnabled = _targetLevel.IsEnabled = _filterButton.IsEnabled = !_importing;
         if (_importing) _up.IsEnabled = false;
         else if (_collection.SelectedIndex == 0) _up.IsEnabled = _folder?.Parent is not null;
+        UpdateEntryAction();
     }
 
     private static Border ImportSkippedSection(IReadOnlyList<string> lines, bool separate)

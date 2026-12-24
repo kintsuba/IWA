@@ -140,7 +140,10 @@
   <data name="Error.ResumeTitle" xml:space="preserve"><value>冒険を再開できませんでした</value></data>
   <data name="Error.ImportDestination" xml:space="preserve"><value>取り込み先には既存のローカルフォルダーを指定してください。</value></data>
   <data name="Error.ImportLimit" xml:space="preserve"><value>一度に取り込める項目は{0}個までです。</value></data>
-  <data name="Error.ImportNotLocal" xml:space="preserve"><value>ローカルのシナリオファイルではありません。</value></data>
+  <data name="Error.ImportWebLink" xml:space="preserve"><value>WebのURLやリンクは直接取り込めません。ブラウザーでシナリオを入手してから、ファイルやフォルダーをドロップしてください。</value></data>
+  <data name="Error.ImportDropUnsupported" xml:space="preserve"><value>シナリオのファイルやフォルダーをドロップしてください。対応形式はWSN、ZIP、CAB、LZH / LHA、Summary.wsm / Summary.xmlです。</value></data>
+  <data name="Error.ImportCancelled" xml:space="preserve"><value>取り込みをキャンセルしました。</value></data>
+  <data name="Error.ImportNotLocal" xml:space="preserve"><value>ローカルのシナリオファイルではありません。端末に保存してから追加してください。</value></data>
   <data name="Error.ImportUnreadable" xml:space="preserve"><value>読み取れるシナリオがありません。</value></data>
   <data name="Error.ImportEmpty" xml:space="preserve"><value>取り込めるシナリオはありませんでした。</value></data>
   <data name="Error.ImportReload" xml:space="preserve"><value>{0}作品を取り込みましたが、貼紙を読み直せませんでした。</value></data>

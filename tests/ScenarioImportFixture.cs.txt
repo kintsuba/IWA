@@ -1,0 +1,107 @@
+using System.IO.Compression;
+using System.Text.Json.Nodes;
+using System.Security.Cryptography;
+using IWA;
+using Windows.ApplicationModel.DataTransfer;
+using Windows.Storage;
+
+static void Check(bool pass, string label)
+{
+    if (!pass) throw new Exception(label);
+}
+
+// Exactly the same policy that DragOver and Drop use. StorageItems have
+// priority: a file drag may include additional text/HTML formats.
+Check(ScenarioImportPolicy.DropRejection(true, false) is null, "file drop");
+Check(ScenarioImportPolicy.DropRejection(true, true) is null, "mixed file/link drop");
+Check(ScenarioImportPolicy.DropRejection(false, true) == "Error.ImportWebLink", "web link and text");
+Check(ScenarioImportPolicy.DropRejection(false, false) == "Error.ImportDropUnsupported", "other data");
+Check(L.Get("Error.ImportWebLink").Contains("ブラウザー"), "link instructions");
+Check(L.Get("Error.ImportDropUnsupported").Contains("WSN"), "supported formats");
+Check(ScenarioImportPolicy.BatchLimit == 10, "batch bound");
+var textDrag = new DataPackage();
+textDrag.SetText("https://example.invalid/scenario");
+Check(ScenarioImportPolicy.DropRejection(textDrag.GetView()) == "Error.ImportWebLink", "real text DataPackage");
+var webDrag = new DataPackage();
+webDrag.SetWebLink(new Uri("https://example.invalid/scenario"));
+Check(ScenarioImportPolicy.DropRejection(webDrag.GetView()) == "Error.ImportWebLink", "real WebLink DataPackage");
+var unknownDrag = new DataPackage();
+unknownDrag.SetData("custom-format", "unknown");
+Check(ScenarioImportPolicy.DropRejection(unknownDrag.GetView()) == "Error.ImportDropUnsupported", "real unknown DataPackage");
+
+foreach (string name in new[] { "file.ZIP", "file.wsn", "file.CAB", "file.lzh", "file.lha", "SUMMARY.WSM", "Summary.xml" })
+    Check(ScenarioImportPolicy.ItemRejection(name, false, true) is null, name);
+foreach (string name in new[] { "link.url", "link.website", "link.webloc" })
+    Check(ScenarioImportPolicy.ItemRejection(name, false, true) == "Error.ImportWebLink", name);
+foreach (string name in new[] { "file.7z", "file.txt", "Area.xml", "file.wsm", "link.lnk" })
+    Check(ScenarioImportPolicy.ItemRejection(name, false, true) == "Engine.scenario.unsupported_input", name);
+Check(ScenarioImportPolicy.ItemRejection("folder.url", true, true) is null, "folder regardless of suffix");
+Check(ScenarioImportPolicy.ItemRejection("remote.zip", false, false) == "Error.ImportNotLocal", "remote storage");
+
+Environment.SetEnvironmentVariable("CARDWIRTHRE_ENGINE", Path.GetFullPath(args[0]));
+string scratch = Path.Combine(AppContext.BaseDirectory, "isolated-" + Guid.NewGuid().ToString("N"));
+string library = Directory.CreateDirectory(Path.Combine(scratch, "library")).FullName;
+string inputs = Directory.CreateDirectory(Path.Combine(scratch, "inputs")).FullName;
+string existing = Directory.CreateDirectory(Path.Combine(library, "同名作品")).FullName;
+File.WriteAllText(Path.Combine(existing, "existing.txt"), "do not overwrite");
+string one = Path.Combine(inputs, "one.wsn"), two = Path.Combine(inputs, "two.zip");
+string broken = Path.Combine(inputs, "broken.zip"), unsupported = Path.Combine(inputs, "unsupported.7z");
+string folder = Directory.CreateDirectory(Path.Combine(inputs, "folder")).FullName;
+const string summary = "<Summary dataVersion=\"4\"><Property><Name>同名作品</Name><StartAreaId>1</StartAreaId></Property></Summary>";
+const string area = "<Area><Property><Id>1</Id></Property><Events><Event><Ignitions><Number>1</Number></Ignitions><Contents><Talk type=\"Message\"><Text>検証用</Text></Talk></Contents></Event></Events></Area>";
+void Archive(string path)
+{
+    using var zip = ZipFile.Open(path, ZipArchiveMode.Create);
+    using (var w = new StreamWriter(zip.CreateEntry("Summary.xml").Open())) w.Write(summary);
+    using (var w = new StreamWriter(zip.CreateEntry("Area/Area1.xml").Open())) w.Write(area);
+}
+Archive(one); Archive(two);
+var localDrag = new DataPackage();
+localDrag.SetStorageItems(new IStorageItem[] { await StorageFile.GetFileFromPathAsync(one) });
+Check(ScenarioImportPolicy.DropRejection(localDrag.GetView()) is null, "real local StorageItems DataPackage");
+localDrag.SetText("https://example.invalid/scenario");
+Check(ScenarioImportPolicy.DropRejection(localDrag.GetView()) is null, "real mixed StorageItems and text DataPackage");
+File.WriteAllText(broken, "broken archive");
+File.WriteAllText(unsupported, "unsupported archive");
+Directory.CreateDirectory(Path.Combine(folder, "Area"));
+File.WriteAllText(Path.Combine(folder, "Summary.xml"), summary);
+File.WriteAllText(Path.Combine(folder, "Area", "Area1.xml"), area);
+string Digest(string path) => Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path)));
+var before = Directory.GetFiles(inputs, "*", SearchOption.AllDirectories).ToDictionary(x => x, Digest);
+var existingHash = Digest(Path.Combine(existing, "existing.txt"));
+
+async Task<JsonNode> Request(string command, params (string name, string value)[] fields)
+{
+    await using var engine = await EngineConnection.StartAsync(default);
+    var request = new JsonObject { ["command"] = command };
+    foreach (var field in fields) request[field.name] = field.value;
+    return await engine.RequestAsync(request, default);
+}
+
+async Task<JsonNode> Inspect(string path) => await Request("inspect_scenario_import", ("path", path));
+async Task<JsonNode> Install(string path, string rev) => await Request("import_scenario",
+    ("path", path), ("source_revision", rev), ("destination_directory", library));
+
+var candidates = new[] { one, two, folder };
+var inspections = await Task.WhenAll(candidates.Select(Inspect));
+Check(inspections.All(x => x["scenarios"]!.AsArray().Count == 1), "preview multiple");
+Check(Directory.GetDirectories(library).Length == 1, "cancel / inspection changes nothing");
+foreach (var source in new[] { broken, unsupported })
+{
+    try { await Inspect(source); throw new Exception("invalid input was accepted"); }
+    catch (EngineFailure) { }
+}
+Check(Directory.GetDirectories(library).Length == 1, "failed inspection leaves existing");
+for (int i = 0; i < candidates.Length; i++)
+{
+    var rev = inspections[i]["source_revision"]!.GetValue<string>();
+    var installed = await Install(candidates[i], rev);
+    Check(installed["scenarios"]!.AsArray().Count == 1, "install " + candidates[i]);
+}
+Check(Directory.GetDirectories(library).Length == 4, "all valid candidates imported without overwriting");
+Check(Digest(Path.Combine(existing, "existing.txt")) == existingHash, "existing scenario unchanged");
+Check(!Directory.GetDirectories(library).Any(x => x.EndsWith(".partial", StringComparison.Ordinal)), "no leftover stage");
+Check(before.All(x => Digest(x.Key) == x.Value), "all source files unchanged");
+var listed = await Request("list", ("directory", library));
+Check(listed["scenarios"]!.AsArray().Count == 3, "imports appear in scenario list");
+Console.WriteLine("Drop classification, cancellation, invalid files, multiple sources, duplicate names, source integrity, board list passed.");

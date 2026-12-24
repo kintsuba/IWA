@@ -7,6 +7,13 @@ foreach ($file in 'Localization.cs','EngineFailure.cs','EngineConnection.cs','Nu
     Copy-Item -LiteralPath (Join-Path $root $file) -Destination (Join-Path $probe $file)
 }
 Copy-Item "$PSScriptRoot/ErrorMessages.cs.txt" "$probe/Program.cs"
+# EngineConnection also uses settings; keep the fixture isolated and use the
+# actual LocalizedException defined in ErrorMessages.cs.
+$fixture = [IO.File]::ReadAllText("$PSScriptRoot/EngineConnectionFixtureSettings.cs.txt")
+$boundary = $fixture.IndexOf('internal sealed class LocalizedException', [StringComparison]::Ordinal)
+if ($boundary -lt 0) { throw 'Missing fixture exception boundary' }
+[IO.File]::WriteAllText("$probe/IsolatedSettings.cs", $fixture.Substring(0,$boundary), [Text.UTF8Encoding]::new($false))
+
 @'
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>

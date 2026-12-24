@@ -104,6 +104,10 @@ Classic・NEXTから取り込んだ技能カード、アイテムカード、召
 
 パーティを編成して「依頼を受ける」を押すと冒険が始まります。シナリオの背景、パーティ、冒頭の本文と選択肢が表示され、BGMが流れます。「交易都市リューン」では到着の地の文と「OK」が出ます。街の施設を利用する機能は今後実装します。
 
+貼紙の画面に、手元のシナリオフォルダーやWSN・ZIP・CAB・LZH / LHAをドロップして追加できます。「＋ シナリオを追加」から対応するファイルを選ぶこともできます。一度に指定できるのは10項目までです。
+
+取り込み先と作品名を確認し、「取り込む」を押してください。元のファイルや既にある作品は上書きしません。失敗した項目があれば、取り込まなかった理由を表示します。WebのURLやリンクは直接取り込めません。ブラウザーで入手してから追加してください。
+
 ## 戦闘で見える情報
 
 敵カードの位置や倍率を作品が指定している戦闘では、背景・敵・冒険者を原作の座標に合わせて表示し、ラウンド表示はカードと重ならないように盤面の上に置きます。自動配置の戦闘では従来のレイアウトを使います。
@@ -350,6 +354,15 @@ CardWirthRE の失敗応答は `EngineFailure.FromReply` で読みます。`erro
 
 ```powershell
 .\tests\Test-ErrorMessages.ps1 -Engine .\REIWA\cardwirth-engine.exe -LegacyEngine .\previous\cardwirth-engine.exe
+```
+
+## シナリオ取り込みのテスト
+
+下記のテストはWindowsのドラッグデータの判定と、REに接続した取り込み前の確認、同名作品・複数ファイル・対応外形式・破損ファイルの処理を、検証専用のフォルダーで確認します。実際のIWAの貼紙から取り込んだ作品を開始する画面テストも実行できます。
+
+```powershell
+.\tests\Test-ScenarioImport.ps1 -Engine .\REIWA\cardwirth-engine.exe
+python -X utf8 tests/Test-ScenarioImportBoard.py .\REIWA\IWA.exe .\REIWA\cardwirth-engine.exe
 ```
 
 ## 関連情報

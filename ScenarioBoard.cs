@@ -572,7 +572,7 @@ internal sealed partial class ScenarioBoard : Grid
         _entryAction.Content = isFolder ? "開く" : isStart ? "依頼を受ける" : "詳細";
         StyleButton(_entryAction, isStart ? ButtonRole.Primary : ButtonRole.Standard);
         _entryAction.Visibility = isFolder || work is not null ? Visibility.Visible : Visibility.Collapsed;
-        _entryAction.IsEnabled = !_starting && problem is null;
+        _entryAction.IsEnabled = !_starting && !_importing && problem is null;
         // Showing the detail button resizes the panes. Keep this entry's error across that layout pass.
         if (!_starting && isStart && problem is null && _startDetails.Content is not null) return;
         _startStatus.Text = _starting ? "依頼を受けています…" : problem ?? "";
