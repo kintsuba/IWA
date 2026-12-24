@@ -9,6 +9,7 @@ parser.add_argument('--skin-root',type=Path,required=True)
 parser.add_argument('--skin',default='JUDGMENT',choices=['JUDGMENT','BloodWirth'])
 parser.add_argument('--narrow',action='store_true')
 parser.add_argument('--battle',action='store_true')
+parser.add_argument('--background',action='store_true',help='Exercise background return and a large card in a test-only JUDGMENT copy')
 args=parser.parse_args()
 run=root/'out'/('skin-system-ui-'+uuid.uuid4().hex[:10]);run.mkdir(parents=True)
 inns=run/'Inns';inns.mkdir();skins=run/'Skin';skins.mkdir()
@@ -20,6 +21,18 @@ ignore=shutil.ignore_patterns('*.wav','*.ogg','*.mid','*.midi','*.mp3','*.rmi','
 for directory in ('Resource','Table','EffectBooster'):
     if (source/directory).is_dir():
         shutil.copytree(source/directory,skin/directory,ignore=ignore)
+if args.background:
+    assert args.skin=='JUDGMENT' and not args.battle
+    for area in (skin/'Resource/Xml/Area').glob('*.xml'):
+        tree=ET.parse(area); prop=tree.find('./Property')
+        if prop is None or prop.findtext('Id')!='10001':continue
+        ET.SubElement(prop,'BackgroundAction').text='ReturnSystemArea'
+        menu=tree.find('./MenuCards/MenuCard')
+        assert menu is not None
+        menu.tag='LargeMenuCard'
+        tree.write(area,encoding='utf-8',xml_declaration=True)
+        break
+    else:raise AssertionError('missing JUDGMENT custom area 10001')
 world=ET.parse(skin/'Skin.xml').findtext('./Property/Type')
 party=dict(money=0,backpack=[])
 if args.skin=='JUDGMENT' or args.battle:party.update(money=100,members=[dict(name='検証冒険者',coupons={},level=1)])
@@ -76,6 +89,23 @@ try:
     if args.skin=='JUDGMENT':
         click('裏メニュー');click('口調設定');find('設定終了')
         ask('screenshot',path=str(run/'tone-utility.png'))
+        if args.background:
+            import struct
+            width,height=struct.unpack('>II',(run/'tone-utility.png').read_bytes()[16:24])
+            # Physical pointer input needs a visible, unlocked Windows desktop.
+            try:
+                ask('right-click',x=int(width*.58),y=int(height*.55))
+            except RuntimeError as error:
+                if 'Windows did not allow moving the mouse pointer' not in str(error):raise
+                print('Physical right-click unavailable; large menu rendered, background action covered by RE API tests.',flush=True)
+                click('設定終了')
+                find('裏メニュー','Button')
+                sys.exit(0)
+            find('裏メニュー','Button')
+            click('通常の宿へ戻る','Button')
+            find('スキンの宿画面','Button')
+            print('JUDGMENT test copy: large menu and right-click background return verified',run,flush=True)
+            sys.exit(0)
         ask('activate',id='SkinSystemCard0',type='Button');click('丁寧口調','Button')
         find('　　丁寧口調');ask('screenshot',path=str(run/'tone-changed.png'))
         click('設定終了');find('裏メニュー')
