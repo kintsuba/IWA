@@ -359,10 +359,10 @@ internal sealed partial class CardFace : Grid
         }
     }
 
-    internal static Grid Command(string name, string picture, Action? action, FrameworkElement? art = null) =>
-        Command(name, picture, action, out _, art);
+    internal static Grid Command(string name, string picture, Action? action, FrameworkElement? art = null, bool large = false) =>
+        Command(name, picture, action, out _, art, large);
 
-    internal static Grid Command(string name, string picture, Action? action, out Button button, FrameworkElement? art = null)
+    internal static Grid Command(string name, string picture, Action? action, out Button button, FrameworkElement? art = null, bool large = false)
     {
         art ??= ClassicPictures.HasPicture(picture)
             ? ClassicPictures.Picture(picture, CompositionStretch.Uniform)
@@ -381,7 +381,7 @@ internal sealed partial class CardFace : Grid
                 "COMMAND11" => Symbol.Save,
                 _ => Symbol.Contact
             });
-        var face = new CardFace(name, art);
+        var face = new CardFace(name, art, portrait: large);
         button = face.CreateButton();
         button.IsEnabled = action is not null;
         face.SetState(unavailable: action is null);

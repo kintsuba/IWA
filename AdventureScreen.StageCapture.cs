@@ -13,6 +13,7 @@ internal sealed partial class AdventureScreen
 {
     private async Task<JsonNode> ResolveStageCapturesAsync(JsonNode result, CancellationToken cancellation)
     {
+        UpdateMaterialScope(result);
         const int maxCapturesPerInput = 32;
         for (int count = 0; String(result["phase"]) == "capture_stage"; count++)
         {
@@ -25,7 +26,7 @@ internal sealed partial class AdventureScreen
                 !IsKnownStageCapture(result))
                 return result; // Fail closed; display the current scene so the player can still abort.
 
-            await _audio.ApplyScenarioResponseAsync(result, AssetPath, SetStatus, _scenarioPath,
+            await _audio.ApplyScenarioResponseAsync(result, AssetPath, SetStatus, _skinDeparture ? _scenarioPath + "#skin-departure" : _scenarioPath,
                 (request, token) => _engine.RequestAsync(request, token), cancellation);
             await PlayVisualTimelineAsync(result, cancellation);
             EndNextMenuPlayback();
@@ -46,6 +47,7 @@ internal sealed partial class AdventureScreen
                     ["height"] = (int)SceneHeight,
                     ["rgba_b64"] = rgba
                 }, cancellation);
+                UpdateMaterialScope(result);
                 if (backdrop && UsesEffectBoosterBackdrop(result))
                     _capturedEffectBoosterBackdrop = bitmap;
             }

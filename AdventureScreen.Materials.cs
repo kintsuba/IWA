@@ -13,6 +13,19 @@ internal sealed partial class AdventureScreen
     private int _materialCacheBytes;
     private bool _materialLookupUnavailable;
 
+    private void UpdateMaterialScope(JsonNode result)
+    {
+        bool departure = result["skin_departure"]?.GetValue<bool>() == true;
+        if (departure == _skinDeparture) return;
+        _skinDeparture = departure;
+        _materialImages.Clear();
+        _materialOrder.Clear();
+        _materialCacheBytes = 0;
+        _materialLookupUnavailable = false;
+        ClearEffectBoosterOverlay();
+        ClearEffectBoosterBackdrop();
+    }
+
     private static MemoryStream? EmbeddedImage(JsonNode? image) => image is JsonArray { Count: > 0 } bytes
         ? new MemoryStream(ScenarioImageLayers.ReadBytes(bytes), writable: false) : null;
 

@@ -31,6 +31,8 @@ internal sealed partial class AdventureScreen : Grid
     private bool _wsnDialogueScenery;
     private readonly Func<bool, Task> _returnToInn;
     private readonly bool _skinSystem;
+    private bool _skinDeparture;
+    private bool _skinBackground;
     private readonly Func<JsonObject, Task>? _returnFromSkinCommand;
     private JsonObject? _skinCommand;
     private readonly string _scenarioPath;
@@ -163,6 +165,7 @@ internal sealed partial class AdventureScreen : Grid
         _wsn = work.Format == "WSN";
         _returnToInn = returnToInn;
         _skinSystem = arrival["skin_system"]?.GetValue<bool>() == true;
+        _skinDeparture = arrival["skin_departure"]?.GetValue<bool>() == true;
         _returnFromSkinCommand = returnFromSkinCommand;
         if (_skinSystem && returnFromSkinCommand is null) throw new ArgumentException("Skin system requires a client command handler.");
         _scenarioPath = work.Path;
@@ -261,7 +264,8 @@ internal sealed partial class AdventureScreen : Grid
                 args.Handled = true;
                 return;
             }
-            if (!CanSwitchCamp(!_camping)) return;
+            bool skinBack = CanUseSkinBackground;
+            if (!skinBack && !CanSwitchCamp(!_camping)) return;
             if (_partyVisible)
             {
                 var position = args.GetPosition(_party);
@@ -280,7 +284,8 @@ internal sealed partial class AdventureScreen : Grid
                     (parent == _campCards || parent.Parent == _areaRows)) return;
             }
             args.Handled = true;
-            RunCamp(!_camping);
+            if (skinBack) RunInput(new JsonObject { ["command"] = "skin_background" });
+            else RunCamp(!_camping);
         };
         _scene.AddHandler(PointerWheelChangedEvent, new PointerEventHandler(OpenLogFromWheel), handledEventsToo: true);
         _messageScroll.AddHandler(PointerWheelChangedEvent, new PointerEventHandler(OpenLogFromWheel), handledEventsToo: true);
@@ -669,7 +674,7 @@ internal sealed partial class AdventureScreen : Grid
         {
             cancellation.ThrowIfCancellationRequested();
             result = await ResolveStageCapturesAsync(result, cancellation);
-            await _audio.ApplyScenarioResponseAsync(result, AssetPath, SetStatus, _scenarioPath,
+            await _audio.ApplyScenarioResponseAsync(result, AssetPath, SetStatus, _skinDeparture ? _scenarioPath + "#skin-departure" : _scenarioPath,
                 (request, token) => _engine.RequestAsync(request, token), cancellation);
             var message = new AdventureMessage(result);
             await message.DecodeGlyphsAsync(cancellation);
@@ -737,7 +742,7 @@ internal sealed partial class AdventureScreen : Grid
             var result = await _engine.RequestAsync(input, cancellation);
             cancellation.ThrowIfCancellationRequested();
             result = await ResolveStageCapturesAsync(result, cancellation);
-            await _audio.ApplyScenarioResponseAsync(result, AssetPath, SetStatus, _scenarioPath,
+            await _audio.ApplyScenarioResponseAsync(result, AssetPath, SetStatus, _skinDeparture ? _scenarioPath + "#skin-departure" : _scenarioPath,
                 (request, token) => _engine.RequestAsync(request, token), cancellation);
             if (selectingOrder && _battle.ApplyOrders(result))
             {
@@ -787,6 +792,8 @@ internal sealed partial class AdventureScreen : Grid
         await CloseAsync();
         await _returnFromSkinCommand(command);
     }
+
+    private bool CanUseSkinBackground => _skinBackground && _inArea && !_busy && !_disconnected && _closing is null;
 
     private bool CanSwitchCamp(bool open) =>
         !_busy && !_disconnected && _closing is null && _inArea && open != _camping && (!open || _campAllowed);
@@ -933,7 +940,7 @@ internal sealed partial class AdventureScreen : Grid
         _table.IsChecked = !_camping;
         _camp.IsEnabled = !_busy && !_disconnected && _campAllowed;
         _table.IsEnabled = !_busy && !_disconnected;
-        _areaModes.Visibility = !_skinSystem && _inArea && !_disconnected ? Visibility.Visible : Visibility.Collapsed;
+        _areaModes.Visibility = !_skinSystem && !_skinDeparture && _inArea && !_disconnected ? Visibility.Visible : Visibility.Collapsed;
         bool showCamp = _inArea && _camping && !_disconnected;
         bool showTable = (_inArea || _waitingForScenario || _wsnDialogueScenery) && !showCamp && !_disconnected;
         _area.Visibility = showTable && _areaCards.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -1187,9 +1194,10 @@ internal sealed partial class AdventureScreen : Grid
         _dialogueOverPositionedCards = phase == "message" && !finished && !inBattle &&
             (_dialogueOverPositionedCards || HasPositionedCards);
         _inArea = !finished && phase == "area";
-        _campAllowed = !_skinSystem && _inArea && result["restrictions"]?["camp"]?.GetValue<bool>() != true;
+        _skinBackground = (_skinSystem || _skinDeparture) && result["skin_background"]?.GetValue<bool>() == true;
+        _campAllowed = !_skinSystem && !_skinDeparture && _inArea && result["restrictions"]?["camp"]?.GetValue<bool>() != true;
         _backpackAllowed = result["restrictions"]?["backpack"]?.GetValue<bool>() != true;
-        _canSave = !_skinSystem && !finished && !_waitingForScenario && result["can_save"]?.GetValue<bool>() == true;
+        _canSave = !_skinSystem && !_skinDeparture && !finished && !_waitingForScenario && result["can_save"]?.GetValue<bool>() == true;
         _camping = _campAllowed && result["camp_open"]?.GetValue<bool>() == true;
         if (_next)
         {
@@ -1211,7 +1219,7 @@ internal sealed partial class AdventureScreen : Grid
             ? (result["scene_cards"] ?? result["cards"]) as JsonArray
             : _inArea ? result["cards"] as JsonArray : null;
         await DisplayAreaAsync(areaCards, cancellation, animateNew: !resumed, dialogueScenery: _wsnDialogueScenery);
-        if (_inArea && !_skinSystem) FillCampCards();
+        if (_inArea && !_skinSystem && !_skinDeparture) FillCampCards();
         RefreshCamp();
         _leaveLabel = _skinSystem ? "通常の宿へ戻る" : _inArea || inBattle || _waitingForScenario ? "冒険を中止" : "宿へ戻る";
         RefreshCamp();
@@ -1388,6 +1396,11 @@ internal sealed partial class AdventureScreen : Grid
                 break;
             case VirtualKey.Escape:
                 if (!repeat && _battle.TryCancelTarget()) args.Handled = true;
+                else if (!repeat && CanUseSkinBackground)
+                {
+                    args.Handled = true;
+                    RunInput(new JsonObject { ["command"] = "skin_background" });
+                }
                 break;
         }
     }
@@ -1496,12 +1509,13 @@ internal sealed partial class AdventureScreen : Grid
                 var source = await ReadCardImageAsync(item);
                 cancellation.ThrowIfCancellationRequested();
                 var art = TableCardArt(source, Symbol.MapPin, withMargin: true);
+                bool large = item["large_menu"]?.GetValue<bool>() == true;
                 Grid card;
-                if (dialogueScenery) card = new CardFace(label, art).Frame();
+                if (dialogueScenery) card = new CardFace(label, art, portrait: large).Frame();
                 else
                 {
-                    card = CardFace.Command(label, "", _waitingForScenario ? null : () => RunInput("click", id), out var button, art);
-                    if (_skinSystem) AutomationProperties.SetAutomationId(button, $"SkinSystemCard{id}");
+                    card = CardFace.Command(label, "", _waitingForScenario ? null : () => RunInput("click", id), out var button, art, large: large);
+                    if (_skinSystem || _skinDeparture) AutomationProperties.SetAutomationId(button, $"SkinSystemCard{id}");
                 }
                 var view = new Viewbox { Child = card, StretchDirection = StretchDirection.DownOnly,
                     IsHitTestVisible = !dialogueScenery };
@@ -1514,8 +1528,8 @@ internal sealed partial class AdventureScreen : Grid
                 if (tableCard.Position is Windows.Foundation.Point position)
                 {
                     double percentage = tableCard.LivePercentage;
-                    view.Width = TableCardWidth * percentage / 100;
-                    view.Height = TableCardHeight * percentage / 100;
+                    view.Width = (large ? 95 : TableCardWidth) * percentage / 100;
+                    view.Height = (large ? 130 : TableCardHeight) * percentage / 100;
                     view.StretchDirection = StretchDirection.Both;
                     Place(view, position);
                     positioned.Add((tableCard.Layer, id, view));
@@ -1775,7 +1789,7 @@ internal sealed partial class AdventureScreen : Grid
     // resources and original-engine fallback are resolved by CardWirthRE.
     private string? AssetPath(string? relativePath)
     {
-        if (!IsRelativeMaterialName(relativePath)) return null;
+        if (_skinDeparture || !IsRelativeMaterialName(relativePath)) return null;
         try
         {
             string path = Path.GetFullPath(relativePath!, _assetDirectory);

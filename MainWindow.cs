@@ -839,11 +839,18 @@ internal sealed partial class MainWindow : WindowEx
                     case ("LoadParty", ""):
                     case ("DissolveParty", ""):
                     case ("ChangeToSpecialArea", "-3"): OpenFormationFromInn(); return;
+                    case ("MoveCard", "BACKPACK"):
                     case ("ShowDialog", "BACKPACK"): OpenInventory(); return;
+                    case ("MoveCard", "STOREHOUSE"):
                     case ("ShowDialog", "STOREHOUSE"): OpenInventory(storage: true); return;
                     case ("ShowDialog", "SAVE"): ShowInnSnapshots(); return;
                     case ("ShowDialog", "SCENARIOSELECT"):
                     case ("StartScenario", ""): OpenScenarioBoard(); return;
+                    case ("ShowDialog", "CLOSE"):
+                    case ("Exit", ""):
+                        OpenInn();
+                        if (await FinishEditingForExitAsync()) { closingApproved = true; Close(); }
+                        return;
                     case ("ShowDialog", "RETURNTITLE"):
                     case ("MoveToTitle", ""):
                         if (await FinishEditingForExitAsync()) OpenPicker(); else OpenInn();
