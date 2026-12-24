@@ -81,7 +81,7 @@ internal sealed class InnAlbumScreen : Grid
             Children = { Heading(entry.Name, 23), Text($"Lv. {entry.Level}", BodySize, AccentText) }
         };
         if (entry.Profile is { } profile)
-            identity.Children.Add(Text($"{profile.Sex}　{profile.Age}　{profile.Aptitude}", NoteSize, Muted));
+            identity.Children.Add(Text($"{profile.Sex}　{profile.Age}　{profile.Aptitude}{(profile.Race is { } race ? $"　{race}" : "")}", NoteSize, Muted));
         var summary = new Grid { ColumnSpacing = 14 };
         summary.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         summary.ColumnDefinitions.Add(new ColumnDefinition());

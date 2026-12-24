@@ -452,7 +452,7 @@ internal sealed class PartyFormationScreen : Grid
         // Shape the complete Japanese summary as one text run, without a separate aptitude style.
         var summary = new TextBlock
         {
-            Text = $"レベル {adventurer.Level}　{profile.Sex}　{profile.Age}　{profile.Aptitude}",
+            Text = $"レベル {adventurer.Level}　{profile.Sex}　{profile.Age}　{profile.Aptitude}{(profile.Race is { } race ? $"　{race}" : "")}",
             Language = "ja-JP",
             FontFamily = UiFonts.For(FontRole.ProfileDetail),
             FontSize = UiFonts.Size(FontRole.ProfileDetail, NoteSize),

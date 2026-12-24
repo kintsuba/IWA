@@ -1,6 +1,6 @@
 namespace IWA;
 
-internal sealed record DataFolders(string Inns, string Scenarios, string Portraits, string ImportedPortraits, string Screenshots)
+internal sealed record DataFolders(string Inns, string Scenarios, string Portraits, string ImportedPortraits, string Screenshots, string Skins)
 {
     internal static DataFolders Current { get; set; } = null!;
 
@@ -13,10 +13,11 @@ internal sealed record DataFolders(string Inns, string Scenarios, string Portrai
                 ? ScenarioFiles.DefaultDirectory : Path.Combine(root, "Scenarios")),
             settings.PortraitFolder ?? Path.Combine(root, "Portraits"),
             settings.ImportedPortraitFolder ?? Path.Combine(root, "ImportedPortraits"),
-            settings.ScreenshotFolder ?? Path.Combine(root, "Screenshots"));
+            settings.ScreenshotFolder ?? Path.Combine(root, "Screenshots"),
+            Path.Combine(root, "Skin"));
     }
 
-    private string[] Paths => [Inns, Scenarios, Portraits, ImportedPortraits, Screenshots];
+    private string[] Paths => [Inns, Scenarios, Portraits, ImportedPortraits, Screenshots, Skins];
 
     private static bool Contains(string parent, string child)
     {
@@ -43,7 +44,7 @@ internal sealed record DataFolders(string Inns, string Scenarios, string Portrai
             Directory.CreateDirectory(destination);
             if (!copy) continue;
             try { CheckDirectory(source); }
-            catch (DirectoryNotFoundException) when (IsOptionalDefault(source)) { continue; }
+            catch (DirectoryNotFoundException) when (IsOptionalDefault(source) || source == previous.Skins) { continue; }
             CopyTree(source, destination, source == previous.Inns, source == previous.Screenshots);
         }
     }

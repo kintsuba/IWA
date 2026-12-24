@@ -28,6 +28,7 @@ internal sealed class EngineConnection : IAsyncDisposable
         start.Environment.Remove("CARDWIRTH_MATERIAL_ROOT");
         if (ClientSettings.Load().MaterialFolder is { } material)
             start.Environment["CARDWIRTH_MATERIAL_ROOT"] = material;
+        start.Environment["CARDWIRTH_SKIN_ROOT"] = DataFolders.Current.Skins;
         _engine = Process.Start(start) ?? throw new LocalizedException(L.Get("Error.EngineStart"));
         _engine.StandardInput.AutoFlush = true;
     }

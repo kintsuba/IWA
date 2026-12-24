@@ -14,20 +14,20 @@ using static IWA.LedgerTheme;
 namespace IWA;
 
 internal sealed record AdventurerDraft(string Name, string Sex, string Age, string Aptitude,
-    string[] Traits, string? Portrait);
+    string[] Traits, string? Portrait, string? Race = null);
 
 internal sealed class RegistrationScreen : Grid
 {
     private static readonly string[] Steps = ["基本情報", "素質", "特性"];
-    private static readonly string[] Sexes = ["男性", "女性"];
-    private static readonly string[] Ages = ["子供", "若者", "大人", "老人"];
-    private static readonly string[] AgeFolders = ["CHD", "YNG", "ADT", "OLD"];
+    private static readonly string[] DefaultSexes = ["男性", "女性"];
+    private static readonly string[] DefaultAges = ["子供", "若者", "大人", "老人"];
+    private static readonly string[] DefaultAgeFolders = ["CHD", "YNG", "ADT", "OLD"];
     private static readonly string[][] Names =
     [
         ["アルノ", "エルン", "カイ", "セオ", "ベルン", "リュカ", "レオン", "ロアン"],
         ["アニカ", "エルナ", "コレット", "セリア", "ノア", "フィーア", "ミラ", "ローネ"]
     ];
-    private static readonly (string Name, string Description)[] Aptitudes =
+    private static readonly (string Name, string Description)[] DefaultAptitudes =
     [
         ("標準型", "能力に大きな偏りがなく、意志が強い。"),
         ("万能型", "さまざまな場面に柔軟に対応できる。"),
@@ -36,7 +36,7 @@ internal sealed class RegistrationScreen : Grid
         ("知将型", "知識と冷静な判断で仲間を支える。"),
         ("策士型", "鋭い知性を頼りに、策を練って切り抜ける。")
     ];
-    private static readonly (string Left, string Right)[] Traits =
+    private static readonly (string Left, string? Right)[] DefaultTraits =
     [
         ("秀麗", "醜悪"), ("高貴の出", "下賎の出"), ("都会育ち", "田舎育ち"), ("裕福", "貧乏"),
         ("厚き信仰", "不心得者"), ("誠実", "不実"), ("冷静沈着", "猪突猛進"), ("貪欲", "無欲"),
@@ -49,6 +49,15 @@ internal sealed class RegistrationScreen : Grid
     private static string PortraitDirectory => DataFolders.Current.Portraits;
     private static string ClassicPortraitDirectory => Path.Combine(AppContext.BaseDirectory, "ClassicTitle", "Face");
 
+    private readonly string[] Sexes;
+    private readonly string[] Ages;
+    private readonly string[] AgeFolders;
+    private readonly string[] SexFolders;
+    private readonly string[] Races;
+    private readonly (string Name, string Description)[] Aptitudes;
+    private readonly (string Left, string? Right)[] Traits;
+    private readonly SkinDefinition? _skin;
+    private int _race;
     private readonly Func<AdventurerDraft, Task> _register;
     private readonly CenteredEntry _nameBox = new() { MaxLength = 80 };
     private readonly TextBlock _error = Text("", 17, ErrorText, role: FontRole.Status);
@@ -85,7 +94,7 @@ internal sealed class RegistrationScreen : Grid
     private readonly Button _back;
     private readonly Button _next;
     private readonly Button _cancel;
-    private readonly string?[] _traits = new string?[Traits.Length];
+    private readonly string?[] _traits;
     private readonly FrameworkElement?[] _pages = new FrameworkElement?[Steps.Length];
     private List<string> _portraits = [];
     private int _step;
@@ -95,8 +104,19 @@ internal sealed class RegistrationScreen : Grid
     private string? _portrait;
     private bool _saving;
 
-    internal RegistrationScreen(Action cancel, Func<AdventurerDraft, Task> register, FrameworkElement statusBar)
+    internal RegistrationScreen(Action cancel, Func<AdventurerDraft, Task> register, FrameworkElement statusBar,
+        SkinDefinition? skin = null)
     {
+        _skin = skin?.RegistrationAvailable == true ? skin : null;
+        Sexes = _skin?.Sexes.Select(s => s.Name).ToArray() ?? DefaultSexes;
+        SexFolders = _skin?.Sexes.Select(s => s.SubName).ToArray() ?? ["Male", "Female"];
+        Ages = _skin?.Periods.Select(p => p.Name).ToArray() ?? DefaultAges;
+        AgeFolders = _skin?.Periods.Select(p => p.Abbr).ToArray() ?? DefaultAgeFolders;
+        Races = _skin?.Races ?? [];
+        Aptitudes = _skin?.Natures.Where(n => !n.Special).Select(n => (n.Name, n.Description)).ToArray() ?? DefaultAptitudes;
+        Traits = _skin?.Makings.Chunk(2).Select(t => (t[0].Name, t.Length == 2 ? t[1].Name : null)).ToArray() ?? DefaultTraits;
+        _traits = new string?[Traits.Length];
+        _age = _skin is null ? 1 : Math.Max(0, Array.FindIndex(_skin.Periods, p => p.FirstSelect));
         _register = register;
         _previousPortrait = StepIconButton(false, "前の顔画像", () => ChangePortrait(-1));
         _nextPortrait = StepIconButton(true, "次の顔画像", () => ChangePortrait(1));
@@ -239,8 +259,8 @@ internal sealed class RegistrationScreen : Grid
         Add(nameRow, _nameBox, 0, 0);
         var randomize = IconButton(Dice(), "名前を自動で選ぶ", () =>
         {
-            var alternatives = Names[_sex].Where(name => name != _nameBox.Text).ToArray();
-            _nameBox.Text = alternatives[Random.Shared.Next(alternatives.Length)];
+            var alternatives = NameCandidates().Where(name => name != _nameBox.Text).ToArray();
+            if (alternatives.Length > 0) _nameBox.Text = alternatives[Random.Shared.Next(alternatives.Length)];
         });
         randomize.VerticalAlignment = VerticalAlignment.Center;
         Add(nameRow, randomize, 0, 1);
@@ -259,7 +279,16 @@ internal sealed class RegistrationScreen : Grid
         jump.HorizontalAlignment = HorizontalAlignment.Left;
         _compactPortraitJump = IdentityRow("顔画像", jump);
         _compactPortraitJump.Visibility = _wideLayout ? Visibility.Collapsed : Visibility.Visible;
-        return Stack(2, IdentityRow("名前", nameRow), _compactPortraitJump, IdentityRow("性別", sex), IdentityRow("年代", age));
+        var fields = Stack(2, IdentityRow("名前", nameRow), _compactPortraitJump, IdentityRow("性別", sex), IdentityRow("年代", age));
+        if (Races.Length > 0)
+        {
+            var races = Races.Append("未指定").ToArray();
+            var list = new ComboBox { ItemsSource = races, SelectedIndex = _race, HorizontalAlignment = HorizontalAlignment.Stretch };
+            AutomationProperties.SetName(list, "種族");
+            list.SelectionChanged += (_, _) => { if (list.SelectedIndex >= 0) { _race = list.SelectedIndex; UpdatePreview(); } };
+            fields.Children.Add(IdentityRow("種族", list));
+        }
+        return fields;
     }
 
     private static Border IdentityRow(string label, FrameworkElement entry)
@@ -306,21 +335,21 @@ internal sealed class RegistrationScreen : Grid
             int group = index;
             var pair = Traits[index];
             var left = new ChoiceButton(pair.Left);
-            var right = new ChoiceButton(pair.Right);
+            var right = pair.Right is null ? null : new ChoiceButton(pair.Right);
             left.SetSelected(_traits[index] == pair.Left);
-            right.SetSelected(_traits[index] == pair.Right);
+            right?.SetSelected(_traits[index] == pair.Right);
             void Choose(string name)
             {
                 _traits[group] = _traits[group] == name ? null : name;
                 left.SetSelected(_traits[group] == pair.Left);
-                right.SetSelected(_traits[group] == pair.Right);
+                right?.SetSelected(_traits[group] == pair.Right);
                 UpdatePreview();
             }
             left.Click += (_, _) => Choose(pair.Left);
-            right.Click += (_, _) => Choose(pair.Right);
+            if (right is not null && pair.Right is { } rightName) right.Click += (_, _) => Choose(rightName);
             var buttons = Columns(new GridLength(1, GridUnitType.Star), 3);
             Add(buttons, left, 0, 0);
-            Add(buttons, right, 0, 1);
+            if (right is not null) Add(buttons, right, 0, 1);
             var frame = new Border { Child = buttons, BorderBrush = Edge, BorderThickness = new Thickness(0, 0, 0, 1) };
             pairs.Add(frame);
         }
@@ -376,6 +405,7 @@ internal sealed class RegistrationScreen : Grid
         string name = _nameBox.Text.Trim();
         _previewName.Text = name.Length == 0 ? "名前未記入" : name;
         _previewProfile.Text = $"{Sexes[_sex]}　{Ages[_age]}　{Aptitudes[_aptitude].Name}";
+        if (_race < Races.Length) _previewProfile.Text += $"　{Races[_race]}";
         _previewTraits.Text = string.Join("、", _traits.OfType<string>());
         if (_previewTraits.Text.Length == 0) _previewTraits.Text = "なし";
     }
@@ -400,7 +430,8 @@ internal sealed class RegistrationScreen : Grid
         {
             string? portrait = _portrait is null ? null : await SavePortraitAsync(_portrait);
             await _register(new AdventurerDraft(_nameBox.Text.Trim(), Sexes[_sex], Ages[_age],
-                Aptitudes[_aptitude].Name, _traits.OfType<string>().ToArray(), portrait));
+                Aptitudes[_aptitude].Name, _traits.OfType<string>().ToArray(), portrait,
+                _race < Races.Length ? Races[_race] : null));
         }
         catch (Exception exception)
         {
@@ -439,15 +470,96 @@ internal sealed class RegistrationScreen : Grid
 
     private void ReloadPortraits()
     {
-        var sex = _sex == 0 ? "Male" : "Female";
-        var folders = new[] { $"{sex}-{AgeFolders[_age]}", "Common" };
-        var roots = new[] { PortraitDirectory, ClassicPortraitDirectory };
-        _portraits = roots.SelectMany(root => folders.Select(folder => Path.Combine(root, folder)))
-            .Where(Directory.Exists)
+        var sex = SexFolders[_sex];
+        var age = AgeFolders[_age];
+        // Skin assets are optional; do not let XML folder labels escape their root.
+        var folders = _skin is null ? new[] { $"{sex}-{age}", "Common" }
+            : new[] { $"{sex}-{age}", sex, $"Common-{age}", "Common" };
+        var roots = _skin is null ? new[] { PortraitDirectory, ClassicPortraitDirectory }
+            : new[] { SkinFolder("Face"), PortraitDirectory }.OfType<string>().ToArray();
+        _portraits = roots.SelectMany(root => folders.Where(SafeComponent).Select(folder => Path.Combine(root, folder)))
+            .Where(SafeDirectory)
             .SelectMany(Directory.EnumerateFiles)
+            .Where(SafeFile)
             .Where(path => IsPortraitExtension(Path.GetExtension(path)))
             .OrderBy(Path.GetFileName, StringComparer.OrdinalIgnoreCase)
             .ToList();
+    }
+
+    private static bool SafeComponent(string name) => !string.IsNullOrWhiteSpace(name)
+        && name != "." && name != ".." && name == Path.GetFileName(name)
+        && name.IndexOfAny(Path.GetInvalidFileNameChars()) < 0;
+
+    private static bool SafeDirectory(string path)
+    {
+        try
+        {
+            if (!Directory.Exists(path)) return false;
+            for (var d = new DirectoryInfo(path); d is not null; d = d.Parent)
+                if (d.Attributes.HasFlag(FileAttributes.ReparsePoint)) return false;
+            return true;
+        }
+        catch (IOException) { return false; }
+        catch (UnauthorizedAccessException) { return false; }
+    }
+
+    private static bool SafeFile(string path)
+    {
+        try { return File.Exists(path) && !File.GetAttributes(path).HasFlag(FileAttributes.ReparsePoint)
+                && new FileInfo(path).Length <= 16 * 1024 * 1024; }
+        catch (IOException) { return false; }
+        catch (UnauthorizedAccessException) { return false; }
+    }
+
+    private string? SkinFolder(string folder)
+    {
+        if (_skin is null || !SafeComponent(_skin.Id)) return null;
+        string path = Path.Combine(DataFolders.Current.Skins, _skin.Id, folder);
+        return SafeDirectory(path) ? path : null;
+    }
+
+    private string[] NameCandidates()
+    {
+        if (_skin is null) return Names[_sex];
+        var folder = SkinFolder("Name");
+        var files = new[] { "CommonNames.txt", SexFolders[_sex] + "Names.txt" }.Where(SafeComponent).ToArray();
+        var names = new HashSet<string>(StringComparer.Ordinal);
+        void Read(string path)
+        {
+            if (!SafeFile(path) || new FileInfo(path).Length > 1024 * 1024) return;
+            byte[] bytes = File.ReadAllBytes(path);
+            string text;
+            try { text = new System.Text.UTF8Encoding(false, true).GetString(bytes); }
+            catch (System.Text.DecoderFallbackException)
+            {
+                System.Text.Encoding.RegisterProvider(System.Text.CodePagesEncodingProvider.Instance);
+                text = System.Text.Encoding.GetEncoding(932).GetString(bytes);
+            }
+            foreach (var line in text.TrimStart('\ufeff').Split('\n'))
+            {
+                string value = line.Trim();
+                if (value.Length is > 0 and <= 80 && !value.StartsWith('#')) names.Add(value);
+            }
+        }
+        if (folder is not null)
+            foreach (string name in files) Read(Path.Combine(folder, name));
+        if (names.Count == 0 && Path.GetDirectoryName(DataFolders.Current.Skins) is { } parent)
+        {
+            string examples = Path.Combine(parent, "SkinBase", "Name", "Example");
+            if (SafeDirectory(examples))
+                foreach (string path in Directory.EnumerateFiles(examples).Take(512))
+                {
+                    string stem = Path.GetFileNameWithoutExtension(path);
+                    foreach (string name in files)
+                    {
+                        string prefix = Path.GetFileNameWithoutExtension(name) + "_";
+                        if (stem.StartsWith(prefix, StringComparison.Ordinal)
+                            && stem[prefix.Length..].Split('+').Contains(_skin.Type, StringComparer.OrdinalIgnoreCase))
+                        { Read(path); break; }
+                    }
+                }
+        }
+        return names.ToArray();
     }
 
     private static bool IsPortraitExtension(string extension) =>
@@ -462,6 +574,7 @@ internal sealed class RegistrationScreen : Grid
 
     private void ChangePortrait(int direction)
     {
+        if (_portraits.Count == 0) return;
         int index = _portrait is null ? -1 : _portraits.IndexOf(_portrait);
         int next = index < 0 ? (direction < 0 ? _portraits.Count - 1 : 0)
             : (index + direction + _portraits.Count) % _portraits.Count;

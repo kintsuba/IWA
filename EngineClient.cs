@@ -6,7 +6,7 @@ namespace IWA;
 internal sealed record InnView(string Name, string[] Members, bool HasCheckpoint, string Revision,
     AdventurerView[] Adventurers, bool SupportsRoster, string?[] MemberPortraits, int SharedMoney, int PartyMoney,
     bool SupportsDismissAdventurer, bool SupportsSharedStorage = false, int? MaxMoney = null, bool SupportsDissolveParty = false, bool SupportsInnSnapshots = false, bool SupportsInnSnapshotSlots = false, bool SupportsInnEditSessions = false, bool SupportsInnAlbum = false,
-    WaitingParty[]? WaitingParties = null, InspectorPerson[]? InspectorMembers = null, bool SupportsSnapshotDelete = false);
+    WaitingParty[]? WaitingParties = null, InspectorPerson[]? InspectorMembers = null, bool SupportsSnapshotDelete = false, InnSkin? Skin = null);
 internal sealed record WaitingParty(string? Name, string[] Members, int Money);
 internal sealed record InnEditStatus(InnView? Inn, bool Dirty, bool Conflict, bool Closed, bool Committed);
 internal sealed record AlbumEntry(string Name, int Level, AdventurerDraft? Profile, IReadOnlyDictionary<string, int> Coupons, string? SourcePortrait = null);
@@ -31,8 +31,19 @@ internal static class EngineClient
 
     public static string InnDirectory => DataFolders.Current.Inns;
 
-    public static Task<InnView> CreateAsync(string path, string name) =>
-        SendAsync(path, new() { ["command"] = "inn_create", ["name"] = name, ["initial_shared_money"] = 4000 });
+    public static Task<InnView> CreateAsync(string path, string name, string? skinId = null)
+    {
+        var request = new JsonObject { ["command"] = "inn_create", ["name"] = name };
+        if (skinId is null) request["initial_shared_money"] = 4000;
+        else request["skin_id"] = skinId;
+        return SendAsync(path, request);
+    }
+
+    internal static async Task<SkinCatalog> GetSkinsAsync() =>
+        SkinCatalog.Read(await RequestAsync(new() { ["command"] = "skin_list" }));
+
+    internal static Task<InnView> SetSkinAsync(string path, string skinId, string revision, string? editId = null) =>
+        SendAsync(path, new() { ["command"] = "inn_set_skin", ["skin_id"] = skinId, ["revision"] = revision }, editId);
 
     public static Task<InnView> GetAsync(string path, string? editId = null) =>
         SendAsync(path, new() { ["command"] = "inn_get" }, editId);
@@ -70,7 +81,8 @@ internal static class EngineClient
             ["command"] = "inn_register_adventurer", ["revision"] = revision, ["name"] = draft.Name,
             ["profile"] = new JsonObject {
                 ["sex"] = draft.Sex, ["age"] = draft.Age, ["aptitude"] = draft.Aptitude,
-                ["traits"] = JsonSerializer.SerializeToNode(draft.Traits), ["portrait"] = draft.Portrait
+                ["traits"] = JsonSerializer.SerializeToNode(draft.Traits), ["portrait"] = draft.Portrait,
+                ["race"] = draft.Race
             }
         }, editId);
 
@@ -140,7 +152,7 @@ internal static class EngineClient
 
     private static AdventurerDraft? ReadProfile(string name, JsonNode? profile) =>
         profile is null ? null : new(name, profile["sex"]!.GetValue<string>(), profile["age"]!.GetValue<string>(),
-            profile["aptitude"]!.GetValue<string>(), profile["traits"]!.Deserialize<string[]>()!, profile["portrait"]?.GetValue<string>());
+            profile["aptitude"]!.GetValue<string>(), profile["traits"]!.Deserialize<string[]>()!, profile["portrait"]?.GetValue<string>(), profile["race"]?.GetValue<string>());
 
     public static Task<InnView> ReorderAsync(string path, int[] order, string revision, string? editId = null) =>
         SendAsync(path, new() { ["command"] = "inn_reorder", ["order"] = JsonSerializer.SerializeToNode(order), ["revision"] = revision }, editId);
@@ -361,7 +373,7 @@ internal static class EngineClient
                 p["money"]!.GetValue<int>())).ToArray(),
             result["members"]!.AsArray().Select((member, i) => InspectorData.ReadPerson(member, $"冒険者 {i + 1}",
                 member?["profile"]?["portrait"]?.GetValue<string>() ?? CachePortrait(member?["portrait_image"]))).ToArray(),
-            result["supports_snapshot_delete"]?.GetValue<bool>() ?? false);
+            result["supports_snapshot_delete"]?.GetValue<bool>() ?? false, InnSkin.Read(result["skin"]));
     }
 
     private static async Task<JsonNode> RequestAsync(JsonObject request, CancellationToken cancellation = default, TimeSpan? operationTimeout = null)

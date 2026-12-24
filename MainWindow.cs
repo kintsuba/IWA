@@ -24,6 +24,10 @@ internal sealed partial class MainWindow : WindowEx
     private readonly ListView _innList = new() { MaxHeight = 240 };
     private readonly ListView _partyList = new() { MaxHeight = 296 };
     private readonly CenteredEntry _innName = new();
+    private readonly ComboBox _skinPicker = new() { HorizontalAlignment = HorizontalAlignment.Stretch,
+        DisplayMemberPath = nameof(SkinChoice.Label) };
+    private readonly TextBlock _skinNotice = Text("", 15, Muted, role: FontRole.Status);
+    private SkinDefinition[] _skinChoices = [];
     private readonly Button _create = Button("作成", primary: true);
     private readonly Button _up = PartyMoveButton("上に移動");
     private readonly Button _down = PartyMoveButton("下に移動", down: true);
@@ -275,6 +279,8 @@ internal sealed partial class MainWindow : WindowEx
         var previewBody = new StackPanel { Spacing = 3 };
         previewBody.Children.Add(Text("選択中の宿", 14, Muted, role: FontRole.Status));
         previewBody.Children.Add(previewName);
+        var previewSkin = Text("", 15, Muted, role: FontRole.Status);
+        previewBody.Children.Add(previewSkin);
         previewBody.Children.Add(members);
         var details = new Grid { ColumnSpacing = 12, Padding = new Thickness(0, 6, 0, 4) };
         details.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -292,6 +298,30 @@ internal sealed partial class MainWindow : WindowEx
             FontSize = UiFonts.Size(FontRole.MenuItem, 17) };
         var menu = new MenuFlyout();
         menu.Items.Add(duplicate);
+        var changeSkin = new MenuFlyoutItem { Text = "スキンを変更…", FontFamily = UiFonts.For(FontRole.MenuItem),
+            FontSize = UiFonts.Size(FontRole.MenuItem, 17) };
+        menu.Items.Add(changeSkin);
+        changeSkin.Click += async (_, _) => await RunAsync(async () =>
+        {
+            if (SelectedInn is not { } source || source.View.HasCheckpoint) return;
+            var catalog = await EngineClient.GetSkinsAsync();
+            string type = source.View.Skin?.Type ?? "MedievalFantasy";
+            var compatible = catalog.Skins.Where(d => d.Type == type && (d.Id == "Classic" || d.RegistrationAvailable)).ToArray();
+            if (compatible.Length == 0) throw new LocalizedException("互換性のあるスキンが見つかりません。");
+            var selector = new ComboBox { ItemsSource = compatible.Select(d => d.Label).ToArray(),
+                SelectedIndex = Math.Max(0, Array.FindIndex(compatible, d => d.Id == (source.View.Skin?.Id ?? "Classic"))),
+                HorizontalAlignment = HorizontalAlignment.Stretch };
+            AutomationProperties.SetName(selector, "変更先のスキン");
+            var dialog = new ContentDialog { XamlRoot = manage.XamlRoot, Title = "スキンを変更",
+                Content = Stack(Text("同じ世界観タイプのスキンのみ変更できます。キャラクターの能力値や資金は変更しません。", 16),
+                    selector, Text("Pyスキン対応は一部機能のみです。独自の宿イベント・カード性能は未対応です。", 14, Muted)),
+                PrimaryButtonText = "変更", CloseButtonText = "キャンセル", DefaultButton = ContentDialogButton.Close };
+            if (await dialog.ShowAsync() != ContentDialogResult.Primary || selector.SelectedIndex < 0) return;
+            var chosen = compatible[selector.SelectedIndex];
+            var changed = await UpdateInnAsync(source.Path, current =>
+                EngineClient.SetSkinAsync(current.Path, chosen.Id, current.View.Revision, EditIdFor(current.Path)));
+            ReplaceInn(source, changed, -1);
+        });
         MenuFlyoutItem ExportInnItem(string caption, bool forNext)
         {
             var item = new MenuFlyoutItem { Text = caption, FontFamily = UiFonts.For(FontRole.MenuItem),
@@ -385,7 +415,23 @@ internal sealed partial class MainWindow : WindowEx
         createHeading.Orientation = Orientation.Horizontal;
         var labeledCreateRow = Stack(Text("宿の名前", 17, role: FontRole.FieldLabel), createRow);
         labeledCreateRow.Spacing = 4;
-        var creation = Stack(createHeading, labeledCreateRow);
+        AutomationProperties.SetName(_skinPicker, "スキン");
+        _skinPicker.ItemsSource = new[] { new SkinChoice(null, "標準（中世ファンタジーⅠ型）") };
+        _skinPicker.SelectedIndex = 0;
+        var skinDirectory = Button("スキンフォルダーを開く", ButtonRole.Standard);
+        skinDirectory.Click += async (_, _) => await RunAsync(async () =>
+        {
+            Directory.CreateDirectory(DataFolders.Current.Skins);
+            await Windows.System.Launcher.LaunchFolderAsync(await Windows.Storage.StorageFolder.GetFolderFromPathAsync(DataFolders.Current.Skins));
+        });
+        var refreshSkins = Button("再読み込み", ButtonRole.Standard);
+        refreshSkins.Click += async (_, _) => await RunAsync(LoadSkinChoicesAsync);
+        var skinActions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+        skinActions.Children.Add(skinDirectory);
+        skinActions.Children.Add(refreshSkins);
+        _skinNotice.TextWrapping = TextWrapping.Wrap;
+        var creation = Stack(createHeading, labeledCreateRow,
+            Text("スキン", 17, role: FontRole.FieldLabel), _skinPicker, _skinNotice, skinActions);
         var pageContent = new Border { Child = selection };
         var paper = Cover(Page(pageContent), width: 620, height: double.PositiveInfinity);
         var pickerScroll = ScrollPage(paper);
@@ -396,6 +442,11 @@ internal sealed partial class MainWindow : WindowEx
             details.Visibility = inn is null ? Visibility.Collapsed : Visibility.Visible;
             selectedActions.Visibility = details.Visibility;
             previewName.Text = inn?.Name ?? "";
+            previewSkin.Text = inn?.Skin is { } skin
+                ? (skin.Available ? $"{skin.Definition?.Name ?? skin.Id}（{skin.Type}・一部対応）" : $"{skin.Id}（未導入または読み込み不可）")
+                : "";
+            previewSkin.Visibility = previewSkin.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+            changeSkin.IsEnabled = inn is { HasCheckpoint: false };
             members.Children.Clear();
             if (inn is null) return;
 
@@ -499,6 +550,12 @@ internal sealed partial class MainWindow : WindowEx
         void OpenRegistration(long? selectedId, int selectedSlot)
         {
             if (SelectedInn is not { } inn) return;
+            var skin = inn.View.Skin;
+            if (skin is not null && (!skin.Available || (skin.Id != "Classic" && skin.Definition?.RegistrationAvailable != true)))
+            {
+                ShowNotice("スキンの登録定義を読み込めません", skin.Error ?? "必要なキャラクター登録の定義がありません。", InfoBarSeverity.Warning);
+                return;
+            }
             Title = "CardWirth REIWA · 冒険者の登録";
             ShowScreen(new RegistrationScreen(() => OpenFormation(selectedId, selectedSlot), async draft =>
             {
@@ -506,7 +563,7 @@ internal sealed partial class MainWindow : WindowEx
                     current => EngineClient.RegisterAsync(current.Path, draft, current.View.Revision, EditIdFor(current.Path)));
                 ReplaceInn(inn, view, -1);
                 OpenFormation(view.Adventurers.LastOrDefault()?.Id, selectedSlot);
-            }, _statusHost), inn.View);
+            }, _statusHost, skin?.Definition), inn.View);
         }
         async void OpenFormationFromInn()
         {
@@ -851,7 +908,7 @@ internal sealed partial class MainWindow : WindowEx
                 ShowSelection();
             }
         });
-        newInn.Click += (_, _) =>
+        newInn.Click += async (_, _) =>
         {
             if (_busy) return;
             _innName.Text = "";
@@ -859,6 +916,7 @@ internal sealed partial class MainWindow : WindowEx
             Title = "CardWirth REIWA · 宿の作成";
             pageContent.Child = creation;
             _innName.Focus(FocusState.Programmatic);
+            await RunAsync(LoadSkinChoicesAsync);
         };
         createBack.Click += (_, _) => { if (!_busy) ShowSelection(); };
         _create.Click += async (_, _) =>
@@ -1047,12 +1105,25 @@ internal sealed partial class MainWindow : WindowEx
         finally { _busy = ownedBusy; UpdateControls(); }
     }
 
+    private async Task LoadSkinChoicesAsync()
+    {
+        var current = (_skinPicker.SelectedItem as SkinChoice)?.Id;
+        var catalog = await EngineClient.GetSkinsAsync();
+        _skinChoices = catalog.Skins.Where(d => d.RegistrationAvailable).ToArray();
+        var choices = new[] { new SkinChoice(null, "標準（中世ファンタジーⅠ型）") }
+            .Concat(_skinChoices.Select(d => new SkinChoice(d.Id, $"{d.Label}　初期資金 {d.InitialCash}sp"))).ToArray();
+        _skinPicker.ItemsSource = choices;
+        _skinPicker.SelectedIndex = Math.Max(0, Array.FindIndex(choices, c => c.Id == current));
+        _skinNotice.Text = "Py形式のスキンフォルダー（Skin.xmlを含む）をスキンフォルダーに置いて再読み込みしてください。現在は一部対応です。"
+            + (catalog.Errors.Length > 0 ? $"\n読み込めないスキン: {string.Join("、", catalog.Errors.Take(3))}" : "");
+    }
+
     private async Task CreateInnAsync()
     {
         string directory = EngineClient.InnDirectory;
         Directory.CreateDirectory(directory);
         string path = Path.Combine(directory, $"{Guid.NewGuid():N}.json");
-        InnView view = await EngineClient.CreateAsync(path, _innName.Text.Trim());
+        InnView view = await EngineClient.CreateAsync(path, _innName.Text.Trim(), (_skinPicker.SelectedItem as SkinChoice)?.Id);
         SetInns(_inns.Append(new InnEntry(path, view)), path);
         _innName.Text = string.Empty;
         _creationResult.Text = "作成完了";
@@ -1181,6 +1252,7 @@ internal sealed partial class MainWindow : WindowEx
         _innList.IsEnabled = !_busy;
         _partyList.IsEnabled = !_busy;
         _innName.IsEnabled = !_busy;
+        _skinPicker.IsEnabled = !_busy;
         _create.IsEnabled = !_busy && !string.IsNullOrWhiteSpace(_innName.Text);
         _up.IsEnabled = canEdit && slot > 0;
         _down.IsEnabled = canEdit && slot >= 0 && slot < count - 1;

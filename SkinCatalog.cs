@@ -1,0 +1,47 @@
+using System.Text.Json.Nodes;
+
+namespace IWA;
+
+internal sealed record SkinFeature(string Name, string Description, string SubName, string Abbr, bool Special, bool FirstSelect)
+{
+    internal static SkinFeature Read(JsonNode node) => new(
+        node["name"]!.GetValue<string>(), node["description"]?.GetValue<string>() ?? "",
+        node["sub_name"]?.GetValue<string>() ?? "", node["abbr"]?.GetValue<string>() ?? "",
+        string.Equals(node["attributes"]?["special"]?.GetValue<string>(), "true", StringComparison.OrdinalIgnoreCase),
+        string.Equals(node["attributes"]?["firstSelect"]?.GetValue<string>(), "true", StringComparison.OrdinalIgnoreCase));
+}
+
+internal sealed record SkinDefinition(string Id, string Type, string Name, int InitialCash,
+    SkinFeature[] Sexes, SkinFeature[] Periods, SkinFeature[] Natures, SkinFeature[] Makings, string[] Races)
+{
+    internal static SkinDefinition Read(JsonNode node)
+    {
+        var rules = node["registration"];
+        SkinFeature[] ReadFeatures(string key) => rules?[key]?.AsArray().Select(n => SkinFeature.Read(n!)).ToArray() ?? [];
+        return new(node["id"]!.GetValue<string>(), node["type"]!.GetValue<string>(),
+            node["name"]!.GetValue<string>(), node["initial_cash"]!.GetValue<int>(),
+            ReadFeatures("sexes"), ReadFeatures("periods"), ReadFeatures("natures"), ReadFeatures("makings"),
+            rules?["races"]?.AsArray().Select(n => n!["name"]!.GetValue<string>()).ToArray() ?? []);
+    }
+
+    internal bool RegistrationAvailable => Sexes.Length > 0 && Periods.Length > 0 && Natures.Any(n => !n.Special);
+    internal string Label => $"{Name} ({Type})";
+}
+
+internal sealed record InnSkin(string Id, string Type, bool Available, SkinDefinition? Definition, string? Error)
+{
+    internal static InnSkin? Read(JsonNode? node) => node is null ? null : new(
+        node["selection"]!["id"]!.GetValue<string>(), node["selection"]!["type"]!.GetValue<string>(),
+        node["available"]?.GetValue<bool>() ?? false,
+        node["definition"] is { } definition ? SkinDefinition.Read(definition) : null,
+        node["error"]?.GetValue<string>());
+}
+
+internal sealed record SkinCatalog(SkinDefinition[] Skins, string[] Errors)
+{
+    internal static SkinCatalog Read(JsonNode node) => new(
+        node["skins"]!.AsArray().Select(n => SkinDefinition.Read(n!)).ToArray(),
+        node["errors"]?.AsArray().Select(n => $"{n!["id"]}: {n["error"]}").ToArray() ?? []);
+}
+
+internal sealed record SkinChoice(string? Id, string Label);
