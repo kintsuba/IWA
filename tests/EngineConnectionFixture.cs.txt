@@ -10,15 +10,51 @@ static void Check(bool pass, string label)
 // The same executable acts as a small mock engine when started by the fixture.
 if (Environment.GetEnvironmentVariable("IWA_ENGINE_CONNECTION_FIXTURE") == "engine")
 {
+    int innGets = 0;
     while (await Console.In.ReadLineAsync() is { } line)
     {
         var request = JsonNode.Parse(line);
         Check(request?["version"]?.GetValue<int>() == 1, "request version");
-        if (request?["command"]?.GetValue<string>() == "choose")
+        var cmd = request?["command"]?.GetValue<string>();
+        if (cmd == "hello")
+        {
+            string mode = Environment.GetEnvironmentVariable("IWA_FIXTURE_MODE") ?? "";
+            if (mode == "legacy") { Console.WriteLine("{\"version\":1,\"error\":\"unknown command\"}"); continue; }
+            if (mode == "invalid") { Console.WriteLine("{\"version\":1,\"result\":{},\"error\":\"both\"}"); continue; }
+            var commands = EngineConnection.RequiredCommands.Where(c => mode != "missing" || c != "inn_get").ToArray();
+            Console.WriteLine(new JsonObject
+            {
+                ["version"] = 1,
+                ["result"] = new JsonObject
+                {
+                    ["selected_version"] = mode == "version" ? 2 : 1,
+                    ["protocol_versions"] = new JsonArray(1),
+                    ["engine_version"] = "fixture",
+                    ["commands"] = new JsonArray(commands.Select(c => (JsonNode?)JsonValue.Create(c)).ToArray()),
+                    ["scenario_formats"] = new JsonArray("Classic", "NEXT"),
+                    ["capabilities"] = new JsonArray(),
+                    ["selected_capabilities"] = new JsonArray(),
+                }
+            }.ToJsonString());
+            continue;
+        }
+        if (cmd == "inn_preflight")
+        {
+            if (Environment.GetEnvironmentVariable("IWA_FIXTURE_MODE") == "bad-preflight")
+            {
+                Console.WriteLine("{\"version\":1,\"error\":\"unsupported inn save format or version\",\"error_code\":\"inn.unsupported\"}");
+                continue;
+            }
+            Console.WriteLine("{\"version\":1,\"result\":{\"compatible\":true,\"revision\":\"fixture\"}}");
+            continue;
+        }
+        if (cmd == "inn_get") innGets++;
+        if (cmd == "choose")
             await Task.Delay(Timeout.InfiniteTimeSpan);
         Console.WriteLine(new JsonObject
         {
-            ["result"] = new JsonObject { ["pid"] = Environment.ProcessId }
+            ["version"] = 1,
+            ["result"] = new JsonObject { ["pid"] = Environment.ProcessId, ["inn_gets"] = innGets }
         }.ToJsonString());
     }
     return;
@@ -41,7 +77,31 @@ try
 {
     Environment.SetEnvironmentVariable("CARDWIRTHRE_ENGINE", Environment.ProcessPath);
     Environment.SetEnvironmentVariable("IWA_ENGINE_CONNECTION_FIXTURE", "engine");
+    foreach (var mode in new[] { "legacy", "invalid", "missing", "version" })
+    {
+        Environment.SetEnvironmentVariable("IWA_FIXTURE_MODE", mode);
+        bool refused = false;
+        try { await using var wrong = await EngineConnection.StartAsync(default); }
+        catch (Exception e) when (e is LocalizedException or EngineDisconnectedException) { refused = true; }
+        Check(refused, "refused " + mode);
+    }
+    Environment.SetEnvironmentVariable("IWA_FIXTURE_MODE", "bad-preflight");
+    await using (var incompatibleInn = await EngineConnection.StartAsync(default))
+    {
+        var req = Request("inn_get");
+        req["inn_path"] = "only-a-mock.json";
+        bool refused = false;
+        try { await incompatibleInn.RequestAsync(req, default); }
+        catch (EngineFailure error) when (error.Code == "inn.unsupported") { refused = true; }
+        Check(refused, "save preflight rejects unsupported version");
+        Check((await incompatibleInn.RequestAsync(Request("list"), default))["inn_gets"]!.GetValue<int>() == 0,
+            "no inn_get after failed preflight");
+    }
+    Environment.SetEnvironmentVariable("IWA_FIXTURE_MODE", null);
     await using var unrelated = await EngineConnection.StartAsync(default);
+    Check(!unrelated.Supports("numeric_snapshot") && !unrelated.HasCapability("yield_waits"), "optional features disabled");
+    var simultaneous = await Task.WhenAll(unrelated.RequestAsync(Request("list"), default), unrelated.RequestAsync(Request("list"), default));
+    Check(simultaneous[0]["pid"]!.GetValue<int>() == simultaneous[1]["pid"]!.GetValue<int>(), "serialized requests");
     int unrelatedPid = (await unrelated.RequestAsync(Request("list"), default))["pid"]!.GetValue<int>();
 
     foreach (bool callerCancels in new[] { false, true })
@@ -94,3 +154,15 @@ foreach (string path in args)
     }
 }
 Console.WriteLine($"Engine connection checks passed ({args.Length} real engine binaries).");
+
+// Verify runtime executable selection is frozen for a launched IWA.
+Environment.SetEnvironmentVariable("CARDWIRTHRE_ENGINE", Environment.ProcessPath);
+Environment.SetEnvironmentVariable("IWA_ENGINE_CONNECTION_FIXTURE", "engine");
+EngineConnection.PinExecutable();
+await using (var first = await EngineConnection.StartAsync(default))
+{
+    Environment.SetEnvironmentVariable("CARDWIRTHRE_ENGINE", "missing-after-start.exe");
+    await using var second = await EngineConnection.StartAsync(default);
+    Check(first.EngineVersion == second.EngineVersion, "pinned executable across connections");
+}
+Console.WriteLine("Pinned engine and fail-closed save preflight passed.");

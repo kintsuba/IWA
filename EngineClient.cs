@@ -58,6 +58,13 @@ internal static class EngineClient
     internal static Task<InnView> SetSkinAsync(string path, string skinId, string revision, string? editId = null) =>
         SendAsync(path, new() { ["command"] = "inn_set_skin", ["skin_id"] = skinId, ["revision"] = revision }, editId);
 
+    internal static async Task PreflightAsync(string path, string? editId = null)
+    {
+        var result = await RequestAsync(WithEdit(new() { ["command"] = "inn_preflight", ["inn_path"] = path }, editId));
+        if (result["compatible"]?.GetValue<bool>() != true)
+            throw new LocalizedException("このエンジンで宿の保存形式を確認できませんでした。");
+    }
+
     public static Task<InnView> GetAsync(string path, string? editId = null) =>
         SendAsync(path, new() { ["command"] = "inn_get" }, editId);
 

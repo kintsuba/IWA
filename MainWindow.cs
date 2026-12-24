@@ -623,13 +623,13 @@ internal sealed partial class MainWindow : WindowEx
                 var request = new JsonObject
                 {
                     ["command"] = work is null ? "resume" : "start", ["inn_path"] = inn.Path,
-                    ["visual_playback"] = true,
-                    ["yield_waits"] = true, ["capture_stage"] = true, ["effect_booster_playback"] = true,
-                    ["effect_booster_blend_capture"] = true
                 };
+                engine.ConfigurePlayback(request);
                 EngineClient.WithEdit(request, EditIdFor(inn.Path));
                 if (work is not null)
                 {
+                    if (work.Format is { } format && !engine.SupportsFormat(format))
+                        throw new LocalizedException("このエンジンは選択したシナリオ形式に対応していません。");
                     request["path"] = work.Path;
                 }
                 var arrival = await engine.RequestAsync(request, cancellation);
@@ -849,9 +849,20 @@ internal sealed partial class MainWindow : WindowEx
                     case ("ShowDialog", "CLOSE"):
                     case ("Exit", ""):
                         OpenInn();
+                        if (_layout.XamlRoot is not { } closeRoot ||
+                            await new CenteredActionDialog { XamlRoot = closeRoot, Title = "ゲームを終了しますか？",
+                                PrimaryButtonText = "終了", CloseButtonText = "キャンセル",
+                                DefaultButton = ContentDialogButton.Close }.ShowAsync() != ContentDialogResult.Primary) return;
                         if (await FinishEditingForExitAsync()) { closingApproved = true; Close(); }
                         return;
                     case ("ShowDialog", "RETURNTITLE"):
+                        OpenInn();
+                        if (_layout.XamlRoot is not { } titleRoot ||
+                            await new CenteredActionDialog { XamlRoot = titleRoot, Title = "タイトルに戻りますか？",
+                                PrimaryButtonText = "戻る", CloseButtonText = "キャンセル",
+                                DefaultButton = ContentDialogButton.Close }.ShowAsync() != ContentDialogResult.Primary) return;
+                        if (await FinishEditingForExitAsync()) OpenPicker();
+                        return;
                     case ("MoveToTitle", ""):
                         if (await FinishEditingForExitAsync()) OpenPicker(); else OpenInn();
                         return;
@@ -886,10 +897,8 @@ internal sealed partial class MainWindow : WindowEx
                 {
                     ["command"] = "skin_system_open", ["inn_path"] = inn.Path,
                     ["area_id"] = inn.View.Members.Length > 0 ? 2 : 1,
-                    ["visual_playback"] = true, ["yield_waits"] = true,
-                    ["capture_stage"] = true, ["effect_booster_playback"] = true,
-                    ["effect_booster_blend_capture"] = true
                 };
+                engine.ConfigurePlayback(request);
                 EngineClient.WithEdit(request, EditIdFor(inn.Path));
                 var arrival = await engine.RequestAsync(request, CancellationToken.None);
                 if (arrival["skin_system"]?.GetValue<bool>() != true)
@@ -1160,6 +1169,8 @@ internal sealed partial class MainWindow : WindowEx
 
     private async Task LoadInnsAsync()
     {
+        // Show a connection incompatibility even with no existing inns.
+        await using (var connection = await EngineConnection.StartAsync(CancellationToken.None)) { }
         string? previousPath = SelectedInn?.Path;
         int previousSlot = _partyList.SelectedIndex;
         var (lastPath, loaded, failures) = await Task.Run(async () =>

@@ -13,6 +13,7 @@ internal sealed partial class AdventureScreen
         // read-only snapshot command. No start/choose actions are replayed.
         _battle.RefreshNumericDisplay();
         if (_inspectView is { } field) _party.ApplyAdventureStatus(field);
+        if (!_engine.Supports("numeric_snapshot") || !_engine.HasCapability("numeric_display")) return;
         if (_busy || _closing is not null || _disconnected || _inspectView is not JsonObject view) return;
         _busy = true;
         RefreshCamp();

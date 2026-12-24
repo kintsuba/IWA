@@ -1194,7 +1194,7 @@ internal sealed partial class AdventureScreen : Grid
         _dialogueOverPositionedCards = phase == "message" && !finished && !inBattle &&
             (_dialogueOverPositionedCards || HasPositionedCards);
         _inArea = !finished && phase == "area";
-        _skinBackground = (_skinSystem || _skinDeparture) && result["skin_background"]?.GetValue<bool>() == true;
+        _skinBackground = (_skinSystem || _skinDeparture) && _engine.Supports("skin_background") && result["skin_background"]?.GetValue<bool>() == true;
         _campAllowed = !_skinSystem && !_skinDeparture && _inArea && result["restrictions"]?["camp"]?.GetValue<bool>() != true;
         _backpackAllowed = result["restrictions"]?["backpack"]?.GetValue<bool>() != true;
         _canSave = !_skinSystem && !_skinDeparture && !finished && !_waitingForScenario && result["can_save"]?.GetValue<bool>() == true;

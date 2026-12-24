@@ -5,6 +5,7 @@ internal sealed class DataFolders
 {
     internal static DataFolders Current { get; } = new();
     internal string Portraits => AppContext.BaseDirectory;
+    internal string Skins => AppContext.BaseDirectory;
 }
 
 internal sealed class ClientSettings
@@ -13,4 +14,4 @@ internal sealed class ClientSettings
     internal static ClientSettings Load() => new();
 }
 
-internal sealed class LocalizedException(string message) : InvalidOperationException(message);
+internal sealed class LocalizedException(string message, Exception? inner = null) : InvalidOperationException(message, inner);
