@@ -556,6 +556,29 @@ internal sealed partial class BattlePanel : Grid
                 "summon" or "beast" => Symbol.ShowBcc, _ => Symbol.Play };
             FrameworkElement art = ClassicPictures.HasPicture(picture)
                 ? ClassicPictures.Picture(picture, Microsoft.UI.Composition.CompositionStretch.Uniform) : Icon(icon);
+            if (entry["skin_image_base64"] is JsonValue encoded &&
+                encoded.TryGetValue<string>(out string? imageText) && imageText is { Length: > 0 and <= 350000 })
+            {
+                var fallback = art;
+                var layer = new Grid();
+                layer.Children.Add(fallback);
+                var custom = new Image { Stretch = Stretch.Uniform, IsHitTestVisible = false };
+                layer.Children.Add(custom);
+                bool started = false;
+                custom.Loaded += async (_, _) =>
+                {
+                    if (started) return;
+                    started = true;
+                    try
+                    {
+                        using var stream = new MemoryStream(Convert.FromBase64String(imageText), writable: false);
+                        custom.Source = await ScenarioImages.ReadCardArtAsync(stream, 132, cardMask: true);
+                        if (custom.Source is not null) fallback.Visibility = Visibility.Collapsed;
+                    }
+                    catch (Exception error) { System.Diagnostics.Trace.TraceWarning("Skin action image: {0}", error.Message); }
+                };
+                art = layer;
+            }
             var view = BattleCard(name, details, art, $"BattleCard{handIndex}",
                 cardTarget is not null ? () => SelectCard(handIndex, cardTarget) : null, _handWidth, status: status, uses: uses, legacyDetails: false);
             int selected = detailIndex++;
@@ -581,7 +604,7 @@ internal sealed partial class BattlePanel : Grid
         {
             int id = enemy["id"]!.GetValue<int>();
             bool allowed = target is "enemy" or "either" && enemy["reversed"]?.GetValue<bool>() != true &&
-                (pending?["kind"]?.GetValue<string>() != "action" || enemy["targetable"]?.GetValue<bool>() == true);
+                (pending?["kind"]?.GetValue<string>() != "action" || pending?["skin_action"]?.GetValue<bool>() == true || enemy["targetable"]?.GetValue<bool>() == true);
             var card = _enemyCards[id];
             card.Update(pending is null || allowed, allowed, false);
             card.Element.IsTabStop = allowed || (pending is null && HasIncomingOrder(id));
