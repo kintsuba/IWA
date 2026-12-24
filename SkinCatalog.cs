@@ -12,7 +12,7 @@ internal sealed record SkinFeature(string Name, string Description, string SubNa
 }
 
 internal sealed record SkinDefinition(string Id, string Type, string Name, int InitialCash,
-    SkinFeature[] Sexes, SkinFeature[] Periods, SkinFeature[] Natures, SkinFeature[] Makings, string[] Races)
+    SkinFeature[] Sexes, SkinFeature[] Periods, SkinFeature[] Natures, SkinFeature[] Makings, string[] Races, IReadOnlyDictionary<string, string> Sounds)
 {
     internal static SkinDefinition Read(JsonNode node)
     {
@@ -21,7 +21,8 @@ internal sealed record SkinDefinition(string Id, string Type, string Name, int I
         return new(node["id"]!.GetValue<string>(), node["type"]!.GetValue<string>(),
             node["name"]!.GetValue<string>(), node["initial_cash"]!.GetValue<int>(),
             ReadFeatures("sexes"), ReadFeatures("periods"), ReadFeatures("natures"), ReadFeatures("makings"),
-            rules?["races"]?.AsArray().Select(n => n!["name"]!.GetValue<string>()).ToArray() ?? []);
+            rules?["races"]?.AsArray().Select(n => n!["name"]!.GetValue<string>()).ToArray() ?? [],
+            node["sounds"] is JsonObject sounds ? sounds.ToDictionary(p => p.Key, p => p.Value?.GetValue<string>() ?? "") : new Dictionary<string,string>());
     }
 
     internal bool RegistrationAvailable => Sexes.Length > 0 && Periods.Length > 0 && Natures.Any(n => !n.Special);

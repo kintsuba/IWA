@@ -42,6 +42,18 @@ internal static class EngineClient
     internal static async Task<SkinCatalog> GetSkinsAsync() =>
         SkinCatalog.Read(await RequestAsync(new() { ["command"] = "skin_list" }));
 
+    internal static async Task<(string Revision, SkinDefinition Definition)> InspectSkinImportAsync(string path)
+    {
+        var result = await RequestAsync(new() { ["command"] = "inspect_skin_import", ["path"] = path }, CancellationToken.None, ScenarioImportTimeout);
+        return (result["source_revision"]!.GetValue<string>(), SkinDefinition.Read(result["definition"]!));
+    }
+
+    internal static async Task<string> ImportSkinAsync(string path, string revision)
+    {
+        var result = await RequestAsync(new() { ["command"] = "import_skin", ["path"] = path, ["source_revision"] = revision }, CancellationToken.None, ScenarioImportTimeout);
+        return result["skin_id"]!.GetValue<string>();
+    }
+
     internal static Task<InnView> SetSkinAsync(string path, string skinId, string revision, string? editId = null) =>
         SendAsync(path, new() { ["command"] = "inn_set_skin", ["skin_id"] = skinId, ["revision"] = revision }, editId);
 

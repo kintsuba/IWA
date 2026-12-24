@@ -22,6 +22,9 @@ internal sealed class GameAudio : IDisposable
     private readonly ScenarioAudioCache _materialCache = new();
     private readonly Dictionary<(string Path, bool Music), string?> _materialPaths = new();
     private string? _materialScenario;
+    private SkinDefinition? _systemSkin;
+
+    internal void SelectSystemSkin(InnSkin? skin) => _systemSkin = skin?.Available == true ? skin.Definition : null;
 
     internal async Task ApplyScenarioResponseAsync(JsonNode result, Func<string?, string?> assetPath,
         Action<string> status, string scenarioPath,
@@ -210,13 +213,23 @@ internal sealed class GameAudio : IDisposable
 
     internal void PlaySystemEffect(string effect)
     {
-        string bundled = Path.Combine(BundledAudioDirectory, effect + ".ogg");
+        if (_volumes.Effects <= 0) return;
         string? original = effect switch
         {
             "Click" => "システム・クリック.wav",
             "Screenshot" => "システム・スクリーンショット.wav",
             _ => null
         };
+        if (_systemSkin is { } skin)
+        {
+            string key = effect.ToLowerInvariant();
+            string requested = skin.Sounds.TryGetValue(key, out string? authored) ? authored : original ?? effect + ".ogg";
+            // An explicit empty value is deliberate silence.
+            if (string.IsNullOrWhiteSpace(requested)) return;
+            if (OriginalAudioFiles.ResolveSkin(requested, music: false, DataFolders.Current.Skins, skin.Id) is { } custom)
+            { PlayFile(custom); return; }
+        }
+        string bundled = Path.Combine(BundledAudioDirectory, effect + ".ogg");
         string? path = File.Exists(bundled) ? bundled : OriginalAudioFiles.ResolveShared(
             original ?? effect + ".ogg", music: false, OriginalAudioFolder, BundledAudioDirectory);
         if (path is not null) PlayFile(path);
@@ -245,8 +258,9 @@ internal sealed class GameAudio : IDisposable
         if (_effectBoosterSound is { } playback) Remove(playback.Player);
     }
 
-    private string? SystemAudioPath(string file) => OriginalAudioFiles.ResolveShared(
-        file, music: true, OriginalAudioFolder, BundledAudioDirectory);
+    private string? SystemAudioPath(string file) =>
+        (_systemSkin is { } skin ? OriginalAudioFiles.ResolveSkin(file, music: true, DataFolders.Current.Skins, skin.Id) : null)
+        ?? OriginalAudioFiles.ResolveShared(file, music: true, OriginalAudioFolder, BundledAudioDirectory);
 
     private string? ResolveScenarioAudio(string? file, bool music) =>
         file is not null && _materialPaths.TryGetValue((file, music), out string? material) ? material :

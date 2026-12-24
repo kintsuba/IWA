@@ -32,6 +32,29 @@ internal static class OriginalAudioFiles
         return Find([bundledDirectory], file, extensions);
     }
 
+    // Py uses the selected skin and SkinBase before the old shared resources.
+    // The caller supplies only a verified installed skin ID and configured root.
+    internal static string? ResolveSkin(string? name, bool music, string skinDirectory, string skinId)
+    {
+        if (FileName(name) is not { } file || (music && IsReset(file)) || FileName(skinId) != skinId ||
+            skinId.Equals("SkinBase", StringComparison.OrdinalIgnoreCase)) return null;
+        var extensions = music ? MusicExtensions : SoundExtensions;
+        string extension = Path.GetExtension(file);
+        if (extension.Length != 0 && !extensions.Contains(extension, StringComparer.OrdinalIgnoreCase)) return null;
+        string selected = Path.Combine(skinDirectory, skinId);
+        if (!File.Exists(Path.Combine(selected, "Skin.xml"))) return null;
+        string? parent = Path.GetDirectoryName(skinDirectory);
+        string stem = Path.GetFileNameWithoutExtension(file);
+        foreach (string group in new[] { music ? "Bgm" : "Sound", "BgmAndSound" })
+        {
+            string[] roots = parent is null ? [selected] : [selected, Path.Combine(parent, "SkinBase")];
+            foreach (string root in roots)
+                foreach (string ext in extensions)
+                    if (ExistingFile(Path.Combine(root, group), stem + ext) is { } path) return path;
+        }
+        return null;
+    }
+
     internal static bool IsReset(string? name) => FileName(name) is { } file &&
         Path.GetFileNameWithoutExtension(file).Equals("DefReset", StringComparison.OrdinalIgnoreCase);
 

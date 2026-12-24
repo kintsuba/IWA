@@ -424,6 +424,8 @@ internal sealed partial class MainWindow : WindowEx
             Directory.CreateDirectory(DataFolders.Current.Skins);
             await Windows.System.Launcher.LaunchFolderAsync(await Windows.Storage.StorageFolder.GetFolderFromPathAsync(DataFolders.Current.Skins));
         });
+        var importSkin = Button("スキンを取り込む…", ButtonRole.Standard);
+        importSkin.Click += async (_, _) => await RunAsync(ImportSkinAsync);
         var refreshSkins = Button("再読み込み", ButtonRole.Standard);
         refreshSkins.Click += async (_, _) => await RunAsync(LoadSkinChoicesAsync);
         var skinActions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
@@ -431,7 +433,7 @@ internal sealed partial class MainWindow : WindowEx
         skinActions.Children.Add(refreshSkins);
         _skinNotice.TextWrapping = TextWrapping.Wrap;
         var creation = Stack(createHeading, labeledCreateRow,
-            Text("スキン", 17, role: FontRole.FieldLabel), _skinPicker, _skinNotice, skinActions);
+            Text("スキン", 17, role: FontRole.FieldLabel), _skinPicker, _skinNotice, importSkin, skinActions);
         var pageContent = new Border { Child = selection };
         var paper = Cover(Page(pageContent), width: 620, height: double.PositiveInfinity);
         var pickerScroll = ScrollPage(paper);
@@ -917,6 +919,7 @@ internal sealed partial class MainWindow : WindowEx
             }
             finally { openingInn = false; _screenHost.IsHitTestVisible = true; }
             if (closing) return;
+            _audio.SelectSystemSkin(SelectedInn?.View.Skin);
             _audio.PlaySystemMusic("DefInn");
             Title = "CardWirth REIWA · " + (SelectedInn?.View.Name ?? "冒険者の宿");
             var screen = new InnScreen(SelectedInn?.View, innCamp, showCamp => innCamp = showCamp,
@@ -931,6 +934,7 @@ internal sealed partial class MainWindow : WindowEx
         }
         void OpenTitle()
         {
+            _audio.SelectSystemSkin(null);
             _audio.PlaySystemMusic("DefOpen");
             Title = "CardWirth REIWA";
             ShowScreen(new TitleScreen(WithCardSound(OpenPicker), Close, _statusHost, _audio.SoundFont.FallbackNotice));
@@ -978,6 +982,7 @@ internal sealed partial class MainWindow : WindowEx
         async void OpenPicker()
         {
             if (_busy) return;
+            _audio.SelectSystemSkin(null);
             _audio.PlaySystemMusic("DefOpen");
             Title = "CardWirth REIWA · 宿の選択";
             pageContent.Child = selection;
@@ -1217,8 +1222,70 @@ internal sealed partial class MainWindow : WindowEx
             .Concat(_skinChoices.Select(d => new SkinChoice(d.Id, $"{d.Label}　初期資金 {d.InitialCash}sp"))).ToArray();
         _skinPicker.ItemsSource = choices;
         _skinPicker.SelectedIndex = Math.Max(0, Array.FindIndex(choices, c => c.Id == current));
-        _skinNotice.Text = "Py形式のスキンフォルダー（Skin.xmlを含む）をスキンフォルダーに置いて再読み込みしてください。現在は一部対応です。"
+        _skinNotice.Text = "Py形式のZIP・Skin.xml・スキンフォルダーを取り込めます。フォルダーに直接配置して再読み込みする方法も使えます。現在は一部対応です。"
             + (catalog.Errors.Length > 0 ? $"\n読み込めないスキン: {string.Join("、", catalog.Errors.Take(3))}" : "");
+    }
+
+    private async Task ImportSkinAsync()
+    {
+        if (_layout.XamlRoot is not { } root) return;
+        var entry = new CenteredEntry { PlaceholderText = "ZIP・Skin.xml・フォルダーのパス" };
+        AutomationProperties.SetName(entry, "取り込み元のパス");
+        var files = Button("ZIP・Skin.xmlを選ぶ", ButtonRole.Standard);
+        files.Click += async (_, _) =>
+        {
+            try
+            {
+                var picker = new Windows.Storage.Pickers.FileOpenPicker { SuggestedStartLocation = Windows.Storage.Pickers.PickerLocationId.DocumentsLibrary };
+                picker.FileTypeFilter.Add(".zip"); picker.FileTypeFilter.Add(".xml");
+                WinRT.Interop.InitializeWithWindow.Initialize(picker, WinRT.Interop.WindowNative.GetWindowHandle(this));
+                if (await picker.PickSingleFileAsync() is { } file) entry.Text = file.Path;
+            }
+            catch (Exception error) { _skinNotice.Text = ErrorMessages.Describe(error); }
+        };
+        var folders = Button("フォルダーを選ぶ", ButtonRole.Standard);
+        folders.Click += async (_, _) =>
+        {
+            try
+            {
+                var picker = new Windows.Storage.Pickers.FolderPicker { SuggestedStartLocation = Windows.Storage.Pickers.PickerLocationId.DocumentsLibrary };
+                picker.FileTypeFilter.Add("*");
+                WinRT.Interop.InitializeWithWindow.Initialize(picker, WinRT.Interop.WindowNative.GetWindowHandle(this));
+                if (await picker.PickSingleFolderAsync() is { } folder) entry.Text = folder.Path;
+            }
+            catch (Exception error) { _skinNotice.Text = ErrorMessages.Describe(error); }
+        };
+        var choices = new StackPanel { Spacing = 8 };
+        choices.Children.Add(Text("CardWirthPy用のZIP、Skin.xml、またはスキンフォルダーを指定します。既存のスキンは上書きしません。", 16));
+        choices.Children.Add(entry);
+        choices.Children.Add(files);
+        choices.Children.Add(folders);
+        var dialog = new CenteredActionDialog
+        {
+            XamlRoot = root, Title = "スキンの取り込み", Content = choices,
+            PrimaryButtonText = "確認", CloseButtonText = "キャンセル", DefaultButton = ContentDialogButton.Primary,
+            IsPrimaryButtonEnabled = false
+        };
+        entry.TextChanged += (_, _) => dialog.IsPrimaryButtonEnabled = !string.IsNullOrWhiteSpace(entry.Text);
+        if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
+        string path = entry.Text.Trim().Trim('"');
+        var preview = await EngineClient.InspectSkinImportAsync(path);
+        var confirm = await new CenteredActionDialog
+        {
+            XamlRoot = root, Title = "スキンを取り込みますか？",
+            Content = $"{preview.Definition.Name}\n種類：{preview.Definition.Type}\nフォルダー名：{preview.Definition.Id}\n\nスキンの定義と素材をコピーします。現在は一部対応です。",
+            PrimaryButtonText = "取り込む", CloseButtonText = "キャンセル", DefaultButton = ContentDialogButton.Close
+        }.ShowAsync();
+        if (confirm != ContentDialogResult.Primary) return;
+        string id = await EngineClient.ImportSkinAsync(path, preview.Revision);
+        await LoadSkinChoicesAsync();
+        if (_skinPicker.ItemsSource is SkinChoice[] installedChoices)
+        {
+            int index = Array.FindIndex(installedChoices, c => c.Id == id);
+            if (index >= 0) _skinPicker.SelectedIndex = index;
+            else _skinNotice.Text += "\n登録用の定義が不足しているため、このスキンでは新しい宿を作成できません。";
+        }
+        _creationResult.Text = "スキンを取り込みました";
     }
 
     private async Task CreateInnAsync()
