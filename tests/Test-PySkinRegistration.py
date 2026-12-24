@@ -59,6 +59,11 @@ try:
   print("create UI",names(),flush=True)
   click("作成","宿を作成","新規作成",typ="Button")
  click("入る",typ="Button")
+ deadline=time.monotonic()+10
+ while time.monotonic()<deadline:
+  if "Pyスキン・試験的機能" in json.dumps(state(),ensure_ascii=False):break
+  time.sleep(.2)
+ else:raise RuntimeError("selected inn has no experimental notice")
  click("パーティ編成",typ="Button")
  print("formation UI",names(),flush=True)
  click("冒険者の登録","冒険者を登録","登録","新規登録",typ="Button")

@@ -16,11 +16,19 @@ def ask(command,**fields):
     return reply.get('result')
 def click(name,kind='Button'):
     ask('wait',name=name,type=kind);ask('activate',name=name,type=kind)
+def assert_experimental():
+    deadline=time.monotonic()+8
+    while time.monotonic()<deadline:
+        view=ask("state",text=True)
+        if "試験的機能" in json.dumps(view,ensure_ascii=False): return
+        time.sleep(.2)
+    raise AssertionError(("experimental notice missing",view))
+
 try:
     ready=json.loads(p.stdout.readline());print(ready,flush=True)
-    click('スタート');click('宿を新規作成');click('スキンを取り込む…')
+    click('スタート');click('宿を新規作成');assert_experimental();click('スキンを取り込む…');assert_experimental()
     ask('wait',name='取り込み元のパス',type='Edit');ask('set',name='取り込み元のパス',type='Edit',value=str(archive));ask('screenshot',path=str(run/'choose-import.png'));click('確認')
-    ask('wait',name='取り込む',type='Button');ask('screenshot',path=str(run/'preview.png'));click('取り込む')
+    ask('wait',name='取り込む',type='Button');assert_experimental();ask('screenshot',path=str(run/'preview.png'));click('取り込む')
     installed=run/'Skin'/'JUDGMENT'/'Skin.xml'
     deadline=time.monotonic()+12
     while not installed.exists() and time.monotonic()<deadline:time.sleep(.2)

@@ -343,7 +343,7 @@ CardWirthRE の失敗応答は `EngineFailure.FromReply` で読みます。`erro
 [CardWirthRE](https://github.com/kintsuba/CardWirthRE) · [宿と編成の完了条件](https://github.com/kintsuba/CardWirthRE/issues/2)
 
 
-## CardWirthPy用のスキン（部分対応）
+## CardWirthPy用のスキン（試験的機能・部分対応）
 
 設定のデータフォルダー内にある `Skin` フォルダーへ、導入済みのPyスキンを `Skin/スキン名/Skin.xml` の構成で置きます。宿作成の「スキン」から選びます。「スキンを取り込む…」からZIP・Skin.xml・フォルダーを選んで導入することもできます。検証後に新規フォルダーへコピーし、同名スキンは上書きしません。複数のスキンやSkinBaseを含むZIPは、展開して個別のスキンフォルダーを指定してください。既存の宿では同じTypeのスキンのみ切り替えられます。必要なSkinBaseは、Pyと同様に `Skin` の隣の `SkinBase` フォルダーに置きます。スキンは付属しません。
 

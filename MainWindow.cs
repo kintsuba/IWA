@@ -312,9 +312,9 @@ internal sealed partial class MainWindow : WindowEx
                 SelectedIndex = Math.Max(0, Array.FindIndex(compatible, d => d.Id == (source.View.Skin?.Id ?? "Classic"))),
                 HorizontalAlignment = HorizontalAlignment.Stretch };
             AutomationProperties.SetName(selector, "変更先のスキン");
-            var dialog = new ContentDialog { XamlRoot = manage.XamlRoot, Title = "スキンを変更",
+            var dialog = new ContentDialog { XamlRoot = manage.XamlRoot, Title = "スキンを変更（試験的機能）",
                 Content = Stack(Text("同じ世界観タイプのスキンのみ変更できます。キャラクターの能力値や資金は変更しません。", 16),
-                    selector, Text("Pyスキン対応は一部機能のみです。独自の宿イベント・カード性能は未対応です。", 14, Muted)),
+                    selector, Text("Pyスキン対応は試験的機能です。独自の宿画面やカード性能の一部に対応していますが、原作と異なる動作や未対応のイベントがあります。", 14, Muted)),
                 PrimaryButtonText = "変更", CloseButtonText = "キャンセル", DefaultButton = ContentDialogButton.Close };
             if (await dialog.ShowAsync() != ContentDialogResult.Primary || selector.SelectedIndex < 0) return;
             var chosen = compatible[selector.SelectedIndex];
@@ -445,7 +445,7 @@ internal sealed partial class MainWindow : WindowEx
             selectedActions.Visibility = details.Visibility;
             previewName.Text = inn?.Name ?? "";
             previewSkin.Text = inn?.Skin is { } skin
-                ? (skin.Available ? $"{skin.Definition?.Name ?? skin.Id}（{skin.Type}・一部対応）" : $"{skin.Id}（未導入または読み込み不可）")
+                ? (skin.Available ? $"{skin.Definition?.Name ?? skin.Id}（{skin.Type}・試験的機能）" : $"{skin.Id}（試験的機能・未導入または読み込み不可）")
                 : "";
             previewSkin.Visibility = previewSkin.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
             changeSkin.IsEnabled = inn is { HasCheckpoint: false };
@@ -1223,10 +1223,10 @@ internal sealed partial class MainWindow : WindowEx
         var catalog = await EngineClient.GetSkinsAsync();
         _skinChoices = catalog.Skins.Where(d => d.RegistrationAvailable).ToArray();
         var choices = new[] { new SkinChoice(null, "標準（中世ファンタジーⅠ型）") }
-            .Concat(_skinChoices.Select(d => new SkinChoice(d.Id, $"{d.Label}　初期資金 {d.InitialCash}sp"))).ToArray();
+            .Concat(_skinChoices.Select(d => new SkinChoice(d.Id, $"{d.Label}　初期資金 {d.InitialCash}sp　試験的"))).ToArray();
         _skinPicker.ItemsSource = choices;
         _skinPicker.SelectedIndex = Math.Max(0, Array.FindIndex(choices, c => c.Id == current));
-        _skinNotice.Text = "Py形式のZIP・Skin.xml・スキンフォルダーを取り込めます。フォルダーに直接配置して再読み込みする方法も使えます。現在は一部対応です。"
+        _skinNotice.Text = "Py形式のZIP・Skin.xml・スキンフォルダーを取り込めます。フォルダーに直接配置して再読み込みする方法も使えます。Pyスキンは試験的機能・部分対応です。原作と異なる動作や未対応のイベントがあります。"
             + (catalog.Errors.Length > 0 ? $"\n読み込めないスキン: {string.Join("、", catalog.Errors.Take(3))}" : "");
     }
 
@@ -1260,7 +1260,7 @@ internal sealed partial class MainWindow : WindowEx
             catch (Exception error) { _skinNotice.Text = ErrorMessages.Describe(error); }
         };
         var choices = new StackPanel { Spacing = 8 };
-        choices.Children.Add(Text("CardWirthPy用のZIP、Skin.xml、またはスキンフォルダーを指定します。既存のスキンは上書きしません。", 16));
+        choices.Children.Add(Text("CardWirthPy用のZIP、Skin.xml、またはスキンフォルダーを指定します。試験的機能です。既存のスキンは上書きしません。", 16));
         choices.Children.Add(entry);
         choices.Children.Add(files);
         choices.Children.Add(folders);
@@ -1277,7 +1277,7 @@ internal sealed partial class MainWindow : WindowEx
         var confirm = await new CenteredActionDialog
         {
             XamlRoot = root, Title = "スキンを取り込みますか？",
-            Content = $"{preview.Definition.Name}\n種類：{preview.Definition.Type}\nフォルダー名：{preview.Definition.Id}\n\nスキンの定義と素材をコピーします。現在は一部対応です。",
+            Content = $"{preview.Definition.Name}\n種類：{preview.Definition.Type}\nフォルダー名：{preview.Definition.Id}\n\nスキンの定義と素材をコピーします。試験的機能・部分対応です。",
             PrimaryButtonText = "取り込む", CloseButtonText = "キャンセル", DefaultButton = ContentDialogButton.Close
         }.ShowAsync();
         if (confirm != ContentDialogResult.Primary) return;

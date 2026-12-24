@@ -22,6 +22,12 @@ internal sealed class InnScreen : Grid
         var heading = Heading(inn?.Name ?? "冒険者の宿");
         var page = new StackPanel { Spacing = 18 };
         page.Children.Add(heading);
+        if (inn?.Skin is { } skin)
+        {
+            var notice = Text($"{skin.Definition?.Name ?? skin.Id}（Pyスキン・試験的機能）", 14, Muted, role: FontRole.Status);
+            notice.TextWrapping = TextWrapping.Wrap;
+            page.Children.Add(notice);
+        }
 
         var commands = new MenuCards();
         var campCommands = new MenuCards();
@@ -31,7 +37,7 @@ internal sealed class InnScreen : Grid
         {
             if (openSkinSystem is not null)
                 commands.Add("スキンの宿画面", "COMMAND0", openSkinSystem,
-                    "選択中のPyスキン独自の宿画面やイベントを開きます。従来の宿画面にも戻れます。");
+                    "試験的機能：選択中のPyスキン独自の宿画面やイベントを開きます。一部は未対応です。従来の宿画面にも戻れます。");
             commands.Add("アルバム", "COMMAND3", inn.SupportsInnAlbum ? openAlbum : null,
                 "冒険の途中で亡くなった冒険者の記録を読みます。");
             commands.Add("冒険の再開", "COMMAND4", inn.HasCheckpoint ? resume : null,
