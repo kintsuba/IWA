@@ -37,6 +37,11 @@ if (Environment.GetEnvironmentVariable("IWA_ENGINE_CONNECTION_FIXTURE") == "engi
             }.ToJsonString());
             continue;
         }
+        if (cmd == "inn_preflight")
+        {
+            Console.WriteLine("{\"version\":1,\"result\":{\"compatible\":true,\"revision\":\"fixture\"}}");
+            continue;
+        }
         if (cmd == "choose")
             await Task.Delay(Timeout.InfiniteTimeSpan);
         Console.WriteLine(new JsonObject

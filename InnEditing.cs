@@ -20,6 +20,17 @@ internal sealed class InnEditing(string path, string id, FileStream lease) : IDi
 
         string marker = Marker(path);
         if (!File.Exists(marker) && (autoSave || committed.HasCheckpoint)) return (null, committed);
+        // No recovery marker or lock is created before compatibility checks.
+        if (File.Exists(marker))
+        {
+            string savedId = File.ReadAllText(marker).Trim();
+            if (!Guid.TryParseExact(savedId, "N", out _) || savedId != savedId.ToLowerInvariant())
+                throw new LocalizedException(L.Get("Error.InnRecovery"));
+            // A stale marker with no working session is recovered below.
+            try { await EngineClient.PreflightAsync(path, savedId); }
+            catch (EngineFailure e) when (e.Code == "inn.edit_missing") { await EngineClient.PreflightAsync(path); }
+        }
+        else await EngineClient.PreflightAsync(path);
         FileStream lease;
         try { lease = new FileStream(marker + ".lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None); }
         catch (IOException error)

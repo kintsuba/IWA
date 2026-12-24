@@ -12,11 +12,26 @@ internal sealed class EngineConnection : IAsyncDisposable
     private HashSet<string>? _commands;
     private HashSet<string> _selected = new(StringComparer.Ordinal);
     private bool _poisoned;
+    private HashSet<string> _formats = new(StringComparer.Ordinal);
+    private static readonly object SelectionLock = new();
+    private static string? _pinnedExecutable;
+    private static byte[]? _pinnedDigest;
+
+    private static string ExecutablePath() => Path.GetFullPath(
+        Environment.GetEnvironmentVariable("CARDWIRTHRE_ENGINE")
+        ?? Path.Combine(AppContext.BaseDirectory, "cardwirth-engine.exe"));
+
+    // Actual IWA pins its executable at startup. A running instance may not
+    // switch engine binaries between its multiple short-lived connections.
+    internal static void PinExecutable()
+    {
+        lock (SelectionLock) _pinnedExecutable ??= ExecutablePath();
+    }
 
     // IWA's baseline includes commands with no safe reduced-UI path.
     internal static readonly string[] RequiredCommands =
     [
-        "hello", "list", "scenario_image", "scenario_material", "start", "choose", "click",
+        "hello", "inn_preflight", "list", "scenario_image", "scenario_material", "start", "choose", "click",
         "inn_create", "inn_get", "inn_add_member", "inn_register_adventurer",
         "inn_enlist_adventurer", "inn_reorder", "inn_dismiss_adventurer",
         "inn_inventory", "inn_move_card", "inn_set_party_money", "inn_inspect_member", "inspect_member",
@@ -42,8 +57,8 @@ internal sealed class EngineConnection : IAsyncDisposable
 
     private EngineConnection()
     {
-        string executable = Environment.GetEnvironmentVariable("CARDWIRTHRE_ENGINE")
-            ?? Path.Combine(AppContext.BaseDirectory, "cardwirth-engine.exe");
+        string executable;
+        lock (SelectionLock) executable = _pinnedExecutable ?? ExecutablePath();
         if (!File.Exists(executable))
             throw new LocalizedException(L.Get("Error.EngineMissing"));
         var utf8 = new UTF8Encoding(false, true);
@@ -60,7 +75,19 @@ internal sealed class EngineConnection : IAsyncDisposable
         if (ClientSettings.Load().MaterialFolder is { } material)
             start.Environment["CARDWIRTH_MATERIAL_ROOT"] = material;
         start.Environment["CARDWIRTH_SKIN_ROOT"] = DataFolders.Current.Skins;
-        _engine = Process.Start(start) ?? throw new LocalizedException(L.Get("Error.EngineStart"));
+        lock (SelectionLock)
+        {
+            // Deny writes and deletion while checking and starting the image.
+            using var binary = File.Open(executable, FileMode.Open, FileAccess.Read, FileShare.Read);
+            if (_pinnedExecutable is not null)
+            {
+                byte[] digest = System.Security.Cryptography.SHA256.HashData(binary);
+                if (_pinnedDigest is not null && !_pinnedDigest.AsSpan().SequenceEqual(digest))
+                    throw new LocalizedException("起動中にエンジンが変更されました。宿を保護するため、IWAを終了してから起動し直してください。");
+                _pinnedDigest ??= digest;
+            }
+            _engine = Process.Start(start) ?? throw new LocalizedException(L.Get("Error.EngineStart"));
+        }
         _engine.StandardInput.AutoFlush = true;
     }
 
@@ -106,8 +133,8 @@ internal sealed class EngineConnection : IAsyncDisposable
             || string.IsNullOrWhiteSpace(versionString))
             throw new LocalizedException("CardWirthRE のバージョンを確認できません。");
         EngineVersion = versionString;
-        var formats = Strings(reply["scenario_formats"]);
-        if (!formats.Contains("Classic") || !formats.Contains("NEXT"))
+        _formats = Strings(reply["scenario_formats"]);
+        if (!_formats.Contains("Classic") || !_formats.Contains("NEXT"))
             throw new LocalizedException("CardWirthRE に必須の Classic または NEXT 対応がありません。");
         _commands = Strings(reply["commands"]);
         var missing = RequiredCommands.Where(c => !_commands.Contains(c)).ToArray();
@@ -144,6 +171,12 @@ internal sealed class EngineConnection : IAsyncDisposable
         Restrict("supports_snapshot_delete", "inn_snapshot_list");
         Restrict("supports_inn_edit_sessions", "inn_edit_begin", "inn_edit_status", "inn_edit_commit", "inn_edit_discard");
         Restrict("supports_inn_album", "inn_album");
+        if (result["scenarios"] is JsonArray scenarios)
+        {
+            for (int i = scenarios.Count - 1; i >= 0; i--)
+                if (scenarios[i]?["format"] is JsonValue format && format.TryGetValue<string>(out var name) && !_formats.Contains(name))
+                    scenarios.RemoveAt(i);
+        }
     }
 
     internal static TimeSpan RequestTimeout(JsonObject request, TimeSpan? operationTimeout = null)
@@ -171,7 +204,28 @@ internal sealed class EngineConnection : IAsyncDisposable
             if (_poisoned) throw new EngineDisconnectedException(L.Get("Error.EngineDisconnected"), new IOException("Connection closed"));
             if (_commands is not null && request["command"]?.GetValue<string>() is { } name && !Supports(name))
                 throw new EngineFailure("Operation not offered by engine: " + name, "engine.unknown_command");
-            return await ExchangeAsync(request, cancellation, operationTimeout).ConfigureAwait(false);
+            JsonNode? preflight = null;
+            string? command = request["command"]?.GetValue<string>();
+            // Before opening or mutating any existing inn, check storage version
+            // on the same engine. Creating/importing a new destination is not
+            // a preflight of an already-existing file.
+            if (_commands is not null && request["inn_path"] is JsonValue path && command is not
+                ("inn_preflight" or "inn_create" or "import_inn") && command is not null)
+            {
+                var check = new JsonObject { ["command"] = "inn_preflight", ["inn_path"] = path.DeepClone() };
+                if (command != "inn_edit_begin" && request["edit_id"] is { } id) check["edit_id"] = id.DeepClone();
+                if (request["revision"] is JsonValue revision) check["revision"] = revision.DeepClone();
+                if (command == "inn_restore_snapshot") check["slot"] = request["slot"]?.DeepClone() ?? JsonValue.Create(1);
+                preflight = await ExchangeAsync(check, cancellation, operationTimeout).ConfigureAwait(false);
+                if (preflight["compatible"]?.GetValue<bool>() != true ||
+                    preflight["revision"] is not JsonValue)
+                    throw new LocalizedException("このエンジンで宿の保存形式を確認できませんでした。");
+            }
+            var result = await ExchangeAsync(request, cancellation, operationTimeout).ConfigureAwait(false);
+            if (command == "inn_get" && preflight is not null &&
+                result["revision"]?.GetValue<string>() != preflight["revision"]?.GetValue<string>())
+                throw new InnConflictException("事前確認のあとで宿が更新されました。開き直してください。");
+            return result;
         }
         finally { _exchange.Release(); }
     }
@@ -201,6 +255,13 @@ internal sealed class EngineConnection : IAsyncDisposable
             }
             if (reply["result"] is not JsonObject result)
                 throw new JsonException("CardWirthRE から正しい結果を取得できませんでした。");
+            if (result.TryGetPropertyValue("phase", out var phase) && phase is not null &&
+                (phase is not JsonValue phaseValue || !phaseValue.TryGetValue<string>(out var phaseName) ||
+                 phaseName is not ("area" or "battle" or "battle_defeat" or "capture_stage" or
+                    "defeat_accepted" or "effect_booster_playback" or "game_over" or "member_selection" or
+                    "message" or "skill_learning" or "skin_system_cancelled" or "skin_system_closed" or
+                    "suspended" or "wait" or "finished")))
+                throw new JsonException("CardWirthRE から未対応の画面状態が返されました。");
             if (_commands is not null) ApplyOptionalFeatures(result);
             return result;
         }
