@@ -27,6 +27,10 @@
   <data name="Engine.scenario.missing_resource" xml:space="preserve"><value>シナリオのファイルが見つかりません（{0}）。</value></data>
   <data name="Engine.scenario.unsupported_content" xml:space="preserve"><value>このシナリオの命令には対応していません（{0}）。</value></data>
   <data name="Error.ScenarioRequirementsEngine" xml:space="preserve"><value>必要称号を確認できないエンジンです。最新版のREIWAを使用してください。</value></data>
+  <data name="Engine.scenario.skin_type_mismatch" xml:space="preserve"><value>このシナリオの世界観は宿のスキンと異なります。</value></data>
+  <data name="Engine.inn.retire_bound_skills" xml:space="preserve"><value>移動できない習得技能があるため、永眠できません。</value></data>
+  <data name="Engine.inn.age_mismatch" xml:space="preserve"><value>現在のスキンと冒険者の年代・種族が一致しません。</value></data>
+  <data name="Engine.inn.retire_confirmation" xml:space="preserve"><value>永眠には確認が必要です。</value></data>
   <data name="Engine.scenario.requirements_unmet" xml:space="preserve"><value>このシナリオを遊ぶために必要な称号がありません。</value></data>
   <data name="Engine.scenario.invalid" xml:space="preserve"><value>シナリオのデータを読み取れませんでした。ファイルを確認してください。</value></data>
   <data name="Engine.inn.exists" xml:space="preserve"><value>同じ名前の宿がすでに存在します。別の名前を指定してください。</value></data>
@@ -117,6 +121,7 @@
   <data name="Error.GuildEncoding" xml:space="preserve"><value>ギルドの検索で使えない文字が含まれています。</value></data>
   <data name="Error.Enlist" xml:space="preserve"><value>編入できませんでした。{0}</value></data>
   <data name="Error.Reorder" xml:space="preserve"><value>パーティを並べ替えられませんでした。{0}</value></data>
+  <data name="Error.Grow" xml:space="preserve"><value>年代変更できませんでした。{0}</value></data>
   <data name="Error.Dismiss" xml:space="preserve"><value>パーティから外せませんでした。{0}</value></data>
   <data name="Error.Disband" xml:space="preserve"><value>パーティを解散できませんでした。{0}</value></data>
   <data name="Error.Standby" xml:space="preserve"><value>パーティを待機させられませんでした。{0}</value></data>

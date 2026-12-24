@@ -27,7 +27,8 @@ internal sealed class PartyFormationScreen : Grid
         Action back, Action<long?, int> create, Func<AdventurerView, Task> enlist,
         Func<int, int, Task<bool>> move, Func<int, Task> dismiss, Func<Task> dissolve, Func<int?, Task> switchParty,
         Func<Task<(InnView Inn, InventoryView Inventory)>>? loadInventory = null,
-        Func<long, Task<InspectorCard[]>>? inspectAdventurer = null)
+        Func<long, Task<InspectorCard[]>>? inspectAdventurer = null,
+        Func<AdventurerView, Task>? grow = null)
     {
         StyleList(_roster);
 
@@ -71,6 +72,9 @@ internal sealed class PartyFormationScreen : Grid
         var remove = MemberAction(Symbol.Cancel, "待機に戻す", size: 28);
         remove.Resources["ButtonForegroundPointerOver"] = Brush(0xE13B38);
         var enlistButtons = new List<Button>();
+        var growButton = Button("年代変更", ButtonRole.Subtle);
+        growButton.Visibility = Visibility.Collapsed;
+        AutomationProperties.SetAutomationId(growButton, "GrowAdventurer");
         var partyHeader = NavigationHeader(_back, heading, spacing: 10);
         var partyActions = Button("パーティを解散", ButtonRole.Subtle);
         AutomationProperties.SetAutomationId(partyActions, "DissolveParty");
@@ -99,6 +103,10 @@ internal sealed class PartyFormationScreen : Grid
             partyActions.IsEnabled = !_busy && canEdit && (canSwitch || inn.SupportsDissolveParty && hasParty);
             _back.IsEnabled = !_busy;
             _new.IsEnabled = !_busy && canEdit && inn.SupportsRoster;
+            var age = Selected?.Age;
+            growButton.Visibility = grow is not null && age is not null ? Visibility.Visible : Visibility.Collapsed;
+            growButton.Content = age?.Retiring == true ? "永眠…" : "年代変更…";
+            growButton.IsEnabled = !_busy && canEdit && age is not null && grow is not null;
             foreach (var enlistButton in enlistButtons)
                 enlistButton.IsEnabled = !_busy && canEnlist;
         }
@@ -145,6 +153,25 @@ internal sealed class PartyFormationScreen : Grid
                     await dissolve();
             }, UpdateControls);
         }
+
+        growButton.Click += async (_, _) =>
+        {
+            if (!growButton.IsEnabled || Selected is not { Age: { } age } adventurer || grow is null || XamlRoot is not { } root) return;
+            var dialog = new PartyFundsDialog.LedgerConfirmationDialog
+            {
+                XamlRoot = root, RequestedTheme = DisplayTheme, Background = FooterPaper, BorderBrush = Edge,
+                Title = Text(age.Retiring ? "永眠させますか？" : "年代を変更しますか？", 22, AccentText, role: FontRole.Heading),
+                Content = Text(age.Retiring
+                    ? $"「{adventurer.Name}」は待機中の冒険者から除かれます。所持カードはカード置場へ移され、アルバムに記録されます（消滅予約を除く）。"
+                    : $"「{adventurer.Name}」を {age.CurrentAge} から {age.NextAge} に変更します。能力値も調整されます。", 17, Ink, role: FontRole.Dialog),
+                PrimaryButtonText = age.Retiring ? "永眠する" : "変更する",
+                CloseButtonText = "キャンセル", DefaultButton = ContentDialogButton.Close
+            };
+            await ChangeAsync("Error.Grow", async () =>
+            {
+                if (await dialog.ShowAsync() == ContentDialogResult.Primary) await grow(adventurer);
+            }, UpdateControls);
+        };
 
         if (canSwitch)
         {
@@ -248,7 +275,7 @@ internal sealed class PartyFormationScreen : Grid
         }
         else
         {
-            index.Children.Add(Header(Heading("待機中", SectionTitleSize), _new));
+            index.Children.Add(Header(Heading("待機中", SectionTitleSize), new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { growButton, _new } }));
             AutomationProperties.SetName(_roster, "待機中の冒険者");
             var result = new Grid();
             result.Children.Add(_roster);

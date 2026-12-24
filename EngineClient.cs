@@ -10,7 +10,8 @@ internal sealed record InnView(string Name, string[] Members, bool HasCheckpoint
 internal sealed record WaitingParty(string? Name, string[] Members, int Money);
 internal sealed record InnEditStatus(InnView? Inn, bool Dirty, bool Conflict, bool Closed, bool Committed);
 internal sealed record AlbumEntry(string Name, int Level, AdventurerDraft? Profile, IReadOnlyDictionary<string, int> Coupons, string? SourcePortrait = null);
-internal sealed record AdventurerView(long Id, string Name, int Level, AdventurerDraft? Profile, string? SourcePortrait = null, string? Description = null, InspectorPerson? Inspector = null)
+internal sealed record AgeProgression(string CurrentAge, string? NextAge, bool Retiring);
+internal sealed record AdventurerView(long Id, string Name, int Level, AdventurerDraft? Profile, string? SourcePortrait = null, string? Description = null, InspectorPerson? Inspector = null, AgeProgression? Age = null)
 {
     public string? Portrait => Profile?.Portrait ?? SourcePortrait;
 }
@@ -102,6 +103,9 @@ internal static class EngineClient
     public static Task<InnView> EnlistAsync(string path, long id, string revision, string? editId = null) =>
         SendAsync(path, new() { ["command"] = "inn_enlist_adventurer", ["revision"] = revision, ["adventurer_id"] = id }, editId);
 
+    public static Task<InnView> GrowAsync(string path, long id, bool retire, string revision, string? editId = null) =>
+        SendAsync(path, new() { ["command"] = "inn_grow_adventurer", ["revision"] = revision, ["adventurer_id"] = id, ["confirm_retire"] = retire }, editId);
+
     public static Task<InnView> DismissAsync(string path, int slot, string revision, string? editId = null) =>
         SendAsync(path, new() { ["command"] = "inn_dismiss_adventurer", ["revision"] = revision, ["member_slot"] = slot }, editId);
 
@@ -160,7 +164,8 @@ internal static class EngineClient
         string name = item!["name"]?.GetValue<string>() ?? "冒険者";
         return new(item["id"]!.GetValue<long>(), name, item["level"]!.GetValue<int>(), ReadProfile(name, item["profile"]),
             CachePortrait(item["portrait_image"]), item["description"]?.GetValue<string>(),
-            InspectorData.ReadPerson(item, name, item["profile"]?["portrait"]?.GetValue<string>() ?? CachePortrait(item["portrait_image"])));
+            InspectorData.ReadPerson(item, name, item["profile"]?["portrait"]?.GetValue<string>() ?? CachePortrait(item["portrait_image"])),
+            item["age_progression"] is JsonNode age ? new AgeProgression(age["current_age"]!.GetValue<string>(), age["next_age"]?.GetValue<string>(), age["retiring"]!.GetValue<bool>()) : null);
     }
 
     private static AdventurerDraft? ReadProfile(string name, JsonNode? profile) =>

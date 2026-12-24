@@ -546,7 +546,11 @@ internal sealed partial class MainWindow : WindowEx
                     () => EngineClient.SwitchPartyAsync(inn.Path, index, inn.View.Revision, EditIdFor(inn.Path)),
                     -1, _ => null, index is null ? "パーティを待機させました。別のパーティを編成できます。" : "パーティを切り替えました。"),
                 () => EngineClient.GetInnInventoryAsync(inn.Path, EditIdFor(inn.Path)),
-                id => EngineClient.InspectInnAdventurerAsync(inn.Path, id, EditIdFor(inn.Path))),
+                id => EngineClient.InspectInnAdventurerAsync(inn.Path, id, EditIdFor(inn.Path)),
+                adventurer => UpdateFormation(
+                    () => EngineClient.GrowAsync(inn.Path, adventurer.Id, adventurer.Age!.Retiring, inn.View.Revision, EditIdFor(inn.Path)),
+                    selectedSlot, _ => adventurer.Age!.Retiring ? null : adventurer.Id,
+                    adventurer.Age!.Retiring ? $"「{adventurer.Name}」は永眠しました。" : $"「{adventurer.Name}」の年代を変更しました。")),
                 inn.View);
         }
         void OpenRegistration(long? selectedId, int selectedSlot)
