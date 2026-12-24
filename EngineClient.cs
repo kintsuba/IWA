@@ -79,6 +79,7 @@ internal static class EngineClient
     public static Task<InnView> RegisterAsync(string path, AdventurerDraft draft, string revision, string? editId = null) =>
         SendAsync(path, new() {
             ["command"] = "inn_register_adventurer", ["revision"] = revision, ["name"] = draft.Name,
+            ["father"] = draft.Father?.DeepClone(), ["mother"] = draft.Mother?.DeepClone(),
             ["profile"] = new JsonObject {
                 ["sex"] = draft.Sex, ["age"] = draft.Age, ["aptitude"] = draft.Aptitude,
                 ["traits"] = JsonSerializer.SerializeToNode(draft.Traits), ["portrait"] = draft.Portrait,

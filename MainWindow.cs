@@ -563,7 +563,7 @@ internal sealed partial class MainWindow : WindowEx
                     current => EngineClient.RegisterAsync(current.Path, draft, current.View.Revision, EditIdFor(current.Path)));
                 ReplaceInn(inn, view, -1);
                 OpenFormation(view.Adventurers.LastOrDefault()?.Id, selectedSlot);
-            }, _statusHost, skin?.Definition), inn.View);
+            }, _statusHost, skin?.Definition, skin?.Parents), inn.View);
         }
         async void OpenFormationFromInn()
         {

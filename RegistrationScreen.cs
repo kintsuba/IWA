@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using System.Text.Json.Nodes;
 using System.Runtime.InteropServices.WindowsRuntime;
 using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
@@ -14,7 +15,7 @@ using static IWA.LedgerTheme;
 namespace IWA;
 
 internal sealed record AdventurerDraft(string Name, string Sex, string Age, string Aptitude,
-    string[] Traits, string? Portrait, string? Race = null);
+    string[] Traits, string? Portrait, string? Race = null, JsonObject? Father = null, JsonObject? Mother = null);
 
 internal sealed class RegistrationScreen : Grid
 {
@@ -57,6 +58,8 @@ internal sealed class RegistrationScreen : Grid
     private readonly (string Name, string Description)[] Aptitudes;
     private readonly (string Left, string? Right)[] Traits;
     private readonly SkinDefinition? _skin;
+    private readonly SkinParents? _parents;
+    private SkinParent? _father, _mother;
     private int _race;
     private readonly Func<AdventurerDraft, Task> _register;
     private readonly CenteredEntry _nameBox = new() { MaxLength = 80 };
@@ -105,9 +108,10 @@ internal sealed class RegistrationScreen : Grid
     private bool _saving;
 
     internal RegistrationScreen(Action cancel, Func<AdventurerDraft, Task> register, FrameworkElement statusBar,
-        SkinDefinition? skin = null)
+        SkinDefinition? skin = null, SkinParents? parents = null)
     {
         _skin = skin?.RegistrationAvailable == true ? skin : null;
+        _parents = _skin is null ? null : parents;
         Sexes = _skin?.Sexes.Select(s => s.Name).ToArray() ?? DefaultSexes;
         SexFolders = _skin?.Sexes.Select(s => s.SubName).ToArray() ?? ["Male", "Female"];
         Ages = _skin?.Periods.Select(p => p.Name).ToArray() ?? DefaultAges;
@@ -288,6 +292,21 @@ internal sealed class RegistrationScreen : Grid
             list.SelectionChanged += (_, _) => { if (list.SelectedIndex >= 0) { _race = list.SelectedIndex; UpdatePreview(); } };
             fields.Children.Add(IdentityRow("種族", list));
         }
+        if (_parents is { } parents && (parents.Fathers.Length > 0 || parents.Mothers.Length > 0))
+        {
+            void AddParent(string caption, SkinParent[] candidates, Action<SkinParent?> set)
+            {
+                if (candidates.Length == 0) return;
+                var list = new ComboBox { ItemsSource = new[] { "親なし" }.Concat(candidates.Select(p => p.Label)).ToArray(),
+                    SelectedIndex = 0, HorizontalAlignment = HorizontalAlignment.Stretch };
+                AutomationProperties.SetName(list, caption);
+                list.SelectionChanged += (_, _) => set(list.SelectedIndex > 0 ? candidates[list.SelectedIndex - 1] : null);
+                fields.Children.Add(IdentityRow(caption, list));
+            }
+            AddParent("父親", parents.Fathers, parent => _father = parent);
+            AddParent("母親", parents.Mothers, parent => _mother = parent);
+            fields.Children.Add(Text("親を選ぶとEPを消費し、遺伝によって特殊型になる場合があります。同じ親を両方に選んだ場合は1回分の消費です。", 15, Muted, role: FontRole.Status));
+        }
         return fields;
     }
 
@@ -431,7 +450,7 @@ internal sealed class RegistrationScreen : Grid
             string? portrait = _portrait is null ? null : await SavePortraitAsync(_portrait);
             await _register(new AdventurerDraft(_nameBox.Text.Trim(), Sexes[_sex], Ages[_age],
                 Aptitudes[_aptitude].Name, _traits.OfType<string>().ToArray(), portrait,
-                _race < Races.Length ? Races[_race] : null));
+                _race < Races.Length ? Races[_race] : null, _father?.Reference, _mother?.Reference));
         }
         catch (Exception exception)
         {

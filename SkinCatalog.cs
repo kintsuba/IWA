@@ -28,13 +28,26 @@ internal sealed record SkinDefinition(string Id, string Type, string Name, int I
     internal string Label => $"{Name} ({Type})";
 }
 
-internal sealed record InnSkin(string Id, string Type, bool Available, SkinDefinition? Definition, string? Error)
+internal sealed record SkinParent(JsonObject Reference, string Name, int Level, int Ep, int Cost)
+{
+    internal string Label => $"{Name} · Lv.{Level}（EP {Ep} / 消費 {Cost}）";
+    internal static SkinParent Read(JsonNode node) => new((JsonObject)node["reference"]!.DeepClone(),
+        node["name"]!.GetValue<string>(), node["level"]!.GetValue<int>(), node["ep"]!.GetValue<int>(), node["cost"]!.GetValue<int>());
+}
+internal sealed record SkinParents(SkinParent[] Fathers, SkinParent[] Mothers)
+{
+    internal static SkinParents? Read(JsonNode? node) => node is null ? null : new(
+        node["fathers"]?.AsArray().Select(n => SkinParent.Read(n!)).ToArray() ?? [],
+        node["mothers"]?.AsArray().Select(n => SkinParent.Read(n!)).ToArray() ?? []);
+}
+
+internal sealed record InnSkin(string Id, string Type, bool Available, SkinDefinition? Definition, string? Error, SkinParents? Parents = null)
 {
     internal static InnSkin? Read(JsonNode? node) => node is null ? null : new(
         node["selection"]!["id"]!.GetValue<string>(), node["selection"]!["type"]!.GetValue<string>(),
         node["available"]?.GetValue<bool>() ?? false,
         node["definition"] is { } definition ? SkinDefinition.Read(definition) : null,
-        node["error"]?.GetValue<string>());
+        node["error"]?.GetValue<string>(), SkinParents.Read(node["parent_candidates"]));
 }
 
 internal sealed record SkinCatalog(SkinDefinition[] Skins, string[] Errors)
