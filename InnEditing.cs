@@ -16,7 +16,11 @@ internal sealed class InnEditing(string path, string id, FileStream lease) : IDi
 
     internal static async Task<(InnEditing? Editing, InnView Inn)> OpenAsync(string path, InnView committed, bool autoSave)
     {
-        if (!committed.SupportsInnEditSessions) return (null, committed);
+        if (!committed.SupportsInnEditSessions)
+        {
+            if (File.Exists(Marker(path))) throw new LocalizedException(L.Get("Error.InnRecovery"));
+            return (null, committed);
+        }
 
         string marker = Marker(path);
         if (!File.Exists(marker) && (autoSave || committed.HasCheckpoint)) return (null, committed);
@@ -97,7 +101,11 @@ internal sealed class InnEditing(string path, string id, FileStream lease) : IDi
                 if (active.Path == path) return null;
                 throw new LocalizedException(L.Get("Error.InnCloseFirst"));
             }
-            if (!committed.SupportsInnEditSessions) return null;
+            if (!committed.SupportsInnEditSessions)
+            {
+                if (File.Exists(Marker(path))) throw new LocalizedException(L.Get("Error.InnRecovery"));
+                return null;
+            }
             var (editing, working) = await OpenAsync(path, committed, autoSave);
             _active = editing;
             return editing is null ? null : working;

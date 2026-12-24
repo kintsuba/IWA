@@ -628,6 +628,8 @@ internal sealed partial class MainWindow : WindowEx
                 EngineClient.WithEdit(request, EditIdFor(inn.Path));
                 if (work is not null)
                 {
+                    if (work.Format is { } format && !engine.SupportsFormat(format))
+                        throw new LocalizedException("このエンジンは選択したシナリオ形式に対応していません。");
                     request["path"] = work.Path;
                 }
                 var arrival = await engine.RequestAsync(request, cancellation);

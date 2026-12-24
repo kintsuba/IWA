@@ -34,7 +34,7 @@ internal sealed class EngineConnection : IAsyncDisposable
         "hello", "inn_preflight", "list", "scenario_image", "scenario_material", "start", "choose", "click",
         "inn_create", "inn_get", "inn_add_member", "inn_register_adventurer",
         "inn_enlist_adventurer", "inn_reorder", "inn_dismiss_adventurer",
-        "inn_inventory", "inn_move_card", "inn_set_party_money", "inn_inspect_member", "inspect_member",
+        "inn_inventory", "inn_move_card", "inn_set_party_money", "inn_switch_party", "inn_park_party", "inn_inspect_member", "inspect_member",
         "set_battle_action", "start_battle_round", "escape_battle", "accept_defeat",
         "open_camp", "close_camp", "adventure_inventory", "equip_skill", "unequip_skill",
         "use_skill", "equip_item", "unequip_item", "use_item", "finish_skill_moves",
@@ -50,6 +50,7 @@ internal sealed class EngineConnection : IAsyncDisposable
         "visual_playback", "yield_waits", "capture_stage",
         "effect_booster_playback", "effect_booster_blend_capture", "numeric_display"
     ];
+    internal bool SupportsFormat(string format) => _formats.Contains(format);
     internal bool Supports(string command) => _commands?.Contains(command) == true;
     internal bool HasCapability(string capability) => _selected.Contains(capability);
     internal string EngineVersion { get; private set; } = "";
@@ -220,6 +221,11 @@ internal sealed class EngineConnection : IAsyncDisposable
                 if (preflight["compatible"]?.GetValue<bool>() != true ||
                     preflight["revision"] is not JsonValue)
                     throw new LocalizedException("このエンジンで宿の保存形式を確認できませんでした。");
+                if (command == "resume" && preflight["checkpoint"]?["format"]?.GetValue<string>() is { } savedFormat)
+                {
+                    var format = savedFormat switch { "classic" => "Classic", "next" => "NEXT", "wsn" => "WSN", _ => "" };
+                    if (!SupportsFormat(format)) throw new LocalizedException("このエンジンは中断中のシナリオ形式に対応していません。");
+                }
             }
             var result = await ExchangeAsync(request, cancellation, operationTimeout).ConfigureAwait(false);
             if (command == "inn_get" && preflight is not null &&
