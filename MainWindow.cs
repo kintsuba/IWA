@@ -623,10 +623,8 @@ internal sealed partial class MainWindow : WindowEx
                 var request = new JsonObject
                 {
                     ["command"] = work is null ? "resume" : "start", ["inn_path"] = inn.Path,
-                    ["visual_playback"] = true,
-                    ["yield_waits"] = true, ["capture_stage"] = true, ["effect_booster_playback"] = true,
-                    ["effect_booster_blend_capture"] = true
                 };
+                engine.ConfigurePlayback(request);
                 EngineClient.WithEdit(request, EditIdFor(inn.Path));
                 if (work is not null)
                 {
@@ -879,10 +877,8 @@ internal sealed partial class MainWindow : WindowEx
                 {
                     ["command"] = "skin_system_open", ["inn_path"] = inn.Path,
                     ["area_id"] = inn.View.Members.Length > 0 ? 2 : 1,
-                    ["visual_playback"] = true, ["yield_waits"] = true,
-                    ["capture_stage"] = true, ["effect_booster_playback"] = true,
-                    ["effect_booster_blend_capture"] = true
                 };
+                engine.ConfigurePlayback(request);
                 EngineClient.WithEdit(request, EditIdFor(inn.Path));
                 var arrival = await engine.RequestAsync(request, CancellationToken.None);
                 if (arrival["skin_system"]?.GetValue<bool>() != true)

@@ -8,6 +8,37 @@ namespace IWA;
 internal sealed class EngineConnection : IAsyncDisposable
 {
     private readonly Process _engine;
+    private readonly SemaphoreSlim _exchange = new(1, 1);
+    private HashSet<string>? _commands;
+    private HashSet<string> _selected = new(StringComparer.Ordinal);
+    private bool _poisoned;
+
+    // IWA's baseline includes commands with no safe reduced-UI path.
+    internal static readonly string[] RequiredCommands =
+    [
+        "hello", "list", "scenario_image", "scenario_material", "start", "choose", "click",
+        "inn_create", "inn_get", "inn_add_member", "inn_register_adventurer",
+        "inn_enlist_adventurer", "inn_reorder", "inn_dismiss_adventurer",
+        "inn_inventory", "inn_move_card", "inn_set_party_money", "inn_inspect_member", "inspect_member",
+        "set_battle_action", "start_battle_round", "escape_battle", "accept_defeat",
+        "open_camp", "close_camp", "adventure_inventory", "equip_skill", "unequip_skill",
+        "use_skill", "equip_item", "unequip_item", "use_item", "finish_skill_moves",
+        "resume", "discard_adventure", "save_adventure", "suspend",
+        "inn_duplicate", "inn_delete", "inspect_scenario_import", "import_scenario",
+        "inspect_inn_import", "import_inn", "export_py_inn",
+        "inspect_next_transfer_inn", "export_next_transfer_inn",
+        "skin_list", "inspect_skin_import", "import_skin", "inn_set_skin", "inn_grow_adventurer",
+        "skin_system_open", "skin_system_close", "skin_system_cancel",
+    ];
+    internal static readonly string[] ClientCapabilities =
+    [
+        "visual_playback", "yield_waits", "capture_stage",
+        "effect_booster_playback", "effect_booster_blend_capture", "numeric_display"
+    ];
+    internal bool Supports(string command) => _commands?.Contains(command) == true;
+    internal bool HasCapability(string capability) => _selected.Contains(capability);
+    internal string EngineVersion { get; private set; } = "";
+
 
     private EngineConnection()
     {
@@ -15,7 +46,7 @@ internal sealed class EngineConnection : IAsyncDisposable
             ?? Path.Combine(AppContext.BaseDirectory, "cardwirth-engine.exe");
         if (!File.Exists(executable))
             throw new LocalizedException(L.Get("Error.EngineMissing"));
-        var utf8 = new UTF8Encoding(false);
+        var utf8 = new UTF8Encoding(false, true);
         var start = new ProcessStartInfo(executable)
         {
             Environment = { ["CARDWIRTH_MANAGED_PORTRAITS"] = DataFolders.Current.Portraits },
@@ -33,8 +64,87 @@ internal sealed class EngineConnection : IAsyncDisposable
         _engine.StandardInput.AutoFlush = true;
     }
 
-    internal static Task<EngineConnection> StartAsync(CancellationToken cancellation) =>
-        Task.Run(() => new EngineConnection(), cancellation);
+    internal static async Task<EngineConnection> StartAsync(CancellationToken cancellation)
+    {
+        var connection = await Task.Run(() => new EngineConnection(), cancellation).ConfigureAwait(false);
+        try
+        {
+            var reply = await connection.RequestAsync(new()
+            {
+                ["command"] = "hello",
+                ["supported_versions"] = new JsonArray(1),
+                ["client_capabilities"] = new JsonArray(ClientCapabilities.Select(c => (JsonNode?)JsonValue.Create(c)).ToArray())
+            }, cancellation).ConfigureAwait(false);
+            connection.Negotiate(reply);
+            return connection;
+        }
+        catch (EngineFailure error) when (error.Code is "engine.unknown_command" or "engine.version")
+        {
+            await connection.DisposeAsync().ConfigureAwait(false);
+            throw new LocalizedException("この CardWirthRE は接続確認に対応していないか、通信仕様の版が異なります。対応するエンジンに切り替えてください。", error);
+        }
+        catch
+        {
+            await connection.DisposeAsync().ConfigureAwait(false);
+            throw;
+        }
+    }
+
+    private void Negotiate(JsonNode reply)
+    {
+        static bool IsV1(JsonNode? n) => n is JsonValue v && v.TryGetValue<int>(out var version) && version == 1;
+        static HashSet<string> Strings(JsonNode? n)
+        {
+            if (n is not JsonArray array || array.Any(item => item is not JsonValue v ||
+                !v.TryGetValue<string>(out var value) || string.IsNullOrEmpty(value)))
+                throw new LocalizedException("CardWirthRE の接続確認応答が正しくありません。");
+            return array.Select(item => item!.GetValue<string>()).ToHashSet(StringComparer.Ordinal);
+        }
+        if (!IsV1(reply["selected_version"]) || reply["protocol_versions"] is not JsonArray versions || !versions.Any(IsV1))
+            throw new LocalizedException("CardWirthRE の通信仕様の版が異なります。IWA は v1 に対応しています。");
+        if (reply["engine_version"] is not JsonValue engineVersion || !engineVersion.TryGetValue<string>(out var versionString)
+            || string.IsNullOrWhiteSpace(versionString))
+            throw new LocalizedException("CardWirthRE のバージョンを確認できません。");
+        EngineVersion = versionString;
+        var formats = Strings(reply["scenario_formats"]);
+        if (!formats.Contains("Classic") || !formats.Contains("NEXT"))
+            throw new LocalizedException("CardWirthRE に必須の Classic または NEXT 対応がありません。");
+        _commands = Strings(reply["commands"]);
+        var missing = RequiredCommands.Where(c => !_commands.Contains(c)).ToArray();
+        if (missing.Length != 0)
+            throw new LocalizedException("CardWirthRE に必要な操作がありません：" + string.Join("、", missing));
+        var capabilities = Strings(reply["capabilities"]);
+        var selected = Strings(reply["selected_capabilities"]);
+        if (!selected.IsSubsetOf(capabilities) || selected.Any(c => !ClientCapabilities.Contains(c)))
+            throw new LocalizedException("CardWirthRE の接続確認で、未提示の表示機能が選択されました。");
+        _selected = selected;
+        if (!Supports("ack_wait")) _selected.Remove("yield_waits");
+        if (!Supports("ack_capture")) _selected.Remove("capture_stage");
+        if (!Supports("ack_effect_booster_frame") || !Supports("effect_booster_image")) _selected.Remove("effect_booster_playback");
+        if (!_selected.Contains("capture_stage") || !_selected.Contains("effect_booster_playback"))
+            _selected.Remove("effect_booster_blend_capture");
+    }
+
+    internal void ConfigurePlayback(JsonObject request)
+    {
+        foreach (string capability in ClientCapabilities.Where(c => c != "numeric_display"))
+            request[capability] = HasCapability(capability);
+    }
+
+    private void ApplyOptionalFeatures(JsonObject result)
+    {
+        void Restrict(string field, params string[] commands)
+        {
+            if (result.ContainsKey(field) && commands.Any(c => !Supports(c))) result[field] = false;
+        }
+        Restrict("supports_shared_storage", "inn_move_storage_cards");
+        Restrict("supports_dissolve_party", "inn_dissolve_party");
+        Restrict("supports_inn_snapshots", "inn_snapshot_status", "inn_save_snapshot", "inn_restore_snapshot");
+        Restrict("supports_inn_snapshot_slots", "inn_snapshot_list", "inn_save_snapshot", "inn_restore_snapshot");
+        Restrict("supports_snapshot_delete", "inn_snapshot_list");
+        Restrict("supports_inn_edit_sessions", "inn_edit_begin", "inn_edit_status", "inn_edit_commit", "inn_edit_discard");
+        Restrict("supports_inn_album", "inn_album");
+    }
 
     internal static TimeSpan RequestTimeout(JsonObject request, TimeSpan? operationTimeout = null)
     {
@@ -51,14 +161,25 @@ internal sealed class EngineConnection : IAsyncDisposable
         });
     }
 
-    // Callers wait for each reply before sending the next input to this session.
-    internal Task<JsonNode> RequestAsync(JsonObject request, CancellationToken cancellation, TimeSpan? operationTimeout = null) =>
-        Task.Run(() => ExchangeAsync(request, cancellation, operationTimeout));
+    // One request in flight. Once writing starts, loss of the response is an
+    // unknown outcome; never reuse the poisoned pipe or retry a mutation.
+    internal async Task<JsonNode> RequestAsync(JsonObject request, CancellationToken cancellation, TimeSpan? operationTimeout = null)
+    {
+        await _exchange.WaitAsync(cancellation).ConfigureAwait(false);
+        try
+        {
+            if (_poisoned) throw new EngineDisconnectedException(L.Get("Error.EngineDisconnected"), new IOException("Connection closed"));
+            if (_commands is not null && request["command"]?.GetValue<string>() is { } name && !Supports(name))
+                throw new EngineFailure("Operation not offered by engine: " + name, "engine.unknown_command");
+            return await ExchangeAsync(request, cancellation, operationTimeout).ConfigureAwait(false);
+        }
+        finally { _exchange.Release(); }
+    }
 
     private async Task<JsonNode> ExchangeAsync(JsonObject request, CancellationToken cancellation, TimeSpan? operationTimeout)
     {
         request["version"] = 1;
-        if (NumericDisplay.ShowNumbers) request["numeric_display"] = NumericDisplay.Debug ? "debug" : "numeric";
+        if (HasCapability("numeric_display") && NumericDisplay.ShowNumbers) request["numeric_display"] = NumericDisplay.Debug ? "debug" : "numeric";
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
         timeout.CancelAfter(RequestTimeout(request, operationTimeout));
         try
@@ -68,9 +189,20 @@ internal sealed class EngineConnection : IAsyncDisposable
             if (line is null) throw new IOException("CardWirthRE の応答がありません。");
             if (JsonNode.Parse(line) is not JsonObject reply)
                 throw new JsonException("CardWirthRE の応答形式が正しくありません。");
-            if (reply["error"] is JsonValue error && error.TryGetValue<string>(out var message))
+            if (reply["version"] is not JsonValue version || !version.TryGetValue<int>(out var versionNumber) || versionNumber != 1)
+                throw new JsonException("CardWirthRE の応答のプロトコル版が異なります。");
+            if (reply.ContainsKey("result") == reply.ContainsKey("error"))
+                throw new JsonException("CardWirthRE の応答には result または error の片方が必要です。");
+            if (reply.ContainsKey("error"))
+            {
+                if (reply["error"] is not JsonValue error || !error.TryGetValue<string>(out var message))
+                    throw new JsonException("CardWirthRE のエラー応答が正しくありません。");
                 throw EngineFailure.FromReply(reply, message);
-            return reply["result"] ?? throw new JsonException("CardWirthRE から結果を取得できませんでした。");
+            }
+            if (reply["result"] is not JsonObject result)
+                throw new JsonException("CardWirthRE から正しい結果を取得できませんでした。");
+            if (_commands is not null) ApplyOptionalFeatures(result);
+            return result;
         }
         catch (OperationCanceledException error)
         {
@@ -78,10 +210,10 @@ internal sealed class EngineConnection : IAsyncDisposable
             cancellation.ThrowIfCancellationRequested();
             throw new EngineDisconnectedException(L.Get("Error.EngineTimeout"), error);
         }
-        catch (Exception error) when (error is IOException or JsonException)
+        catch (Exception error) when (error is IOException or JsonException or DecoderFallbackException)
         {
             Stop();
-            throw new EngineDisconnectedException(L.Get("Error.EngineDisconnected"), error);
+            throw new EngineDisconnectedException(error is JsonException ? L.Get("Error.EngineDisconnected") + " " + error.Message : L.Get("Error.EngineDisconnected"), error);
         }
     }
 
@@ -100,6 +232,7 @@ internal sealed class EngineConnection : IAsyncDisposable
 
     private void Stop()
     {
+        _poisoned = true;
         try { _engine.Kill(); }
         catch (InvalidOperationException) { } // It already exited.
     }
