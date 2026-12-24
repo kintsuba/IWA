@@ -64,6 +64,7 @@
   <data name="Engine.inventory.learned" xml:space="preserve"><value>習得した技能カードは荷物袋に移せません。</value></data>
   <data name="Engine.inventory.missing" xml:space="preserve"><value>指定したカードが見つかりません。所持状況を確認してください。</value></data>
   <data name="Engine.adventure.no_save" xml:space="preserve"><value>中断した冒険が見つかりません。</value></data>
+  <data name="Engine.adventure.save_invalid" xml:space="preserve"><value>中断データを読み取れませんでした。対応エンジンと保存内容を確認してください。</value></data>
   <data name="Engine.adventure.save_version" xml:space="preserve"><value>この中断データの保存形式には対応していません。</value></data>
   <data name="Engine.adventure.inactive" xml:space="preserve"><value>進行中の冒険がありません。</value></data>
   <data name="Engine.adventure.not_in_area" xml:space="preserve"><value>今はこの操作ができません。会話や戦闘の進行を確認してください。</value></data>

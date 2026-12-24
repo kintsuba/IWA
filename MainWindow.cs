@@ -1151,6 +1151,8 @@ internal sealed partial class MainWindow : WindowEx
 
     private async Task LoadInnsAsync()
     {
+        // Show a connection incompatibility even with no existing inns.
+        await using (var connection = await EngineConnection.StartAsync(CancellationToken.None)) { }
         string? previousPath = SelectedInn?.Path;
         int previousSlot = _partyList.SelectedIndex;
         var (lastPath, loaded, failures) = await Task.Run(async () =>
