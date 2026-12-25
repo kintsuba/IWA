@@ -1,0 +1,135 @@
+"""Verify actual ordered card-use/result cues with the isolated IWA inspector."""
+import json
+from pathlib import Path
+import subprocess
+import sys
+import time
+import uuid
+from PIL import Image
+
+app = Path(sys.argv[1]).resolve()
+root = Path(__file__).resolve().parents[1]
+re_args = [a for a in sys.argv[2:] if not a.startswith("--")]
+re = Path(re_args[0]).resolve() if re_args else root.parent / "CardWirthRE"
+narrow = "--narrow" in sys.argv
+sys.path.insert(0, str(re / "tests"))
+from card_visual_cues import make_fixture
+
+scratch = root / "out" / ("card-cues-" + ("narrow-" if narrow else "") + uuid.uuid4().hex[:8])
+inns = scratch / "Inns"
+inns.mkdir(parents=True)
+scenario = make_fixture(scratch / "Scenario" / "probe.wsn", battle=True, name="戦闘演出確認", dialogue=True)
+settings = scratch / "settings.json"
+settings.write_text(json.dumps(dict(PlayMusic=False, PlayEffects=False, InnAutoSave=False,
+                                    OpenLastInn=False, ShareDiscordActivity=False, NumericDisplay=0)), encoding="utf8")
+(inns / "test.json").write_text(json.dumps(dict(format="reiwa-cardwirth-inn", version=7,
+    name="演出確認の宿", party=dict(money=0, backpack=[], members=[dict(name="検証者", coupons={}, level=10)]),
+    adventurers=[], gossips=[], completion_stamps=[], last_adventurer_id=1)), encoding="utf8")
+
+with subprocess.Popen(["powershell.exe", "-NoProfile", "-File", str(root / "Inspect-IWA.ps1"),
+                       "-Executable", str(app), "-InnDirectory", str(inns), "-ScenarioDirectory", str(scenario.parent),
+                       "-FontSettings", str(settings)], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                      text=True, encoding="utf8", cwd=root) as p:
+    ready = json.loads(p.stdout.readline())
+    assert ready["ready"], ready
+    print("artifacts:", scratch, flush=True)
+
+    def req(command, **kw):
+        p.stdin.write(json.dumps(dict(command=command, **kw)) + "\n")
+        p.stdin.flush()
+        r = json.loads(p.stdout.readline())
+        assert r.get("ok"), (command, kw, r)
+        return r.get("result")
+
+    def act(name=None, kind=None, id=None):
+        query = {k: v for k,v in dict(name=name, type=kind, id=id).items() if v is not None}
+        req("wait", **query)
+        req("activate", **query)
+        time.sleep(.25)
+
+    def shot(name):
+        path = scratch / (name+".png")
+        req("screenshot", path=str(path))
+        return path
+
+    def markers(path, rgb, box=None, tolerance=0):
+        with Image.open(path) as image:
+            cropped = image.crop(box) if box else image
+            return sum(count for count, color in cropped.convert("RGB").getcolors(cropped.width*cropped.height) if all(abs(a-b) <= tolerance for a,b in zip(color,rgb)))
+
+    def card_box(view, id):
+        b, = [c["bounds"] for c in view["controls"] if c.get("id") == id]
+        win = view["window"]
+        x, y = b["x"]-win["x"], b["y"]-win["y"]
+        return tuple(round(v) for v in (x,y,x+b["width"],y+b["height"]))
+
+    def state():
+        return req("state", text=True, bounds=True)
+
+    def choose_card(label):
+        cards = [c for c in state()["controls"] if c.get("id", "").startswith("BattleCard") and label in c.get("name", "")]
+        assert len(cards) == 1, cards
+        act(id=cards[0]["id"])
+
+    def capture_while(action_id, tag, n=12):
+        req("wait", id=action_id)
+        req("activate", id=action_id)
+        return [shot(f"{tag}-{i:02}") for i in range(n)]
+
+    try:
+        req("resize", width=650 if narrow else 1100, height=540 if narrow else 760)
+        act("スタート", "Button")
+        act("演出確認の宿", "ListItem")
+        act("入る", "Button")
+        act("貼紙を見る", "Button")
+        act("依頼を受ける", "Button")
+        req("wait", id="BattleStartRound")
+        baseline = shot("battle-ready")
+        actor_box = card_box(state(), "BattleMember0")
+        choose_card("Damage all")
+        # All-range card needs no single target.
+        starts = capture_while("BattleStartRound", "use", 16)
+        magenta = (217,31,187)
+        used = max((markers(p,magenta,actor_box), p) for p in starts)
+        print("exact used-art cue pixels", used, flush=True)
+        assert used[0] > markers(baseline,magenta,actor_box) + 3, used
+        req("wait", name="OK", type="Button")
+        shot("message")
+        preceding = state()
+        boxes = [card_box(preceding, f"BattleEnemy{i}") for i in (0,1)]
+        def center_box(b):
+            x,y,w,h = b[0],b[1],b[2]-b[0],b[3]-b[1]
+            return tuple(round(v) for v in (x+w*.08, y+h*.24, x+w*.92, y+h*.76))
+        boxes = [center_box(b) for b in boxes]
+        req("activate", name="OK", type="Button")
+        hits = []
+        until = time.monotonic() + 1.35
+        while time.monotonic() < until and len(hits) < 70:
+            hits.append(shot(f"hit-{len(hits):02}"))
+            time.sleep(.015)
+        req("wait", id="BattleStartRound")
+        time.sleep(.3)
+        settled = shot("settled")
+        color = (255,194,157)
+        def score(path, box):
+            # Result chip's dark fill and text, not the next-order orange arrow.
+            return markers(path,color,box,tolerance=18) if markers(path,(48,38,42),box) > 80 else 0
+        for box in boxes:
+            peak = max((score(p,box), p) for p in hits)
+            print("target damage cue pixels", peak, "settled", score(settled,box), flush=True)
+            assert peak[0] > score(settled,box) + 10, peak
+            # The underlying card must be visible; the label must not float on
+            # top of the dismissed dialogue panel.
+            assert markers(peak[1],(232,215,187),box,tolerance=18) > 100, peak
+        assert not any(c.get("id") in ("CardUseCue", "CardResultCue") for c in state()["controls"])
+        print("actual battle playback, result cue and cleanup verified", flush=True)
+    except Exception:
+        try:
+            (scratch / "failure-state.json").write_text(json.dumps(state(), ensure_ascii=False), encoding="utf8")
+            shot("failure")
+        except Exception:
+            pass
+        raise
+    finally:
+        reply = req("force-quit")
+        assert reply["exited"] is True, reply

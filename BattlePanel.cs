@@ -401,6 +401,23 @@ internal sealed partial class BattlePanel : Grid
         else _round.Focus(FocusState.Programmatic);
     }
 
+    // A cue may refer to a fighter that first appears later in the same reply.
+    // Only the preceding, actually drawn battle can supply a name or anchor.
+    internal bool MatchesCueBattle(int id) => _battleId == id && Visibility == Visibility.Visible;
+
+    internal string? CueFighterName(string side, int id)
+    {
+        JsonNode? fighter = side switch
+        {
+            "party" => Members.ElementAtOrDefault(id),
+            "enemy" => Enemies.FirstOrDefault(enemy => enemy?["id"]?.GetValue<int>() == id),
+            _ => null
+        };
+        if (fighter is null || fighter["reversed"]?.GetValue<bool>() == true ||
+            fighter["vanished"]?.GetValue<bool>() == true) return null;
+        return side == "party" ? BattleMemberName(id) : BattleEnemyName(id);
+    }
+
     internal FrameworkElement? CardForEffect(string side, int id) =>
         (side switch
         {

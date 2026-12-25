@@ -15,7 +15,11 @@ internal sealed partial class AdventureScreen
         var card = _battle.Visibility == Visibility.Visible
             ? _battle.CardForEffect(side, id)
             : side == "party" && _party.Visibility == Visibility.Visible ? _party.CardForEffect(id) : null;
-        if (card is not { Visibility: Visibility.Visible, ActualWidth: > 0 }) return;
+        if (card is not { IsLoaded: true, Visibility: Visibility.Visible, ActualWidth: > 0, ActualHeight: > 0 }) return;
+        var bounds = card.TransformToVisual(_numericEffectLayer).TransformBounds(
+            new Windows.Foundation.Rect(0, 0, card.ActualWidth, card.ActualHeight));
+        if (!NumericTargetVisible(card, new Windows.Foundation.Point(bounds.X + bounds.Width / 2,
+            bounds.Y + bounds.Height / 2))) return;
 
         // Keep transforms on the card face, not on its layout or the surrounding table.
         // A reverse is a brief width collapse and reveal, not a persistent card flip.

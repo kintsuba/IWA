@@ -21,7 +21,7 @@ internal sealed partial class AdventureScreen
 
     private async Task PlayVisualTimelineAsync(JsonNode result, CancellationToken cancellation)
     {
-        if (!_active || CtrlDown() || (!CardMotion.Enabled && !NumericDisplay.ShowNumbers)) return;
+        if (!_active || CtrlDown()) return;
         bool motionEnabled = CardMotion.Enabled;
 
         // The opt-in stream has exact per-command snapshots. Do not replay the same commands
@@ -32,7 +32,8 @@ internal sealed partial class AdventureScreen
             .Where(frame => (motionEnabled && (((_next || frame["wsn"]?.GetValue<bool>() == true) &&
                     String(frame["kind"]) == "menu_cards" && frame["cards"] is JsonArray) ||
                 (hasTimeline && (String(frame["kind"]) is "card_effect" or "wsn_enemy_cards")))) ||
-                (hasTimeline && NumericDisplay.ShowNumbers && String(frame["kind"]) == "life_change")).ToArray();
+                (hasTimeline && NumericDisplay.ShowNumbers && String(frame["kind"]) == "life_change") ||
+                (hasTimeline && String(frame["kind"]) is "card_use" or "card_result")).ToArray();
         if (frames.Length == 0) return;
 
         var table = _lastNextTable ?? result["cards"] as JsonArray;
@@ -43,7 +44,21 @@ internal sealed partial class AdventureScreen
         var token = skip.Token;
         Action? settle = null;
         JsonNode? previousBackground = null;
-        int duration = Math.Clamp(1000 / frames.Length, 45, 175);
+        var previousDialog = _dialog.Visibility;
+        bool dismissedDialogue = false;
+        void RevealTable()
+        {
+            if (_dialog.Visibility != Visibility.Visible) return;
+            // This is the dialogue just acknowledged by the player, not the
+            // following reply. Reveal only the preceding table; never build
+            // fighters from the future result to play a cue.
+            _dialog.Visibility = Visibility.Collapsed;
+            dismissedDialogue = true;
+            _scene.UpdateLayout();
+        }
+        int existingFrames = frames.Count(frame => String(frame["kind"]) is not ("card_use" or "card_result"));
+        int duration = Math.Clamp(1000 / Math.Max(1, existingFrames), 45, 175);
+        int cueDuration = Math.Clamp(1500 / frames.Length, 45, 210);
         try
         {
             for (int i = 0; i < frames.Length; i++)
@@ -51,6 +66,14 @@ internal sealed partial class AdventureScreen
                 var frame = frames[i];
                 token.ThrowIfCancellationRequested();
                 if (CtrlDown()) break;
+                if (String(frame["kind"]) is "card_use" or "card_result")
+                {
+                    if (_battle.Visibility == Visibility.Visible && _menuPlaybackHost.Visibility == Visibility.Visible)
+                        EndNextMenuPlayback();
+                    RevealTable();
+                    await TryPlayCardCueAsync(frame, result, cueDuration, token);
+                    continue;
+                }
                 if (String(frame["kind"]) == "life_change")
                 {
                     if (_battle.Visibility == Visibility.Visible && _menuPlaybackHost.Visibility == Visibility.Visible)
@@ -62,6 +85,7 @@ internal sealed partial class AdventureScreen
                     int end = i + 1;
                     while (end < frames.Length && String(frames[end]["kind"]) == "life_change" &&
                         targets.Add(Key(frames[end]))) end++;
+                    RevealTable();
                     await PlayNumericEffectAsync(frames[i..end], motionEnabled, duration, token);
                     i = end - 1;
                     continue;
@@ -72,6 +96,7 @@ internal sealed partial class AdventureScreen
                     // Restore the battle layer if there is a fighter to animate there.
                     if (_battle.Visibility == Visibility.Visible && _menuPlaybackHost.Visibility == Visibility.Visible)
                         EndNextMenuPlayback();
+                    RevealTable();
                     await TryPlayCardEffectAsync(frame, duration, token);
                     continue;
                 }
@@ -129,6 +154,8 @@ internal sealed partial class AdventureScreen
         finally
         {
             settle?.Invoke();
+            if (dismissedDialogue && _menuPlaybackHost.Visibility != Visibility.Visible)
+                _dialog.Visibility = previousDialog;
             _menuPlayback = null;
         }
     }

@@ -1285,7 +1285,7 @@ internal sealed partial class AdventureScreen : Grid
             (portrait is not null || (phase != "battle" && message.Text.Length > 0) || _choices.Children.Count > 0)
             ? Visibility.Visible : Visibility.Collapsed;
         if (_waitingForScenario) _battle.SetInputEnabled(false);
-        await _battle.DisplayAsync(result, card => ReadCardImageAsync(card, portrait: true), cancellation, resumed);
+        await _battle.DisplayAsync(result, card => ReadCardImageAsync(card, portrait: true), cancellation, resumed || CtrlDown());
         FitSceneLayers(_scene.ActualWidth, _sceneViewportHeight);
         _advanceMessage = advanceMessage;
         _autoAdvanceMessage = autoAdvanceMessage;
