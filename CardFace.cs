@@ -40,7 +40,7 @@ internal sealed partial class CardFace : Grid
     private readonly Border _nameBand;
     private SolidColorBrush? _injuryPaper;
     private readonly List<FrameworkElement> _healthLayers = [];
-    private (string Injury, int? Hp, int? Maximum, int? Segments, bool Numeric)? _healthView;
+    private (string Injury, int? Hp, int? Maximum, int? Segments, bool Numeric, bool CompactInjury)? _healthView;
     private IReadOnlyList<BattleEffect> _healthEffects = [];
     private FrameworkElement? _reverseLayer;
     private bool _fieldConcealed;
@@ -191,12 +191,12 @@ internal sealed partial class CardFace : Grid
     }
 
     internal void ShowHealth(string injury, int? hp, int? maximum, IReadOnlyList<BattleEffect> effects,
-        bool allowNumeric = true, int? hpSegments = null)
+        bool allowNumeric = true, int? hpSegments = null, bool compactInjury = false)
     {
         // Use the same card decoration for exploration and battle. The field
         // reuses its card faces between replies, so old layers must not accumulate.
         bool numeric = allowNumeric && NumericDisplay.ShowNumbers;
-        var view = (injury, hp, maximum, hpSegments, numeric);
+        var view = (injury, hp, maximum, hpSegments, numeric, compactInjury);
         if (_healthView == view && _healthEffects.SequenceEqual(effects)) return;
         foreach (var layer in _healthLayers) Children.Remove(layer);
         _healthLayers.Clear();
@@ -217,11 +217,20 @@ internal sealed partial class CardFace : Grid
             "意識不明" => FaintPaper,
             _ => null
         };
-        Background = _injuryPaper ?? CardPaper;
+        // In battle, a conscious fighter's injury color belongs to the
+        // name band, not the artwork. Keep the unmistakable fainted tint.
+        bool narrowMarker = compactInjury && injury != "意識不明";
+        Background = narrowMarker ? CardPaper : _injuryPaper ?? CardPaper;
         UpdateAppearance();
-
+        if (narrowMarker && _injuryPaper is not null)
+        {
+            var marker = new Border { Background = _injuryPaper, Height = 4,
+                VerticalAlignment = VerticalAlignment.Bottom, IsHitTestVisible = false };
+            AutomationProperties.SetName(marker, injury);
+            AddHealthLayer(marker, 0);
+        }
         // 不透明な顔画像にも状態色を重ね、状態アイコンはその上に描く。
-        if (_injuryPaper is not null)
+        else if (_injuryPaper is not null)
         {
             var tint = new Border
             {

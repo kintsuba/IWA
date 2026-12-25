@@ -186,7 +186,7 @@ internal sealed partial class AdventureScreen
         Ellipse Light(double cx, double cy, double width, double height, uint color, bool ring = false)
         {
             var shape = new Ellipse { Width = width, Height = height, IsHitTestVisible = false,
-                Fill = ring ? new SolidColorBrush(Windows.UI.Color.FromArgb(38, (byte)(color >> 16), (byte)(color >> 8), (byte)color)) : Brush(color),
+                Fill = ring ? null : Brush(color),
                 Stroke = ring ? Brush(color) : null, StrokeThickness = ring ? 2 : 0, RenderTransformOrigin = new(.5,.5) };
             Canvas.SetLeft(shape, cx - width / 2); Canvas.SetTop(shape, cy - height / 2);
             _numericEffectLayer.Children.Add(shape); visuals.Add(shape);
@@ -202,14 +202,56 @@ internal sealed partial class AdventureScreen
                 double shift = Math.Clamp(bounds.Width * .22, 12, 25) * (x < ActualWidth / 2 ? 1 : -1);
                 Animate(move, nameof(CompositeTransform.TranslateX), (0, 0), (.25, shift), (.55, shift), (1, 0));
             }
-            if (barrier)
+            if (immune)
             {
-                uint color = immune ? 0xC5F2FFu : 0xEBD9A3u;
-                var shield = Light(x, y, bounds.Width * .90, bounds.Height * .88, color, true);
+                // A solid block is a brief shield outline and outward scatter,
+                // not a recoloring of the portrait or a reflected attack.
+                double w = bounds.Width * .80, h = bounds.Height * .78;
+                var shield = new Polygon
+                {
+                    Width = w, Height = h, Stretch = Stretch.Fill,
+                    Points = new PointCollection { new(0, 14), new(50, 0), new(100, 14),
+                        new(94, 62), new(72, 87), new(50, 100), new(28, 87), new(6, 62) },
+                    Stroke = Brush(0xD6F7FF), StrokeThickness = 3.5,
+                    StrokeLineJoin = PenLineJoin.Round, Fill = null,
+                    RenderTransformOrigin = new(.5, .5), IsHitTestVisible = false
+                };
+                Canvas.SetLeft(shield, x - w / 2); Canvas.SetTop(shield, y - h / 2);
+                visuals.Add(shield); _numericEffectLayer.Children.Add(shield);
                 var scale = new CompositeTransform(); shield.RenderTransform = scale;
-                Animate(scale, nameof(CompositeTransform.ScaleX), (0, .78), (.30, 1.05), (1, 1.18));
-                Animate(scale, nameof(CompositeTransform.ScaleY), (0, .78), (.30, 1.05), (1, 1.18));
-                Animate(shield, nameof(UIElement.Opacity), (0, .30), (.28, 1), (1, 0));
+                Animate(scale, nameof(CompositeTransform.ScaleX), (0, .86), (.20, 1.04), (1, 1.10));
+                Animate(scale, nameof(CompositeTransform.ScaleY), (0, .86), (.20, 1.04), (1, 1.10));
+                Animate(shield, nameof(UIElement.Opacity), (0, 0), (.18, 1), (.52, .92), (1, 0));
+                var flash = Light(x, y, w * .82, h * .78, 0x84DFFF, true);
+                var pulse = new CompositeTransform(); flash.RenderTransform = pulse;
+                Animate(pulse, nameof(CompositeTransform.ScaleX), (0, .65), (.25, 1), (1, 1.38));
+                Animate(pulse, nameof(CompositeTransform.ScaleY), (0, .65), (.25, 1), (1, 1.38));
+                Animate(flash, nameof(UIElement.Opacity), (0, 0), (.20, .95), (.42, .8), (1, 0));
+                for (int i = 0; i < 8; i++)
+                {
+                    double angle = (i + .5) * Math.Tau / 8;
+                    double dx = Math.Cos(angle) * w * .46, dy = Math.Sin(angle) * h * .42;
+                    var spark = Light(x + dx, y + dy, 13, 3.5, 0xEBFBFF);
+                    var move = new CompositeTransform { Rotation = angle * 180 / Math.PI };
+                    spark.RenderTransform = move;
+                    Animate(move, nameof(CompositeTransform.TranslateX), (0, 0), (.20, 0), (1, dx * .40));
+                    Animate(move, nameof(CompositeTransform.TranslateY), (0, 0), (.20, 0), (1, dy * .40));
+                    Animate(spark, nameof(UIElement.Opacity), (0, 0), (.18, 0), (.35, 1), (.65, .9), (1, 0));
+                }
+            }
+            else if (barrier)
+            {
+                // Resistance is just two staggered ripples. No tinted fill.
+                for (int i = 0; i < 2; i++)
+                {
+                    double delay = i * .22;
+                    var ripple = Light(x, y, bounds.Width * .80, bounds.Height * .76, 0xEEE5D0, true);
+                    ripple.StrokeThickness = i == 0 ? 2 : 1.5;
+                    var scale = new CompositeTransform(); ripple.RenderTransform = scale;
+                    Animate(scale, nameof(CompositeTransform.ScaleX), (0, .65), (delay + .20, .86), (1, 1.26));
+                    Animate(scale, nameof(CompositeTransform.ScaleY), (0, .65), (delay + .20, .86), (1, 1.26));
+                    Animate(ripple, nameof(UIElement.Opacity), (0, 0), (delay, 0), (delay + .16, 1), (1, 0));
+                }
             }
             if (damage && !immune || heal)
             {
@@ -227,11 +269,7 @@ internal sealed partial class AdventureScreen
                     Animate(move, nameof(CompositeTransform.TranslateY), (0, 0), (1, heal ? dy - bounds.Height * .20 : dy));
                     Animate(particle, nameof(UIElement.Opacity), (0, .55), (.20, 1), (.43, .95), (1, 0));
                 }
-                if (heal)
-                {
-                    var glow = Light(x, y, bounds.Width * .68, bounds.Height * .64, 0xB9FFB3, true);
-                    Animate(glow, nameof(UIElement.Opacity), (0, 0), (.35, .80), (1, 0));
-                }
+
             }
             if (life == "absorb" && cue["source"] is JsonObject source && Integer(source["id"]) is int sourceId &&
                 String(source["side"]) is string sourceSide && _battle.Visibility == Visibility.Visible &&

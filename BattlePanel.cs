@@ -458,7 +458,7 @@ internal sealed partial class BattlePanel : Grid
     {
         var face = (side switch { "party" => _memberCards.GetValueOrDefault(id), "enemy" => _enemyCards.GetValueOrDefault(id), _ => null })?.Face;
         if (face is null) return;
-        FieldCardStatus.Read(new JsonObject { ["card_status"] = status.DeepClone() }, null).Apply(face);
+        FieldCardStatus.Read(new JsonObject { ["card_status"] = status.DeepClone() }, null).Apply(face, compactInjury: true);
     }
 
     internal bool MatchesCueBattle(int id) => _battleId == id && Visibility == Visibility.Visible;
@@ -1133,7 +1133,7 @@ internal sealed partial class BattlePanel : Grid
         var view = BattleCard(name, summary, art, id, click, _fighterWidth, portrait: true, effects: effects,
             legacyDetails: enemy ? !CanReadOwnedCards(fighter) && EnemyStats(fighter) is null : InspectMember is null,
             hasTip: effects.Count > 0 || injury.Length > 0 || condition.Length > 0);
-        view.Face.ShowHealth(injury, hp, max, effects, allowNumeric);
+        view.Face.ShowHealth(injury, hp, max, effects, allowNumeric, compactInjury: true);
         return view;
     }
 
