@@ -99,7 +99,7 @@ with subprocess.Popen(["powershell.exe", "-NoProfile", "-File", str(root / "Insp
         boxes = [card_box(preceding, f"BattleEnemy{i}") for i in (0,1)]
         def center_box(b):
             x,y,w,h = b[0],b[1],b[2]-b[0],b[3]-b[1]
-            return tuple(round(v) for v in (x+w*.08, y+h*.24, x+w*.92, y+h*.76))
+            return tuple(round(v) for v in (x+w*.20, y+h*.29, x+w*.80, y+h*.76))
         boxes = [center_box(b) for b in boxes]
         req("activate", name="OK", type="Button")
         hits = []
@@ -112,17 +112,45 @@ with subprocess.Popen(["powershell.exe", "-NoProfile", "-File", str(root / "Insp
         settled = shot("settled")
         color = (255,194,157)
         def score(path, box):
-            # Result chip's dark fill and text, not the next-order orange arrow.
-            return markers(path,color,box,tolerance=18) if markers(path,(48,38,42),box) > 80 else 0
+            # Impact particles use the warm damage color with no result chip.
+            return markers(path,color,box,tolerance=32) if markers(path,(68,164,164),box,tolerance=20) > 100 else 0
         for box in boxes:
             peak = max((score(p,box), p) for p in hits)
             print("target damage cue pixels", peak, "settled", score(settled,box), flush=True)
-            assert peak[0] > score(settled,box) + 10, peak
+            assert peak[0] > score(settled,box) + 3, peak
             # The underlying card must be visible; the label must not float on
             # top of the dismissed dialogue panel.
-            assert markers(peak[1],(232,215,187),box,tolerance=18) > 100, peak
+            assert markers(peak[1],(68,164,164),box,tolerance=20) > 100, peak
         assert not any(c.get("id") in ("CardUseCue", "CardResultCue") for c in state()["controls"])
-        print("actual battle playback, result cue and cleanup verified", flush=True)
+        req("wait", id="CompactBattleLog")
+        act(id="CompactBattleLog")
+        req("wait", id="AdventureLogDialog")
+        log = state()
+        assert "ダメージ" in json.dumps(log, ensure_ascii=False), log
+        shot("history")
+        # Pointer injection needs an interactive Windows desktop. The normal
+        # isolated inspector regression does not depend on foreground access.
+        if "--interactive-skip" in sys.argv:
+            # Skip a second round after acknowledging its card event. The engine
+            # has already resolved the ordered effects, so none may be lost from history.
+            act(name="閉じる", kind="Button")
+            req("wait", id="BattleStartRound")
+            choose_card("Damage all")
+            req("activate", id="BattleStartRound")
+            req("wait", name="OK", type="Button")
+            req("activate", name="OK", type="Button")
+            time.sleep(.05)
+            req("left-click", x=30, y=220)
+            req("wait", id="BattleStartRound")
+            assert not any(c.get("id") in ("CardUseCue", "CardResultCue") for c in state()["controls"])
+            act(id="CompactBattleLog")
+            req("wait", id="AdventureLogDialog")
+            history = json.dumps(state(),ensure_ascii=False)
+            assert "2R" in history and "ダメージ" in history, history
+            shot("skipped-history")
+            print("actual battle playback, particles, compact log, full history, skip and cleanup verified", flush=True)
+        else:
+            print("actual battle playback, particles, compact log, full history and cleanup verified", flush=True)
     except Exception:
         try:
             (scratch / "failure-state.json").write_text(json.dumps(state(), ensure_ascii=False), encoding="utf8")

@@ -36,7 +36,7 @@ internal sealed partial class AdventureScreen
                     new Rect(0, 0, card.ActualWidth, card.ActualHeight));
                 var center = new Point(bounds.X + bounds.Width / 2, bounds.Y + bounds.Height * .45);
                 if (!NumericTargetVisible(card, center)) continue;
-                if (Integer(effect["damage"]) is > 0 and int damage) Add(damage.ToString(), false);
+                if (Integer(effect["damage"]) is > 0 and int damage) Add("−" + damage, false);
                 if (Integer(effect["hp_recovered"]) is > 0 and int heal) Add("+" + heal, true);
 
                 void Add(string value, bool healing)

@@ -21,7 +21,7 @@ internal sealed partial class AdventureScreen
 
     private async Task PlayVisualTimelineAsync(JsonNode result, CancellationToken cancellation)
     {
-        if (!_active || CtrlDown()) return;
+        if (!_active) return;
         bool motionEnabled = CardMotion.Enabled;
 
         // The opt-in stream has exact per-command snapshots. Do not replay the same commands
@@ -35,6 +35,17 @@ internal sealed partial class AdventureScreen
                 (hasTimeline && NumericDisplay.ShowNumbers && String(frame["kind"]) == "life_change") ||
                 (hasTimeline && String(frame["kind"]) is "card_use" or "card_result")).ToArray();
         if (frames.Length == 0) return;
+        int logged = 0;
+        void LogThrough(int end)
+        {
+            while (logged < end)
+            {
+                var entry = frames[logged++];
+                if (String(entry["kind"]) is "card_use" or "card_result") RecordCardCue(entry, logged < frames.Length && String(frames[logged]["kind"]) == "life_change" &&
+                        JsonNode.DeepEquals(entry["target"], frames[logged]["target"]) ? frames[logged] : null);
+            }
+        }
+        if (CtrlDown()) { LogThrough(frames.Length); return; }
 
         var table = _lastNextTable ?? result["cards"] as JsonArray;
         var images = new PlaybackImages(this);
@@ -71,7 +82,21 @@ internal sealed partial class AdventureScreen
                     if (_battle.Visibility == Visibility.Visible && _menuPlaybackHost.Visibility == Visibility.Visible)
                         EndNextMenuPlayback();
                     RevealTable();
-                    await TryPlayCardCueAsync(frame, result, cueDuration, token);
+                    LogThrough(i + 1);
+                    JsonObject? numeric = i + 1 < frames.Length && String(frame["kind"]) == "card_result" &&
+                        String(frames[i + 1]["kind"]) == "life_change" && JsonNode.DeepEquals(frame["target"], frames[i + 1]["target"])
+                        ? frames[i + 1] : null;
+                    var playback = TryPlayCardCueAsync(frame, result, cueDuration, token);
+                    if (numeric is not null)
+                    {
+                        bool sameBattle = Integer(frame["battle_id"]) is int bid
+                            ? _battle.MatchesCueBattle(bid) && (Integer(result["battle"]?["id"]) is not int next || next == bid)
+                            : _battle.Visibility != Visibility.Visible;
+                        if (sameBattle) await Task.WhenAll(playback, PlayNumericEffectAsync([numeric], motionEnabled, cueDuration, token));
+                        else await playback;
+                        i++;
+                    }
+                    else await playback;
                     continue;
                 }
                 if (String(frame["kind"]) == "life_change")
@@ -153,6 +178,7 @@ internal sealed partial class AdventureScreen
         catch (OperationCanceledException) when (!cancellation.IsCancellationRequested) { }
         finally
         {
+            LogThrough(frames.Length);
             settle?.Invoke();
             if (dismissedDialogue && _menuPlaybackHost.Visibility != Visibility.Visible)
                 _dialog.Visibility = previousDialog;

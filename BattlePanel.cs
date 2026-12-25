@@ -35,13 +35,20 @@ internal sealed partial class BattlePanel : Grid
     private readonly Grid _roundLayer;
     private readonly StackPanel _table;
     private readonly StackPanel _hand = CardRow();
-    private readonly TextBlock _report = Text("", 14, Brush(0xE5CEAE), role: FontRole.Status);
     private readonly TextBlock _handLabel = Text("", 16, Ivory, role: FontRole.Status);
     private readonly Button _cancel;
     private readonly Button _round;
     private readonly Button _escape;
     private readonly StackPanel _actions;
-    private readonly Border _reportBanner;
+    private readonly StackPanel _recentBattleLines = new() { Spacing = 1 };
+    private readonly Button _recentBattleLog = new() { HorizontalAlignment = HorizontalAlignment.Right,
+        VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 4, 18, 0),
+        Padding = new Thickness(8, 4, 8, 4), Visibility = Visibility.Collapsed,
+        Background = new SolidColorBrush(Windows.UI.Color.FromArgb(170, 35, 28, 43)), BorderThickness = new Thickness(0) };
+    private readonly Queue<string> _recentResults = new();
+    private int? _recentBattleId;
+    private int _recentLineCount;
+    internal Func<Task>? OpenBattleLog { get; set; }
     private readonly BattleRoundBadge _roundBadge;
     private readonly Border _shelf;
     private readonly ContentControl _content;
@@ -85,10 +92,6 @@ internal sealed partial class BattlePanel : Grid
         AutomationProperties.SetName(this, "戦闘");
         AutomationProperties.SetAutomationId(_handLabel, "BattlePrompt");
         AutomationProperties.SetLiveSetting(_handLabel, AutomationLiveSetting.Polite);
-        AutomationProperties.SetAutomationId(_report, "BattleReport");
-        AutomationProperties.SetLiveSetting(_report, AutomationLiveSetting.Polite);
-        _report.MaxLines = 2;
-        _report.TextTrimming = TextTrimming.CharacterEllipsis;
         _roundBadge = new BattleRoundBadge(roundCollapsed, saveRoundPreference);
 
         _cancel = BattleButton("取消", "BattleCancelTarget", CancelTarget);
@@ -136,16 +139,6 @@ internal sealed partial class BattlePanel : Grid
             Background = Brush(0x2D263A), BorderBrush = Brush(0xAF8C61), BorderThickness = new Thickness(0, 2, 0, 0),
             Padding = new Thickness(10, 7, 10, 7), MaxWidth = TableWidth, Child = controls
         };
-        _reportBanner = new Border
-        {
-            HorizontalAlignment = HorizontalAlignment.Center, Visibility = Visibility.Collapsed,
-            Margin = new Thickness(144, 0, 8, 0), IsHitTestVisible = false,
-            Background = Brush(0x342B3D), BorderBrush = Brush(0xAD8F6B), BorderThickness = new Thickness(0, 0, 0, 1),
-            Padding = new Thickness(10, 6, 10, 4), Child = _report
-        };
-        _report.TextAlignment = TextAlignment.Center;
-        _report.RegisterPropertyChangedCallback(TextBlock.TextProperty, (_, _) =>
-            _reportBanner.Visibility = _report.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed);
         _board = new Grid { RowSpacing = 5, Margin = new Thickness(14, 4, 14, 7) };
         _board.RowDefinitions.Add(new RowDefinition());
         _board.RowDefinitions.Add(new RowDefinition());
@@ -173,14 +166,23 @@ internal sealed partial class BattlePanel : Grid
         _enemyScroll.ViewChanged += (_, _) => _targetLines.Refresh();
         _allyScroll.ViewChanged += (_, _) => _targetLines.Refresh();
         _authoredFighters.LayoutUpdated += (_, _) => NotifyAuthoredLayoutChanged();
-        _table = new StackPanel { Children = { _reportBanner, _board } };
+        _table = new StackPanel { Children = { _board } };
+        _recentBattleLog.Content = _recentBattleLines;
+        AutomationProperties.SetAutomationId(_recentBattleLog, "CompactBattleLog");
+        AutomationProperties.SetName(_recentBattleLog, "戦闘ログを開く");
+        _recentBattleLog.Click += async (_, _) => { if (OpenBattleLog is not null) await OpenBattleLog(); };
+        SizeChanged += (_, _) => RefreshRecentResults();
+        LayoutUpdated += (_, _) =>
+        {
+            if (_recentLineCount != RecentLineCount()) RefreshRecentResults();
+            else FitRecentLog();
+        };
         _tableScroll = new ScrollViewer
         {
             Content = _table, MaxWidth = TableWidth, HorizontalContentAlignment = HorizontalAlignment.Stretch,
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollMode = ScrollMode.Disabled,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled
         };
-        _reportBanner.SizeChanged += (_, _) => FitFighterCards();
         _shelf.SizeChanged += (_, _) => FitFighterCards();
         _tableScroll.SizeChanged += (_, _) =>
         {
@@ -201,7 +203,6 @@ internal sealed partial class BattlePanel : Grid
         _roundLayer.SizeChanged += (_, args) =>
             _roundBadge.FitToWidth(args.NewSize.Width, _authoredSideHeader ? AuthoredGutterWidth : null);
         _layout.SizeChanged += (_, _) => FitFighterCards();
-        _roundBadge.SizeChanged += (_, args) => UpdateReportMargin(args.NewSize.Width);
         SetRow(_shelf, 2);
         _layout.Children.Add(_shelf);
         _content = new ContentControl
@@ -212,6 +213,8 @@ internal sealed partial class BattlePanel : Grid
         RowDefinitions.Add(new RowDefinition());
         RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         Children.Add(_content);
+        Canvas.SetZIndex(_recentBattleLog, 9);
+        Children.Add(_recentBattleLog);
         _tipText.TextTrimming = TextTrimming.CharacterEllipsis;
         AutomationProperties.SetAutomationId(_tipText, "BattleFighterTip");
         _tip.Child = _tipText;
@@ -307,7 +310,8 @@ internal sealed partial class BattlePanel : Grid
             _battleId = null;
             _enemyArt.Clear();
             _visibleEnemies.Clear();
-            _report.Text = "";
+            _recentBattleLog.Visibility = Visibility.Collapsed;
+            _recentResults.Clear(); _recentBattleId = null;
             SetAuthoredLayout(false);
             return;
         }
@@ -320,7 +324,6 @@ internal sealed partial class BattlePanel : Grid
             _enemyArt.Clear();
             _visibleEnemies.Clear();
             _member = 0;
-            _report.Text = "";
             _tableScroll.ChangeView(null, 0, null, disableAnimation: true);
         }
         foreach (var enemy in Enemies.OfType<JsonObject>())
@@ -330,11 +333,12 @@ internal sealed partial class BattlePanel : Grid
             cancellation.ThrowIfCancellationRequested();
         }
         _roundBadge.Display(result["battle"]?["name"]?.GetValue<string>(), result["battle_round"]?.GetValue<int>());
+        if (_recentBattleId != id) { _recentResults.Clear(); _recentBattleId = id; }
+        RefreshRecentResults();
         var updates = ActionLines(result).ToArray();
-        if (result["battle_escape"]?.GetValue<string>() == "failure")
-            _report.Text = "逃走できませんでした。";
-        else if (updates.Length > 0)
-            _report.Text = updates.Length == 1 ? updates[0] : $"{updates[^2]}　/　{updates[^1]}";
+        if (result["battle_escape"]?.GetValue<string>() == "failure") AddRecentResult(id, "逃走できませんでした。");
+        else if (result["visual_events"] is not JsonArray timeline || !timeline.Any(e => e?["kind"]?.GetValue<string>() is "card_use" or "card_result"))
+            foreach (var line in updates) AddRecentResult(id, line);
         if (Ready && Hand(_member).Length == 0)
         {
             int next = Enumerable.Range(0, Members.Length).FirstOrDefault(slot => Hand(slot).Length > 0, -1);
@@ -403,6 +407,60 @@ internal sealed partial class BattlePanel : Grid
 
     // A cue may refer to a fighter that first appears later in the same reply.
     // Only the preceding, actually drawn battle can supply a name or anchor.
+    internal void AddRecentResult(int? battleId, string line)
+    {
+        if (battleId is null || _battleId != battleId || Visibility != Visibility.Visible) return;
+        if (_recentBattleId != battleId) { _recentResults.Clear(); _recentBattleId = battleId; }
+        _recentResults.Enqueue(line);
+        while (_recentResults.Count > 3) _recentResults.Dequeue();
+        RefreshRecentResults();
+    }
+
+    private int RecentLineCount() => Math.Min(ActualWidth, XamlRoot?.Size.Width ?? ActualWidth) < 800 ? 1 : 3;
+
+    private void RefreshRecentResults()
+    {
+        _recentBattleLines.Children.Clear();
+        int count = _recentLineCount = RecentLineCount();
+
+        foreach (var (line, index) in _recentResults.TakeLast(count).Select((line, index) => (line, index)))
+        {
+            var text = Text(line, 12, index == Math.Min(count, _recentResults.Count) - 1 ? Ivory : Brush(0xCFBFC2), role: FontRole.Status);
+            text.MaxLines = 1; text.TextTrimming = TextTrimming.CharacterEllipsis; text.TextWrapping = TextWrapping.NoWrap;
+            _recentBattleLines.Children.Add(text);
+        }
+        FitRecentLog();
+    }
+
+    private void FitRecentLog()
+    {
+        // The log has no measure dependency on the table. Fold it away if the
+        // upper-right gutter is occupied by a card (including authored layout).
+        double width = Math.Clamp(ActualWidth * .27, 105, 300);
+        double height = Math.Max(28, _recentBattleLines.Children.Count * UiFonts.Size(FontRole.Status, 16) + 10);
+        if (IsLoaded && ActualWidth > 0)
+        {
+            foreach (var fighter in _enemyCards.Values.Concat(_memberCards.Values))
+            {
+                var card = fighter.Host;
+                if (!card.IsLoaded || card.ActualWidth <= 0 || card.Visibility != Visibility.Visible) continue;
+                var bounds = card.TransformToVisual(this).TransformBounds(new Windows.Foundation.Rect(0, 0, card.ActualWidth, card.ActualHeight));
+                if (bounds.Top < height && bounds.Bottom > 0) width = Math.Min(width, ActualWidth - 22 - bounds.Right);
+            }
+        }
+        bool show = Visibility == Visibility.Visible && _recentBattleLines.Children.Count > 0 && width >= 100;
+        if (show && Math.Abs(_recentBattleLog.MaxWidth - width) > .5) _recentBattleLog.MaxWidth = width;
+        var visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        if (_recentBattleLog.Visibility != visibility) _recentBattleLog.Visibility = visibility;
+    }
+
+    internal void ApplyCueStatus(string side, int id, JsonObject status)
+    {
+        var face = (side switch { "party" => _memberCards.GetValueOrDefault(id), "enemy" => _enemyCards.GetValueOrDefault(id), _ => null })?.Face;
+        if (face is null) return;
+        FieldCardStatus.Read(new JsonObject { ["card_status"] = status.DeepClone() }, null).Apply(face);
+    }
+
     internal bool MatchesCueBattle(int id) => _battleId == id && Visibility == Visibility.Visible;
 
     internal string? CueFighterName(string side, int id)
@@ -821,7 +879,6 @@ internal sealed partial class BattlePanel : Grid
         foreach (var card in _handCards.Values) CardFace.Resize(card.Host, _handWidth);
         double scale = Math.Clamp(_handWidth / 96, 0.9, 1.35);
         _handLabel.FontSize = UiFonts.Size(FontRole.Status, 16 * scale);
-        _report.FontSize = UiFonts.Size(FontRole.Status, 14 * scale);
     }
 
     private void FitFighterCards()
@@ -834,7 +891,7 @@ internal sealed partial class BattlePanel : Grid
         }
         _board.RowDefinitions[1].Height = new GridLength(1, GridUnitType.Star);
         _board.RowSpacing = Ready ? Math.Clamp(_tableScroll.ActualHeight * 0.065, 28, 44) : 5;
-        double height = _tableScroll.ActualHeight - _reportBanner.ActualHeight -
+        double height = _tableScroll.ActualHeight -
             _board.Margin.Top - _board.Margin.Bottom;
         double width = _tableScroll.ActualWidth - _board.Margin.Left - _board.Margin.Right;
         double enemyWidth = WidthForRow(width, _enemies, Math.Min(6, _enemies.Children.Count));

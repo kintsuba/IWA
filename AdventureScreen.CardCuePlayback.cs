@@ -3,6 +3,8 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Media.Animation;
+using Microsoft.UI.Xaml.Shapes;
 using Windows.Foundation;
 using static IWA.LedgerTheme;
 
@@ -10,6 +12,57 @@ namespace IWA;
 
 internal sealed partial class AdventureScreen
 {
+    private void RecordCardCue(JsonObject cue, JsonObject? numeric = null)
+    {
+        bool use = String(cue["kind"]) == "card_use";
+        if (cue[use ? "actor" : "target"] is not JsonObject unit || Integer(unit["id"]) is not int id ||
+            String(unit["side"]) is not string side) return;
+        int? battle = Integer(cue["battle_id"]);
+        string? name = battle is int b && _battle.MatchesCueBattle(b) ? _battle.CueFighterName(side, id) :
+            side == "party" ? _inn.Members.ElementAtOrDefault(id) : null;
+        name ??= String(cue["name"]);
+        if (string.IsNullOrEmpty(name)) return;
+        string line;
+        if (use)
+        {
+            if (String(cue["card"]?["name"]) is not { Length: > 0 } card) return;
+            line = $"{name}の「{card}」";
+        }
+        else
+        {
+            string label = (String(cue["reason"]), String(cue["outcome"]), String(cue["life"])) switch
+            {
+                ("immune", _, _) => "無効",
+                (_, "avoided", _) => "回避",
+                (_, "resisted", "damage") => "抵抗・ダメージ",
+                (_, "resisted", _) => "抵抗",
+                (_, "no_effect", _) => "効果なし",
+                (_, _, "damage") => "ダメージ",
+                (_, _, "heal") => "回復",
+                (_, _, "absorb") => "吸収・回復",
+                _ => "効果あり"
+            };
+            if (NumericDisplay.ShowNumbers && numeric is not null)
+            {
+                if (Integer(numeric["damage"]) is > 0 and int damage) label += $" −{damage}";
+                if (Integer(numeric["hp_recovered"]) is > 0 and int heal) label += $" +{heal}";
+            }
+            if (cue["status_before"] is JsonArray before && cue["card_status"] is JsonObject after && after["status_effects"] is JsonArray)
+            {
+                var previous = BattleEffect.Read(new JsonObject { ["status_effects"] = before.DeepClone() });
+                var current = BattleEffect.Read(after);
+                var added = current.Except(previous).Select(e => e.Name);
+                var removed = previous.Except(current).Select(e => e.Name + "解除");
+                var changes = added.Concat(removed).ToArray();
+                if (changes.Length > 0) label += "・" + string.Join("・", changes);
+            }
+            line = $"{name}：{label}";
+        }
+        if (battle is not null && Integer(cue["round"]) is > 0 and int round) line = $"{round}R  {line}";
+        _log.AddBattle(line);
+        _battle.AddRecentResult(battle, line);
+    }
+
     private async Task TryPlayCardCueAsync(JsonObject cue, JsonNode result, int duration,
         CancellationToken cancellation)
     {
@@ -75,25 +128,16 @@ internal sealed partial class AdventureScreen
         }
         else
         {
-            string? outcome = String(cue["outcome"]);
-            string? life = String(cue["life"]);
-            var (label, color) = (outcome, life) switch
+            if (cue["card_status"] is JsonObject status)
             {
-                ("avoided", _) => ("回避", 0xAEDCFF),
-                ("resisted", "damage") => ("抵抗・ダメージ", 0xF4D595),
-                ("resisted", _) => ("抵抗", 0xF4D595),
-                ("no_effect", _) => ("効果なし", 0xDBD5DC),
-                ("applied", "damage") => ("ダメージ", 0xFFC29D),
-                ("applied", "heal") => ("回復", 0xB9FFB3),
-                ("applied", "absorb") => ("吸収・回復", 0xB9FFB3),
-                ("applied", _) => ("効果あり", 0xF5E1B0),
-                _ => ("", 0)
-            };
-            if (label.Length == 0) return;
-            accessible = $"{name}：{label}";
-            content = new Border { Background = Brush(0x30262A), BorderBrush = Brush((uint)color),
-                BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(4),
-                Padding = new Thickness(6, 3, 6, 3), Child = Text(label, 14, Brush((uint)color)) };
+                if (Integer(cue["battle_id"]) is int) _battle.ApplyCueStatus(side, id, status);
+                else if (side == "party") _party.ApplyCueStatus(id, status);
+            }
+            // Old engines did not specify the author's motion on this cue.
+            // Do not guess when it is absent or explicitly disabled.
+            if (CardMotion.Enabled && String(cue["visual"]) is "reverse" or "horizontal" or "vertical")
+                await PlayResultMotionAsync(cue, anchor, bounds, duration, cancellation);
+            return;
         }
         content.IsHitTestVisible = false;
         AutomationProperties.SetName(content, accessible);
@@ -113,4 +157,105 @@ internal sealed partial class AdventureScreen
         }
         finally { _numericEffectLayer.Children.Remove(content); }
     }
+    private async Task PlayResultMotionAsync(JsonObject cue, FrameworkElement anchor, Rect bounds,
+        int duration, CancellationToken token)
+    {
+        var outcome = String(cue["outcome"]);
+        var life = String(cue["life"]);
+        bool immune = String(cue["reason"]) == "immune";
+        bool evade = outcome == "avoided" && !immune;
+        bool barrier = immune || outcome == "resisted";
+        bool heal = life is "heal" or "absorb";
+        bool damage = life == "damage";
+        if (!evade && !barrier && !heal && !damage) return;
+        int ms = Math.Clamp(duration * 2, 130, 290);
+        var motion = new Storyboard();
+        var visuals = new List<FrameworkElement>();
+        var original = anchor.RenderTransform;
+        var origin = anchor.RenderTransformOrigin;
+        double x = bounds.X + bounds.Width / 2, y = bounds.Y + bounds.Height * .49;
+        void Animate(DependencyObject target, string property, params (double T, double Value)[] frames)
+        {
+            var animation = new DoubleAnimationUsingKeyFrames();
+            foreach (var (t, value) in frames)
+                animation.KeyFrames.Add(new LinearDoubleKeyFrame { KeyTime = KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(t * ms)), Value = value });
+            Storyboard.SetTarget(animation, target);
+            Storyboard.SetTargetProperty(animation, property);
+            motion.Children.Add(animation);
+        }
+        Ellipse Light(double cx, double cy, double width, double height, uint color, bool ring = false)
+        {
+            var shape = new Ellipse { Width = width, Height = height, IsHitTestVisible = false,
+                Fill = ring ? new SolidColorBrush(Windows.UI.Color.FromArgb(38, (byte)(color >> 16), (byte)(color >> 8), (byte)color)) : Brush(color),
+                Stroke = ring ? Brush(color) : null, StrokeThickness = ring ? 2 : 0, RenderTransformOrigin = new(.5,.5) };
+            Canvas.SetLeft(shape, cx - width / 2); Canvas.SetTop(shape, cy - height / 2);
+            _numericEffectLayer.Children.Add(shape); visuals.Add(shape);
+            return shape;
+        }
+        try
+        {
+            token.ThrowIfCancellationRequested();
+            if (evade)
+            {
+                var move = new CompositeTransform();
+                anchor.RenderTransform = move; anchor.RenderTransformOrigin = new(.5,.5);
+                double shift = Math.Clamp(bounds.Width * .22, 12, 25) * (x < ActualWidth / 2 ? 1 : -1);
+                Animate(move, nameof(CompositeTransform.TranslateX), (0, 0), (.25, shift), (.55, shift), (1, 0));
+            }
+            if (barrier)
+            {
+                uint color = immune ? 0xC5F2FFu : 0xEBD9A3u;
+                var shield = Light(x, y, bounds.Width * .90, bounds.Height * .88, color, true);
+                var scale = new CompositeTransform(); shield.RenderTransform = scale;
+                Animate(scale, nameof(CompositeTransform.ScaleX), (0, .78), (.30, 1.05), (1, 1.18));
+                Animate(scale, nameof(CompositeTransform.ScaleY), (0, .78), (.30, 1.05), (1, 1.18));
+                Animate(shield, nameof(UIElement.Opacity), (0, .30), (.28, 1), (1, 0));
+            }
+            if (damage && !immune || heal)
+            {
+                uint color = heal ? 0xB9FFB3u : 0xFFC29Du;
+                int count = barrier ? 4 : 9;
+                for (int i = 0; i < count; i++)
+                {
+                    double angle = i * Math.Tau / count;
+                    double dx = Math.Cos(angle) * bounds.Width * (barrier ? .22 : .42);
+                    double dy = Math.Sin(angle) * bounds.Height * (barrier ? .17 : .34);
+                    var particle = Light(x + dx * .32, y + dy * .32, heal ? 6 : 11, heal ? 10 : 4, color);
+                    var move = new CompositeTransform { Rotation = heal ? 0 : angle * 180 / Math.PI };
+                    particle.RenderTransform = move;
+                    Animate(move, nameof(CompositeTransform.TranslateX), (0, 0), (1, dx));
+                    Animate(move, nameof(CompositeTransform.TranslateY), (0, 0), (1, heal ? dy - bounds.Height * .20 : dy));
+                    Animate(particle, nameof(UIElement.Opacity), (0, .55), (.20, 1), (.43, .95), (1, 0));
+                }
+                if (heal)
+                {
+                    var glow = Light(x, y, bounds.Width * .68, bounds.Height * .64, 0xB9FFB3, true);
+                    Animate(glow, nameof(UIElement.Opacity), (0, 0), (.35, .80), (1, 0));
+                }
+            }
+            if (life == "absorb" && cue["source"] is JsonObject source && Integer(source["id"]) is int sourceId &&
+                String(source["side"]) is string sourceSide && _battle.Visibility == Visibility.Visible &&
+                _battle.CardForEffect(sourceSide, sourceId) is { IsLoaded: true } from)
+            {
+                var point = from.TransformToVisual(_numericEffectLayer).TransformPoint(new Point(from.ActualWidth / 2, from.ActualHeight / 2));
+                if (NumericTargetVisible(from, point))
+                {
+                    var orb = Light(point.X, point.Y, 12, 12, 0xD2FFC5);
+                    var move = new CompositeTransform(); orb.RenderTransform = move;
+                    Animate(move, nameof(CompositeTransform.TranslateX), (0, 0), (1, x - point.X));
+                    Animate(move, nameof(CompositeTransform.TranslateY), (0, 0), (.5, (y - point.Y) * .5 - 16), (1, y - point.Y));
+                    Animate(orb, nameof(UIElement.Opacity), (0, 0), (.2, 1), (.8, 1), (1, 0));
+                }
+            }
+            if (motion.Children.Count > 0) motion.Begin();
+            await Task.Delay(ms, token);
+        }
+        finally
+        {
+            motion.Stop();
+            if (evade) { anchor.RenderTransform = original; anchor.RenderTransformOrigin = origin; }
+            foreach (var visual in visuals) _numericEffectLayer.Children.Remove(visual);
+        }
+    }
+
 }

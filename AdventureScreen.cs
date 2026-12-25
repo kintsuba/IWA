@@ -221,6 +221,7 @@ internal sealed partial class AdventureScreen : Grid
             InspectMember = OpenMemberInspector
         };
         Grid.SetRowSpan(_battle, 2);
+        _battle.OpenBattleLog = ShowLogAsync;
         _scene.Children.Add(_battle);
         _battle.AuthoredLayoutChanged += () => FitSceneLayers(_scene.ActualWidth, _sceneViewportHeight);
         _menuPlaybackCards.RenderTransform = _scenePosition;
@@ -678,8 +679,8 @@ internal sealed partial class AdventureScreen : Grid
                 (request, token) => _engine.RequestAsync(request, token), cancellation);
             var message = new AdventureMessage(result);
             await message.DecodeGlyphsAsync(cancellation);
-            _log.AddMessage(message);
             if (!resumed) await PlayVisualTimelineAsync(result, cancellation);
+            _log.AddMessage(message);
             await DisplayAsync(result, message, cancellation, resumed);
             if (await CloseForSkinCommandAsync(result, cancellation))
                 DispatcherQueue.TryEnqueue(async () => await ReturnAfterSkinCommandAsync());
@@ -751,11 +752,12 @@ internal sealed partial class AdventureScreen : Grid
                 return false;
             }
             _log.Add(null, choice);
-            foreach (string action in _battle.ActionLines(result)) _log.AddBattle(action);
+            if (result["visual_events"] is not JsonArray timeline || !timeline.Any(e => String(e?["kind"]) is "card_use" or "card_result"))
+                foreach (string action in _battle.ActionLines(result)) _log.AddBattle(action);
             var message = new AdventureMessage(result);
             await message.DecodeGlyphsAsync(cancellation);
-            _log.AddMessage(message);
             await PlayVisualTimelineAsync(result, cancellation);
+            _log.AddMessage(message);
             if (await CloseForSkinCommandAsync(result, cancellation)) return true;
             if (result["finished"]?.GetValue<bool>() == true &&
                 result["phase"]?.GetValue<string>() is not ("game_over" or "battle_defeat"))

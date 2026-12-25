@@ -150,6 +150,12 @@ internal sealed class PartyRow : Grid
         }
     }
 
+    internal void ApplyCueStatus(int slot, JsonObject status)
+    {
+        if (slot < 0 || slot >= _cards.Count || _concealed.Contains(slot)) return;
+        FieldCardStatus.Read(new JsonObject { ["card_status"] = status.DeepClone() }, null).Apply(_cards[slot].Face);
+    }
+
     internal FrameworkElement? CardForEffect(int slot) =>
         slot >= 0 && slot < _cards.Count && !_concealed.Contains(slot) ? _cards[slot].Frame : null;
 

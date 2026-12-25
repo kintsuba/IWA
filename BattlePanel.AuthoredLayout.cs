@@ -37,22 +37,6 @@ internal sealed partial class BattlePanel
         // changes it only when the viewport cannot safely contain both gutters.
         if (!authored) _authoredSideHeader = false;
         ApplyAuthoredHeader(authored);
-        if (authored && _table.Children.Contains(_reportBanner))
-        {
-            // The action report takes the vacant space beside the badge. It
-            // must not add a row or change the authored stage size each turn.
-            _table.Children.Remove(_reportBanner);
-            _reportBanner.VerticalAlignment = VerticalAlignment.Center;
-            _roundLayer.Children.Add(_reportBanner);
-        }
-        else if (!authored && _roundLayer.Children.Contains(_reportBanner))
-        {
-            _roundLayer.Children.Remove(_reportBanner);
-            _reportBanner.VerticalAlignment = VerticalAlignment.Stretch;
-            _reportBanner.MaxHeight = double.PositiveInfinity;
-            _table.Children.Insert(0, _reportBanner);
-        }
-        UpdateReportMargin(_roundBadge.ActualWidth);
         if (!authored) NotifyAuthoredLayoutChanged();
     }
 
@@ -63,29 +47,6 @@ internal sealed partial class BattlePanel
         SetRow(_roundLayer, reserveRow ? 0 : 1);
         _roundLayer.MinHeight = reserveRow ? 60 : 0;
         _roundBadge.FitToWidth(_roundLayer.ActualWidth, _authoredSideHeader ? AuthoredGutterWidth : null);
-    }
-
-    private void UpdateReportMargin(double badgeWidth)
-    {
-        if (UsesAuthoredLayout && _authoredSideHeader)
-        {
-            // Both gutters are sized independently of the report contents and
-            // the expanded/collapsed badge, so the authored stage never jumps.
-            _reportBanner.HorizontalAlignment = HorizontalAlignment.Right;
-            _reportBanner.VerticalAlignment = VerticalAlignment.Top;
-            _reportBanner.Margin = new Thickness(0, 0, AuthoredGutterGap, 0);
-            _reportBanner.MaxWidth = AuthoredGutterWidth;
-            _reportBanner.MaxHeight = Math.Max(60, _roundBadge.ActualHeight);
-        }
-        else
-        {
-            _reportBanner.HorizontalAlignment = HorizontalAlignment.Center;
-            _reportBanner.VerticalAlignment = UsesAuthoredLayout ? VerticalAlignment.Center : VerticalAlignment.Stretch;
-            _reportBanner.Margin = new Thickness(Math.Max(144, badgeWidth + 8), 0, 8, 0);
-            _reportBanner.MaxWidth = double.PositiveInfinity;
-            if (UsesAuthoredLayout) _reportBanner.MaxHeight = Math.Max(60, _roundBadge.ActualHeight);
-            else _reportBanner.MaxHeight = double.PositiveInfinity;
-        }
     }
 
     private void FitAuthoredFighters()
@@ -107,7 +68,6 @@ internal sealed partial class BattlePanel
         {
             _authoredSideHeader = side;
             ApplyAuthoredHeader(authored: true);
-            UpdateReportMargin(_roundBadge.ActualWidth);
         }
         // Reserve the independent header row on small windows. The current
         // battle report cannot change the amount reserved.
