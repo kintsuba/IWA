@@ -29,7 +29,9 @@ internal sealed class GuildListingCache(TimeProvider time)
                 _entries.Remove(_entries.MinBy(pair => pair.Value.Attempt).Key);
 
             // A failed refresh must not replace the previous good response or extend its life.
-            long? manual = refresh ? now : older?.ManualAttempt;
+            // Only a successful manual refresh may satisfy the cooldown.
+            // Otherwise an immediate retry after failure would silently return stale results.
+            long? manual = older?.ManualAttempt;
             _entries[key] = new(now, older?.Updated ?? now, manual, older?.Page);
             var loaded = await fetch(cancellation).ConfigureAwait(false);
             long received = time.GetTimestamp();

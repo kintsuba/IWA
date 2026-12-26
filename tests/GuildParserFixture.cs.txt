@@ -31,13 +31,14 @@ clock.Advance(4);
 fail = true;
 try { await Cached(key, true); throw new Exception("Expected refresh failure"); } catch (IOException) {}
 Check((await Cached(key)).Page == 5 && fetches == 6, "Failed refresh keeps successful cache and does not retry");
-clock.Advance(300);
-Check(fetches == 6, "TTL does not cause a background fetch");
 fail = false;
-Check((await Cached(key)).Page == 7 && fetches == 7, "Expired entry fetches only on demand");
+Check((await Cached(key, true)).Page == 7 && fetches == 7, "Manual retry after failure actually fetches");
+clock.Advance(300);
+Check(fetches == 7, "TTL does not cause a background fetch");
+Check((await Cached(key)).Page == 8 && fetches == 8, "Expired entry fetches only on demand");
 for (int i = 0; i < 32; i++) { clock.Advance(1); await Cached($"fill {i}"); }
 await Cached(key);
-Check(fetches == 40, "Cache has a bounded number of entries");
+Check(fetches == 41, "Cache has a bounded number of entries");
 
 const string marker = "<center>検索結果が表示されています。</center>";
 const string detailHref = "./search.cgi?SEARCH_MODE=DETAIL&amp;TITLE=%A4%BF%A4%CE%A4%B7%A4%A4";

@@ -1,3 +1,4 @@
+using System.Net.Http;
 using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
@@ -17,6 +18,14 @@ internal sealed class AdventureGuildScreen : Grid
     private readonly Button _refresh = CompactIconButton(Symbol.Refresh, "一覧を更新");
     private GuildSearch? _pendingQuery;
     private readonly TextBlock _status = Text("", 15, Muted, role: FontRole.Status);
+    private readonly TextBlock _noticeHeading = Wrap("", 19, prominent: true);
+    private readonly TextBlock _noticeBody = Wrap("", 15);
+    private readonly Button _retry = Button("再試行", ButtonRole.Primary);
+    private readonly ScrollViewer _resultNotice = new()
+    {
+        VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Visibility = Visibility.Collapsed
+    };
+    private (GuildSearch Query, bool Refresh)? _failedSearch;
     private readonly Grid _workHeader = new() { ColumnSpacing = 12, Visibility = Visibility.Collapsed };
     private readonly ScrollViewer _detail = new() { VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
     private readonly Button _returnToList = Button("一覧に戻る", ButtonRole.Subtle);
@@ -34,6 +43,17 @@ internal sealed class AdventureGuildScreen : Grid
         AutomationProperties.SetName(this, "冒険者のギルド");
         AutomationProperties.SetName(_results, "ギルドのシナリオ");
         AutomationProperties.SetLiveSetting(_status, AutomationLiveSetting.Polite);
+        AutomationProperties.SetHeadingLevel(_noticeHeading, AutomationHeadingLevel.Level2);
+        AutomationProperties.SetAutomationId(_noticeHeading, "GuildResultNotice");
+        AutomationProperties.SetAutomationId(_noticeBody, "GuildResultReason");
+        AutomationProperties.SetAutomationId(_retry, "GuildRetry");
+        AutomationProperties.SetLiveSetting(_noticeHeading, AutomationLiveSetting.Polite);
+        _retry.HorizontalAlignment = HorizontalAlignment.Center;
+        _retry.Click += async (_, _) =>
+        {
+            if (_pending is null && _failedSearch is { } failed)
+                await LoadAsync(failed.Query, refresh: failed.Refresh);
+        };
         StyleList(_results);
         _results.ItemContainerStyle.Setters.Add(new Setter(Control.HorizontalContentAlignmentProperty, HorizontalAlignment.Stretch));
         _results.ItemTemplate = (DataTemplate)XamlReader.Load("""
@@ -78,7 +98,20 @@ internal sealed class AdventureGuildScreen : Grid
                 await LoadAsync(query with { Page = page.Page }, refresh: true);
         };
         Put(list, Stack(5, BuildSearch(), Row(caption, _status, _refresh)), 0);
-        Put(list, _results, 1);
+        var resultArea = new Grid { RowSpacing = 6 };
+        resultArea.RowDefinitions.Add(new() { Height = GridLength.Auto });
+        resultArea.RowDefinitions.Add(new());
+        var notice = Stack(10, _noticeHeading, _noticeBody, _retry);
+        notice.MaxWidth = 380;
+        notice.Margin = new Thickness(10, 14, 10, 14);
+        notice.HorizontalAlignment = HorizontalAlignment.Center;
+        _noticeHeading.TextAlignment = _noticeBody.TextAlignment = TextAlignment.Center;
+        _resultNotice.HorizontalContentAlignment = HorizontalAlignment.Stretch;
+        _resultNotice.VerticalContentAlignment = VerticalAlignment.Center;
+        _resultNotice.Content = notice;
+        Put(resultArea, _results, 1);
+        Put(resultArea, _resultNotice, 1);
+        Put(list, resultArea, 1);
         Put(list, BuildPagination(), 2);
         _listPage = Page(list);
         var detail = new Grid { RowSpacing = 6 };
@@ -90,6 +123,7 @@ internal sealed class AdventureGuildScreen : Grid
         Put(detail, _returnToList, 0);
         Put(detail, _workHeader, 1);
         Put(detail, _detail, 2);
+        ShowDetailPlaceholder();
         _detailPage = Page(detail, right: true);
         Put(_spread, _listPage, 0);
         Put(_spread, _detailPage, 0, 1);
@@ -316,7 +350,9 @@ internal sealed class AdventureGuildScreen : Grid
         var source = new CancellationTokenSource();
         _pending = source;
         _refresh.IsEnabled = _previous.IsEnabled = _next.IsEnabled = false;
-        _status.Text = "ギルドを読み込んでいます…";
+        _failedSearch = null;
+        ClearResultNotice();
+        _status.Text = "読み込み中…";
         try
         {
             GuildPage page = await AdventureGuildClient.SearchAsync(query, source.Token, refresh);
@@ -331,24 +367,48 @@ internal sealed class AdventureGuildScreen : Grid
                 _results.SelectedItem = null;
                 _workHeader.Visibility = Visibility.Collapsed;
                 _workHeader.Children.Clear();
-                _detail.Content = Wrap("一覧からシナリオを選んでください。", 16);
+                ShowDetailPlaceholder();
                 Arrange();
             }
             if (collapseOptions) ShowOptions(false);
-            _status.Text = page.Entries.Count == 0 ? "条件に合うシナリオはありません。"
+            _status.Text = page.Entries.Count == 0 ? "0件"
                 : $"{page.Page:N0} / {Math.Max(page.PageCount, page.Page):N0} ページ";
+            if (page.Entries.Count == 0)
+                ShowResultNotice("該当するシナリオがありません", "検索条件を変えて、もう一度検索してください。", failed: false);
         }
         catch (OperationCanceledException) when (source.IsCancellationRequested) { }
         catch (ArgumentException error)
         {
             if (!source.IsCancellationRequested)
-                _status.Text = L.Get(error is GuildQueryException invalid ? invalid.ResourceKey : "Error.GuildQuery");
+            {
+                _status.Text = "検索条件を確認してください。";
+                ShowResultNotice(L.Get(error is GuildQueryException invalid ? invalid.ResourceKey : "Error.GuildQuery"),
+                    _activePage?.Entries.Count > 0 ? "前の検索結果を表示しています。" : "", failed: false);
+            }
         }
-        catch (Exception)
+        catch (Exception error)
         {
             if (!source.IsCancellationRequested)
-                _status.Text = _activePage is null ? "ギルドに接続できませんでした。時間をおいて再度検索してください。"
-                    : "ギルドを読み込めませんでした。前の結果を表示しています。";
+            {
+                _failedSearch = (query, refresh);
+                if (collapseOptions) ShowOptions(false);
+                _status.Text = "読み込み失敗";
+                string title = error switch
+                {
+                    InvalidDataException => "一覧を読み込めません",
+                    HttpRequestException { StatusCode: not null } => "一覧を読み込めません",
+                    _ => "ギルドに接続できません"
+                };
+                string reason = error switch
+                {
+                    TimeoutException => "ギルドからの応答が時間内にありませんでした。",
+                    HttpRequestException { StatusCode: not null } => "通信エラーが発生しました。時間をおいて再試行してください。",
+                    InvalidDataException => "ギルドから受け取った情報を表示できませんでした。",
+                    _ => "通信状況を確認し、時間をおいて再試行してください。"
+                };
+                if (_activePage?.Entries.Count > 0) reason += "\n前の検索結果を表示しています。";
+                ShowResultNotice(title, reason, failed: true);
+            }
         }
         finally
         {
@@ -362,6 +422,37 @@ internal sealed class AdventureGuildScreen : Grid
             }
             source.Dispose();
         }
+    }
+
+    private void ClearResultNotice()
+    {
+        _resultNotice.Visibility = Visibility.Collapsed;
+        _results.Visibility = Visibility.Visible;
+    }
+
+    private void ShowResultNotice(string heading, string body, bool failed)
+    {
+        bool hasResults = _activePage?.Entries.Count > 0;
+        _noticeHeading.Text = heading;
+        _noticeHeading.Foreground = failed ? ErrorText : Ink;
+        _noticeBody.Text = body;
+        _noticeBody.Visibility = body.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+        _retry.Visibility = failed ? Visibility.Visible : Visibility.Collapsed;
+        _results.Visibility = hasResults ? Visibility.Visible : Visibility.Collapsed;
+        // Keep successful results usable if a later search or refresh fails.
+        SetRow(_resultNotice, hasResults ? 0 : 1);
+        _resultNotice.VerticalContentAlignment = hasResults ? VerticalAlignment.Top : VerticalAlignment.Center;
+        _resultNotice.MaxHeight = hasResults ? 200 : double.PositiveInfinity;
+        _resultNotice.Visibility = Visibility.Visible;
+        if (!hasResults) ShowDetailPlaceholder();
+    }
+
+    private void ShowDetailPlaceholder()
+    {
+        var placeholder = Wrap("シナリオを選ぶと詳細が表示されます。", 15);
+        placeholder.TextAlignment = TextAlignment.Center;
+        placeholder.Margin = new Thickness(8, 18, 8, 0);
+        _detail.Content = placeholder;
     }
 
     private static FrameworkElement BuildResult(GuildEntry entry)
