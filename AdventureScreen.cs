@@ -71,7 +71,7 @@ internal sealed partial class AdventureScreen : Grid
         VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollMode = ScrollMode.Disabled,
         HorizontalContentAlignment = HorizontalAlignment.Stretch
     };
-    private readonly SolidColorBrush _dialogueBackground = new(Windows.UI.Color.FromArgb(234, 35, 29, 46));
+    private readonly SolidColorBrush _dialogueBackground = new(Windows.UI.Color.FromArgb(234, 49, 43, 39));
     private readonly Border _dialogueBorder = new()
     {
         BorderBrush = Brush(0xB39063), BorderThickness = new Thickness(1, 1, 1, 2),
@@ -101,7 +101,7 @@ internal sealed partial class AdventureScreen : Grid
     private readonly Grid _scene = new() { Background = new SolidColorBrush(Windows.UI.Color.FromArgb(0, 0, 0, 0)) };
     private readonly Border _campShade = new()
     {
-        Background = new SolidColorBrush(Windows.UI.Color.FromArgb(112, 29, 23, 60)),
+        Background = new SolidColorBrush(Windows.UI.Color.FromArgb(112, 49, 43, 39)),
         IsHitTestVisible = false, Visibility = Visibility.Collapsed
     };
     private readonly Grid _campCards = new() { ColumnSpacing = CardGap, Visibility = Visibility.Collapsed };
@@ -600,7 +600,7 @@ internal sealed partial class AdventureScreen : Grid
             double contentRatio = (ActualHeight - _footer.ActualHeight) / ActualHeight;
             var caption = new Border
             {
-                Background = Brush(0x302E2C), CornerRadius = new CornerRadius(4), Padding = new Thickness(12, 4, 12, 4),
+                Background = Brush(OverlayCharcoal), CornerRadius = new CornerRadius(4), Padding = new Thickness(12, 4, 12, 4),
                 Margin = new Thickness(12), Child = Text(_scenarioName, 18, Ivory),
                 HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top
             };
@@ -870,7 +870,7 @@ internal sealed partial class AdventureScreen : Grid
         bool classicDialogue = ClassicLayout;
         _dialog.Spacing = classicDialogue ? 0 : 8;
         _dialogueBorder.Visibility = classicDialogue ? Visibility.Collapsed : Visibility.Visible;
-        _dialogueBackground.Color = classicDialogue ? AdventureChoicePanel.ClassicBackground : Windows.UI.Color.FromArgb(234, 35, 29, 46);
+        _dialogueBackground.Color = classicDialogue ? AdventureChoicePanel.ClassicBackground : Windows.UI.Color.FromArgb(234, 49, 43, 39);
         _choices.SetClassicLayout(classicDialogue);
         Grid.SetRowSpan(_frontHost, shared ? 2 : 1);
         Grid.SetRowSpan(_positionedHost, shared ? 2 : 1);

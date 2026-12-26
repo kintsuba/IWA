@@ -45,7 +45,7 @@ internal sealed partial class BattlePanel : Grid
     private readonly Button _recentBattleLog = new() { HorizontalAlignment = HorizontalAlignment.Right,
         VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 4, 18, 0),
         Padding = new Thickness(8, 4, 8, 4), Visibility = Visibility.Collapsed,
-        Background = new SolidColorBrush(Windows.UI.Color.FromArgb(225, 36, 37, 39)), BorderThickness = new Thickness(0) };
+        Background = new SolidColorBrush(Windows.UI.Color.FromArgb(225, 49, 43, 39)), BorderThickness = new Thickness(0) };
     private readonly Queue<string> _recentResults = new();
     private int? _recentBattleId;
     private int _recentLineCount;

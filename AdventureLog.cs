@@ -102,7 +102,7 @@ internal sealed class AdventureLog
         var overlay = new Grid
         {
             RequestedTheme = ElementTheme.Dark,
-            Background = new SolidColorBrush(Windows.UI.Color.FromArgb(229, 35, 28, 43)),
+            Background = new SolidColorBrush(Windows.UI.Color.FromArgb(229, 49, 43, 39)),
             TabFocusNavigation = KeyboardNavigationMode.Cycle
         };
         AutomationProperties.SetName(overlay, "会話ログ");

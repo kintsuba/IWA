@@ -237,12 +237,12 @@ internal sealed class RegistrationScreen : Grid
         _steps.Children.Clear();
         for (int i = 0; i < Steps.Length; i++)
         {
-            var label = Text(Steps[i], 15, i == step ? Ivory : Ink, role: FontRole.Tab);
+            var label = Text(Steps[i], 15, Ink, role: FontRole.Tab);
             label.TextAlignment = TextAlignment.Center;
             label.CharacterSpacing = 30;
             label.FontWeight = FontWeights.SemiBold;
             Add(_steps, new Border { Child = label, BorderBrush = i == step ? Seal : Edge,
-                Background = i == step ? Seal : null, BorderThickness = new Thickness(0, 0, 0, 1),
+                Background = i == step ? Selection : null, BorderThickness = new Thickness(0, 0, 0, 1),
                 Padding = new Thickness(5, 5, 5, 4) }, 0, i);
         }
         var content = _pages[step] ??= step switch { 0 => BasicInformation(), 1 => AptitudePage(), _ => TraitPage() };

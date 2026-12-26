@@ -1279,6 +1279,7 @@ internal sealed partial class MainWindow : WindowEx
     {
         if (_layout.XamlRoot is not { } root) return;
         var entry = new CenteredEntry { PlaceholderText = "ZIP・Skin.xml・フォルダーのパス" };
+        ApplyEntryPalette(entry);
         AutomationProperties.SetName(entry, "取り込み元のパス");
         var files = Button("ZIP・Skin.xmlを選ぶ", ButtonRole.Standard);
         files.Click += async (_, _) =>

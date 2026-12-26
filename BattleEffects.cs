@@ -75,7 +75,7 @@ internal sealed record BattleEffect(string Name, string Explanation, string Draw
 
     private static Border Medal(FrameworkElement content) => new()
     {
-        Width = 22, Height = 22, Background = Brush(0x30262A), BorderBrush = Brush(0xB29065),
+        Width = 22, Height = 22, Background = Brush(OverlayCharcoal), BorderBrush = Brush(0xB29065),
         BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(11), Child = content
     };
 

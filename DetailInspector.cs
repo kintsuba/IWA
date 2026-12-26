@@ -43,7 +43,7 @@ internal sealed partial class DetailInspector : Grid
     {
         _game = game;
         Children.Add(game);
-        _personScrim = new Border { Background = new SolidColorBrush(Windows.UI.Color.FromArgb(155, 22, 16, 23)) };
+        _personScrim = new Border { Background = new SolidColorBrush(Windows.UI.Color.FromArgb(155, 22, 21, 20)) };
         _personScrim.Tapped += (_, e) =>
         {
             e.Handled = true;

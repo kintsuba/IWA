@@ -24,7 +24,7 @@ internal sealed partial class DetailInspector
 
     private void InitializeEnemyOwnedCards()
     {
-        var backdrop = new Border { Background = new SolidColorBrush(Windows.UI.Color.FromArgb(110, 22, 16, 23)) };
+        var backdrop = new Border { Background = new SolidColorBrush(Windows.UI.Color.FromArgb(110, 22, 21, 20)) };
         backdrop.Tapped += (_, args) => { args.Handled = true; DismissEnemyOwnedCards(); };
         backdrop.RightTapped += (_, args) => { args.Handled = true; DismissEnemyOwnedCards(); };
         _enemyOwnedOverlay.PreviewKeyDown += (_, args) =>

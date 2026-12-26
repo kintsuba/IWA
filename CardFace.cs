@@ -30,7 +30,7 @@ internal sealed partial class CardFace : Grid
     private static readonly SolidColorBrush NormalEdge = Brush(0x575550);
     private static readonly SolidColorBrush HoverEdge = Brush(0xCB963E);
     private static readonly SolidColorBrush FocusEdge = Brush(0x7C9BDE);
-    private static readonly SolidColorBrush SelectedEdge = Brush(0xE0D9AE);
+    private static readonly SolidColorBrush SelectedEdge = Brush(DefaultSelectionLight);
     private static readonly SolidColorBrush TargetEdge = Brush(0xFFD566);
     private static readonly SolidColorBrush Transparent = new(Microsoft.UI.Colors.Transparent);
 
@@ -239,7 +239,7 @@ internal sealed partial class CardFace : Grid
 
     internal static Border HealthStrip(HealthPresentation health)
     {
-        var track = new Grid { Height = 19, Background = Brush(0x38373E) };
+        var track = new Grid { Height = 19, Background = Brush(WarmSurfaceDark) };
         track.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(health.Fill, GridUnitType.Star) });
         track.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1 - health.Fill, GridUnitType.Star) });
         if (health.Fill > 0)
@@ -318,9 +318,9 @@ internal sealed partial class CardFace : Grid
                     ? ClassicPictures.Picture("REVERSE", CompositionStretch.Fill)
                     : new Border
                     {
-                        Background = Brush(0x453541), Padding = new Thickness(5),
+                        Background = Brush(WarmFooterDark), Padding = new Thickness(5),
                         Child = new Border { BorderBrush = Brush(0xB29065),
-                            BorderThickness = new Thickness(2), Background = Brush(0x564350) }
+                            BorderThickness = new Thickness(2), Background = Brush(WarmControlDark) }
                     };
                 _reverseLayer.IsHitTestVisible = false;
                 SetRowSpan(_reverseLayer, 3);
@@ -539,7 +539,7 @@ internal sealed partial class CardFace : Grid
             : new PointCollection { new(2, 1), new(18, 1), new(10, 9) };
         marker.Children.Add(new Microsoft.UI.Xaml.Shapes.Polygon
         {
-            Points = points, Fill = Brush(arrow ? 0xFFFFFFu : 0xE0D9AEu), Stroke = Brush(0x181818),
+            Points = points, Fill = Brush(arrow ? 0xFFFFFFu : DefaultSelectionLight), Stroke = Brush(0x181818),
             StrokeThickness = 1.3, Stretch = Stretch.None
         });
         AutomationProperties.SetAccessibilityView(marker, AccessibilityView.Raw);
@@ -573,7 +573,7 @@ internal sealed partial class CardFace : Grid
         if (_frame is not { } frame) return;
         if (_inspectButton is { } button)
         {
-            button.Background = Brush(active ? 0xE0D9AEu : 0x343230u);
+            button.Background = Brush(active ? DefaultSelectionLight : 0x343230u);
             if (button.Content is Viewbox { Child: SymbolIcon icon })
                 icon.Foreground = active ? Brush(0x292721) : Ivory;
             AutomationProperties.SetItemStatus(button, active ? "詳細を表示中" : "");
@@ -583,7 +583,7 @@ internal sealed partial class CardFace : Grid
         {
             var icon = Icon(Symbol.Find);
             icon.Foreground = Brush(0x292721);
-            _inspectionMark = new Border { Background = Brush(0xE0D9AE), BorderBrush = Brush(0x292721),
+            _inspectionMark = new Border { Background = Brush(DefaultSelectionLight), BorderBrush = Brush(0x292721),
                 BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(11), Width = 22, Height = 22,
                 Child = new Viewbox { Width = 14, Height = 14, Child = icon }, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom,
                 Margin = new Thickness(0, 0, 4, 25), IsHitTestVisible = false, Visibility = Visibility.Collapsed };

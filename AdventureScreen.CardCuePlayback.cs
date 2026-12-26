@@ -123,7 +123,7 @@ internal sealed partial class AdventureScreen
             actor.TextAlignment = TextAlignment.Center;
             actor.TextTrimming = TextTrimming.CharacterEllipsis;
             content = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center,
-                Children = { new Border { Background = Brush(0x30262A), Padding = new Thickness(4, 2, 4, 2),
+                Children = { new Border { Background = Brush(OverlayCharcoal), Padding = new Thickness(4, 2, 4, 2),
                     MaxWidth = 150, Child = actor }, card } };
         }
         else

@@ -266,13 +266,7 @@ internal sealed class InventoryScreen : Grid
 
         static void Mark(Button button, bool active)
         {
-            button.Background = active ? Seal : Clear;
-            button.Foreground = active ? Ivory : Ink;
-            button.Resources["ButtonBackgroundPointerOver"] = active ? ActionHover : PaperHover;
-            button.Resources["ButtonBackgroundPressed"] = active ? ActionPressed : PaperPressed;
-            button.Resources["ButtonForegroundPointerOver"] = active ? Ivory : Ink;
-            button.Resources["ButtonForegroundPressed"] = active ? Ivory : Ink;
-            button.BorderBrush = active ? AccentText : Edge;
+            ApplySelectionPalette(button, active);
             AutomationProperties.SetItemStatus(button, active ? "表示中" : "");
         }
     }
@@ -428,8 +422,8 @@ internal sealed class InventoryScreen : Grid
     {
         var selector = _memberSelectors[slot];
         bool selected = slot == _member;
-        ApplyRaisedButtonPalette(selector.Button, selected);
-        selector.Caption.Foreground = selected ? Ivory : Ink;
+        ApplyRaisedButtonPalette(selector.Button, primary: false, selected: selected);
+        selector.Caption.Foreground = Ink;
         AutomationProperties.SetItemStatus(selector.Button, selected ? "選択中" : "");
     }
 
@@ -978,6 +972,7 @@ internal sealed class InventoryScreen : Grid
             Search = new CenteredEntry { PlaceholderText = "カード名で検索", FontFamily = UiFonts.For(FontRole.Body),
                 FontSize = UiFonts.Size(FontRole.Body, 15), MinWidth = 0, Padding = new Thickness(10, 6, 10, 2),
                 EditorOpticalOffset = -1.5 };
+            ApplyEntryPalette(Search);
             AutomationProperties.SetName(Search, $"{name}を検索");
             _sortOptions = shared ? ["入手順", "名前順", "種類順"] : ["入手順", "名前順"];
             Sort = Selector($"{name}の並べ替え", _sortOptions);

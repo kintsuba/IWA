@@ -18,6 +18,13 @@ internal static class LedgerTheme
     internal const uint PreviousDefaultRed = 0xFF792D3A;
     internal const uint PreviousBlue = 0xFF355578;
     internal const uint PreviousGreen = 0xFF385F4B;
+    // The approved scenario-board palette is the shared theme for system UI.
+    // Physical scenario art, notice paper, card faces, and gameplay colors are separate.
+    internal const uint WarmSurfaceLight = 0xEEE7DC, WarmSurfaceDark = 0x37312D;
+    internal const uint WarmControlLight = 0xF7F0E4, WarmControlDark = 0x443A33;
+    internal const uint WarmFooterLight = 0xE6DACA, WarmFooterDark = 0x312B27;
+    internal const uint DefaultSelectionLight = 0xE6D5B8;
+    internal const uint OverlayCharcoal = 0x312B27;
     internal static readonly SolidColorBrush Ink = Brush(0x231E1B);
     internal static readonly SolidColorBrush Muted = Brush(0x534942);
     internal static readonly SolidColorBrush Ivory = Brush(0xFFF5DF);
@@ -43,20 +50,16 @@ internal static class LedgerTheme
     internal static readonly SolidColorBrush CardPaper = Brush(0xD2D1CB);
     // A card is a physical object on the scene, not a themed control surface.
     internal static readonly SolidColorBrush CharacterCardPaper = Brush(0xD2D1CB);
-    internal static readonly SolidColorBrush PlainSurface = Brush(0xE2DFD8);
-    internal static readonly SolidColorBrush BattleShelf = Brush(0xE2DFD8);
-    internal static readonly SolidColorBrush RoundBadgePaper = new(ColorFromRgb(0xE2DFD8)) { Opacity = .96 };
-    internal static readonly SolidColorBrush BattleIntent = Brush(0xE2DFD8);
-    internal static readonly SolidColorBrush IntentSelected = Brush(0xE0D9AE);
-    internal static readonly SolidColorBrush BoardSurface = Brush(0xEEE7DC);
-    internal static readonly SolidColorBrush BoardControl = Brush(0xF7F0E4);
-    internal static readonly SolidColorBrush BoardFooter = Brush(0xE6DACA);
-    internal static readonly SolidColorBrush BoardSelection = Brush(0xE6D5B8);
+    internal static readonly SolidColorBrush PlainSurface = Brush(WarmSurfaceLight);
+    internal static readonly SolidColorBrush BattleShelf = Brush(WarmSurfaceLight);
+    internal static readonly SolidColorBrush RoundBadgePaper = new(ColorFromRgb(WarmControlLight)) { Opacity = .96 };
+    internal static readonly SolidColorBrush BattleIntent = Brush(WarmControlLight);
+    internal static readonly SolidColorBrush IntentSelected = Brush(DefaultSelectionLight);
     internal static readonly SolidColorBrush BoardBack = Brush(0x554539);
     internal static readonly SolidColorBrush QuestInk = Brush(0x352D22);
     internal static readonly SolidColorBrush QuestMuted = Brush(0x615440);
-    internal static readonly SolidColorBrush CaptionPaper = Brush(0xF2E7D1);
-    internal static readonly SolidColorBrush FooterPaper = Brush(0xE4D6C4);
+    internal static readonly SolidColorBrush CaptionPaper = Brush(WarmControlLight);
+    internal static readonly SolidColorBrush FooterPaper = Brush(WarmFooterLight);
     internal static readonly SolidColorBrush PaperHover = Brush(0xEFE4C8);
     internal static readonly SolidColorBrush PaperPressed = Brush(0xDFD0AD);
     internal static readonly SolidColorBrush ErrorText = Brush(0x852E26);
@@ -82,7 +85,7 @@ internal static class LedgerTheme
                 new(0x2F4C6A, 0x95AFCC, 0x1B2B43), new(0x3B5B7B, 0xACC2D7, 0x233958), new(0x2B415E, 0x20324C, 0x6E8DAF)),
             PreviousGreen => new(0x24332B, 0x385F4B, 0x233F32, 0xDCE8D9, 0xCEDECB, 0xBACFBA,
                 new(0x315843, 0x97B69A, 0x1E3429), new(0x3B6650, 0xAECAAC, 0x244334), new(0x284A38, 0x21382D, 0x739B7D)),
-            DefaultThemeColor => new(0x343230, 0x52614D, 0x374332, 0xE0D9AE, 0xD9D0B8, 0xCEC5A4,
+            DefaultThemeColor => new(0x343230, 0x52614D, 0x374332, DefaultSelectionLight, 0xE2CDAA, 0xD5BE98,
                 new(0x52614D, 0x85937E, 0x354230), new(0x61705A, 0x9BA691, 0x45513F), new(0x45513F, 0x2E392B, 0x84917C)),
             PreviousDefaultRed => new(0x343230, 0x792D3A, 0x45202A, 0xEBD3CB, 0xE7C7BF, 0xDDB8AE,
                 new(0x65323E, 0xC69283, 0x3A1823), new(0x7C3C4D, 0xD4A095, 0x4C2330), new(0x542936, 0x391A24, 0xA56964)),
@@ -101,40 +104,38 @@ internal static class LedgerTheme
         Binding.Color = ColorFromRgb(palette.Cover);
         StatusBackground.Color = ColorFromRgb(0x242527);
         PrimaryEdge.Color = ColorFromRgb(palette.Outline);
-        ModeSelection.Color = ColorFromRgb(palette.Selected);
+        ModeSelection.Color = IntentSelected.Color = ColorFromRgb(palette.Selected);
         ModeSelectionHover.Color = ColorFromRgb(palette.Hover);
         ModeSelectionPressed.Color = ColorFromRgb(palette.Pressed);
         Selection.Color = ColorFromRgb(dark ? (color == DefaultThemeColor ? 0x514A3Fu : Mix(0x343230, color, .20)) : palette.Selected);
-        BoardSelection.Color = !dark && color == DefaultThemeColor ? ColorFromRgb(0xE6D5B8) : Selection.Color;
         SelectionHover.Color = ColorFromRgb(dark ? (color == DefaultThemeColor ? 0x5A5346u : Mix(0x343230, color, .25)) : palette.Hover);
         SelectionPressed.Color = ColorFromRgb(dark ? (color == DefaultThemeColor ? 0x494337u : Mix(0x343230, color, .30)) : palette.Pressed);
+        foreach (var (brush, selection) in new[] { (SelectedPaperButton, Selection), (SelectedPaperButtonHover, SelectionHover), (SelectedPaperButtonPressed, SelectionPressed) })
+            foreach (var stop in brush.GradientStops) stop.Color = selection.Color;
         Recolor(Primary, palette.Button);
         Recolor(PrimaryHover, palette.ButtonHover);
         Recolor(PrimaryPressed, palette.ButtonPressed);
         Set(Ink, 0x292721, 0xF1EEE7);
         Set(Muted, 0x625E56, 0xC9C4B9);
-        Set(PopupPaper, 0xE8E5DE, 0x343230);
-        Set(InspectorPaper, 0xE2DFD8, 0x343230);
+        Set(PopupPaper, WarmControlLight, WarmSurfaceDark);
+        Set(InspectorPaper, WarmSurfaceLight, WarmSurfaceDark);
         Set(InjuryPaper, 0x48AEAA, 0x155856);
         Set(DangerPaper, 0xFC6960, 0x8D302E);
         Set(FaintPaper, 0x5050AE, 0x323477);
         Set(CardPaper, 0xD2D1CB, 0x383532);
-        Set(PlainSurface, 0xE2DFD8, 0x343230);
-        Set(BattleShelf, 0xE2DFD8, 0x343230);
-        Set(RoundBadgePaper, 0xE2DFD8, 0x242527);
-        Set(BattleIntent, 0xE2DFD8, 0x302E2C);
-        Set(BoardSurface, 0xEEE7DC, 0x37312D);
-        Set(BoardControl, 0xF7F0E4, 0x443A33);
-        Set(BoardFooter, 0xE6DACA, 0x312B27);
-        Set(CaptionPaper, 0xE6E3DC, 0x403B36);
-        Set(FooterPaper, 0xDFDCD3, 0x343230);
-        Set(PaperHover, 0xE8E5DE, 0x48433D);
-        Set(PaperPressed, 0xD8D3C8, 0x514A43);
+        Set(PlainSurface, WarmSurfaceLight, WarmSurfaceDark);
+        Set(BattleShelf, WarmSurfaceLight, WarmSurfaceDark);
+        Set(RoundBadgePaper, WarmControlLight, WarmFooterDark);
+        Set(BattleIntent, WarmControlLight, WarmControlDark);
+        Set(CaptionPaper, WarmControlLight, WarmControlDark);
+        Set(FooterPaper, WarmFooterLight, WarmFooterDark);
+        Set(PaperHover, 0xF1E5D3, 0x4B4037);
+        Set(PaperPressed, WarmFooterLight, 0x514A3F);
         Set(ErrorText, 0x852E26, 0xFFADA3);
-        Set(ButtonDisabled, 0xD8CBB6, 0x3C3433);
-        Recolor(PaperButton, dark ? new(0x403B36, 0x736C62, 0x292725) : new(0xE2DFD8, 0xF6F3EC, 0xA49B8B));
-        Recolor(PaperButtonHover, dark ? new(0x514A43, 0x8B8175, 0x34302C) : new(0xEBE8E0, 0xFFFCF5, 0xAFA698));
-        Recolor(PaperButtonPressed, dark ? new(0x383431, 0x272523, 0x71695F) : new(0xD8D3C8, 0xA79E90, 0xF2EFE8));
+        Set(ButtonDisabled, WarmFooterLight, 0x403833);
+        Recolor(PaperButton, dark ? new(WarmControlDark, 0x73665B, WarmFooterDark) : new(WarmSurfaceLight, WarmControlLight, 0xB5A18A));
+        Recolor(PaperButtonHover, dark ? new(0x514A3F, 0x8B8175, WarmSurfaceDark) : new(0xF1E5D3, 0xFFFAF0, 0xB7A68F));
+        Recolor(PaperButtonPressed, dark ? new(WarmFooterDark, 0x27221F, 0x71695F) : new(WarmFooterLight, 0xB5A18A, WarmControlLight));
         if (Paper.IsValueCreated) Paper.Value.ImageSource = dark ? DarkPaper.Value : LightPaper.Value;
 
         void Set(SolidColorBrush brush, uint light, uint shadow) => brush.Color = ColorFromRgb(dark ? shadow : light);
@@ -155,6 +156,10 @@ internal static class LedgerTheme
 
     private static readonly SolidColorBrush Brass = Brush(0x9D764B);
     private static readonly SolidColorBrush BrassLight = Brush(0xE6C48E);
+    // Raised member selectors use the same brush type for every visual state.
+    private static readonly LinearGradientBrush SelectedPaperButton = Bevel(DefaultSelectionLight, DefaultSelectionLight, DefaultSelectionLight);
+    private static readonly LinearGradientBrush SelectedPaperButtonHover = Bevel(DefaultSelectionLight, DefaultSelectionLight, DefaultSelectionLight);
+    private static readonly LinearGradientBrush SelectedPaperButtonPressed = Bevel(DefaultSelectionLight, DefaultSelectionLight, DefaultSelectionLight);
     private static readonly LinearGradientBrush PaperButton = Bevel(0xE8D7BB, 0xFFF5DC, 0xB49976);
     private static readonly LinearGradientBrush PaperButtonHover = Bevel(0xF3E4CB, 0xFFF9E9, 0xBA9B75);
     private static readonly LinearGradientBrush PaperButtonPressed = Bevel(0xDFC7A8, 0xAE916D, 0xFAEAD2);
@@ -335,17 +340,28 @@ internal static class LedgerTheme
     internal static void StyleEntry(TextBox entry, double size, double minHeight = 44)
     {
         entry.MinHeight = minHeight;
-        entry.Foreground = Ink;
-        entry.Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent);
-        entry.BorderBrush = Edge;
+        ApplyEntryPalette(entry);
         entry.BorderThickness = new Thickness(0, 0, 0, 1);
         entry.CornerRadius = new CornerRadius(0);
         entry.FontFamily = UiFonts.For(FontRole.Input);
         entry.FontSize = UiFonts.Size(FontRole.Input, size);
         entry.Padding = minHeight == FieldHeight ? new Thickness(4, 2, 4, 2) : new Thickness(4, 4, 4, 4);
-        entry.Resources["TextControlBackgroundPointerOver"] = entry.Background;
-        entry.Resources["TextControlBackgroundFocused"] = entry.Background;
+    }
+
+    internal static void ApplyEntryPalette(TextBox entry)
+    {
+        entry.Foreground = Ink;
+        entry.Background = CaptionPaper;
+        entry.BorderBrush = Edge;
+        entry.SelectionHighlightColor = Seal;
+        entry.Resources["TextControlBackgroundPointerOver"] = CaptionPaper;
+        entry.Resources["TextControlBackgroundFocused"] = CaptionPaper;
         entry.Resources["TextControlBorderBrushFocused"] = Seal;
+        entry.Resources["TextControlForegroundPointerOver"] = Ink;
+        entry.Resources["TextControlForegroundFocused"] = Ink;
+        entry.Resources["TextControlPlaceholderForeground"] = Muted;
+        entry.Resources["TextControlPlaceholderForegroundPointerOver"] = Muted;
+        entry.Resources["TextControlPlaceholderForegroundFocused"] = Muted;
     }
 
     internal sealed class CenteredEntry : TextBox
@@ -623,9 +639,9 @@ internal static class LedgerTheme
             double light = Math.Max(0, 1 - Math.Pow((u - 0.43) * 1.48, 2) - Math.Pow((v - 0.37) * 1.33, 2));
             double tone = 7 * light + 11 * (cloud - 0.5) + random.Next(-4, 5) - 27 * wear * wear;
             int offset = (y * size + x) * 4;
-            pixels[offset] = (byte)(dark ? 37 + tone * .25 : 211 + tone - wear * 13);
-            pixels[offset + 1] = (byte)(dark ? 37 + tone * .25 : 228 + tone - wear * 6);
-            pixels[offset + 2] = (byte)(dark ? 44 + tone * .25 : Math.Min(255, 240 + tone));
+            pixels[offset] = (byte)Math.Clamp(dark ? 45 + tone * .25 : 220 + tone - wear * 8, 0, 255);
+            pixels[offset + 1] = (byte)Math.Clamp(dark ? 49 + tone * .25 : 231 + tone - wear * 4, 0, 255);
+            pixels[offset + 2] = (byte)Math.Clamp(dark ? 55 + tone * .25 : 238 + tone, 0, 255);
             pixels[offset + 3] = 255;
         }
         using var buffer = paper.PixelBuffer.AsStream();
@@ -881,15 +897,26 @@ internal static class LedgerTheme
         return button;
     }
 
-    // Change selection colors without replacing the button, its content, or its input handlers.
-    internal static void ApplyRaisedButtonPalette(Button button, bool primary)
+    internal static void ApplySelectionPalette(Button button, bool selected)
     {
-        button.Background = primary ? Primary : PaperButton;
-        button.Foreground = primary ? Ivory : Ink;
-        button.BorderBrush = primary ? PrimaryEdge : Brass;
-        button.Resources["ButtonBackgroundPointerOver"] = primary ? PrimaryHover : PaperButtonHover;
-        button.Resources["ButtonBackgroundPressed"] = primary ? PrimaryPressed : PaperButtonPressed;
-        button.Resources["ButtonBorderBrushPointerOver"] = primary ? BrassLight : Brass;
+        button.Background = selected ? Selection : Clear;
+        button.Foreground = Ink;
+        button.BorderBrush = selected ? AccentText : Edge;
+        button.Resources["ButtonBackgroundPointerOver"] = selected ? SelectionHover : PaperHover;
+        button.Resources["ButtonBackgroundPressed"] = selected ? SelectionPressed : PaperPressed;
+        button.Resources["ButtonForegroundPointerOver"] = Ink;
+        button.Resources["ButtonForegroundPressed"] = Ink;
+    }
+
+    // Change selection colors without replacing the button, its content, or its input handlers.
+    internal static void ApplyRaisedButtonPalette(Button button, bool primary, bool selected = false)
+    {
+        button.Background = selected ? SelectedPaperButton : primary ? Primary : PaperButton;
+        button.Foreground = primary && !selected ? Ivory : Ink;
+        button.BorderBrush = selected ? AccentText : primary ? PrimaryEdge : Brass;
+        button.Resources["ButtonBackgroundPointerOver"] = selected ? SelectedPaperButtonHover : primary ? PrimaryHover : PaperButtonHover;
+        button.Resources["ButtonBackgroundPressed"] = selected ? SelectedPaperButtonPressed : primary ? PrimaryPressed : PaperButtonPressed;
+        button.Resources["ButtonBorderBrushPointerOver"] = selected ? AccentText : primary ? BrassLight : Brass;
         button.Resources["ButtonBorderBrushPressed"] = button.BorderBrush;
         button.Resources["ButtonForegroundPointerOver"] = button.Foreground;
         button.Resources["ButtonForegroundPressed"] = button.Foreground;

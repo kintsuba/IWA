@@ -1,0 +1,66 @@
+"""Check the shared scenario-board palette, including inventory selector changes."""
+import json
+from collections import Counter
+from pathlib import Path
+import subprocess
+import sys
+import time
+import uuid
+from zipfile import ZipFile
+from PIL import Image
+
+root = Path(__file__).resolve().parents[1]
+app = Path(sys.argv[1]).resolve()
+for mode, selected, surface, control, footer in (
+    ('light', (230,213,184), (238,231,220), (247,240,228), (230,218,202)),
+    ('dark', (81,74,63), (55,49,45), (68,58,51), (49,43,39)),
+    ('blue', (215,227,239), (238,231,220), (247,240,228), (230,218,202)),
+):
+    scratch = root/'out'/('theme-palette-'+mode+'-'+uuid.uuid4().hex[:8])
+    inns=scratch/'Inns'; inns.mkdir(parents=True)
+    scenarios=scratch/'Scenario'; scenarios.mkdir()
+    settings=scratch/'settings.json'
+    settings.write_text(json.dumps(dict(PlayMusic=False, PlayEffects=False, InnAutoSave=False,
+        OpenLastInn=False, ShareDiscordActivity=False, DarkMode=mode=='dark', ThemePaletteVersion=1,
+        ThemeColor=0xFF355578 if mode=='blue' else 0xFF52614D)),encoding='utf8')
+    (inns/'test.json').write_text(json.dumps(dict(format='reiwa-cardwirth-inn', version=7,
+        name='配色検証の宿', party=dict(money=0,backpack=[],members=[dict(name='一人目',coupons={},level=2),
+        dict(name='二人目',coupons={},level=2)]),adventurers=[],gossips=[],completion_stamps=[],last_adventurer_id=2)),encoding='utf8')
+    with ZipFile(scenarios/'probe.wsn','w') as z:
+        z.writestr('Summary.xml','<Summary dataVersion="4"><Property><Name>配色検証</Name><Author>検証</Author><StartAreaId>1</StartAreaId></Property></Summary>')
+        z.writestr('Area/Area1.xml','<Area><Property><Id>1</Id></Property></Area>')
+    with subprocess.Popen(['powershell.exe','-NoProfile','-File',str(root/'Inspect-IWA.ps1'),
+        '-Executable',str(app),'-InnDirectory',str(inns),'-ScenarioDirectory',str(scenarios),
+        '-FontSettings',str(settings)],stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True,encoding='utf8',cwd=root) as p:
+        assert json.loads(p.stdout.readline())['ready']
+        def req(command,**kw):
+            p.stdin.write(json.dumps(dict(command=command,**kw))+'\n');p.stdin.flush()
+            r=json.loads(p.stdout.readline());assert r['ok'],(command,kw,r);return r.get('result')
+        def act(name=None,kind='Button',id=None):
+            q=dict(id=id) if id else dict(name=name,type=kind)
+            req('wait',**q);req('activate',**q);time.sleep(.4)
+        def snap(label):
+            time.sleep(.5);path=scratch/(label+'.png');req('screenshot',path=str(path))
+            return Image.open(path).convert('RGB'),req('state',bounds=True)
+        def count_in(im,view,color,**query):
+            bounds=next(x['bounds'] for x in view['controls'] if all(x.get(k)==v for k,v in query.items()))
+            w=view['window'];x=round(bounds['x']-w['x']);y=round(bounds['y']-w['y']);a=round(bounds['width']);b=round(bounds['height'])
+            return Counter(im.crop((x,y,x+a,y+b)).getdata())[color]
+        try:
+            req('resize',width=1120,height=790);act('スタート');req('wait',name='入る',type='Button')
+            im,v=snap('picker');assert count_in(im,v,selected,name='配色検証の宿',type='ListItem')>500
+            act('入る');act('荷物袋');req('wait',id='InventoryPocketMember0')
+            for slot in (0,1,0):
+                act(id='InventoryPocketMember'+str(slot));im,v=snap('inventory-'+str(slot))
+                assert count_in(im,v,selected,id='InventoryPocketMember'+str(slot))>80
+            req('resize',width=750,height=650);time.sleep(.4)
+            if not any(c.get('id')=='InventoryPocketMember0' for c in req('state')['controls']): act('仲間の所有カード')
+            req('wait',id='InventoryPocketMember0')
+            act(id='InventoryPocketMember1');im,v=snap('inventory-narrow')
+            assert count_in(im,v,selected,id='InventoryPocketMember1')>40
+            act('宿へ戻る');req('resize',width=1120,height=790);act('貼紙を見る');req('wait',name='配色検証',type='ListItem');act('配色検証','ListItem')
+            im,v=snap('board');counts=Counter(im.getdata())
+            assert all(counts[c]>1000 for c in (surface,control,footer,selected)),(mode,[(c,counts[c]) for c in (surface,control,footer,selected)])
+            print(mode,'shared colors, inventory selection switching and board OK',scratch,flush=True)
+        finally:
+            assert req('force-quit')['exited'];p.wait(timeout=15)

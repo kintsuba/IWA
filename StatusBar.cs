@@ -47,8 +47,8 @@ internal static class StatusBar
             var allocation = Button("振り分け", ButtonRole.Standard, accessibleName: "資金の振り分け");
             // The status bar keeps its dark surface even with the light ledger palette.
             allocation.Foreground = Ivory;
-            allocation.Resources["ButtonBackgroundPointerOver"] = Brush(0x584047);
-            allocation.Resources["ButtonBackgroundPressed"] = Brush(0x6B5059);
+            allocation.Resources["ButtonBackgroundPointerOver"] = Brush(0x443A33);
+            allocation.Resources["ButtonBackgroundPressed"] = Brush(0x514A3F);
             allocation.Resources["ButtonForegroundPointerOver"] = Ivory;
             allocation.Resources["ButtonForegroundPressed"] = Ivory;
             allocation.Resources["ButtonBorderBrushPressed"] = Edge;
@@ -208,8 +208,8 @@ internal static class StatusBar
             Background = Clear, Foreground = Ivory,
             BorderBrush = Edge, BorderThickness = new Thickness(1), UseSystemFocusVisuals = true,
         };
-        button.Resources["ToggleButtonBackgroundPointerOver"] = Brush(0x584047);
-        button.Resources["ToggleButtonBackgroundPressed"] = Brush(0x6B5059);
+        button.Resources["ToggleButtonBackgroundPointerOver"] = Brush(0x443A33);
+        button.Resources["ToggleButtonBackgroundPressed"] = Brush(0x514A3F);
         button.Resources["ToggleButtonForegroundPointerOver"] = Ivory;
         button.Resources["ToggleButtonBackgroundChecked"] = ModeSelection;
         button.Resources["ToggleButtonBackgroundCheckedPointerOver"] = ModeSelectionHover;

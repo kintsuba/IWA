@@ -74,7 +74,7 @@ internal sealed class InnScreen : Grid
             var art = new Border
             {
                 Child = ClassicPictures.Picture("AdventurersInn", CompositionStretch.Uniform),
-                Background = Brush(0x3E2B2E), BorderBrush = Edge, BorderThickness = new Thickness(2),
+                Background = Brush(WarmControlDark), BorderBrush = Edge, BorderThickness = new Thickness(2),
                 Padding = new Thickness(4), MaxWidth = ArtWidth, Height = 164
             };
             var picture = WithShadow(art, blur: 10, depth: 4);
