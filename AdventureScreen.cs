@@ -150,6 +150,8 @@ internal sealed partial class AdventureScreen : Grid
     private AdventureMessage? _displayedMessage;
     private bool _temporaryMonospace;
     private bool _hasAuthoredBackgroundContent;
+    private Windows.UI.Color? _uniformEffectBackground;
+    private readonly SolidColorBrush _adventureBackdropBrush = Brush(0x141615);
     private int _areaColumns;
 
     internal AdventureScreen(ScenarioView work, InnView inn, EngineConnection engine, JsonNode arrival,
@@ -173,7 +175,7 @@ internal sealed partial class AdventureScreen : Grid
         _audio = audio;
         _settings = getSettings;
         _temporaryClassicLayout = _skinSystem || getSettings().DefaultClassicLayout;
-        Background = Brush(0x141615);
+        Background = _adventureBackdropBrush;
         RowDefinitions.Add(new RowDefinition());
         RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         void AddLayers(Grid parent, FrameworkElement layers, int rows)
@@ -892,6 +894,12 @@ internal sealed partial class AdventureScreen : Grid
 
     private void FitSceneLayers(double sceneWidth, double sceneHeight)
     {
+        // A plain, opaque full-stage EffectBooster result should not acquire black
+        // margins when playback ends. Keep the authored coordinate frame intact;
+        // extend only that exact solid color behind it in the responsive layout.
+        _adventureBackdropBrush.Color = !SharedTable &&
+            _inspectView?["battle"]?["auto_arrange"]?.GetValue<bool>() != false &&
+            _uniformEffectBackground is { } fill ? fill : Windows.UI.Color.FromArgb(255, 20, 22, 21);
         if (_inspectView?["battle"]?["auto_arrange"]?.GetValue<bool>() == false &&
             _battle.TryGetAuthoredTransform(this, out var backgroundTransform) &&
             _battle.TryGetAuthoredTransform(_scene, out var stageTransform))
@@ -1677,6 +1685,8 @@ internal sealed partial class AdventureScreen : Grid
     private async Task LoadLayersAsync(JsonNode?[] layers, CancellationToken cancellation)
     {
         var (elements, hasAuthoredBackgroundContent) = await CreateBackgroundLayersAsync(layers, cancellation);
+        cancellation.ThrowIfCancellationRequested();
+        _uniformEffectBackground = await ReadUniformEffectBackgroundAsync(layers, cancellation);
         cancellation.ThrowIfCancellationRequested();
         _hasAuthoredBackgroundContent = hasAuthoredBackgroundContent;
         _background.Children.Clear();

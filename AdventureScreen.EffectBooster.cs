@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.Runtime.InteropServices.WindowsRuntime;
 using System.Text.Json.Nodes;
 using Microsoft.UI.Xaml.Media.Imaging;
+using Windows.Graphics.Imaging;
 
 namespace IWA;
 
@@ -87,6 +88,41 @@ internal sealed partial class AdventureScreen
         {
             Trace.TraceWarning("Could not render EffectBooster background: {0}", error.Message);
             if (!cached) CacheEffectBooster(key, null);
+            return null;
+        }
+    }
+
+    // The permanent output of a full-screen fade can be a single opaque color.
+    // Inspect the resolved PNG, not the recipe name or a sample of its pixels.
+    private async Task<Windows.UI.Color?> ReadUniformEffectBackgroundAsync(JsonNode?[] layers, CancellationToken cancellation)
+    {
+        if (layers is not [JsonObject layer] || layer["image_path"]?.GetValue<string>() is not string path ||
+            (layer["x"]?.GetValue<double>() ?? 0) != 0 || (layer["y"]?.GetValue<double>() ?? 0) != 0 ||
+            (layer["width"]?.GetValue<double>() ?? SceneWidth) != SceneWidth ||
+            (layer["height"]?.GetValue<double>() ?? SceneHeight) != SceneHeight ||
+            layer["foreground"]?.GetValue<bool>() == true ||
+            !_effectBoosterPng.TryGetValue((path.Replace('\\', '/'), layer["mask"]?.GetValue<bool>() == true), out var png) ||
+            png is null) return null;
+        try
+        {
+            using var file = new MemoryStream(png, writable: false);
+            using var stream = file.AsRandomAccessStream();
+            var decoder = await BitmapDecoder.CreateAsync(stream);
+            if (decoder.PixelWidth != SceneWidth || decoder.PixelHeight != SceneHeight) return null;
+            var data = await decoder.GetPixelDataAsync(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Premultiplied,
+                new BitmapTransform(), ExifOrientationMode.IgnoreExifOrientation, ColorManagementMode.DoNotColorManage);
+            cancellation.ThrowIfCancellationRequested();
+            byte[] pixels = data.DetachPixelData();
+            uint color = BinaryPrimitives.ReadUInt32LittleEndian(pixels);
+            if (pixels[3] != 255) return null;
+            for (int i = 4; i < pixels.Length; i += 4)
+                if (BinaryPrimitives.ReadUInt32LittleEndian(pixels.AsSpan(i, 4)) != color) return null;
+            return Windows.UI.Color.FromArgb(255, pixels[2], pixels[1], pixels[0]);
+        }
+        catch (Exception error) when (error is InvalidOperationException or ArgumentException or
+            System.Runtime.InteropServices.COMException)
+        {
+            Trace.TraceWarning("Could not check uniform EffectBooster background: {0}", error.Message);
             return null;
         }
     }
