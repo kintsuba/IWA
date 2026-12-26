@@ -9,6 +9,9 @@
   <data name="Engine.engine.version" xml:space="preserve"><value>通信形式に対応していません。IWAとCardWirthREの組み合わせを確認してください。</value></data>
   <data name="Engine.scenario.invalid_archive" xml:space="preserve"><value>ZIPまたはWSNの形式を読み取れませんでした。ファイルを確認してください。</value></data>
   <data name="Engine.scenario.invalid_cab" xml:space="preserve"><value>CABの形式を読み取れませんでした。ファイルを確認してください。</value></data>
+  <data name="Engine.scenario.invalid_7z" xml:space="preserve"><value>7z書庫を読み取れませんでした。破損や形式を確認してください。</value></data>
+  <data name="Engine.scenario.archive_missing" xml:space="preserve"><value>書庫または書庫内の作品が見つかりません。保存場所や元の書庫を確認してください。</value></data>
+  <data name="Engine.scenario.archive_reference" xml:space="preserve"><value>書庫内の作品を特定できませんでした。貼紙を開き直すか、中断時の書庫を確認してください。</value></data>
   <data name="Engine.scenario.invalid_lzh" xml:space="preserve"><value>LZHの形式を読み取れませんでした。ファイルを確認してください。</value></data>
   <data name="Engine.scenario.unsupported_compression" xml:space="preserve"><value>この圧縮方式には対応していません。展開してから追加してください。</value></data>
   <data name="Engine.scenario.unsupported_input" xml:space="preserve"><value>対象外の形式です。フォルダー、Summary.wsm / Summary.xml、WSN、ZIP、7z、CAB、LZH / LHAを選んでください。</value></data>
