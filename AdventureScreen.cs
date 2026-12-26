@@ -816,9 +816,9 @@ internal sealed partial class AdventureScreen : Grid
         if (!_disconnected) (open ? _camp : _table).Focus(FocusState.Programmatic);
     }
 
-    private async Task RunCampActionAsync(Func<CancellationToken, Task> action)
+    private async Task RunCampActionAsync(Func<CancellationToken, Task> action, bool allowPresentation = false)
     {
-        if (_busy || _waitingForScenario || _disconnected || _closing is not null) return;
+        if (_busy || (_waitingForScenario && !allowPresentation) || _disconnected || _closing is not null) return;
         _busy = true;
         SetStatus("");
         RefreshCamp();
@@ -1069,7 +1069,7 @@ internal sealed partial class AdventureScreen : Grid
             var result = await _engine.RequestAsync(new() { ["command"] = "suspend" }, cancellation);
             suspended = result["adventure_saved"]?.GetValue<bool>() == true;
             if (!suspended) SetStatus("中断データを確認できませんでした。冒険は続けられます。");
-        });
+        }, allowPresentation: true);
         if (!suspended || _closing is not null) return;
         await CloseAsync();
         await _returnToInn(true);
@@ -1159,7 +1159,11 @@ internal sealed partial class AdventureScreen : Grid
         string? phase = result["phase"]?.GetValue<string>();
         ResetEffectBoosterInput();
         _waitingForScenario = phase is "wait" or "capture_stage" or EffectBoosterPlaybackPhase;
-        bool backdropReady = ShowEffectBoosterBackdrop(result);
+        bool finished = result["finished"]?.GetValue<bool>() == true;
+        _canSave = !_skinSystem && !_skinDeparture && !finished &&
+            (!_waitingForScenario || phase is EffectBoosterPlaybackPhase or "capture_stage") &&
+            result["can_save"]?.GetValue<bool>() == true;
+        bool backdropReady = await ShowEffectBoosterBackdropAsync(result, cancellation);
         if (phase == EffectBoosterPlaybackPhase)
         {
             if (_effectBoosterSceneView is { } previous && SameEffectBoosterScene(previous, result))
@@ -1191,7 +1195,6 @@ internal sealed partial class AdventureScreen : Grid
         if (result["money"]?.GetValue<int>() is int money) _money.Text = StatusBar.FormatMoney(money);
         if (inBattle && _money.Text.Length == 0) _money.Text = StatusBar.FormatMoney(_inn.PartyMoney);
         _sharedBalance.Visibility = inBattle ? Visibility.Collapsed : Visibility.Visible;
-        bool finished = result["finished"]?.GetValue<bool>() == true;
         // Dialogue clears the table. Remember its framing through consecutive messages.
         _dialogueOverPositionedCards = phase == "message" && !finished && !inBattle &&
             (_dialogueOverPositionedCards || HasPositionedCards);
@@ -1199,7 +1202,6 @@ internal sealed partial class AdventureScreen : Grid
         _skinBackground = (_skinSystem || _skinDeparture) && _engine.Supports("skin_background") && result["skin_background"]?.GetValue<bool>() == true;
         _campAllowed = !_skinSystem && !_skinDeparture && _inArea && result["restrictions"]?["camp"]?.GetValue<bool>() != true;
         _backpackAllowed = result["restrictions"]?["backpack"]?.GetValue<bool>() != true;
-        _canSave = !_skinSystem && !_skinDeparture && !finished && !_waitingForScenario && result["can_save"]?.GetValue<bool>() == true;
         _camping = _campAllowed && result["camp_open"]?.GetValue<bool>() == true;
         if (_next)
         {

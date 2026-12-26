@@ -48,7 +48,7 @@ internal sealed class EngineConnection : IAsyncDisposable
     internal static readonly string[] ClientCapabilities =
     [
         "visual_playback", "yield_waits", "capture_stage",
-        "effect_booster_playback", "effect_booster_blend_capture", "numeric_display"
+        "effect_booster_playback", "effect_booster_blend_capture", "effect_booster_checkpoint", "numeric_display"
     ];
     internal bool SupportsFormat(string format) => _formats.Contains(format);
     internal bool Supports(string command) => _commands?.Contains(command) == true;
@@ -151,6 +151,7 @@ internal sealed class EngineConnection : IAsyncDisposable
         if (!Supports("ack_effect_booster_frame") || !Supports("effect_booster_image")) _selected.Remove("effect_booster_playback");
         if (!_selected.Contains("capture_stage") || !_selected.Contains("effect_booster_playback"))
             _selected.Remove("effect_booster_blend_capture");
+        if (!_selected.Contains("effect_booster_blend_capture")) _selected.Remove("effect_booster_checkpoint");
     }
 
     internal void ConfigurePlayback(JsonObject request)

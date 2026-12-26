@@ -24,7 +24,7 @@ internal sealed partial class AdventureScreen
         Width = SceneWidth, Height = SceneHeight, Stretch = Stretch.Fill,
         IsHitTestVisible = false, Visibility = Visibility.Collapsed
     };
-    private RenderTargetBitmap? _capturedEffectBoosterBackdrop;
+    private ImageSource? _capturedEffectBoosterBackdrop;
     private readonly Button _effectBoosterContinue = Button("続ける", primary: true, accessibleName: "演出を続ける");
     private readonly DispatcherTimer _effectBoosterWaitTimer = new();
     private FrozenEffectBoosterOverlay? _frozenEffectBoosterOverlay;
@@ -66,9 +66,31 @@ internal sealed partial class AdventureScreen
         String(view["phase"]) == EffectBoosterPlaybackPhase &&
         view["effect_booster_backdrop"]?.GetValue<bool>() == true;
 
-    private bool ShowEffectBoosterBackdrop(JsonNode view)
+    private async Task<bool> ShowEffectBoosterBackdropAsync(JsonNode view, CancellationToken cancellation)
     {
         if (!UsesEffectBoosterBackdrop(view)) return true;
+        if (String(view["effect_booster_resume_backdrop_png_b64"]) is string saved)
+        {
+            try
+            {
+                if (saved.Length > 4 * 1024 * 1024 || !ReadFrozenOverlayPng(saved, out byte[] png) ||
+                    BinaryPrimitives.ReadUInt32BigEndian(png.AsSpan(16, 4)) != (uint)SceneWidth ||
+                    BinaryPrimitives.ReadUInt32BigEndian(png.AsSpan(20, 4)) != (uint)SceneHeight)
+                    return false;
+                using var file = new MemoryStream(png, writable: false);
+                using var stream = file.AsRandomAccessStream();
+                var image = new BitmapImage();
+                await image.SetSourceAsync(stream);
+                cancellation.ThrowIfCancellationRequested();
+                _capturedEffectBoosterBackdrop = image;
+            }
+            catch (Exception error) when (error is InvalidOperationException or ArgumentException or
+                FormatException or System.Runtime.InteropServices.COMException)
+            {
+                Trace.TraceWarning("EffectBooster resumed backdrop could not be rendered: {0}", error.Message);
+                return false;
+            }
+        }
         if (_capturedEffectBoosterBackdrop is null) return false;
         if (_effectBoosterBackdrop.Source == _capturedEffectBoosterBackdrop) return true;
         EndNextMenuPlayback();
