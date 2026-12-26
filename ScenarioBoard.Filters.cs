@@ -392,5 +392,6 @@ internal sealed partial class ScenarioBoard
             _compactSort.IsEnabled = _filterButton.IsEnabled = enabled;
         _up.IsEnabled = enabled && _scope == 0 && _folder?.Parent is not null;
         if (!enabled && _filterOpen) _levelFlyout.Hide();
+        if (!enabled) _markFlyout?.Hide();
     }
 }

@@ -3,6 +3,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Markup;
@@ -268,6 +269,7 @@ internal sealed partial class ScenarioBoard : Grid
             args.Handled = true;
             if (_importing) return;
             if (_filterOpen) { _levelFlyout.Hide(); return; }
+            if (_markFlyout is { } mark) { mark.Hide(); return; }
             if (_partyCheck.IsOpen) { TogglePartyCheck(false); return; }
             if (!_starting && _compact && _readingCompact) ReturnToList();
             else back();
@@ -277,6 +279,7 @@ internal sealed partial class ScenarioBoard : Grid
         Loaded += async (_, _) => await LoadAsync();
         Unloaded += (_, _) =>
         {
+            _markFlyout?.Hide();
             _lifetime.Cancel();
             _lifetime.Dispose();
             CancelDetail();
@@ -429,8 +432,7 @@ internal sealed partial class ScenarioBoard : Grid
                 ?? works.OrderBy(work => work.Name, StringComparer.CurrentCultureIgnoreCase);
             foreach (var work in order)
             {
-                var entry = _library.Get(work);
-                rows.Add(new(work, entry.Favorite ? Symbol.Favorite : Symbol.Mail, work.Name,
+                rows.Add(new(work, Symbol.Mail, work.Name,
                     work.Missing ? "移動・削除済み" : work.Unreadable ? "読み込み不可" : work.Level ?? "レベル未設定"));
             }
 
@@ -460,10 +462,16 @@ internal sealed partial class ScenarioBoard : Grid
 
     private sealed record BoardEntry(object Value, Symbol Symbol, string Name, string Metadata);
 
-    private static Grid BuildRow(BoardEntry entry)
+    private Grid BuildRow(BoardEntry entry)
     {
-        var icon = Icon(entry.Symbol);
-        icon.Foreground = AccentText;
+        FrameworkElement icon;
+        if (entry.Value is ScenarioView work) icon = RowMark(work);
+        else
+        {
+            var folder = Icon(entry.Symbol);
+            folder.Foreground = AccentText;
+            icon = folder;
+        }
         var title = Line(entry.Name, 19, FontRole.ListItem, Ink);
         var detail = Line(entry.Metadata, 15, FontRole.ListDetail);
         // The visible Mincho glyphs sit above the middle of the line box.
@@ -646,10 +654,12 @@ internal sealed partial class ScenarioBoard : Grid
         favorite.Padding = new Thickness(0);
         favorite.Width = 44;
         favorite.Height = 40;
-        var edit = SquareIconButton("タグを編集", ButtonRole.Subtle);
+        var edit = SquareIconButton("マーク・タグを編集", ButtonRole.Subtle);
         edit.Content = Icon(Symbol.Tag);
         edit.Width = 44;
         edit.Height = 40;
+        ToolTipService.SetToolTip(edit, "マーク・タグを編集");
+        AutomationProperties.SetAutomationId(edit, "ScenarioOrganizeMenu");
         var buttons = Stack(0, favorite, edit);
         buttons.Orientation = Orientation.Horizontal;
         actions = buttons;
@@ -675,7 +685,23 @@ internal sealed partial class ScenarioBoard : Grid
             if (show) tags.Focus(FocusState.Programmatic);
             else edit.Focus(FocusState.Programmatic);
         }
-        edit.Click += (_, _) => ToggleTags(tagPanel.Visibility != Visibility.Visible);
+        var organize = new MenuFlyout();
+        var markItem = new MenuFlyoutItem { Text = "マークを編集", Icon = Icon(Symbol.Edit),
+            FontFamily = UiFonts.For(FontRole.Button), FontSize = UiFonts.Size(FontRole.Button, 16) };
+        var tagsItem = new MenuFlyoutItem { Text = "タグを編集", Icon = Icon(Symbol.Tag),
+            FontFamily = UiFonts.For(FontRole.Button), FontSize = UiFonts.Size(FontRole.Button, 16) };
+        organize.Items.Add(markItem);
+        organize.Items.Add(tagsItem);
+        bool openMark = false;
+        markItem.Click += (_, _) => openMark = true;
+        tagsItem.Click += (_, _) => ToggleTags(tagPanel.Visibility != Visibility.Visible);
+        organize.Closed += (_, _) =>
+        {
+            if (!openMark) return;
+            openMark = false;
+            DispatcherQueue.TryEnqueue(() => ShowMarkEditor(work, edit));
+        };
+        edit.Flyout = organize;
         cancelTags.Click += (_, _) =>
         {
             tags.Text = string.Join("、", entry.Tags ?? []);

@@ -3,7 +3,7 @@ using System.Text.Json;
 namespace IWA;
 
 internal sealed record ScenarioBookmark(ScenarioView Work, bool Favorite = false, DateTimeOffset? LastPlayed = null,
-    string[]? Tags = null, int? Position = null)
+    string[]? Tags = null, int? Position = null, string? MarkIcon = null, string? MarkColor = null)
 {
     internal string Path => Work.Path;
 }

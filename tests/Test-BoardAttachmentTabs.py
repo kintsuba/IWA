@@ -76,7 +76,7 @@ with subprocess.Popen(["powershell.exe", "-NoProfile", "-File", str(root/"Inspec
         a = bounds(view, id="ScenarioOverviewTab")
         b = bounds(view, id="ScenarioAttachmentTab")
         star = bounds(view, name=favorite)
-        tag = bounds(view, name="タグを編集")
+        tag = bounds(view, name="マーク・タグを編集")
         assert a[0]+a[2] <= b[0]+1 and b[0]+b[2] <= star[0]+1 and star[0]+star[2] <= tag[0]+1, (a,b,star,tag)
         # The space between the two groups should grow with the pane.
         assert star[0] - (b[0]+b[2]) >= 20, (a,b,star,tag)
