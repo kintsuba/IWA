@@ -1,4 +1,4 @@
-"""Check the shared scenario-board palette, including inventory selector changes."""
+"""Check shared palette and selection/disabled-state changes through IWA."""
 import json
 from collections import Counter
 from pathlib import Path
@@ -49,10 +49,27 @@ for mode, selected, surface, control, footer in (
         try:
             req('resize',width=1120,height=790);act('スタート');req('wait',name='入る',type='Button')
             im,v=snap('picker');assert count_in(im,v,selected,name='配色検証の宿',type='ListItem')>500
-            act('入る');act('荷物袋');req('wait',id='InventoryPocketMember0')
+            act('入る')
+            im,v=snap('inn-unavailable')
+            resume=next(c for c in v['controls'] if c['name']=='冒険の再開' and c['type']=='Button')
+            assert not resume['enabled']
+            assert count_in(im,v,(87,85,80),name='冒険の再開',type='Button')>=30
+            act('パーティ編成');act('一人目')
+            im,v=snap('formation-first')
+            assert count_in(im,v,(230,213,184),name='一人目',type='Button')>60
+            act('二人目');im,v=snap('formation-second')
+            assert count_in(im,v,(230,213,184),name='二人目',type='Button')>60
+            act('戻る');act('セーブ');req('wait',name='セーブする',type='Button')
+            im,v=snap('save')
+            assert count_in(im,v,selected,name='セーブ',type='Button')>100
+            assert not next(c for c in v['controls'] if c['id']=='InnSnapshotAutosave')['enabled']
+            act('ロード');im,v=snap('load')
+            assert count_in(im,v,selected,name='ロード',type='Button')>100
+            act('宿へ戻る');act('荷物袋');req('wait',id='InventoryPocketMember0')
             for slot in (0,1,0):
                 act(id='InventoryPocketMember'+str(slot));im,v=snap('inventory-'+str(slot))
                 assert count_in(im,v,selected,id='InventoryPocketMember'+str(slot))>80
+                assert count_in(im,v,selected,id='InventoryPocketMember'+str(1-slot))<40
             req('resize',width=750,height=650);time.sleep(.4)
             if not any(c.get('id')=='InventoryPocketMember0' for c in req('state')['controls']): act('仲間の所有カード')
             req('wait',id='InventoryPocketMember0')
@@ -61,6 +78,6 @@ for mode, selected, surface, control, footer in (
             act('宿へ戻る');req('resize',width=1120,height=790);act('貼紙を見る');req('wait',name='配色検証',type='ListItem');act('配色検証','ListItem')
             im,v=snap('board');counts=Counter(im.getdata())
             assert all(counts[c]>1000 for c in (surface,control,footer,selected)),(mode,[(c,counts[c]) for c in (surface,control,footer,selected)])
-            print(mode,'shared colors, inventory selection switching and board OK',scratch,flush=True)
+            print(mode,'shared colors, unavailable menu, formation, save/load, inventory selection and board OK',scratch,flush=True)
         finally:
             assert req('force-quit')['exited'];p.wait(timeout=15)

@@ -183,6 +183,11 @@ internal sealed class InnScreen : Grid
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetHelpText(button, description);
             // A disabled button cannot receive input, but its frame can still show the explanation.
             FrameworkElement anchor = button.IsEnabled ? button : frame;
+            if (!button.IsEnabled)
+            {
+                Microsoft.UI.Xaml.Automation.AutomationProperties.SetHelpText(frame, description);
+                ToolTipService.SetToolTip(frame, description);
+            }
             int index = _details.Count;
             _details.Add(new InspectorCard(name, "メニューカード", description));
             _anchors.Add(anchor);

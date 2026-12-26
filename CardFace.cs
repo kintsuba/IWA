@@ -30,7 +30,8 @@ internal sealed partial class CardFace : Grid
     private static readonly SolidColorBrush NormalEdge = Brush(0x575550);
     private static readonly SolidColorBrush HoverEdge = Brush(0xCB963E);
     private static readonly SolidColorBrush FocusEdge = Brush(0x7C9BDE);
-    private static readonly SolidColorBrush SelectedEdge = Brush(DefaultSelectionLight);
+    private static readonly SolidColorBrush SelectedEdge = Brush(0x87683E);
+    private static readonly SolidColorBrush DisabledCardEdge = Brush(0x88847D);
     private static readonly SolidColorBrush TargetEdge = Brush(0xFFD566);
     private static readonly SolidColorBrush Transparent = new(Microsoft.UI.Colors.Transparent);
 
@@ -48,6 +49,7 @@ internal sealed partial class CardFace : Grid
     private AccessibilityView? _fieldNormalAccessibility;
     private readonly FrameworkElement _art;
     private readonly Border _targetMark;
+    private readonly Border _selectedOutline;
     private bool _unavailable;
     private bool _selected;
     private bool _target;
@@ -99,6 +101,11 @@ internal sealed partial class CardFace : Grid
         Children.Add(_fade);
         Children.Add(_nameBand);
         Children.Add(_targetMark);
+        _selectedOutline = new Border { BorderBrush = Brush(DefaultSelectionLight), BorderThickness = new Thickness(2),
+            IsHitTestVisible = false, Visibility = Visibility.Collapsed };
+        SetRowSpan(_selectedOutline, 3);
+        Children.Add(_selectedOutline);
+        AutomationProperties.SetAccessibilityView(_selectedOutline, AccessibilityView.Raw);
         ApplyNameStyle(sampleStyle ?? _nameStyle);
         if (sampleStyle is null)
         {
@@ -333,6 +340,7 @@ internal sealed partial class CardFace : Grid
             Children.Remove(_reverseLayer);
             _reverseLayer = null;
         }
+        UpdateAppearance();
         if (vanished) AutomationProperties.SetName(this, "");
         Opacity = vanished ? 0 : 1;
         IsHitTestVisible = !concealed;
@@ -374,6 +382,20 @@ internal sealed partial class CardFace : Grid
         button = face.CreateButton();
         button.IsEnabled = action is not null;
         face.SetState(unavailable: action is null);
+        if (action is null)
+        {
+            // A menu command can be inspected even when it cannot be invoked.
+            // Keep the card art and caption, with a small, non-interactive lock mark.
+            var glyph = new FontIcon { Glyph = "\uE72E", FontFamily = new FontFamily("Segoe MDL2 Assets"), FontSize = 14, Foreground = Ivory };
+            var mark = new Border { Background = Brush(0x575550), BorderBrush = Brush(0xD2D1CB),
+                BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(3),
+                Width = 22, Height = 22, Child = new Viewbox { Width = 14, Height = 14, Child = glyph },
+                HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom,
+                Margin = new Thickness(0, 0, 4, 4), IsHitTestVisible = false };
+            SetRowSpan(mark, 3);
+            AutomationProperties.SetAccessibilityView(mark, AccessibilityView.Raw);
+            face.Children.Add(mark);
+        }
         if (action is not null) button.Click += (_, _) => action();
         return face.Frame(button);
     }
@@ -492,6 +514,12 @@ internal sealed partial class CardFace : Grid
         frame.Height = HeightFor(width, portrait);
     }
 
+    internal void SetSelected(bool selected)
+    {
+        _selected = selected;
+        UpdateAppearance();
+    }
+
     internal void SetState(bool unavailable = false, bool selected = false, bool target = false)
     {
         _unavailable = unavailable;
@@ -595,9 +623,10 @@ internal sealed partial class CardFace : Grid
 
     private void UpdateAppearance()
     {
-        BorderBrush = _selected ? SelectedEdge : _target ? TargetEdge :
-            _focused ? FocusEdge : _hovered && !_unavailable ? HoverEdge : NormalEdge;
-        _targetMark.Visibility = _selected && _target ? Visibility.Visible : Visibility.Collapsed;
+        BorderBrush = _fieldConcealed ? NormalEdge : _focused ? FocusEdge : _target ? TargetEdge :
+            _selected ? SelectedEdge : _unavailable ? DisabledCardEdge : _hovered ? HoverEdge : NormalEdge;
+        _selectedOutline.Visibility = !_fieldConcealed && _selected ? Visibility.Visible : Visibility.Collapsed;
+        _targetMark.Visibility = !_fieldConcealed && _selected && _target ? Visibility.Visible : Visibility.Collapsed;
         _art.Opacity = _unavailable ? 0.52 : 1;
     }
 

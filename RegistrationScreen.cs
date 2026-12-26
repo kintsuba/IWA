@@ -241,8 +241,8 @@ internal sealed class RegistrationScreen : Grid
             label.TextAlignment = TextAlignment.Center;
             label.CharacterSpacing = 30;
             label.FontWeight = FontWeights.SemiBold;
-            Add(_steps, new Border { Child = label, BorderBrush = i == step ? Seal : Edge,
-                Background = i == step ? Selection : null, BorderThickness = new Thickness(0, 0, 0, 1),
+            Add(_steps, new Border { Child = label, BorderBrush = i == step ? SelectionOutline : Edge,
+                Background = i == step ? Selection : null, BorderThickness = new Thickness(0, 0, 0, 2),
                 Padding = new Thickness(5, 5, 5, 4) }, 0, i);
         }
         var content = _pages[step] ??= step switch { 0 => BasicInformation(), 1 => AptitudePage(), _ => TraitPage() };
@@ -781,6 +781,7 @@ internal sealed class RegistrationScreen : Grid
             BorderThickness = new Thickness(0);
             Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent);
             UseSystemFocusVisuals = true;
+            ApplyFocusPalette(this);
             IsThreeState = false;
             var content = Columns(new GridLength(1, GridUnitType.Star), 6);
             content.ColumnDefinitions[0].Width = GridLength.Auto;

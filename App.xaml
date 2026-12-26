@@ -26,37 +26,45 @@
                             </VisualState>
                             <VisualState x:Name="Selected">
                                 <VisualState.Setters>
+                                    <Setter Target="SelectionMark.Visibility" Value="Visible" />
                                     <Setter Target="Row.Background" Value="{ThemeResource PaperOptionSelected}" />
                                 </VisualState.Setters>
                             </VisualState>
                             <VisualState x:Name="SelectedUnfocused">
                                 <VisualState.Setters>
+                                    <Setter Target="SelectionMark.Visibility" Value="Visible" />
                                     <Setter Target="Row.Background" Value="{ThemeResource PaperOptionSelected}" />
                                 </VisualState.Setters>
                             </VisualState>
                             <VisualState x:Name="SelectedPointerOver">
                                 <VisualState.Setters>
+                                    <Setter Target="SelectionMark.Visibility" Value="Visible" />
                                     <Setter Target="Row.Background" Value="{ThemeResource PaperOptionSelectedHover}" />
                                 </VisualState.Setters>
                             </VisualState>
                             <VisualState x:Name="SelectedPressed">
                                 <VisualState.Setters>
+                                    <Setter Target="SelectionMark.Visibility" Value="Visible" />
                                     <Setter Target="Row.Background" Value="{ThemeResource PaperOptionSelectedPressed}" />
                                 </VisualState.Setters>
                             </VisualState>
                             <VisualState x:Name="Disabled">
                                 <VisualState.Setters>
-                                    <Setter Target="Row.Opacity" Value="0.55" />
+                                    <Setter Target="Row.Background" Value="{ThemeResource PaperOptionDisabledBackground}" />
+                                    <Setter Target="ContentPresenter.Foreground" Value="{ThemeResource PaperOptionDisabledInk}" />
                                 </VisualState.Setters>
                             </VisualState>
                             <VisualState x:Name="SelectedDisabled">
                                 <VisualState.Setters>
-                                    <Setter Target="Row.Background" Value="{ThemeResource PaperOptionSelected}" />
-                                    <Setter Target="Row.Opacity" Value="0.55" />
+                                    <Setter Target="Row.Background" Value="{ThemeResource PaperOptionDisabledBackground}" />
+                                    <Setter Target="ContentPresenter.Foreground" Value="{ThemeResource PaperOptionDisabledInk}" />
                                 </VisualState.Setters>
                             </VisualState>
                         </VisualStateGroup>
                     </VisualStateManager.VisualStateGroups>
+                    <Border x:Name="SelectionMark" Width="3" Margin="0,3,0,3"
+                            HorizontalAlignment="Left" Background="{ThemeResource PaperOptionSelectionOutline}"
+                            Visibility="Collapsed" IsHitTestVisible="False" />
                     <ContentPresenter x:Name="ContentPresenter" Content="{TemplateBinding Content}"
                                       ContentTemplate="{TemplateBinding ContentTemplate}"
                                       HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"

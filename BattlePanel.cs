@@ -866,7 +866,7 @@ internal sealed partial class BattlePanel : Grid
             "";
         view.Action.Text = action;
         view.Container.Background = slot == _member ? IntentSelected : BattleIntent;
-        view.Container.BorderBrush = slot == _member ? IntentSelected : Edge;
+        view.Container.BorderBrush = slot == _member ? ModeSelectionOutline : Edge;
         view.Action.Foreground = slot == _member ? Brush(0x292721) : Ink;
         view.Action.FontWeight = slot == _member ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal;
         // The board shows the route; retain its public destination in the accessible action name.

@@ -9,7 +9,7 @@ internal sealed class InnSnapshotScreen : Grid
 {
     private readonly ListView _list = new();
     private readonly Button _back = CompactIconButton(Symbol.Back, "宿へ戻る");
-    private readonly Button _save = Button("セーブ", ButtonRole.Primary);
+    private readonly Button _save = Button("セーブ", ButtonRole.Standard);
     private readonly Button _load = Button("ロード", ButtonRole.Standard);
     private readonly Button _execute = Button("セーブする", ButtonRole.Primary);
     private readonly TextBlock _selection = Text("", 15, Muted, role: FontRole.Status);
@@ -31,6 +31,9 @@ internal sealed class InnSnapshotScreen : Grid
         _slots = slots;
         _multiSlot = multiSlot;
         _save.Width = _load.Width = 84;
+        ApplySelectionPalette(_save, true);
+        ApplySelectionPalette(_load, false);
+        AutomationProperties.SetItemStatus(_save, "表示中");
         StyleList(_list);
         _list.ItemContainerStyle.Setters.Add(new Setter(Control.HorizontalContentAlignmentProperty, HorizontalAlignment.Stretch));
         _list.ItemContainerStyle.Setters.Add(new Setter(FrameworkElement.MinHeightProperty, 41d));
@@ -126,8 +129,10 @@ internal sealed class InnSnapshotScreen : Grid
     {
         if (_busy || _loading == loading) return;
         _loading = loading;
-        StyleButton(_save, loading ? ButtonRole.Standard : ButtonRole.Primary);
-        StyleButton(_load, loading ? ButtonRole.Primary : ButtonRole.Standard);
+        ApplySelectionPalette(_save, !loading);
+        ApplySelectionPalette(_load, loading);
+        AutomationProperties.SetItemStatus(_save, loading ? "" : "表示中");
+        AutomationProperties.SetItemStatus(_load, loading ? "表示中" : "");
         Fill();
         Feedback("", false);
     }
@@ -177,9 +182,7 @@ internal sealed class InnSnapshotScreen : Grid
         Grid.SetColumn(description, 1);
         _autosave.Content = content;
         _autosave.IsEnabled = !_busy && _loading && CanUse(_automatic);
-        _autosave.Background = _automaticSelected ? Selection : CaptionPaper;
-        _autosave.Resources["ButtonBackgroundDisabled"] = CaptionPaper;
-        _autosave.Resources["ButtonBackgroundPointerOver"] = _automaticSelected ? SelectionHover : PaperHover;
+        ApplySelectionPalette(_autosave, _automaticSelected, paper: true);
         AutomationProperties.SetName(_autosave, $"{title} {detail}");
         AutomationProperties.SetItemStatus(_autosave, _automaticSelected ? "選択中" : "");
     }

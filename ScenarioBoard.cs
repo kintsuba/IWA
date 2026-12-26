@@ -686,8 +686,7 @@ internal sealed partial class ScenarioBoard : Grid
         tabs.VerticalAlignment = VerticalAlignment.Center;
         void MarkTab(Button tab, bool active)
         {
-            tab.Foreground = active ? Ink : Muted;
-            tab.BorderBrush = active ? AccentText : Clear;
+            ApplySelectionPalette(tab, active, tab: true);
             AutomationProperties.SetItemStatus(tab, active ? "表示中" : "");
         }
         void ShowDocument(bool show)

@@ -66,6 +66,7 @@ internal sealed class InventoryScreen : Grid
     private int _kind;
     private bool _busy;
     private Flyout? _detail;
+    private CardFace? _detailFace;
     private CancellationTokenSource? _pendingClick;
     private Button? _pendingButton;
     private CardPress? _press;
@@ -424,6 +425,7 @@ internal sealed class InventoryScreen : Grid
         bool selected = slot == _member;
         ApplyRaisedButtonPalette(selector.Button, primary: false, selected: selected);
         selector.Caption.Foreground = Ink;
+        selector.Caption.FontWeight = selected ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal;
         AutomationProperties.SetItemStatus(selector.Button, selected ? "選択中" : "");
     }
 
@@ -436,7 +438,7 @@ internal sealed class InventoryScreen : Grid
             int kind = i;
             _kinds.ColumnDefinitions.Add(new());
             int count = _inventory?.Pockets.ElementAtOrDefault(_member)?.Count(card => card.Kind == Kinds[kind]) ?? 0;
-            var button = Button($"{KindNames[i]} {count}", () =>
+            var button = Button($"{KindNames[i]} {count}", ButtonRole.Standard, () =>
             {
                 CancelClick();
                 DismissDetail();
@@ -444,13 +446,12 @@ internal sealed class InventoryScreen : Grid
                 DrawKindTabs();
                 _pocket.ResetScroll();
                 DrawCards(_pocket, _member);
-            }, primary: false, accessibleName: KindNames[i]);
+            }, accessibleName: KindNames[i]);
             button.FontSize = UiFonts.Size(FontRole.Button, 14);
             button.Padding = new Thickness(1, 3, 1, 2);
             button.MinHeight = 36;
-            button.Background = Clear;
-            button.BorderThickness = new Thickness(0, 0, 0, _kind == i ? 3 : 1);
-            button.BorderBrush = button.Foreground = _kind == i ? AccentText : Muted;
+            button.BorderThickness = new Thickness(0, 0, 0, 3);
+            ApplySelectionPalette(button, _kind == i, tab: true);
             AutomationProperties.SetItemStatus(button, _kind == i ? "選択中" : "");
             button.HorizontalAlignment = HorizontalAlignment.Stretch;
             SetColumn(button, i);
@@ -709,15 +710,17 @@ internal sealed class InventoryScreen : Grid
             stack.Children.Add(storageMove);
             if (!storageMove.IsEnabled)
             {
-                string reason = _inn.Members.Length == 0 ? "パーティがいないため引き出せません。"
-                    : _inventory?.HasCheckpoint == true ? "冒険を中断している間はカードを移せません。"
-                    : "このカードは移せません。";
+                string reason = MoveUnavailableReason(source);
                 var unavailable = Text(reason, 14, Muted);
                 unavailable.TextWrapping = TextWrapping.Wrap;
                 stack.Children.Add(unavailable);
             }
         }
-        if (_move is not null && !source.FromStorage && !(source.Owner is null && _showStorage)) stack.Children.Add(move);
+        if (_move is not null && !source.FromStorage && !(source.Owner is null && _showStorage))
+        {
+            stack.Children.Add(move);
+            if (!move.IsEnabled) stack.Children.Add(Text(MoveUnavailableReason(source), 14, Muted));
+        }
         var flyout = new Flyout { Content = stack, OverlayInputPassThroughElement = this };
         var style = new Style(typeof(FlyoutPresenter));
         style.Setters.Add(new Setter(Control.BackgroundProperty, PopupPaper));
@@ -725,8 +728,16 @@ internal sealed class InventoryScreen : Grid
         style.Setters.Add(new Setter(Control.BorderThicknessProperty, new Thickness(1)));
         style.Setters.Add(new Setter(Control.PaddingProperty, new Thickness(13)));
         flyout.FlyoutPresenterStyle = style;
-        flyout.Closed += (_, _) => { if (_detail == flyout) _detail = null; };
+        flyout.Closed += (_, _) =>
+        {
+            if (_detail != flyout) return;
+            _detailFace?.SetSelected(false);
+            _detailFace = null;
+            _detail = null;
+        };
         _detail = flyout;
+        _detailFace = button.Content as CardFace;
+        _detailFace?.SetSelected(true);
         var point = button.TransformToVisual(this).TransformPoint(new Point(0, 0));
         double popupWidth = stack.Width + 30;
         bool narrow = _narrowOwner.Visibility == Visibility.Visible;
@@ -808,6 +819,12 @@ internal sealed class InventoryScreen : Grid
             if (_pendingClick == click) { _pendingButton = null; _pendingClick = null; }
         }
     }
+
+    private string MoveUnavailableReason(DraggedCard source) =>
+        _busy ? "処理中です。" : _inn.Members.Length == 0 ? "パーティがいないためカードを移せません。"
+        : _inventory?.HasCheckpoint == true ? "冒険を中断している間はカードを移せません。"
+        : _inventory?.Revision != source.Revision ? "カードの情報が更新されました。開き直してください。"
+        : "このカードは移せません。";
 
     private bool CanMove(DraggedCard source) => _move is not null && !_busy && !source.FromStorage &&
         _inn.Members.Length > 0 && source.Card.Movable && _inventory is { HasCheckpoint: false } inventory
@@ -924,6 +941,8 @@ internal sealed class InventoryScreen : Grid
 
     private void DismissDetail()
     {
+        _detailFace?.SetSelected(false);
+        _detailFace = null;
         _detail?.Hide();
         _detail = null;
     }

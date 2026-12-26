@@ -454,9 +454,11 @@ internal static class SettingsDialog
         dialog.Resources["AccentFillColorTertiaryBrush"] = Seal;
         tabs.Resources["PivotHeaderItemFontSize"] = UiFonts.Size(FontRole.Body, 17);
         tabs.Resources["PivotHeaderItemFontFamily"] = UiFonts.For(FontRole.Body);
-        tabs.Resources["PivotHeaderItemForegroundSelected"] = AccentText;
-        tabs.Resources["PivotHeaderItemForegroundSelectedPointerOver"] = AccentText;
-        tabs.Resources["PivotHeaderItemForegroundSelectedPressed"] = AccentText;
+        tabs.Resources["PivotHeaderItemForegroundSelected"] = SelectionOutline;
+        tabs.Resources["PivotHeaderItemForegroundSelectedPointerOver"] = SelectionOutline;
+        tabs.Resources["PivotHeaderItemForegroundSelectedPressed"] = SelectionOutline;
+        tabs.Resources["PivotHeaderItemSelectedPipeFill"] = SelectionOutline;
+        ApplyFocusPalette(tabs);
         Grid.SetRow(status, 1);
         colorButton.Click += (_, _) => ShowPicker(true);
         closePicker.Click += (_, _) => ShowPicker(false);
