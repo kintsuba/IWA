@@ -356,9 +356,10 @@ internal sealed partial class ScenarioBoard : Grid
             _library = library ?? _library;
             _libraryProblem = library is null ? "お気に入りと履歴を読み込めませんでした。" : null;
             var bookmarks = _library.Entries.ToArray();
-            var additional = bookmarks.Select(b => b.Path).Distinct(StringComparer.OrdinalIgnoreCase).Where(File.Exists).ToArray();
+            var additional = bookmarks.Select(b => b.Path).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
             connection = await EngineConnection.StartAsync(cancellation);
             bool incremental = _catalogSupported = connection.HasCapability("scenario_catalog");
+            if (!incremental) additional = await Task.Run(() => additional.Where(File.Exists).ToArray(), cancellation);
             var args = new JsonObject { ["command"] = incremental ? "scenario_scan_begin" : "list", ["inn_path"] = _innPath,
                 ["additional_paths"] = System.Text.Json.JsonSerializer.SerializeToNode(additional) };
             if (exists) args["directory"] = directory;
@@ -429,6 +430,7 @@ internal sealed partial class ScenarioBoard : Grid
                     string path = item!["path"]!.GetValue<string>();
                     string key = item["archive_member"]?.GetValue<string>() is { } member ? path + "\0" + member : path;
                     changed |= _knownWorks.Remove(key);
+                    _missingWorks.Add(key);
                 }
                 foreach (var work in delta)
                 {
@@ -477,8 +479,12 @@ internal sealed partial class ScenarioBoard : Grid
         var selected = (_entries.SelectedItem as BoardEntry)?.Value;
         string? folderPath = _folder?.DirectoryPath;
         var folder = ScenarioFolder.FromListing(_directory, _knownWorks.Values.Where(w => w.RequirementsMet == true || w.Unreadable));
-        _missingWorks = new HashSet<string>(_library.Entries.Where(b => !_knownWorks.ContainsKey(b.Identity)
-            && (!File.Exists(b.Path) || complete && _catalogSupported && _scanWarning is null && b.Work.IsArchive)).Select(b => b.Identity), StringComparer.OrdinalIgnoreCase);
+        // Do not stat every bookmark on the UI thread for each incoming batch.
+        _missingWorks.RemoveWhere(key => _knownWorks.ContainsKey(key));
+        if (complete && _catalogSupported && _scanWarning is null)
+            _missingWorks = _library.Entries.Where(b => !_knownWorks.ContainsKey(b.Identity)).Select(b => b.Identity).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        else if (complete && !_catalogSupported)
+            _missingWorks = _library.Entries.Where(b => !_knownWorks.ContainsKey(b.Identity) && !File.Exists(b.Path)).Select(b => b.Identity).ToHashSet(StringComparer.OrdinalIgnoreCase);
         _folder = initial ? folder : FindFolder(folder, folderPath) ?? folder;
         if (initial) OpenFolder(folder);
         else RefreshRows(selected, preserveViewport: true, selectFirstWhenMissing: allowFirst);
