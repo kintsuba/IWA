@@ -29,11 +29,13 @@ internal static class UiFonts
 {
     private static readonly Lazy<Dictionary<FontRole, FontSetting>> Overrides = new(Load);
     private static readonly FontFamily Mincho = new("Yu Mincho");
+    private static readonly FontFamily Gothic = new("Yu Gothic UI");
     private const string BizUdMincho = "BIZ UDMincho Medium";
     internal const string MsMincho = "MS Mincho";
     internal const string MsGothic = "MS Gothic";
 
-    internal static FontFamily For(FontRole role) => Overrides.Value.GetValueOrDefault(role).Family ?? Mincho;
+    internal static FontFamily For(FontRole role) => Overrides.Value.GetValueOrDefault(role).Family ??
+        (role is FontRole.Status or FontRole.Input or FontRole.ListDetail ? Gothic : Mincho);
 
     internal static FontFamily ForDialogue(ClientSettings settings, bool monospace)
     {

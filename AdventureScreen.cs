@@ -173,7 +173,7 @@ internal sealed partial class AdventureScreen : Grid
         _audio = audio;
         _settings = getSettings;
         _temporaryClassicLayout = _skinSystem || getSettings().DefaultClassicLayout;
-        Background = Brush(0x211A22);
+        Background = Brush(0x141615);
         RowDefinitions.Add(new RowDefinition());
         RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         void AddLayers(Grid parent, FrameworkElement layers, int rows)
@@ -481,7 +481,7 @@ internal sealed partial class AdventureScreen : Grid
         // Status messages overlay the stage instead of changing its viewport during play.
         var notice = new Border
         {
-            Child = new StackPanel { Children = { _status, _errorDetails } }, Background = Brush(0x211A22), Padding = new Thickness(12, 4, 12, 4),
+            Child = new StackPanel { Children = { _status, _errorDetails } }, Background = Brush(0x141615), Padding = new Thickness(12, 4, 12, 4),
             VerticalAlignment = VerticalAlignment.Bottom, IsHitTestVisible = false,
             Visibility = Visibility.Collapsed
         };
@@ -592,7 +592,7 @@ internal sealed partial class AdventureScreen : Grid
             double contentRatio = (ActualHeight - _footer.ActualHeight) / ActualHeight;
             var caption = new Border
             {
-                Background = Brush(0x34242D), CornerRadius = new CornerRadius(4), Padding = new Thickness(12, 4, 12, 4),
+                Background = Brush(0x302E2C), CornerRadius = new CornerRadius(4), Padding = new Thickness(12, 4, 12, 4),
                 Margin = new Thickness(12), Child = Text(_scenarioName, 18, Ivory),
                 HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top
             };
@@ -1007,7 +1007,7 @@ internal sealed partial class AdventureScreen : Grid
 
     private void ShowPanel(FrameworkElement content, bool showStatusBar = true)
     {
-        _panel.Background = Brush(0x211A22);
+        _panel.Background = Brush(0x141615);
         _panel.Children.Add(content);
         _panel.Visibility = Visibility.Visible;
         _scene.Visibility = Visibility.Collapsed;

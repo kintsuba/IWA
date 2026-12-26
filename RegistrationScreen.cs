@@ -663,8 +663,8 @@ internal sealed class RegistrationScreen : Grid
     internal static FrameworkElement PortraitPicture(string? portrait, Stretch stretch = Stretch.Uniform)
     {
         var placeholder = Icon(Symbol.Contact);
-        placeholder.Foreground = Muted;
-        var picture = new Grid { Background = CardPaper };
+        placeholder.Foreground = Brush(0x625E56);
+        var picture = new Grid { Background = CharacterCardPaper };
         picture.Children.Add(placeholder);
         if (string.IsNullOrEmpty(portrait)) return picture;
         picture.Loaded += async (_, _) =>

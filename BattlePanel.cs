@@ -17,6 +17,7 @@ internal sealed partial class BattlePanel : Grid
     private const double SixHandCardWidth = 72;
     private const double IntentGap = 4;
     private const double CardRowPadding = 3;
+    private const double CardMarkerPadding = 18;
     private const double TableWidth = 1320;
     private readonly double _intentStripHeight;
     private readonly InnView _inn;
@@ -35,7 +36,7 @@ internal sealed partial class BattlePanel : Grid
     private readonly Grid _roundLayer;
     private readonly StackPanel _table;
     private readonly StackPanel _hand = CardRow();
-    private readonly TextBlock _handLabel = Text("", 16, Ivory, role: FontRole.Status);
+    private readonly TextBlock _handLabel = Text("", 16, Ink, role: FontRole.Status);
     private readonly Button _cancel;
     private readonly Button _round;
     private readonly Button _escape;
@@ -44,7 +45,7 @@ internal sealed partial class BattlePanel : Grid
     private readonly Button _recentBattleLog = new() { HorizontalAlignment = HorizontalAlignment.Right,
         VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 4, 18, 0),
         Padding = new Thickness(8, 4, 8, 4), Visibility = Visibility.Collapsed,
-        Background = new SolidColorBrush(Windows.UI.Color.FromArgb(170, 35, 28, 43)), BorderThickness = new Thickness(0) };
+        Background = new SolidColorBrush(Windows.UI.Color.FromArgb(225, 36, 37, 39)), BorderThickness = new Thickness(0) };
     private readonly Queue<string> _recentResults = new();
     private int? _recentBattleId;
     private int _recentLineCount;
@@ -104,7 +105,7 @@ internal sealed partial class BattlePanel : Grid
             var arrow = StepIconButton(direction > 0, label, () =>
                 _handScroll.ChangeView(Math.Clamp(_handScroll.HorizontalOffset + direction * (_handWidth + _hand.Spacing),
                     0, _handScroll.ScrollableWidth), null, null, disableAnimation: true));
-            arrow.Foreground = Ivory;
+            arrow.Foreground = Ink;
             return arrow;
         }
         _previousHand = HandArrow("前の手札を表示", -1);
@@ -136,7 +137,7 @@ internal sealed partial class BattlePanel : Grid
         controls.Children.Add(_actions);
         _shelf = new Border
         {
-            Background = Brush(0x2D263A), BorderBrush = Brush(0xAF8C61), BorderThickness = new Thickness(0, 2, 0, 0),
+            Background = BattleShelf, BorderBrush = Edge, BorderThickness = new Thickness(0, 2, 0, 0),
             Padding = new Thickness(10, 7, 10, 7), MaxWidth = TableWidth, Child = controls
         };
         _board = new Grid { RowSpacing = 5, Margin = new Thickness(14, 4, 14, 7) };
@@ -416,7 +417,7 @@ internal sealed partial class BattlePanel : Grid
         RefreshRecentResults();
     }
 
-    private int RecentLineCount() => Math.Min(ActualWidth, XamlRoot?.Size.Width ?? ActualWidth) < 800 ? 1 : 3;
+    private int RecentLineCount() => Math.Min(ActualWidth, XamlRoot?.Size.Width ?? ActualWidth) < 960 ? 1 : 3;
 
     private void RefreshRecentResults()
     {
@@ -425,7 +426,8 @@ internal sealed partial class BattlePanel : Grid
 
         foreach (var (line, index) in _recentResults.TakeLast(count).Select((line, index) => (line, index)))
         {
-            var text = Text(line, 12, index == Math.Min(count, _recentResults.Count) - 1 ? Ivory : Brush(0xCFBFC2), role: FontRole.Status);
+            var text = Text(line, 12, index == Math.Min(count, _recentResults.Count) - 1 ? Ivory : Brush(0xC2BEB5), role: FontRole.Status);
+            text.FontWeight = index == Math.Min(count, _recentResults.Count) - 1 ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal;
             text.MaxLines = 1; text.TextTrimming = TextTrimming.CharacterEllipsis; text.TextWrapping = TextWrapping.NoWrap;
             _recentBattleLines.Children.Add(text);
         }
@@ -458,7 +460,10 @@ internal sealed partial class BattlePanel : Grid
     {
         var face = (side switch { "party" => _memberCards.GetValueOrDefault(id), "enemy" => _enemyCards.GetValueOrDefault(id), _ => null })?.Face;
         if (face is null) return;
-        FieldCardStatus.Read(new JsonObject { ["card_status"] = status.DeepClone() }, null).Apply(face, compactInjury: true);
+        var publicStatus = FieldCardStatus.Read(new JsonObject { ["card_status"] = status.DeepClone() }, null);
+        bool enemy = side == "enemy";
+        bool exposed = enemy && (publicStatus.Segments.HasValue || publicStatus.Hp.HasValue);
+        publicStatus.Apply(face, hiddenEnemy: enemy && !exposed && status["injury"] is not null, exposedEnemy: exposed);
     }
 
     internal bool MatchesCueBattle(int id) => _battleId == id && Visibility == Visibility.Visible;
@@ -534,9 +539,16 @@ internal sealed partial class BattlePanel : Grid
             var card = Fighter(enemy, BattleEnemyName(id), "敵", enemyArt, $"BattleEnemy{id}", () => ChooseTarget("enemy_id", id), enemy: true);
             card.Update(Ready, false, false);
             if (CanReadOwnedCards(enemy))
+            {
                 DetailInspector.Bind(card.Host, () => ShowEnemyOwnedCards(card.Host, id));
-            else if (EnemyStats(enemy) is not null)
+                card.Face.SetInspectionAction($"BattleEnemyInspect{id}", () => ShowEnemyOwnedCards(card.Host, id));
+            }
+            else if (enemy["reversed"]?.GetValue<bool>() != true)
+            {
                 DetailInspector.Bind(card.Host, () => ShowEnemyStats(card.Host, enemy, id));
+                if (EnemyStats(enemy) is not null || enemy["hp"] is not null)
+                    card.Face.SetInspectionAction($"BattleEnemyInspect{id}", () => ShowEnemyStats(card.Host, enemy, id));
+            }
             _enemyCards.Add(id, card);
             if (authored)
             {
@@ -682,6 +694,8 @@ internal sealed partial class BattlePanel : Grid
                 (pending?["kind"]?.GetValue<string>() != "action" || pending?["skin_action"]?.GetValue<bool>() == true || enemy["targetable"]?.GetValue<bool>() == true);
             var card = _enemyCards[id];
             card.Update(pending is null || allowed, allowed, false);
+            bool assigned = pending is null && order?["enemy_id"]?.GetValue<int>() == id;
+            card.Face.SetBattleHighlights(false, false, assigned);
             card.Element.IsTabStop = allowed || (pending is null && HasIncomingOrder(id));
         }
         var members = Members;
@@ -690,12 +704,19 @@ internal sealed partial class BattlePanel : Grid
             var member = members[slot]!;
             bool allowed = target is "ally" or "either" && member["reversed"]?.GetValue<bool>() != true;
             card.Update(pending is null || allowed, allowed, slot == _member);
+            bool assigned = pending is null && order?["target_member_slot"]?.GetValue<int>() == slot;
+            card.Face.SetBattleHighlights(slot == _member, false, assigned);
             UpdateIntent(_intents[slot], slot, member, slot == _member ? pending : null);
         }
         foreach (var (indexInHand, card) in _handCards)
-            card.Update(true, false, (_pendingCard ?? orderedIndex) == indexInHand);
+        {
+            bool selected = (_pendingCard ?? orderedIndex) == indexInHand;
+            card.Update(true, false, selected);
+            card.Face.SetBattleHighlights(false, selected, false);
+        }
 
         RefreshTargetLines();
+        UpdateRouteHighlight();
 
         _cancel.Visibility = pending is not null ? Visibility.Visible : Visibility.Collapsed;
         _round.Visibility = pending is null ? Visibility.Visible : Visibility.Collapsed;
@@ -707,16 +728,18 @@ internal sealed partial class BattlePanel : Grid
         AutomationProperties.SetName(_cancel, cancelLabel);
         ToolTipService.SetToolTip(_cancel, cancelLabel);
         string actor = BattleMemberName(_member);
+        _handLabel.FontWeight = Microsoft.UI.Text.FontWeights.SemiBold;
         _handLabel.Text = _confirmEscape ? "戦闘からの逃走を試みますか？" : pending is not null
-            ? $"{pending["name"]?.GetValue<string>()}　·　{TargetPrompt(target)}"
+            ? $"{actor}　·　{pending["name"]?.GetValue<string>()}　·　{TargetPrompt(target)}"
             : hand.Length == 0 ? $"{actor}は行動できません。"
-            : $"{actor}の手札";
+            : $"▼ {actor}の手札";
         SetTargetingLayout(pending is not null);
     }
 
     private void SetTargetingLayout(bool targeting)
     {
-        _handScroll.Opacity = targeting ? 0.35 : 1;
+        // Keep the selected card recognizable during target selection.
+        _handScroll.Opacity = targeting ? 0.78 : 1;
         _handScroll.IsEnabled = !targeting;
         UpdateHandArrows();
     }
@@ -808,18 +831,18 @@ internal sealed partial class BattlePanel : Grid
         };
     }
 
-    private void UpdateRouteHighlight() => _targetLines.Highlight(_hoveredFighter ?? _focusedFighter);
+    private void UpdateRouteHighlight() => _targetLines.Highlight(_hoveredFighter ?? _focusedFighter ?? _memberCards.GetValueOrDefault(_member)?.Element);
 
     private sealed record IntentView(Border Container, TextBlock Action);
 
     private IntentView CreateIntent(int slot)
     {
-        var label = IntentLine("", Ivory, 14);
+        var label = IntentLine("", Ink, 14);
         var intent = new Border
         {
             Height = _intentStripHeight, Padding = new Thickness(3, 2, 3, 0),
-            Background = Brush(0x2D263A), BorderThickness = new Thickness(0, 0, 0, 2),
-            BorderBrush = Brush(0xAF8C61),
+            Background = BattleIntent, BorderThickness = new Thickness(0, 0, 0, 2),
+            BorderBrush = Edge,
             Child = label
         };
         label.VerticalAlignment = VerticalAlignment.Center;
@@ -844,7 +867,10 @@ internal sealed partial class BattlePanel : Grid
             order?["target_member_slot"]?.GetValue<int>() is int ally ? $"→ {(ally == slot ? "自分" : BattleMemberName(ally))}" :
             "";
         view.Action.Text = action;
-        view.Container.BorderBrush = Brush(slot == _member ? 0xA799D6u : 0xAF8C61u);
+        view.Container.Background = slot == _member ? IntentSelected : BattleIntent;
+        view.Container.BorderBrush = slot == _member ? IntentSelected : Edge;
+        view.Action.Foreground = slot == _member ? Brush(0x292721) : Ink;
+        view.Action.FontWeight = slot == _member ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal;
         // The board shows the route; retain its public destination in the accessible action name.
         string description = targetName.Length == 0 ? action : $"{action} {targetName}";
         AutomationProperties.SetName(view.Action, $"{BattleMemberName(slot)}　{description}");
@@ -913,7 +939,7 @@ internal sealed partial class BattlePanel : Grid
         count == 0 ? double.PositiveInfinity : (available - 2 * CardRowPadding - (count - 1) * row.Spacing) / count;
 
     private static double FighterRowPadding(double available, StackPanel row) =>
-        2 * CardRowPadding + (WidthForRow(available, row, row.Children.Count) < MinimumCardWidth ||
+        CardMarkerPadding + CardRowPadding + (WidthForRow(available, row, row.Children.Count) < MinimumCardWidth ||
             row.Children.Count > 6 ? 16 : 0);
 
     private static double CardWidth(double desired) => desired >= CardFace.DefaultWidth
@@ -1042,11 +1068,32 @@ internal sealed partial class BattlePanel : Grid
 
     private bool ShowEnemyStats(FrameworkElement anchor, JsonNode fighter, int id)
     {
-        if (!Ready || SelectionLocked || !_content.IsEnabled || EnemyStats(fighter) is not { } numeric) return false;
-        var level = ((NumericDisplay.Debug ? fighter["debug_details"]?["level"] : null) ?? fighter["level"])?.GetValue<int>();
-        var person = new InspectorPerson(BattleEnemyName(id), level, "", "", null, [], [], [], Numeric: numeric, NumericOnly: true);
+        if (!Ready || SelectionLocked || !_content.IsEnabled || fighter["reversed"]?.GetValue<bool>() == true) return false;
+        var numeric = EnemyStats(fighter);
+        var debug = NumericDisplay.Debug ? fighter["debug_details"] as JsonObject : null;
+        int? level = (debug?["level"] ?? fighter["level"])?.GetValue<int>();
+        int? hp = (debug?["hp"] ?? fighter["hp"])?.GetValue<int>();
+        int? max = (debug?["max_hp"] ?? fighter["max_hp"])?.GetValue<int>();
+        bool exposed = fighter["hp"] is not null && fighter["max_hp"] is not null;
+        string injury = fighter["injury"]?.GetValue<string>() switch
+        {
+            "unconscious" => "意識不明", "heavy" => "重傷", "injured" => "負傷", _ => ""
+        };
+        var health = HealthPresentation.Create(injury, hp, max, null, NumericDisplay.ShowNumbers,
+            !exposed && fighter["injury"] is not null, exposed);
+        if (health is { } life && !NumericDisplay.ShowNumbers && injury.Length == 0)
+            health = life with { Label = "全快" };
+        var conditions = BattleEffect.Read(fighter).Select(effect => effect.Detail).ToList();
+        if (fighter["active"] is JsonValue active && active.TryGetValue<bool>(out var canAct) && exposed)
+            conditions.Add(canAct ? "行動可能" : "行動不可");
+        FrameworkElement Art() => fighter["portrait_slot"]?.GetValue<int>() is int slot ? Portrait(slot) :
+            fighter["cast_id"]?.GetValue<int>() is int cast && _enemyArt.GetValueOrDefault(cast) is { } art
+                ? (FrameworkElement?)ScenarioArtViewport.Status(art) ?? new Image { Source = art, Stretch = Stretch.Uniform } : Icon(Symbol.Flag);
+        var person = new InspectorPerson(BattleEnemyName(id), NumericDisplay.ShowNumbers ? level : null, "",
+            exposed ? "看破済み" : "", null, [], conditions.ToArray(), [], Numeric: numeric,
+            EnemyArt: Art, EnemyHealth: health, EnemyDetails: true);
         HideFighterTip();
-        return DetailInspector.ShowPeople(anchor, new[] { person }, 0, numericTab: true);
+        return DetailInspector.ShowPeople(anchor, new[] { person }, 0, inspectionHighlight: InspectionHighlight(id));
     }
 
     private bool ShowEnemyOwnedCards(FrameworkElement anchor, int id)
@@ -1057,7 +1104,7 @@ internal sealed partial class BattlePanel : Grid
 
         HideFighterTip();
         string enemyName = BattleEnemyName(id);
-        Action? inspectStats = EnemyStats(fighter) is not null ? () => ShowEnemyStats(anchor, fighter, id) : null;
+        Action inspectStats = () => ShowEnemyStats(anchor, fighter, id);
         FrameworkElement? statusArt = fighter["portrait_slot"] is null &&
             IntegerCast(fighter["cast_id"]) is int cast && _enemyArt.GetValueOrDefault(cast) is { } source
             ? ScenarioArtViewport.Status(source) : null;
@@ -1067,7 +1114,7 @@ internal sealed partial class BattlePanel : Grid
             .Where(card => KindOrder(card["kind"]?.GetValue<string>()) >= 0)
             .OrderBy(card => KindOrder(card["kind"]?.GetValue<string>())).ToArray();
         if (entries.Length == 0)
-            return DetailInspector.ShowEnemyOwnedCards(anchor, _shelf, enemyName, Text("所有カードはありません。", 15, Ivory), statusArt, inspectStats);
+            return DetailInspector.ShowEnemyOwnedCards(anchor, _shelf, enemyName, Text("所有カードはありません。", 15, Ivory), statusArt, inspectStats, InspectionHighlight(id));
 
         var details = entries.Select(InspectorData.OwnedBattleCard).ToArray();
         var row = CardRow();
@@ -1100,11 +1147,13 @@ internal sealed partial class BattlePanel : Grid
             double width = CardWidth(Math.Min(_handWidth, WidthForRow(scroll.ActualWidth, row, Math.Min(6, entries.Length))));
             foreach (var card in anchors) CardFace.Resize(card, width);
         };
-        return DetailInspector.ShowEnemyOwnedCards(anchor, _shelf, enemyName, scroll, statusArt, inspectStats);
+        return DetailInspector.ShowEnemyOwnedCards(anchor, _shelf, enemyName, scroll, statusArt, inspectStats, InspectionHighlight(id));
 
         static int? IntegerCast(JsonNode? value) =>
             value is JsonValue number && number.TryGetValue<int>(out int id) ? id : null;
     }
+
+    private Action<bool>? InspectionHighlight(int id) => _enemyCards.TryGetValue(id, out var card) ? card.Face.SetInspection : null;
 
     private static uint? CardCount(JsonNode? value) =>
         value is JsonValue number && number.TryGetValue<uint>(out uint count) ? count : null;
@@ -1131,9 +1180,13 @@ internal sealed partial class BattlePanel : Grid
         string summary = string.Join("　", new[] { category, injury, condition }.Where(line => line.Length > 0));
         if (allowNumeric && NumericDisplay.ShowNumbers && hp.HasValue && max is > 0) summary += $"　HP {hp}/{max}";
         var view = BattleCard(name, summary, art, id, click, _fighterWidth, portrait: true, effects: effects,
-            legacyDetails: enemy ? !CanReadOwnedCards(fighter) && EnemyStats(fighter) is null : InspectMember is null,
+            legacyDetails: enemy ? fighter["reversed"]?.GetValue<bool>() == true : InspectMember is null,
             hasTip: effects.Count > 0 || injury.Length > 0 || condition.Length > 0);
-        view.Face.ShowHealth(injury, hp, max, effects, allowNumeric, compactInjury: true);
+        bool reversed = fighter["reversed"]?.GetValue<bool>() == true;
+        bool exposed = enemy && fighter["hp"] is not null && fighter["max_hp"] is not null && !reversed;
+        bool hidden = enemy && !exposed && fighter["injury"] is not null && !reversed;
+        if (!reversed || NumericDisplay.Debug)
+            view.Face.ShowHealth(injury, hp, max, effects, allowNumeric, hiddenEnemy: hidden, exposedEnemy: exposed);
         return view;
     }
 
@@ -1206,8 +1259,8 @@ internal sealed partial class BattlePanel : Grid
         var button = Button(label, primary ? ButtonRole.Primary : ButtonRole.Standard, action);
         if (!primary)
         {
-            button.Foreground = Ivory;
-            button.Resources["ButtonForegroundDisabled"] = Brush(0xAD9EAA);
+            button.Foreground = Ink;
+            button.Resources["ButtonForegroundDisabled"] = Muted;
         }
         AutomationProperties.SetAutomationId(button, id);
         return button;
@@ -1222,7 +1275,7 @@ internal sealed partial class BattlePanel : Grid
     private static StackPanel CardRow() => new()
     {
         Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center,
-        VerticalAlignment = VerticalAlignment.Center, Spacing = 7, Padding = new Thickness(CardRowPadding)
+        VerticalAlignment = VerticalAlignment.Center, Spacing = 7, Padding = new Thickness(CardRowPadding, CardMarkerPadding, CardRowPadding, CardRowPadding)
     };
 
     private static ScrollViewer ScrollCards(StackPanel row, string name)

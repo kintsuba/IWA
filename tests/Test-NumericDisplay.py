@@ -11,6 +11,7 @@ root = Path(__file__).resolve().parents[1]
 repo_args = [a for a in sys.argv[2:] if not a.startswith("--")]
 re = Path(repo_args[0]).resolve() if repo_args else root.parent / "CardWirthRE"
 skip_details = "--skip-details" in sys.argv
+skip_physical = "--skip-physical" in sys.argv
 sys.path.insert(0, str(re / "tests"))
 from enemy_owned_cards import next_fixture
 
@@ -63,6 +64,11 @@ with subprocess.Popen(["powershell.exe", "-NoProfile", "-File", str(root / "Insp
 
     def right(id):
         view = state()
+        if id.startswith("BattleEnemy"):
+            inspect_id = id.replace("BattleEnemy", "BattleEnemyInspect")
+            if any(c.get("id") == inspect_id for c in view["controls"]):
+                act(id=inspect_id)
+                return
         card, = [c for c in view["controls"] if c["id"] == id]
         b = card["bounds"]
         try:
@@ -107,41 +113,44 @@ with subprocess.Popen(["powershell.exe", "-NoProfile", "-File", str(root / "Insp
         req("resize", width=1100, height=760)
         time.sleep(.7)
         if not skip_details:
-            right("BattleMember0")
-            act(id="InspectorPersonTab3")
-            assert "身体能力" in names() and "器用度" in names(), names()
-            shot("person-details")
-            req("key", key="Escape")
-            time.sleep(.3)
+            if not skip_physical:
+                right("BattleMember0")
+                act(id="InspectorPersonTab3")
+                assert "身体能力" in names() and "器用度" in names(), names()
+                shot("person-details")
+                act(id="InspectorClose")
             right("BattleEnemy1")
             req("wait", id="EnemyOwnedClose")
             shot("debug-owned")
-            act(id="EnemyOwnedCard0")
-            assert "カード性能" in names() or "効果の定義" in names(), names()
-            shot("card-details")
-            req("key", key="Escape")
-            time.sleep(.3)
+            if not skip_physical:
+                act(id="EnemyOwnedCard0")
+                assert "カード性能" in names() or "効果の定義" in names(), names()
+                shot("card-details")
+                req("key", key="Escape")
+                time.sleep(.3)
             act(id="EnemyOwnedClose")
         set_mode("数値表示")
         assert names().count("100/100") == 2, names()
         if not skip_details:
-            right("BattleEnemy1")
-            assert not any(c["id"] == "EnemyOwnedShelf" for c in state()["controls"])
-            req("key", key="Escape")
-            time.sleep(.3)
+            assert not any(c["id"] == "BattleEnemyInspect1" for c in state()["controls"])
+            if not skip_physical:
+                right("BattleEnemy1")
+                assert not any(c["id"] == "EnemyOwnedShelf" for c in state()["controls"])
+                act(id="InspectorClose")
             right("BattleEnemy0")
             req("wait", id="EnemyOwnedClose")
             act(id="EnemyNumericDetails")
             assert "身体能力" in names()
             shot("exposed-enemy-details")
-            req("key", key="Escape")
-            time.sleep(.3)
+            act(id="InspectorClose")
         set_mode("標準（数値を隠す）")
         assert "100/100" not in names(), names()
         shot("standard-again")
         if not skip_details:
-            right("BattleEnemy1")
-            assert not any(c["id"] == "EnemyOwnedShelf" for c in state()["controls"])
+            assert not any(c["id"] == "BattleEnemyInspect1" for c in state()["controls"])
+            if not skip_physical:
+                right("BattleEnemy1")
+                assert not any(c["id"] == "EnemyOwnedShelf" for c in state()["controls"])
         assert json.loads(settings.read_text(encoding="utf8"))["NumericDisplay"] == 0
         print("mode transitions, enemy disclosure, numerical HP" + (" (context menu skipped)" if skip_details else " and details") + " OK", flush=True)
     except Exception:

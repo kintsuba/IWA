@@ -1119,16 +1119,19 @@ internal sealed partial class MainWindow : WindowEx
                 return;
             }
 
-            titleBar.BackgroundColor = titleBar.ButtonBackgroundColor = Binding.Color;
-            titleBar.ForegroundColor = titleBar.ButtonForegroundColor = Ivory.Color;
-            titleBar.InactiveBackgroundColor = titleBar.ButtonInactiveBackgroundColor = ColorFromRgb(0x42363A);
-            titleBar.InactiveForegroundColor = titleBar.ButtonInactiveForegroundColor = ColorFromRgb(0xD5C8B5);
+            bool dark = DisplayTheme == ElementTheme.Dark;
+            titleBar.BackgroundColor = titleBar.ButtonBackgroundColor = PlainSurface.Color;
+            titleBar.ForegroundColor = titleBar.ButtonForegroundColor = Ink.Color;
+            titleBar.InactiveBackgroundColor = titleBar.ButtonInactiveBackgroundColor = ColorFromRgb(dark ? 0x403D39u : 0xD8D5CEu);
+            titleBar.InactiveForegroundColor = titleBar.ButtonInactiveForegroundColor = ColorFromRgb(dark ? 0xC9C4B9u : 0x625E56u);
             titleBar.ButtonHoverBackgroundColor = Seal.Color;
             titleBar.ButtonPressedBackgroundColor = Seal.Color;
             titleBar.ButtonHoverForegroundColor = titleBar.ButtonPressedForegroundColor = Ivory.Color;
         }
 
-        long colorCallback = Binding.RegisterPropertyChangedCallback(
+        long colorCallback = PlainSurface.RegisterPropertyChangedCallback(
+            Microsoft.UI.Xaml.Media.SolidColorBrush.ColorProperty, (_, _) => UpdateColors());
+        long accentCallback = Seal.RegisterPropertyChangedCallback(
             Microsoft.UI.Xaml.Media.SolidColorBrush.ColorProperty, (_, _) => UpdateColors());
         bool closed = false;
         void ContrastChanged(ThemeSettings sender, object args) => DispatcherQueue.TryEnqueue(() =>
@@ -1139,7 +1142,8 @@ internal sealed partial class MainWindow : WindowEx
         Closed += (_, _) =>
         {
             closed = true;
-            Binding.UnregisterPropertyChangedCallback(Microsoft.UI.Xaml.Media.SolidColorBrush.ColorProperty, colorCallback);
+            PlainSurface.UnregisterPropertyChangedCallback(Microsoft.UI.Xaml.Media.SolidColorBrush.ColorProperty, colorCallback);
+            Seal.UnregisterPropertyChangedCallback(Microsoft.UI.Xaml.Media.SolidColorBrush.ColorProperty, accentCallback);
             themeSettings.Changed -= ContrastChanged;
         };
         UpdateColors();

@@ -24,7 +24,7 @@ internal sealed record ClientSettings(int Music = 30, int Effects = 30, bool Pla
     string? DataFolder = null, string? ScenarioFolder = null, string? PortraitFolder = null,
     string? ImportedPortraitFolder = null, bool HasFolderSettings = false, CardNameStyle NameStyle = CardFace.DefaultNameStyle,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? OriginalAudioFolder = null,
-    string? MaterialFolder = null, bool DefaultClassicLayout = false, NumericDisplayMode NumericDisplay = NumericDisplayMode.Standard)
+    string? MaterialFolder = null, bool DefaultClassicLayout = false, NumericDisplayMode NumericDisplay = NumericDisplayMode.Standard, int ThemePaletteVersion = 1)
 {
     internal static string DirectoryPath
     {
@@ -46,7 +46,11 @@ internal sealed record ClientSettings(int Music = 30, int Effects = 30, bool Pla
         try
         {
             string path = File.Exists(SettingsPath) ? SettingsPath : Path.Combine(DirectoryPath, "audio-settings.json");
-            if (File.Exists(path) && JsonSerializer.Deserialize<ClientSettings>(File.ReadAllText(path)) is { } saved)
+            if (File.Exists(path) && File.ReadAllText(path) is { } json &&
+                JsonSerializer.Deserialize<ClientSettings>(json) is { } saved)
+            {
+                using var raw = JsonDocument.Parse(json);
+                bool oldPalette = !raw.RootElement.TryGetProperty(nameof(ThemePaletteVersion), out _);
                 return saved with
                 {
                     NameStyle = Enum.IsDefined(saved.NameStyle) ? saved.NameStyle : CardFace.DefaultNameStyle,
@@ -67,10 +71,13 @@ internal sealed record ClientSettings(int Music = 30, int Effects = 30, bool Pla
                     {
                         1 => PreviousBlue,
                         2 => PreviousGreen,
+                        PreviousDefaultRed when oldPalette => DefaultThemeColor,
                         >= 0xFF000000 => saved.ThemeColor,
                         _ => DefaultThemeColor
-                    }
+                    },
+                    ThemePaletteVersion = 1
                 };
+            }
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException)
         {

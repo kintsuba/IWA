@@ -13,6 +13,7 @@ internal sealed partial class DetailInspector
 {
     private readonly Grid _enemyOwnedOverlay = new() { Visibility = Visibility.Collapsed };
     private FrameworkElement? _enemyOwnedSource;
+    private Action<bool>? _enemyOwnedHighlight;
     private Button? _enemyOwnedClose;
     private FrameworkElement? _enemyOwnedHandShelf;
     private Border? _enemyOwnedShelf;
@@ -38,10 +39,10 @@ internal sealed partial class DetailInspector
     }
 
     internal static bool ShowEnemyOwnedCards(FrameworkElement anchor, FrameworkElement handShelf, string name,
-        FrameworkElement row, FrameworkElement? statusArt = null, Action? inspectStats = null)
+        FrameworkElement row, FrameworkElement? statusArt = null, Action? inspectStats = null, Action<bool>? inspectionHighlight = null)
     {
         if (Find(anchor) is not { } host || host._overlay.Visibility == Visibility.Visible) return false;
-        host.OpenEnemyOwnedCards(anchor, handShelf, name, row, statusArt, inspectStats);
+        host.OpenEnemyOwnedCards(anchor, handShelf, name, row, statusArt, inspectStats, inspectionHighlight);
         return true;
     }
 
@@ -49,10 +50,12 @@ internal sealed partial class DetailInspector
         Find(source)?.DismissEnemyOwnedCards(restoreFocus: false);
 
     private void OpenEnemyOwnedCards(FrameworkElement anchor, FrameworkElement handShelf, string name,
-        FrameworkElement row, FrameworkElement? statusArt, Action? inspectStats)
+        FrameworkElement row, FrameworkElement? statusArt, Action? inspectStats, Action<bool>? inspectionHighlight)
     {
         DismissEnemyOwnedCards(restoreFocus: false);
         DismissCardTooltip(restoreFocus: false);
+        _enemyOwnedHighlight = inspectionHighlight;
+        _enemyOwnedHighlight?.Invoke(true);
         _enemyOwnedSource = FocusManager.GetFocusedElement(anchor.XamlRoot) as FrameworkElement ?? anchor;
         var heading = Text($"{name}の所有カード（閲覧のみ）", 16, Ivory, role: FontRole.Status);
         heading.VerticalAlignment = VerticalAlignment.Center;
@@ -73,7 +76,7 @@ internal sealed partial class DetailInspector
         if (inspectStats is not null)
         {
             body.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            var stats = Button("能力値", ButtonRole.Standard, inspectStats);
+            var stats = Button(NumericDisplay.ShowNumbers ? "能力値" : "詳細", ButtonRole.Standard, inspectStats);
             stats.Foreground = Ivory;
             AutomationProperties.SetAutomationId(stats, "EnemyNumericDetails");
             SetColumn(stats, body.ColumnDefinitions.Count - 1);
@@ -90,8 +93,8 @@ internal sealed partial class DetailInspector
         body.Children.Add(row);
         _enemyOwnedShelf = new Border
         {
-            Background = new SolidColorBrush(ColorFromRgb(0x23464B)) { Opacity = InspectorBackgroundOpacity },
-            BorderBrush = Brush(0x82A9A5), BorderThickness = new Thickness(0, 2, 0, 0),
+            Background = new SolidColorBrush(ColorFromRgb(0x343230)) { Opacity = InspectorBackgroundOpacity },
+            BorderBrush = Brush(0xA49B8B), BorderThickness = new Thickness(0, 2, 0, 0),
             VerticalAlignment = VerticalAlignment.Bottom, HorizontalAlignment = HorizontalAlignment.Left,
             MaxWidth = 1320, Padding = new Thickness(10, 7, 10, 7), Child = body,
         };
@@ -130,6 +133,8 @@ internal sealed partial class DetailInspector
         if (!EnemyOwnedOpen) return;
         DismissCardTooltip(restoreFocus: false);
         _enemyOwnedOverlay.Visibility = Visibility.Collapsed;
+        _enemyOwnedHighlight?.Invoke(false);
+        _enemyOwnedHighlight = null;
         if (_enemyOwnedShelf is { } shelf) _enemyOwnedOverlay.Children.Remove(shelf);
         if (_enemyOwnedHandShelf is { } hand) hand.Opacity = _enemyOwnedPreviousOpacity;
         _enemyOwnedHandShelf = null;

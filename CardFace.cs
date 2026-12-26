@@ -27,10 +27,10 @@ internal readonly record struct CardUses(string? Kind, uint? Remaining, uint? Ma
 internal sealed partial class CardFace : Grid
 {
     internal const double DefaultWidth = 132;
-    private static readonly SolidColorBrush NormalEdge = Brush(0x5C4136);
+    private static readonly SolidColorBrush NormalEdge = Brush(0x575550);
     private static readonly SolidColorBrush HoverEdge = Brush(0xCB963E);
     private static readonly SolidColorBrush FocusEdge = Brush(0x7C9BDE);
-    private static readonly SolidColorBrush SelectedEdge = Brush(0xA591DD);
+    private static readonly SolidColorBrush SelectedEdge = Brush(0xE0D9AE);
     private static readonly SolidColorBrush TargetEdge = Brush(0xFFD566);
     private static readonly SolidColorBrush Transparent = new(Microsoft.UI.Colors.Transparent);
 
@@ -40,7 +40,8 @@ internal sealed partial class CardFace : Grid
     private readonly Border _nameBand;
     private SolidColorBrush? _injuryPaper;
     private readonly List<FrameworkElement> _healthLayers = [];
-    private (string Injury, int? Hp, int? Maximum, int? Segments, bool Numeric, bool CompactInjury)? _healthView;
+    private Border? _healthStrip;
+    private (string Injury, int? Hp, int? Maximum, int? Segments, bool Numeric, bool HiddenEnemy, bool ExposedEnemy)? _healthView;
     private IReadOnlyList<BattleEffect> _healthEffects = [];
     private FrameworkElement? _reverseLayer;
     private bool _fieldConcealed;
@@ -53,13 +54,19 @@ internal sealed partial class CardFace : Grid
     private bool _hovered;
     private bool _focused;
     private CardNamePreview? _preview;
+    private Border? _battleOutline;
+    private Grid? _actorMarker, _assignedMarker;
+    private Border? _inspectionMark;
+    private Button? _inspectButton;
+    private Grid? _frame;
+    private readonly TranslateTransform _handLift = new();
 
     internal CardFace(string name, FrameworkElement art, bool portrait = false, string status = "", string count = "",
         CardUses uses = default, CardNameStyle? sampleStyle = null)
     {
         _name = name;
         _portrait = portrait;
-        Background = CardPaper;
+        Background = CharacterCardPaper;
         BorderThickness = new Thickness(2);
         BorderBrush = NormalEdge;
         RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
@@ -67,7 +74,7 @@ internal sealed partial class CardFace : Grid
         RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
 
         var texture = ClassicPictures.Picture("NORMAL", CompositionStretch.Fill);
-        texture.Opacity = 0.37;
+        texture.Opacity = 0.16;
         SetRowSpan(texture, 3);
         Children.Add(texture);
 
@@ -81,6 +88,8 @@ internal sealed partial class CardFace : Grid
         _targetMark = new Border { BorderBrush = TargetEdge, BorderThickness = new Thickness(0, 2, 0, 0),
             IsHitTestVisible = false, Visibility = Visibility.Collapsed };
 
+        if (art is SymbolIcon fallbackIcon)
+            fallbackIcon.Foreground = Brush(0x625E56);
         _art = art is SymbolIcon icon ? new Viewbox { Child = icon } : art;
         _art.IsHitTestVisible = false;
         _art.Margin = new Thickness(_art is ScenarioArtViewport ? -2 : portrait ? 0 : 4);
@@ -191,15 +200,14 @@ internal sealed partial class CardFace : Grid
     }
 
     internal void ShowHealth(string injury, int? hp, int? maximum, IReadOnlyList<BattleEffect> effects,
-        bool allowNumeric = true, int? hpSegments = null, bool compactInjury = false)
+        bool allowNumeric = true, int? hpSegments = null, bool hiddenEnemy = false, bool exposedEnemy = false)
     {
-        // Use the same card decoration for exploration and battle. The field
-        // reuses its card faces between replies, so old layers must not accumulate.
         bool numeric = allowNumeric && NumericDisplay.ShowNumbers;
-        var view = (injury, hp, maximum, hpSegments, numeric, compactInjury);
+        var view = (injury, hp, maximum, hpSegments, numeric, hiddenEnemy, exposedEnemy);
         if (_healthView == view && _healthEffects.SequenceEqual(effects)) return;
         foreach (var layer in _healthLayers) Children.Remove(layer);
         _healthLayers.Clear();
+        _healthStrip = null;
         _healthView = view;
         _healthEffects = effects.ToArray();
 
@@ -209,107 +217,73 @@ internal sealed partial class CardFace : Grid
             Children.Add(layer);
             _healthLayers.Add(layer);
         }
-        // 顔画像が背景を覆っても、名前欄と状態名で判別できるようにする。
-        _injuryPaper = injury switch
-        {
-            "負傷" => InjuryPaper,
-            "重傷" => DangerPaper,
-            "意識不明" => FaintPaper,
-            _ => null
-        };
-        // In battle, a conscious fighter's injury color belongs to the
-        // name band, not the artwork. Keep the unmistakable fainted tint.
-        bool narrowMarker = compactInjury && injury != "意識不明";
-        Background = narrowMarker ? CardPaper : _injuryPaper ?? CardPaper;
+
+        // Conscious injuries belong to the life bar, not the character art.
+        // Preserve the original unmistakable unconscious-card treatment.
+        _injuryPaper = injury == "意識不明" ? FaintPaper : null;
+        Background = _injuryPaper ?? CharacterCardPaper;
         UpdateAppearance();
-        if (narrowMarker && _injuryPaper is not null)
+        if (_injuryPaper is not null)
         {
-            var marker = new Border { Background = _injuryPaper, Height = 4,
-                VerticalAlignment = VerticalAlignment.Bottom, IsHitTestVisible = false };
-            AutomationProperties.SetName(marker, injury);
-            AddHealthLayer(marker, 0);
+            AddHealthLayer(new Border { Background = _injuryPaper, Opacity = 0.48, IsHitTestVisible = false }, 1);
+            AddHealthLayer(new Border { Background = Brush(0x000000), Opacity = 0.28, IsHitTestVisible = false }, 1);
         }
-        // 不透明な顔画像にも状態色を重ね、状態アイコンはその上に描く。
-        else if (_injuryPaper is not null)
-        {
-            var tint = new Border
-            {
-                Background = _injuryPaper, IsHitTestVisible = false,
-                Opacity = injury switch { "意識不明" => 0.48, "重傷" => 0.26, _ => 0.20 }
-            };
-            AddHealthLayer(tint, 1);
-            if (injury == "意識不明")
-            {
-                var shade = new Border { Background = Brush(0x000000), Opacity = 0.28, IsHitTestVisible = false };
-                AddHealthLayer(shade, 1);
-            }
-        }
+        if (effects.Count > 0) AddHealthLayer(BattleEffect.Row(effects), 1);
 
-        if (effects.Count > 0)
-        {
-            var icons = BattleEffect.Row(effects);
-            AddHealthLayer(icons, 1);
-        }
-
-        bool exact = hp is >= 0 && maximum is > 0;
-        if (!exact && hpSegments is null) return;
-        if (numeric && exact)
-        {
-            // Keep the numbers inside the same single-row gauge so the portrait
-            // stays visible. A darker fill maintains contrast with the light text.
-            var numericTrack = new Grid { Height = 15, Background = Brush(0x59464A) };
-            double ratio = Math.Clamp((double)hp!.Value / maximum!.Value, 0, 1);
-            numericTrack.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(ratio, GridUnitType.Star) });
-            numericTrack.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1 - ratio, GridUnitType.Star) });
-            if (ratio > 0) numericTrack.Children.Add(new Border { Background = Brush(0xA84237) });
-            var label = Text($"{hp}/{maximum}", 13, Ivory, role: FontRole.Status);
-            label.TextAlignment = TextAlignment.Center;
-            label.TextWrapping = TextWrapping.NoWrap;
-            label.FontWeight = Microsoft.UI.Text.FontWeights.SemiBold;
-            var readout = new Viewbox
-            {
-                Height = 14, Margin = new Thickness(2, 0, 2, 0),
-                VerticalAlignment = VerticalAlignment.Center,
-                StretchDirection = StretchDirection.DownOnly, Child = label
-            };
-            SetColumnSpan(readout, 2);
-            numericTrack.Children.Add(readout);
-            var numericStrip = new Border
-            {
-                Background = Brush(0x30262A), Padding = new Thickness(0, 1, 0, 1), IsHitTestVisible = false,
-                Child = new Border { Child = numericTrack, BorderBrush = Brush(0xB29065), BorderThickness = new Thickness(0, 1, 0, 1) }
-            };
-            AutomationProperties.SetName(numericStrip, $"HP {hp}/{maximum}");
-            AddHealthLayer(numericStrip, 2);
+        if (HealthPresentation.Create(injury, hp, maximum, hpSegments, numeric, hiddenEnemy, exposedEnemy) is not { } health)
             return;
-        }
-        // REIWA intentionally shows only whole pips, not Py's exact pixel fill.
-        // Round up so every conscious fighter has at least one visible pip.
-        const int segmentCount = 5;
-        int filled = hpSegments is int segments ? Math.Clamp(segments, 0, segmentCount)
-            : (int)(((long)Math.Min(hp!.Value, maximum!.Value) * segmentCount + maximum.Value - 1) / maximum.Value);
-        var track = new Grid { Background = Brush(0x59464A), Height = 6 };
-        for (int i = 0; i < segmentCount; i++)
-            track.ColumnDefinitions.Add(new ColumnDefinition());
-        if (filled > 0)
+        _healthStrip = HealthStrip(health);
+        AddHealthLayer(_healthStrip, 2);
+        FitHealthStrip(ActualWidth > 0 ? ActualWidth : DefaultWidth);
+    }
+
+    internal static Border HealthStrip(HealthPresentation health)
+    {
+        var track = new Grid { Height = 19, Background = Brush(0x38373E) };
+        track.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(health.Fill, GridUnitType.Star) });
+        track.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1 - health.Fill, GridUnitType.Star) });
+        if (health.Fill > 0)
         {
-            var fill = new Border { Background = Brush(0xCE5445) };
-            SetColumnSpan(fill, filled);
+            var fill = new Border { Background = new LinearGradientBrush
+            {
+                StartPoint = new Point(0, 0), EndPoint = new Point(0, 1),
+                GradientStops = { new GradientStop { Color = ColorFromRgb(health.Top), Offset = 0 },
+                    new GradientStop { Color = ColorFromRgb(health.Bottom), Offset = 1 } }
+            } };
             track.Children.Add(fill);
         }
-        for (int i = 1; i < segmentCount; i++)
+        if (health.Label.Length != 0)
         {
-            var divider = new Border { Width = 1, Background = Ink, HorizontalAlignment = HorizontalAlignment.Left };
-            SetColumn(divider, i);
-            track.Children.Add(divider);
+            // Outline the readout instead of adding ticks or opaque tooltips.
+            // Keep every outline copy out of the accessibility tree.
+            var labelLayers = new Grid { IsHitTestVisible = false };
+            foreach (var (x, y) in new[] { (-1, 0), (1, 0), (0, -1), (0, 1), (0, 0) })
+            {
+                var label = Text(health.Label, 13, Brush(x == 0 && y == 0 ? 0xFFFFFFu : 0x17151Au), role: FontRole.Status);
+                label.TextAlignment = TextAlignment.Center;
+                label.TextWrapping = TextWrapping.NoWrap;
+                label.HorizontalAlignment = HorizontalAlignment.Center;
+                label.FontWeight = Microsoft.UI.Text.FontWeights.SemiBold;
+                label.RenderTransform = new TranslateTransform { X = x, Y = y };
+                if (x != 0 || y != 0) AutomationProperties.SetAccessibilityView(label, AccessibilityView.Raw);
+                labelLayers.Children.Add(label);
+            }
+            var readout = new Viewbox
+            {
+                Height = 17, Margin = new Thickness(2, 0, 2, 0),
+                VerticalAlignment = VerticalAlignment.Center,
+                StretchDirection = StretchDirection.DownOnly, Child = labelLayers
+            };
+            SetColumnSpan(readout, 2);
+            track.Children.Add(readout);
         }
         var strip = new Border
         {
-            IsHitTestVisible = false, Background = Brush(0x30262A), Padding = new Thickness(0, 4, 0, 4),
-            Child = new Border { Child = track, BorderBrush = Brush(0xB29065), BorderThickness = new Thickness(0, 1, 0, 1) }
+            IsHitTestVisible = false, Background = Brush(0x242527), Padding = new Thickness(1),
+            Child = track
         };
-        AutomationProperties.SetName(strip, $"HP {filled}/5 段階");
-        AddHealthLayer(strip, 2);
+        AutomationProperties.SetName(strip, health.AccessibleName);
+        return strip;
     }
 
     // A scenario can turn a character's card over or remove it from the party.
@@ -327,7 +301,13 @@ internal sealed partial class CardFace : Grid
                 concealed ? Visibility.Collapsed : Visibility.Visible;
             AutomationProperties.SetName(this, concealed ? "" : _name);
         }
-        if (concealed) ShowHealth("", null, null, [], allowNumeric: false);
+        if (concealed)
+        {
+            ShowHealth("", null, null, [], allowNumeric: false);
+            if (_battleOutline is not null) SetBattleHighlights(false, false, false);
+            if (_inspectionMark is not null || _inspectButton is not null) SetInspection(false);
+            if (_inspectButton is not null) _inspectButton.Visibility = Visibility.Collapsed;
+        }
         if (reversed && !vanished)
         {
             if (_reverseLayer is null)
@@ -418,6 +398,7 @@ internal sealed partial class CardFace : Grid
         var frame = WithShadow(element, blur: 8, depth: 4);
         frame.Background = Transparent;
         Resize(frame, width, _portrait);
+        _frame = frame;
         AutomationProperties.SetName(element, _name);
         if (button is not null) AutomationProperties.SetAccessibilityView(_caption, AccessibilityView.Raw);
         frame.PointerEntered += (_, args) => TrackHover(args);
@@ -519,6 +500,99 @@ internal sealed partial class CardFace : Grid
         UpdateAppearance();
     }
 
+    // Battle-only overlays have no input, no saved game state, and no effect on card size.
+    // Candidate frames are still handled by SetState; only a committed target gets the arrow.
+    internal void SetBattleHighlights(bool actor, bool hand, bool assignedTarget)
+    {
+        if (_frame is not { } frame) return;
+        if (_battleOutline is null)
+        {
+            _battleOutline = new Border { BorderBrush = Brush(0xF4F1D8), BorderThickness = new Thickness(1),
+                Margin = new Thickness(3), IsHitTestVisible = false, Visibility = Visibility.Collapsed };
+            frame.Children.Add(_battleOutline);
+            _actorMarker = Marker(arrow: false);
+            _assignedMarker = Marker(arrow: true);
+            frame.Children.Add(_actorMarker);
+            frame.Children.Add(_assignedMarker);
+        }
+        _battleOutline.Visibility = actor || hand ? Visibility.Visible : Visibility.Collapsed;
+        _actorMarker!.Visibility = actor ? Visibility.Visible : Visibility.Collapsed;
+        _assignedMarker!.Visibility = assignedTarget ? Visibility.Visible : Visibility.Collapsed;
+        _actorMarker.HorizontalAlignment = actor && assignedTarget ? HorizontalAlignment.Left : HorizontalAlignment.Center;
+        _assignedMarker.HorizontalAlignment = actor && assignedTarget ? HorizontalAlignment.Right : HorizontalAlignment.Center;
+        if (!_portrait)
+        {
+            // The hand is never part of authored fighter motion; lift without changing its layout.
+            frame.RenderTransform = _handLift;
+            _handLift.Y = hand ? -5 : 0;
+        }
+    }
+
+    private static Grid Marker(bool arrow)
+    {
+        double height = arrow ? 17 : 10;
+        var marker = new Grid { Width = 20, Height = height,
+            VerticalAlignment = VerticalAlignment.Top, HorizontalAlignment = HorizontalAlignment.Center,
+            Margin = new Thickness(0, 1 - height, 0, 0), IsHitTestVisible = false, Visibility = Visibility.Collapsed };
+        var points = arrow
+            ? new PointCollection { new(8, 1), new(12, 1), new(12, 8), new(18, 8), new(10, 16), new(2, 8), new(8, 8) }
+            : new PointCollection { new(2, 1), new(18, 1), new(10, 9) };
+        marker.Children.Add(new Microsoft.UI.Xaml.Shapes.Polygon
+        {
+            Points = points, Fill = Brush(arrow ? 0xFFFFFFu : 0xE0D9AEu), Stroke = Brush(0x181818),
+            StrokeThickness = 1.3, Stretch = Stretch.None
+        });
+        AutomationProperties.SetAccessibilityView(marker, AccessibilityView.Raw);
+        return marker;
+    }
+
+    // A disclosed enemy can be examined by mouse, keyboard, or an explicit
+    // accessible magnifier button. It invokes the same read-only action as right-click.
+    internal void SetInspectionAction(string id, Action action)
+    {
+        if (_frame is not { } frame || _inspectButton is not null) return;
+        var icon = Icon(Symbol.Find);
+        icon.Foreground = Ivory;
+        _inspectButton = new PointerButton
+        {
+            Width = 22, Height = 22, MinWidth = 0, MinHeight = 0, Padding = new Thickness(0),
+            Background = Brush(0x343230), BorderBrush = Brush(0xA49B8B), BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(11), Content = new Viewbox { Width = 13, Height = 13, Child = icon },
+            HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom,
+            Margin = new Thickness(0, 0, 4, 25)
+        };
+        AutomationProperties.SetName(_inspectButton, "詳細を開く");
+        AutomationProperties.SetAutomationId(_inspectButton, id);
+        ToolTipService.SetToolTip(_inspectButton, "詳細を開く（右クリックでも開けます）");
+        _inspectButton.Click += (_, _) => action();
+        frame.Children.Add(_inspectButton);
+    }
+
+    internal void SetInspection(bool active)
+    {
+        if (_frame is not { } frame) return;
+        if (_inspectButton is { } button)
+        {
+            button.Background = Brush(active ? 0xE0D9AEu : 0x343230u);
+            if (button.Content is Viewbox { Child: SymbolIcon icon })
+                icon.Foreground = active ? Brush(0x292721) : Ivory;
+            AutomationProperties.SetItemStatus(button, active ? "詳細を表示中" : "");
+            return;
+        }
+        if (_inspectionMark is null)
+        {
+            var icon = Icon(Symbol.Find);
+            icon.Foreground = Brush(0x292721);
+            _inspectionMark = new Border { Background = Brush(0xE0D9AE), BorderBrush = Brush(0x292721),
+                BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(11), Width = 22, Height = 22,
+                Child = new Viewbox { Width = 14, Height = 14, Child = icon }, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom,
+                Margin = new Thickness(0, 0, 4, 25), IsHitTestVisible = false, Visibility = Visibility.Collapsed };
+            AutomationProperties.SetName(_inspectionMark, "詳細を表示中");
+            frame.Children.Add(_inspectionMark);
+        }
+        _inspectionMark.Visibility = active ? Visibility.Visible : Visibility.Collapsed;
+    }
+
     private void UpdateAppearance()
     {
         BorderBrush = _selected ? SelectedEdge : _target ? TargetEdge :
@@ -527,9 +601,18 @@ internal sealed partial class CardFace : Grid
         _art.Opacity = _unavailable ? 0.52 : 1;
     }
 
+    private void FitHealthStrip(double width)
+    {
+        if (_healthStrip?.Child is not Grid track) return;
+        track.Height = Math.Clamp(width * .15, 11, 19);
+        foreach (var readout in track.Children.OfType<Viewbox>())
+            readout.Height = Math.Max(9, track.Height - 2);
+    }
+
     private void FitCaption(double width)
     {
         if (width <= 0) return;
+        FitHealthStrip(width);
         double size = UiFonts.Size(FontRole.CardCaption, Math.Clamp(width * 0.13, 10, 17));
         CaptionSize = size;
         _nameBand.Height = Math.Ceiling(size * 1.5) + 4;

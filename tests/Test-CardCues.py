@@ -113,25 +113,26 @@ with subprocess.Popen(["powershell.exe", "-NoProfile", "-File", str(root / "Insp
         color = (255,194,157)
         def score(path, box):
             # Impact particles use the warm damage color with no result chip.
-            return markers(path,color,box,tolerance=12) if markers(path,(232,215,187),box,tolerance=20) > 100 else 0
+            return markers(path,color,box,tolerance=12) if markers(path,(210,209,203),box,tolerance=20) > 100 else 0
         for box in boxes:
             peak = max((score(p,box), p) for p in hits)
             print("target damage cue pixels", peak, "settled", score(settled,box), flush=True)
             assert peak[0] > score(settled,box) + 3, peak
             # The underlying card must be visible; the label must not float on
             # top of the dismissed dialogue panel.
-            assert markers(peak[1],(232,215,187),box,tolerance=20) > 100, peak
+            assert markers(peak[1],(210,209,203),box,tolerance=20) > 100, peak
         final_state = state()
         for i in (0, 1):
             x, y, right, bottom = card_box(final_state, f"BattleEnemy{i}")
             w, h = right - x, bottom - y
             name_band = (x + 2, y + 2, right - 2, y + round(h * .24))
             center = center_box((x, y, right, bottom))
-            # Injury is still public, but its color belongs to the narrow name
-            # band rather than recoloring the character artwork.
-            assert markers(settled, (72,174,170), name_band, tolerance=22) > 25, name_band
-            assert markers(settled, (72,174,170), center, tolerance=22) < 10, center
-            assert markers(settled, (232,215,187), center, tolerance=20) > 100, center
+            # An unexposed injured enemy gets a full lime bar, never a name stripe.
+            bar = (x + 3, bottom - 20, right - 3, bottom - 3)
+            assert markers(settled, (140,167,73), bar, tolerance=28) > 25, bar
+            assert markers(settled, (140,167,73), name_band, tolerance=28) < 10, name_band
+            assert markers(settled, (140,167,73), center, tolerance=28) < 10, center
+            assert markers(settled, (210,209,203), center, tolerance=20) > 100, center
         assert not any(c.get("id") in ("CardUseCue", "CardResultCue") for c in final_state["controls"])
         req("wait", id="CompactBattleLog")
         act(id="CompactBattleLog")

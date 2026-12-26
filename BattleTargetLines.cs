@@ -105,7 +105,7 @@ internal sealed class BattleTargetLines : Canvas
                     targetOrigin.Y + target.ActualHeight + 3);
                 var start = route.IsAlly
                     ? new Point(actorOrigin.X + actor.ActualWidth * 0.14, actorOrigin.Y + actor.ActualHeight + 3)
-                    : new Point(actorOrigin.X + actor.ActualWidth * 0.5, actorOrigin.Y - 3);
+                    : new Point(actorOrigin.X + actor.ActualWidth * 0.5, actorOrigin.Y - 13);
                 double depth = route.IsAlly ? AllyLaneDepth(allyLanes[route]) : 0;
                 var outward = new Point(0, 1);
                 if (route.AuthoredBounds is { } stage)
@@ -149,7 +149,7 @@ internal sealed class BattleTargetLines : Canvas
     private void Draw(Placement placement, bool emphasize, bool headOnly)
     {
         double thickness = placement.Highlighted ? 4 : 2.5;
-        double opacity = emphasize && !placement.Highlighted ? 0.55 : 1;
+        double opacity = emphasize && !placement.Highlighted ? 0.40 : 1;
         var ink = placement.IsAlly ? Friendly : Hostile;
         if (!headOnly)
         {

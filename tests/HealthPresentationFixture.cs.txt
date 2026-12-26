@@ -1,0 +1,44 @@
+using IWA;
+
+static HealthPresentation Read(string injury, int? hp, int? max, int? segments, bool numeric,
+    bool hidden = false, bool exposed = false) =>
+    HealthPresentation.Create(injury, hp, max, segments, numeric, hidden, exposed)
+    ?? throw new Exception("Missing gauge");
+
+static void Check(bool value, string label)
+{
+    if (!value) throw new Exception(label);
+}
+
+var points = new[] { (100, 0x68B8CEu, 1d, ""), (99, 0x5B87BEu, 1d, "負傷"),
+    (81, 0x5B87BEu, 1d, "負傷"), (80, 0x529E71u, .8, "負傷"),
+    (60, 0xA2BD58u, .6, "負傷"), (40, 0xD0B35Bu, .4, "負傷"),
+    (20, 0xC35D63u, .2, "重傷"), (1, 0xC35D63u, .2, "重傷"),
+    (0, 0x656269u, 0d, "意識不明") };
+foreach (var (hp, color, fill, injury) in points)
+{
+    var numeric = Read(injury, hp, 100, null, true);
+    Check(numeric.Top == color && Math.Abs(numeric.Fill - hp / 100d) < .00001 &&
+        numeric.Label == $"{hp}/100", $"numeric {hp}: {numeric}");
+    var standard = Read(injury, hp, 100, null, false);
+    Check(standard.Top == color && Math.Abs(standard.Fill - fill) < .00001 &&
+        standard.Label == injury, $"standard {hp}: {standard}");
+    var segmentOnly = Read(injury, null, null, (int)Math.Ceiling(hp / 20d), false);
+    Check(segmentOnly == standard, $"same battle/field {hp}");
+}
+Check(Read("", null, null, 5, false, exposed: true).Label == "看破", "exposed full");
+Check(Read("負傷", 81, 100, null, false, exposed: true).Label == "負傷", "exposed injured");
+foreach (var category in new[] { "", "負傷", "重傷", "意識不明" })
+{
+    var a = Read(category, null, null, null, false, hidden: true);
+    var b = Read(category, 81, 100, null, false, hidden: true);
+    var c = Read(category, 21, 100, null, false, hidden: true);
+    var d = Read(category, null, null, null, true, hidden: true);
+    Check(a == b && b == c && c == d && a.Fill == 1 && a.Label == category &&
+        !a.AccessibleName.Contains('/'), $"hidden {category}");
+}
+var debug = Read("負傷", 41, 100, null, true, hidden: true);
+Check(debug.Fill == .41 && debug.Label == "41/100", "debug authorized exact");
+Check(Read("負傷", 201, 1000, null, true).Top == 0xD0B35B, "exact threshold above 20%");
+Check(Read("重傷", 200, 1000, null, true).Top == 0xC35D63, "exact threshold 20%");
+Console.WriteLine("All health presentation boundaries, redaction, and field/battle parity passed.");

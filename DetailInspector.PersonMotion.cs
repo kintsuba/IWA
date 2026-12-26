@@ -10,7 +10,9 @@ internal sealed partial class DetailInspector
     private Storyboard? _personMotion;
     private bool _personMotionWide;
     private bool _closingPerson;
-    private bool PersonUsesDrawer => ActualWidth >= WideBreakpoint;
+    private bool PersonIsEnemy => _people is { Length: > 0 } && _people[_person].EnemyDetails;
+    private double PersonDrawerWidth => PersonIsEnemy ? 340 : DrawerWidth;
+    private bool PersonUsesDrawer => ActualWidth >= (PersonIsEnemy ? 900 : WideBreakpoint);
 
     private void StopPersonMotion()
     {
@@ -44,7 +46,7 @@ internal sealed partial class DetailInspector
 
         _personMotionWide = PersonUsesDrawer;
         int ms = _personMotionWide ? (opening ? 200 : 165) : (opening ? 150 : 120);
-        double distance = DrawerWidth + 1;
+        double distance = PersonDrawerWidth + 1;
         var motion = new Storyboard();
         _personMotion = motion;
         if (_personMotionWide)

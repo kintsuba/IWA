@@ -14,7 +14,8 @@ namespace IWA;
 
 internal static class LedgerTheme
 {
-    internal const uint DefaultThemeColor = 0xFF792D3A;
+    internal const uint DefaultThemeColor = 0xFF52614D;
+    internal const uint PreviousDefaultRed = 0xFF792D3A;
     internal const uint PreviousBlue = 0xFF355578;
     internal const uint PreviousGreen = 0xFF385F4B;
     internal static readonly SolidColorBrush Ink = Brush(0x231E1B);
@@ -39,7 +40,16 @@ internal static class LedgerTheme
     internal static readonly SolidColorBrush InjuryPaper = Brush(0x48AEAA);
     internal static readonly SolidColorBrush DangerPaper = Brush(0xFC6960);
     internal static readonly SolidColorBrush FaintPaper = Brush(0x5050AE);
-    internal static readonly SolidColorBrush CardPaper = Brush(0xE8D7BB);
+    internal static readonly SolidColorBrush CardPaper = Brush(0xD2D1CB);
+    // A card is a physical object on the scene, not a themed control surface.
+    internal static readonly SolidColorBrush CharacterCardPaper = Brush(0xD2D1CB);
+    internal static readonly SolidColorBrush PlainSurface = Brush(0xE2DFD8);
+    internal static readonly SolidColorBrush BattleShelf = Brush(0xE2DFD8);
+    internal static readonly SolidColorBrush BattleIntent = Brush(0xE2DFD8);
+    internal static readonly SolidColorBrush IntentSelected = Brush(0xE0D9AE);
+    internal static readonly SolidColorBrush BoardBack = Brush(0x554539);
+    internal static readonly SolidColorBrush QuestInk = Brush(0x352D22);
+    internal static readonly SolidColorBrush QuestMuted = Brush(0x615440);
     internal static readonly SolidColorBrush CaptionPaper = Brush(0xF2E7D1);
     internal static readonly SolidColorBrush FooterPaper = Brush(0xE4D6C4);
     internal static readonly SolidColorBrush PaperHover = Brush(0xEFE4C8);
@@ -67,7 +77,9 @@ internal static class LedgerTheme
                 new(0x2F4C6A, 0x95AFCC, 0x1B2B43), new(0x3B5B7B, 0xACC2D7, 0x233958), new(0x2B415E, 0x20324C, 0x6E8DAF)),
             PreviousGreen => new(0x24332B, 0x385F4B, 0x233F32, 0xDCE8D9, 0xCEDECB, 0xBACFBA,
                 new(0x315843, 0x97B69A, 0x1E3429), new(0x3B6650, 0xAECAAC, 0x244334), new(0x284A38, 0x21382D, 0x739B7D)),
-            DefaultThemeColor => new(0x34212A, 0x792D3A, 0x45202A, 0xEBD3CB, 0xE7C7BF, 0xDDB8AE,
+            DefaultThemeColor => new(0x343230, 0x52614D, 0x374332, 0xE0D9AE, 0xD9D0B8, 0xCEC5A4,
+                new(0x52614D, 0x85937E, 0x354230), new(0x61705A, 0x9BA691, 0x45513F), new(0x45513F, 0x2E392B, 0x84917C)),
+            PreviousDefaultRed => new(0x343230, 0x792D3A, 0x45202A, 0xEBD3CB, 0xE7C7BF, 0xDDB8AE,
                 new(0x65323E, 0xC69283, 0x3A1823), new(0x7C3C4D, 0xD4A095, 0x4C2330), new(0x542936, 0x391A24, 0xA56964)),
             _ => new(Mix(0x16161C, color, .16), Mix(0x202024, color, .30), Mix(0x16161C, color, .22),
                 Mix(0xF6EDDB, color, .16), Mix(0xF6EDDB, color, .21), Mix(0xF6EDDB, color, .28),
@@ -82,34 +94,37 @@ internal static class LedgerTheme
         Set(DisabledInk, 0x837665, 0x998C80);
         AccentText.Color = ColorFromRgb(dark ? Mix(0xFFFFFF, color, .37) : palette.Accent);
         Binding.Color = ColorFromRgb(palette.Cover);
-        StatusBackground.Color = ColorFromRgb(Mix(palette.Cover, 0x59424B, .25));
+        StatusBackground.Color = ColorFromRgb(0x242527);
         PrimaryEdge.Color = ColorFromRgb(palette.Outline);
         ModeSelection.Color = ColorFromRgb(palette.Selected);
         ModeSelectionHover.Color = ColorFromRgb(palette.Hover);
         ModeSelectionPressed.Color = ColorFromRgb(palette.Pressed);
-        Selection.Color = ColorFromRgb(dark ? Mix(0x29262C, color, .20) : palette.Selected);
-        SelectionHover.Color = ColorFromRgb(dark ? Mix(0x302C33, color, .25) : palette.Hover);
-        SelectionPressed.Color = ColorFromRgb(dark ? Mix(0x29262C, color, .30) : palette.Pressed);
+        Selection.Color = ColorFromRgb(dark ? (color == DefaultThemeColor ? 0x514A3Fu : Mix(0x343230, color, .20)) : palette.Selected);
+        SelectionHover.Color = ColorFromRgb(dark ? (color == DefaultThemeColor ? 0x5A5346u : Mix(0x343230, color, .25)) : palette.Hover);
+        SelectionPressed.Color = ColorFromRgb(dark ? (color == DefaultThemeColor ? 0x494337u : Mix(0x343230, color, .30)) : palette.Pressed);
         Recolor(Primary, palette.Button);
         Recolor(PrimaryHover, palette.ButtonHover);
         Recolor(PrimaryPressed, palette.ButtonPressed);
-        Set(Ink, 0x231E1B, 0xFFF1D8);
-        Set(Muted, 0x534942, 0xD1C1AC);
-        Set(PopupPaper, 0xF8ECD6, 0x302B2D);
-        Set(InspectorPaper, 0xF8ECD6, 0x302B2D);
+        Set(Ink, 0x292721, 0xF1EEE7);
+        Set(Muted, 0x625E56, 0xC9C4B9);
+        Set(PopupPaper, 0xE8E5DE, 0x343230);
+        Set(InspectorPaper, 0xE2DFD8, 0x343230);
         Set(InjuryPaper, 0x48AEAA, 0x155856);
         Set(DangerPaper, 0xFC6960, 0x8D302E);
         Set(FaintPaper, 0x5050AE, 0x323477);
-        Set(CardPaper, 0xE8D7BB, 0x342D2F);
-        Set(CaptionPaper, 0xF2E7D1, 0x3B3231);
-        Set(FooterPaper, 0xE4D6C4, 0x332A2A);
-        Set(PaperHover, 0xEFE4C8, 0x433938);
-        Set(PaperPressed, 0xDFD0AD, 0x4B3D3A);
+        Set(CardPaper, 0xD2D1CB, 0x383532);
+        Set(PlainSurface, 0xE2DFD8, 0x343230);
+        Set(BattleShelf, 0xE2DFD8, 0x343230);
+        Set(BattleIntent, 0xE2DFD8, 0x302E2C);
+        Set(CaptionPaper, 0xE6E3DC, 0x403B36);
+        Set(FooterPaper, 0xDFDCD3, 0x343230);
+        Set(PaperHover, 0xE8E5DE, 0x48433D);
+        Set(PaperPressed, 0xD8D3C8, 0x514A43);
         Set(ErrorText, 0x852E26, 0xFFADA3);
         Set(ButtonDisabled, 0xD8CBB6, 0x3C3433);
-        Recolor(PaperButton, dark ? new(0x423635, 0x796351, 0x292123) : new(0xE8D7BB, 0xFFF5DC, 0xB49976));
-        Recolor(PaperButtonHover, dark ? new(0x534341, 0x8B7160, 0x34282A) : new(0xF3E4CB, 0xFFF9E9, 0xBA9B75));
-        Recolor(PaperButtonPressed, dark ? new(0x3C3030, 0x271E20, 0x716057) : new(0xDFC7A8, 0xAE916D, 0xFAEAD2));
+        Recolor(PaperButton, dark ? new(0x403B36, 0x736C62, 0x292725) : new(0xE2DFD8, 0xF6F3EC, 0xA49B8B));
+        Recolor(PaperButtonHover, dark ? new(0x514A43, 0x8B8175, 0x34302C) : new(0xEBE8E0, 0xFFFCF5, 0xAFA698));
+        Recolor(PaperButtonPressed, dark ? new(0x383431, 0x272523, 0x71695F) : new(0xD8D3C8, 0xA79E90, 0xF2EFE8));
         if (Paper.IsValueCreated) Paper.Value.ImageSource = dark ? DarkPaper.Value : LightPaper.Value;
 
         void Set(SolidColorBrush brush, uint light, uint shadow) => brush.Color = ColorFromRgb(dark ? shadow : light);
@@ -609,6 +624,55 @@ internal static class LedgerTheme
         return paper;
     }
 
+    // The notice is a physical sheet even in dark mode. This original texture
+    // is generated locally and contains no scenario or third-party assets.
+    private static readonly Lazy<WriteableBitmap> NoticePaper = new(CreateNoticePaper);
+    internal static ImageBrush NoticeSheet() => new() { ImageSource = NoticePaper.Value, Stretch = Stretch.Fill };
+
+    private static WriteableBitmap CreateNoticePaper()
+    {
+        const int size = 512;
+        var image = new WriteableBitmap(size, size);
+        var random = new Random(2905);
+        var coarse = new double[19, 19];
+        for (int y = 0; y < 19; y++)
+        for (int x = 0; x < 19; x++) coarse[x, y] = random.NextDouble();
+        byte[] pixels = new byte[size * size * 4];
+        double EdgeAt(double v, double seed) => 2.8 + Math.Sin(v * 31 + seed) * 1.15 +
+            Math.Sin(v * 147 + seed * 3) * .48 + Math.Sin(v * 397 + seed) * .35;
+        for (int y = 0; y < size; y++)
+        for (int x = 0; x < size; x++)
+        {
+            double u = x / (double)size, v = y / (double)size;
+            double edge = Math.Min(Math.Min(x - EdgeAt(v, 1), size - 1 - x - EdgeAt(v, 3)),
+                Math.Min(y - EdgeAt(u, 8), size - 1 - y - EdgeAt(u, 9)));
+            if (edge < 0) continue;
+            int col = (int)(u * 18), row = (int)(v * 18);
+            double fx = u * 18 - col, fy = v * 18 - row;
+            double cloud = (coarse[col,row] * (1-fx) + coarse[col+1,row]*fx)*(1-fy)
+                + (coarse[col,row+1]*(1-fx)+coarse[col+1,row+1]*fx)*fy;
+            double wear = Math.Exp(-edge / (14 + cloud * 11));
+            double tone = 20 * (cloud - .5) - 22 * wear + random.Next(-7, 8);
+            // Sparse, irregular fibres and warm undertones rather than yellow stains.
+            if (random.Next(16) == 0) tone -= 9;
+            int i = (y * size + x) * 4;
+            pixels[i] = (byte)Math.Clamp(184 + tone, 0, 255);
+            pixels[i + 1] = (byte)Math.Clamp(203 + tone, 0, 255);
+            pixels[i + 2] = (byte)Math.Clamp(217 + tone, 0, 255);
+            pixels[i + 3] = 255;
+            // Small dull tacks, with an uneven highlight, at the top corners.
+            double tack = Math.Min(Math.Pow(x - 20, 2), Math.Pow(x - (size - 21), 2)) + Math.Pow(y - 13, 2);
+            if (tack < 10)
+            {
+                int metal = tack < 3 && y < 13 ? 121 : 75;
+                pixels[i] = (byte)(metal - 16); pixels[i + 1] = (byte)(metal - 7); pixels[i + 2] = (byte)metal;
+            }
+        }
+        using var buffer = image.PixelBuffer.AsStream();
+        buffer.Write(pixels); image.Invalidate();
+        return image;
+    }
+
     internal static Grid ProfileCard(TextBlock name, FrameworkElement portrait, TextBlock profile,
         TextBlock aptitude, FrameworkElement traits)
     {
@@ -651,7 +715,7 @@ internal static class LedgerTheme
         var layer = new Grid { IsHitTestVisible = false };
         var compositor = ElementCompositionPreview.GetElementVisual(layer).Compositor;
         var shadow = compositor.CreateDropShadow();
-        shadow.Color = ColorFromRgb(0x2B1818);
+        shadow.Color = ColorFromRgb(0x27241F);
         shadow.Opacity = 0.58f;
         shadow.BlurRadius = blur;
         shadow.Offset = new Vector3(1, depth, 0);

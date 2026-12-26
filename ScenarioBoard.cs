@@ -64,7 +64,11 @@ internal sealed partial class ScenarioBoard : Grid
         _startProblem = startProblem;
         ConfigureImport();
         StyleEntry(_search, 19);
-        _search.Padding = new Thickness(36, 8, 4, 2);
+        _search.Padding = new Thickness(36, 8, 8, 2);
+        _search.Background = CaptionPaper;
+        _search.BorderThickness = new Thickness(1);
+        _search.Resources["TextControlBackgroundPointerOver"] = CaptionPaper;
+        _search.Resources["TextControlBackgroundFocused"] = CaptionPaper;
         StyleList(_entries);
         _entries.ItemContainerStyle.Setters.Add(new Setter(Control.HorizontalContentAlignmentProperty, HorizontalAlignment.Stretch));
         _entries.ItemTemplate = (DataTemplate)XamlReader.Load("""
@@ -172,7 +176,7 @@ internal sealed partial class ScenarioBoard : Grid
         var spread = new Grid();
         spread.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(0.9, GridUnitType.Star) });
         spread.ColumnDefinitions.Add(new ColumnDefinition());
-        var indexPage = Page(index);
+        var indexPage = new Border { Background = PlainSurface, Padding = new Thickness(20, 16, 20, 12), Child = index };
         var backToList = CompactIconButton(Symbol.Back, "一覧に戻る");
         backToList.HorizontalAlignment = HorizontalAlignment.Left;
         var compactDetail = new Grid { RowSpacing = 8 };
@@ -180,13 +184,12 @@ internal sealed partial class ScenarioBoard : Grid
         compactDetail.RowDefinitions.Add(new RowDefinition());
         Put(compactDetail, backToList, 0);
         Put(compactDetail, _detail, 1);
-        var detailPage = Page(compactDetail, right: true);
+        var detailPage = new Border { Background = PlainSurface, BorderBrush = Edge, BorderThickness = new Thickness(1, 0, 0, 0), Padding = new Thickness(12, 10, 12, 10), Child = compactDetail };
         Put(spread, indexPage, 0);
         Put(spread, detailPage, 0, 1);
         void ArrangePanes()
         {
             _compact = spread.ActualWidth < 760;
-            detailPage.SetGutter(_compact);
             spread.ColumnDefinitions[1].Width = _compact ? new GridLength(0) : new GridLength(1, GridUnitType.Star);
             Grid.SetColumn(detailPage, _compact ? 0 : 1);
             indexPage.Visibility = _compact && _readingCompact ? Visibility.Collapsed : Visibility.Visible;
@@ -293,10 +296,13 @@ internal sealed partial class ScenarioBoard : Grid
         board.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         board.RowDefinitions.Add(new RowDefinition());
         board.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        Put(board, Page(NavigationHeader(backButton, title, _importButton)), 0);
+        Put(board, new Border { Background = PlainSurface, BorderBrush = Edge, BorderThickness = new Thickness(0, 0, 0, 1),
+            Padding = new Thickness(20, 10, 20, 10), Child = NavigationHeader(backButton, title, _importButton) }, 0);
         Put(board, spread, 1);
         Put(board, footer, 2);
-        Children.Add(new PageViewport(Cover(board, width: 1440, height: 1120), statusBar));
+        Children.Add(new PageViewport(new Border { Background = PlainSurface, BorderBrush = Edge,
+            BorderThickness = new Thickness(1), MaxWidth = 1440, MaxHeight = 1120,
+            Margin = new Thickness(12), Child = board }, statusBar));
 
         var escape = new Microsoft.UI.Xaml.Input.KeyboardAccelerator { Key = Windows.System.VirtualKey.Escape };
         escape.Invoked += (_, args) =>
@@ -595,19 +601,19 @@ internal sealed partial class ScenarioBoard : Grid
         _detailRequest = new CancellationTokenSource();
         var cancellation = _detailRequest.Token;
         var title = Heading(work.Name, 29);
+        title.Foreground = QuestInk;
         title.MaxLines = 2;
         title.TextTrimming = TextTrimming.CharacterEllipsis;
         title.TextAlignment = TextAlignment.Center;
         var metadata = new[] { work.Author, work.Level, work.Format }.Where(value => !string.IsNullOrWhiteSpace(value));
-        var byline = Text(string.Join("　・　", metadata), 16, Muted, role: FontRole.ListDetail);
+        var byline = Text(string.Join("　・　", metadata), 16, QuestMuted, role: FontRole.ListDetail);
         byline.TextAlignment = TextAlignment.Center;
         var details = new Grid { RowSpacing = 7 };
         details.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         details.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         details.RowDefinitions.Add(new RowDefinition());
         var organization = Organization(work, out var actions);
-        var titleRow = Row(new Grid(), title, actions);
-        Put(details, Stack(5, titleRow, byline, organization), 0);
+        Put(details, Stack(3, Row(new Grid(), new Grid(), actions), organization), 0);
 
         var illustration = new Border
         {
@@ -619,22 +625,26 @@ internal sealed partial class ScenarioBoard : Grid
         };
         var description = Text(work.Missing ? "保存されている場所にシナリオがありません。" :
             work.Unreadable ? "このシナリオの貼紙を読み込めませんでした。" :
-            string.IsNullOrWhiteSpace(work.Description) ? "概要はありません。" : work.Description, 19);
+            string.IsNullOrWhiteSpace(work.Description) ? "概要はありません。" : work.Description, 19, QuestInk);
         description.HorizontalAlignment = HorizontalAlignment.Center;
         description.MaxWidth = 680;
         description.IsTextSelectionEnabled = true;
         AutomationProperties.SetAutomationId(description, "ScenarioOverview");
-        var overview = Stack(12, illustration, description);
-
-        var reader = new ScrollViewer { Content = overview, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+        description.TextAlignment = TextAlignment.Left;
+        var rule = new Border { Width = 84, Height = 1, Background = QuestMuted,
+            HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 10, 0, 6) };
+        var overview = Stack(12, title, byline, rule, illustration, description);
+        var reader = new ScrollViewer { Content = overview, Background = NoticeSheet(),
+            Padding = new Thickness(32, 28, 32, 24), MaxWidth = 710,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
             HorizontalScrollMode = ScrollMode.Disabled, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
             HorizontalContentAlignment = HorizontalAlignment.Stretch };
-        var body = new Grid();
+        var body = new Grid { Background = BoardBack, Padding = new Thickness(18, 16, 18, 16) };
         body.Children.Add(reader);
         Put(details, body, 2);
         if (work.HasImage && !work.Missing && !work.Unreadable)
         {
-            var loading = Text("概要を読み込んでいます…", 17, Muted, role: FontRole.Status);
+            var loading = Text("概要を読み込んでいます…", 17, QuestMuted, role: FontRole.Status);
             loading.TextAlignment = TextAlignment.Center;
             AutomationProperties.SetLiveSetting(loading, AutomationLiveSetting.Polite);
             reader.Content = loading;
@@ -653,7 +663,7 @@ internal sealed partial class ScenarioBoard : Grid
         catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return; }
         if (files.Length == 0 || cancellation.IsCancellationRequested) return;
 
-        var document = new ScenarioAttachmentReader(files, cancellation) { Visibility = Visibility.Collapsed };
+        var document = new ScenarioAttachmentReader(files, cancellation) { Visibility = Visibility.Collapsed, Background = PlainSurface, Padding = new Thickness(10) };
         body.Children.Add(document);
         var summaryTab = Button("概要");
         var documentTab = Button("添付文書");

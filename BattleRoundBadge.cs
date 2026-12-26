@@ -10,7 +10,7 @@ namespace IWA;
 
 internal sealed class BattleRoundBadge : Grid
 {
-    private readonly TextBlock _battleName = Text("", 13, Brush(0xDBC5A7), role: FontRole.Status);
+    private readonly TextBlock _battleName = Text("", 13, Brush(0xC8C3B7), role: FontRole.Status);
     private readonly TextBlock _label = Text("", 17, Ivory, role: FontRole.Status);
     private readonly Grid _sheet = new();
     private readonly TranslateTransform _slide = new();
@@ -34,8 +34,8 @@ internal sealed class BattleRoundBadge : Grid
         _toggle.Width = _toggle.MinWidth = 32;
         _toggle.MinHeight = 48;
         _toggle.VerticalAlignment = VerticalAlignment.Stretch;
-        _toggle.Resources["ButtonBackgroundPointerOver"] = Brush(0x4B3B4E);
-        _toggle.Resources["ButtonBackgroundPressed"] = Brush(0x594457);
+        _toggle.Resources["ButtonBackgroundPointerOver"] = Brush(0x43413E);
+        _toggle.Resources["ButtonBackgroundPressed"] = Brush(0x514A43);
         _toggle.Resources["ButtonForegroundPointerOver"] = Ivory;
         _toggle.Resources["ButtonForegroundPressed"] = Ivory;
         AutomationProperties.SetAutomationId(_toggle, "BattleRoundToggle");
@@ -54,7 +54,7 @@ internal sealed class BattleRoundBadge : Grid
                 _battleName, _label,
                 new Border
                 {
-                    Background = Brush(0xB6996E), Width = 25, Height = 1,
+                    Background = Brush(0xB7AD97), Width = 25, Height = 1,
                     HorizontalAlignment = HorizontalAlignment.Left,
                     Margin = new Thickness(0, 1, 0, 0)
                 }
@@ -66,7 +66,7 @@ internal sealed class BattleRoundBadge : Grid
         _sheet.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
         var paper = new Border
         {
-            Background = new SolidColorBrush(Windows.UI.Color.FromArgb(224, 39, 32, 44)),
+            Background = new SolidColorBrush(Windows.UI.Color.FromArgb(228, 36, 37, 39)),
             CornerRadius = new CornerRadius(0, 5, 5, 0), IsHitTestVisible = false
         };
         SetColumnSpan(paper, 2);

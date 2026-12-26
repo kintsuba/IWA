@@ -63,9 +63,9 @@ internal sealed record FieldCardStatus(bool Reversed, bool Vanished, string Inju
         Read((view["members"] as JsonArray)?.ElementAtOrDefault(slot),
             (view["skill_members"] as JsonArray)?.ElementAtOrDefault(slot));
 
-    internal void Apply(CardFace face, bool allowNumeric = true, bool compactInjury = false)
+    internal void Apply(CardFace face, bool allowNumeric = true, bool hiddenEnemy = false, bool exposedEnemy = false)
     {
         face.SetFieldConcealment(Reversed, Vanished);
-        if (!Concealed) face.ShowHealth(Injury, Hp, Maximum, Effects, allowNumeric, Segments, compactInjury);
+        if (!Concealed) face.ShowHealth(Injury, Hp, Maximum, Effects, allowNumeric, Segments, hiddenEnemy, exposedEnemy);
     }
 }

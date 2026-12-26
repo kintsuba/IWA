@@ -15,7 +15,8 @@ internal sealed record InspectorCard(string Name, string Kind, string Descriptio
 internal sealed record InspectorPerson(string Name, int? Level, string Description, string Traits,
     string? Portrait, string[] History, string[] Conditions, InspectorCard[] Cards, int? Ep = null,
     string? Notes = null, Func<Task<InspectorCard[]>>? LoadCards = null, bool LoadingCards = false, bool CardsFailed = false, JsonObject? Numeric = null,
-    Func<Task<JsonObject?>>? LoadNumeric = null, bool LoadingNumeric = false, bool NumericOnly = false);
+    Func<Task<JsonObject?>>? LoadNumeric = null, bool LoadingNumeric = false, bool NumericOnly = false,
+    Func<FrameworkElement>? EnemyArt = null, HealthPresentation? EnemyHealth = null, bool EnemyDetails = false);
 
 internal sealed partial class DetailInspector : Grid
 {
@@ -35,6 +36,7 @@ internal sealed partial class DetailInspector : Grid
     private InspectorPerson[]? _people;
     private int _person, _tab;
     private FrameworkElement? _source;
+    private Action<bool>? _inspectionHighlight;
     private Button[] _tabs = [];
 
     internal DetailInspector(FrameworkElement game)
@@ -96,8 +98,12 @@ internal sealed partial class DetailInspector : Grid
     private void Fit()
     {
         bool wide = PersonUsesDrawer;
-        _sheet.Width = wide ? DrawerWidth : double.NaN;
-        _sheet.MaxWidth = wide ? DrawerWidth : 600;
+        _sheet.Width = wide ? PersonDrawerWidth : double.NaN;
+        _sheet.MaxWidth = wide ? PersonDrawerWidth : 600;
+        // Keep the attack target and the inspected card identifiable behind
+        // the enemy drawer. The scrim still intercepts input and closes on click.
+        _personScrim.Background = new SolidColorBrush(Windows.UI.Color.FromArgb(
+            PersonIsEnemy && wide ? (byte)48 : (byte)155, 22, 21, 20));
         _sheet.HorizontalAlignment = wide ? HorizontalAlignment.Right : HorizontalAlignment.Stretch;
         _sheet.VerticalAlignment = VerticalAlignment.Stretch;
         _sheet.Margin = wide ? new Thickness(0) : new Thickness(10);
@@ -154,23 +160,26 @@ internal sealed partial class DetailInspector : Grid
         };
     }
 
-    internal static bool ShowPeople(FrameworkElement anchor, IReadOnlyList<InspectorPerson> people, int selected, bool numericTab = false)
+    internal static bool ShowPeople(FrameworkElement anchor, IReadOnlyList<InspectorPerson> people, int selected, bool numericTab = false, Action<bool>? inspectionHighlight = null)
     {
         if (Find(anchor) is not { } host || selected < 0 || selected >= people.Count) return false;
         host._people = people.ToArray();
         host._person = selected;
         host._tab = numericTab && NumericDisplay.ShowNumbers ? 3 : 0;
-        host.Show(anchor);
+        host.Show(anchor, inspectionHighlight);
         return true;
     }
 
-    private void Show(FrameworkElement anchor)
+    private void Show(FrameworkElement anchor, Action<bool>? inspectionHighlight = null)
     {
         StopPersonMotion();
         _closingPerson = false;
         _sheet.IsHitTestVisible = true;
         DismissEnemyOwnedCards(restoreFocus: false);
         DismissCardTooltip(restoreFocus: false);
+        _inspectionHighlight?.Invoke(false);
+        _inspectionHighlight = inspectionHighlight;
+        _inspectionHighlight?.Invoke(true);
         _source = FocusManager.GetFocusedElement(anchor.XamlRoot) as FrameworkElement ?? anchor;
         Fit();
         _overlay.Visibility = Visibility.Visible;
@@ -202,6 +211,8 @@ internal sealed partial class DetailInspector : Grid
     {
         if (_overlay.Visibility != Visibility.Visible) return;
         _overlay.Visibility = Visibility.Collapsed;
+        _inspectionHighlight?.Invoke(false);
+        _inspectionHighlight = null;
         StopPersonMotion();
         _closingPerson = false;
         _sheet.IsHitTestVisible = true;
@@ -291,6 +302,17 @@ internal sealed partial class DetailInspector : Grid
         var body = new StackPanel { Spacing = 11 };
         var subtitle = string.Join("　", new[] { person.Level is int lv ? $"Lv. {lv}" : "",
             person.Traits, person.Ep is int ep ? $"EP {ep}" : "" }.Where(value => value.Length > 0));
+        if (person.EnemyDetails)
+        {
+            _tabs = [];
+            body.Children.Add(Header(person.Name, subtitle, person.EnemyArt?.Invoke() ?? Icon(Symbol.Flag)));
+            if (person.EnemyHealth is { } health) body.Children.Add(CardFace.HealthStrip(health));
+            foreach (string condition in person.Conditions) body.Children.Add(Text(condition, 15, Ink, role: FontRole.Status));
+            if (person.Description.Length > 0) body.Children.Add(Line(person.Description, 16, Ink));
+            if (NumericDisplay.ShowNumbers && person.Numeric is { } enemyNumeric)
+                body.Children.Add(NumericInspector.Person(enemyNumeric, showLife: person.EnemyHealth is null));
+            return body;
+        }
         if (person.NumericOnly)
         {
             _tabs = [];

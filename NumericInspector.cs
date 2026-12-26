@@ -62,14 +62,14 @@ internal static class NumericInspector
         return stack;
     }
 
-    internal static FrameworkElement Person(JsonObject details)
+    internal static FrameworkElement Person(JsonObject details, bool showLife = true)
     {
         var stack = new StackPanel { Spacing = 10 };
         AutomationProperties.SetAutomationId(stack, "InspectorNumericPerson");
         if (details["status"] is JsonObject status)
         {
             var rows = new List<(string, string?)>();
-            if (Int(status["hp"]) is int hp && Int(status["max_hp"]) is int max) rows.Add(("HP", $"{hp}/{max}"));
+            if (showLife && Int(status["hp"]) is int hp && Int(status["max_hp"]) is int max) rows.Add(("HP", $"{hp}/{max}"));
             if (Int(status["poison"]) is int poison and > 0) rows.Add(("中毒の強度", Value(status["poison"])));
             if (Int(status["paralysis"]) is int paralysis and > 0) rows.Add(("麻痺の強度", Value(status["paralysis"])));
             var mentality = EnumLabel(Str(status["mentality"]), ("sleep", "睡眠"), ("confuse", "混乱"),

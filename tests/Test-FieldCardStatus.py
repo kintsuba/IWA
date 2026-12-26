@@ -67,9 +67,12 @@ with subprocess.Popen(["powershell.exe","-NoProfile","-File",str(root/"Inspect-I
         return [c["name"] for c in state()["controls"] if re.fullmatch(r"(?:HP )?\d+/\d+",c["name"])]
     def pixels(path, color):
         with Image.open(path) as im:
-            return sum(n for n,rgb in im.convert("RGB").getcolors(im.width*im.height) if rgb==color)
-    def gauge_red(path): return pixels(path, (206,84,69))
-    def status_ink(path): return pixels(path, (255,228,184))
+            return sum(n for n,rgb in im.convert("RGB").getcolors(im.width*im.height) if all(abs(a-b)<=12 for a,b in zip(rgb,color)))
+    def gauge_full(path): return pixels(path, (85,162,183))
+    def gauge_injured(path): return pixels(path, (66,135,93))
+    def status_ink(path):
+        with Image.open(path) as im:
+            return sum(n for n,rgb in im.convert("RGB").getcolors(im.width*im.height) if rgb==(255,228,184))
     def mode(label):
         act("設定");act("画面","TabItem");act("ゲーム内の数値表示","ComboBox")
         act(label,"ListItem");act("保存");time.sleep(.8)
@@ -80,7 +83,7 @@ with subprocess.Popen(["powershell.exe","-NoProfile","-File",str(root/"Inspect-I
         act("スタート");act("状態確認の宿","ListItem");act("入る");act("貼紙を見る");act("依頼を受ける")
         req("wait",name="ダメージ",type="Button")
         base=shot("standard-healthy");assert not numbers(),numbers()
-        assert gauge_red(base)>0,base
+        assert gauge_full(base)>0,base
         def card_bounds():
             # The UIA control view exposes stable caption bounds, rather
             # than the WinUI Grid that hosts each face. Compare those in
@@ -107,7 +110,7 @@ with subprocess.Popen(["powershell.exe","-NoProfile","-File",str(root/"Inspect-I
             print("field condition icon appeared and cleared",flush=True)
             sys.exit(0)
         act("ダメージ");message();damaged=shot("standard-injured-dialogue");assert not numbers(),numbers()
-        assert 0<gauge_red(damaged)<=gauge_red(base),(gauge_red(damaged),gauge_red(base))
+        assert gauge_full(damaged)<gauge_full(base) and gauge_injured(damaged)>0,(gauge_full(damaged),gauge_full(base),gauge_injured(damaged))
         act("OK");same_cards();mode("数値表示");shot("numeric-injured");same_cards()
         assert any(x.split("/")[0].replace("HP ","").isdigit() and 0<int(x.split("/")[0].replace("HP ",""))<24 for x in numbers()),numbers()
         act("意識不明")
@@ -120,7 +123,7 @@ with subprocess.Popen(["powershell.exe","-NoProfile","-File",str(root/"Inspect-I
         act("全回復");message();shot("debug-healed-dialogue")
         assert any("24/24" in x for x in numbers()) and not any("0/24" in x for x in numbers()),numbers()
         act("OK");mode("標準（数値を隠す）");healed=shot("standard-healed")
-        assert not numbers() and abs(gauge_red(healed)-gauge_red(base)) < max(20,gauge_red(base)*0.03),(numbers(),gauge_red(base),gauge_red(healed))
+        assert not numbers() and abs(gauge_full(healed)-gauge_full(base)) < max(20,gauge_full(base)*0.03),(numbers(),gauge_full(base),gauge_full(healed))
         same_cards()
         # Repeated updates must restore exactly one bar and the original
         # geometry, and turning over one card must hide it even in debug.
@@ -133,7 +136,7 @@ with subprocess.Popen(["powershell.exe","-NoProfile","-File",str(root/"Inspect-I
         mode("標準（数値を隠す）");same_cards("検証者");assert not numbers(),numbers()
         act("表に戻す");message();act("OK");same_cards()
         restored=shot("standard-restored")
-        assert abs(gauge_red(restored)-gauge_red(base)) < max(20,gauge_red(base)*0.03)
+        assert abs(gauge_full(restored)-gauge_full(base)) < max(20,gauge_full(base)*0.03)
         req("resize",width=550,height=500);time.sleep(.7);shot("standard-healed-narrow")
         narrow=card_bounds()
         assert len(narrow) == 2 and narrow["検証者"][0] < narrow["仲間"][0], narrow
