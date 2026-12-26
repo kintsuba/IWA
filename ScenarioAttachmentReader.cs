@@ -19,6 +19,8 @@ internal sealed class ScenarioAttachmentReader : Grid
         AutomationProperties.SetAutomationId(text, "ScenarioDocument");
         var scroll = new ScrollViewer { Content = text, HorizontalScrollMode = ScrollMode.Disabled,
             HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+        AutomationProperties.SetAutomationId(scroll, "ScenarioDocumentReader");
+        AutomationProperties.SetName(scroll, "添付文書の本文");
         SetRow(scroll, 1);
         Children.Add(scroll);
         if (paths.Length == 0) return;

@@ -35,6 +35,8 @@ internal sealed partial class ScenarioBoard : Grid
     private readonly Button _up;
     private readonly Button _chooseDirectory = ToolbarIcon(Symbol.Folder, "シナリオフォルダーを選択");
     private readonly Button _entryAction = Button("詳細", ButtonRole.Standard);
+    private readonly Button _partyCheckButton = Button("パーティー確認", ButtonRole.Standard);
+    private readonly ScenarioPartyCheck _partyCheck;
     private readonly Border _detail = new();
     private readonly CancellationTokenSource _lifetime = new();
     private ScenarioFolder? _folder;
@@ -55,12 +57,18 @@ internal sealed partial class ScenarioBoard : Grid
 
     private readonly Action<string> _saveDirectory;
 
-    internal ScenarioBoard(Action<string> saveDirectory, Action back, Func<ScenarioView, CancellationToken, Task> start, string? startProblem, FrameworkElement statusBar, string innPath, string? editId)
+    internal ScenarioBoard(Action<string> saveDirectory, Action back, Func<ScenarioView, CancellationToken, Task> start, string? startProblem, FrameworkElement statusBar, string innPath, string? editId, InnView inn)
     {
         _innPath = innPath;
         _editId = editId;
         _saveDirectory = saveDirectory;
         _startProblem = startProblem;
+        _partyCheck = new ScenarioPartyCheck(inn, () => TogglePartyCheck(false));
+        _partyCheckButton.HorizontalAlignment = HorizontalAlignment.Left;
+        AutomationProperties.SetAutomationId(_partyCheckButton, "ScenarioPartyCheckToggle");
+        AutomationProperties.SetName(_partyCheckButton, "パーティー確認");
+        _partyCheckButton.Click += (_, _) => TogglePartyCheck(!_partyCheck.IsOpen);
+        UpdatePartyCheckButton();
         ConfigureImport();
         StyleEntry(_search, 19);
         // Equal top and bottom insets for the Gothic input role; the left inset is for the search icon.
@@ -177,6 +185,8 @@ internal sealed partial class ScenarioBoard : Grid
         var spread = new Grid();
         spread.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(0.9, GridUnitType.Star) });
         spread.ColumnDefinitions.Add(new ColumnDefinition());
+        spread.RowDefinitions.Add(new RowDefinition());
+        spread.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         var indexPage = new Border { Background = PlainSurface, Padding = new Thickness(20, 16, 20, 12), Child = index };
         var backToList = CompactIconButton(Symbol.Back, "一覧に戻る");
         backToList.HorizontalAlignment = HorizontalAlignment.Left;
@@ -188,11 +198,21 @@ internal sealed partial class ScenarioBoard : Grid
         var detailPage = new Border { Background = PlainSurface, BorderBrush = Edge, BorderThickness = new Thickness(1, 0, 0, 0), Padding = new Thickness(12, 10, 12, 10), Child = compactDetail };
         Put(spread, indexPage, 0);
         Put(spread, detailPage, 0, 1);
+        Put(spread, _partyCheck, 1, 0);
         void ArrangePanes()
         {
             _compact = spread.ActualWidth < 760;
             spread.ColumnDefinitions[1].Width = _compact ? new GridLength(0) : new GridLength(1, GridUnitType.Star);
             Grid.SetColumn(detailPage, _compact ? 0 : 1);
+            // The existing list/detail navigation is unchanged. The drawer takes
+            // space from the list at wide widths, and from the current viewport
+            // at narrow widths, without changing which entry or tab is open.
+            // Use the full width for the drawer before the board itself needs
+            // to switch to its existing single-pane navigation.
+            bool compactDrawer = _compact || spread.ActualWidth < 960;
+            Grid.SetRowSpan(detailPage, compactDrawer ? 1 : 2);
+            Grid.SetColumnSpan(_partyCheck, compactDrawer ? 2 : 1);
+            _partyCheck.Fit(spread.ActualHeight, compactDrawer, _compact);
             indexPage.Visibility = _compact && _readingCompact ? Visibility.Collapsed : Visibility.Visible;
             detailPage.Visibility = !_compact || _readingCompact ? Visibility.Visible : Visibility.Collapsed;
             backToList.Visibility = _compact ? Visibility.Visible : Visibility.Collapsed;
@@ -264,6 +284,7 @@ internal sealed partial class ScenarioBoard : Grid
                     _targetLevel.IsEnabled = _filterButton.IsEnabled = _chooseDirectory.IsEnabled = backToList.IsEnabled = true;
                 _up.IsEnabled = _collection.SelectedIndex == 0 && _folder?.Parent is not null;
                 _entryAction.IsEnabled = StartProblem(work) is null;
+                _partyCheckButton.IsEnabled = _partyCheck.HasMembers && !_importing;
             }
         };
         void ReturnToList()
@@ -274,6 +295,7 @@ internal sealed partial class ScenarioBoard : Grid
         }
         backToList.Click += (_, _) => ReturnToList();
         spread.SizeChanged += (_, _) => ArrangePanes();
+        _partyCheck.SizeChanged += (_, _) => _partyCheck.RevealSelection();
         _chooseDirectory.Click += async (_, _) =>
         {
             if (_importing) return;
@@ -291,7 +313,8 @@ internal sealed partial class ScenarioBoard : Grid
             _startDetails.Content = null;
             _startStatus.Visibility = _startStatus.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
         });
-        var footer = Footer(Stack(5, _startStatus, _startDetails, _importStatus, _entryAction));
+        var footer = Footer(Stack(5, _startStatus, _startDetails, _importStatus,
+            Row(_partyCheckButton, new Grid(), _entryAction)));
         footer.Background = FooterPaper;
         var board = new Grid();
         board.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
@@ -310,6 +333,7 @@ internal sealed partial class ScenarioBoard : Grid
         {
             args.Handled = true;
             if (_importing) return;
+            if (_partyCheck.IsOpen) { TogglePartyCheck(false); return; }
             if (!_starting && _compact && _readingCompact) ReturnToList();
             else back();
         };
@@ -322,6 +346,28 @@ internal sealed partial class ScenarioBoard : Grid
             _lifetime.Dispose();
             CancelDetail();
         };
+    }
+
+    private void TogglePartyCheck(bool open)
+    {
+        if (open && (!_partyCheck.HasMembers || _starting || _importing)) return;
+        _partyCheck.SetOpen(open);
+        UpdatePartyCheckButton();
+        if (!open) _partyCheckButton.Focus(FocusState.Programmatic);
+    }
+
+    private void UpdatePartyCheckButton()
+    {
+        _partyCheckButton.IsEnabled = _partyCheck.HasMembers && !_starting && !_importing;
+        var label = Text("パーティー確認", 15, Ink, role: FontRole.Button);
+        label.TextWrapping = TextWrapping.NoWrap;
+        var arrow = new FontIcon { FontFamily = new FontFamily("Segoe MDL2 Assets"),
+            Glyph = _partyCheck.IsOpen ? "\uE70D" : "\uE70E", FontSize = 12, Foreground = Ink,
+            VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false };
+        _partyCheckButton.Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8,
+            Opacity = _partyCheck.HasMembers ? 1 : .50, Children = { label, arrow } };
+        AutomationProperties.SetItemStatus(_partyCheckButton, _partyCheck.IsOpen ? "表示中" : "非表示");
+        ToolTipService.SetToolTip(_partyCheckButton, _partyCheck.HasMembers ? "パーティー確認" : "パーティーに冒険者がいません");
     }
 
     private async Task ChooseDirectoryAsync()
@@ -571,6 +617,9 @@ internal sealed partial class ScenarioBoard : Grid
 
     private void UpdateEntryAction()
     {
+        // Keep the drawer toggle in sync with the board's busy state without
+        // changing its content every time a scenario is selected.
+        _partyCheckButton.IsEnabled = _partyCheck.HasMembers && !_starting && !_importing;
         bool isFolder = _shownEntry is ScenarioFolder;
         var work = _shownEntry as ScenarioView;
         bool canRead = _compact && !_readingCompact;
@@ -640,6 +689,8 @@ internal sealed partial class ScenarioBoard : Grid
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
             HorizontalScrollMode = ScrollMode.Disabled, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
             HorizontalContentAlignment = HorizontalAlignment.Stretch };
+        AutomationProperties.SetAutomationId(reader, "ScenarioOverviewReader");
+        AutomationProperties.SetName(reader, "貼紙の概要");
         var body = new Grid { Background = BoardBack, Padding = new Thickness(18, 16, 18, 16) };
         body.Children.Add(reader);
         Put(details, body, 1);
