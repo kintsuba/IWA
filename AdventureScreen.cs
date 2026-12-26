@@ -387,6 +387,11 @@ internal sealed partial class AdventureScreen : Grid
         _scene.Children.Add(dialogueArea);
         SetRowSpan(_dialog, 2);
         _scene.Children.Add(_dialog);
+        // Click waits are scene actions, not footer modes. Keep the stage size unchanged.
+        _effectBoosterContinue.HorizontalAlignment = HorizontalAlignment.Center;
+        _effectBoosterContinue.VerticalAlignment = VerticalAlignment.Bottom;
+        _effectBoosterContinue.Margin = new Thickness(0, 0, 0, 12);
+        _scene.Children.Add(_effectBoosterContinue);
         dialogueArea.SizeChanged += (_, args) =>
         {
             _sceneViewportHeight = args.NewSize.Height;
@@ -476,8 +481,7 @@ internal sealed partial class AdventureScreen : Grid
         reading.Flyout = documents;
         var right = StatusBar.AdventureActions(_leave, reading, settings);
         var balances = StatusBar.Balances(inn.SharedMoney, "AdventureSharedMoney", _money, out _sharedBalance);
-        var modeActions = new Grid { Children = { _areaModes, _effectBoosterContinue } };
-        _footer = StatusBar.Create(modeActions, balances, right);
+        _footer = StatusBar.Create(_areaModes, balances, right);
         // Status messages overlay the stage instead of changing its viewport during play.
         var notice = new Border
         {
