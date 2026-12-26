@@ -77,6 +77,8 @@ internal sealed partial class ScenarioBoard
         AutomationProperties.SetAutomationId(previewIcon, "ScenarioMarkPreview");
         var title = Line(work.Name, 19, FontRole.ListItem, Ink);
         var metadata = Line(work.Level ?? "レベル未設定", 15, FontRole.ListDetail);
+        // Match the scenario list: the Mincho ink sits above its line-box midpoint.
+        CenterScenarioRowLabel(title);
         var preview = new Border
         {
             Background = Selection, Padding = new Thickness(8, 8, 8, 8),
@@ -97,12 +99,14 @@ internal sealed partial class ScenarioBoard
         var save = Button("保存", ButtonRole.Primary);
         var cancel = Button("キャンセル", ButtonRole.Subtle);
         var reset = Button("標準に戻す", ButtonRole.Subtle);
-        reset.Padding = cancel.Padding = new Thickness(4, 5, 4, 5);
+        reset.Padding = cancel.Padding = ButtonLabelPadding(4);
+        reset.MinHeight = cancel.MinHeight = save.MinHeight;
         var custom = Button("任意色", ButtonRole.Standard, accessibleName: "任意色を指定");
         custom.MinWidth = 0;
         custom.Padding = new Thickness(5, 1, 5, 1);
-        var customContent = Stack(3, ScenarioMarks.GlyphCode("\uE790", 17),
-            Text("任意", 14, Ink, role: FontRole.Button));
+        var customLabel = Text("任意", 14, Ink, role: FontRole.Button);
+        customLabel.RenderTransform = new TranslateTransform { Y = Math.Max(0, customLabel.FontSize * .35 - 3) };
+        var customContent = Stack(3, ScenarioMarks.GlyphCode("\uE790", 17), customLabel);
         customContent.Orientation = Orientation.Horizontal;
         custom.Content = customContent;
         custom.VerticalAlignment = VerticalAlignment.Center;
@@ -192,9 +196,11 @@ internal sealed partial class ScenarioBoard
         var actions = Stack(5, cancel, save);
         actions.Orientation = Orientation.Horizontal;
         var close = DismissIconButton(() => flyout.Hide(), label: "マーク編集を閉じる");
-        var header = Row(Heading("マークを編集", 20), new Grid(), close);
+        var heading = Heading("マークを編集", 20);
+        heading.RenderTransform = new TranslateTransform { Y = Math.Max(0, heading.FontSize * .3 - 4.5) };
+        var header = Row(heading, new Grid(), close);
         var separator = new Border { Height = 1, Background = Edge };
-        var page = Stack(6, header, preview, Text("アイコン", 16, role: FontRole.FieldLabel), shapes,
+        var page = Stack(root.Size.Height < 570 ? 2 : 6, header, preview, Text("アイコン", 16, role: FontRole.FieldLabel), shapes,
             Text("色", 16, role: FontRole.FieldLabel), palette, separator, error, Row(reset, new Grid(), actions));
         page.Width = width;
         var host = new Grid();
@@ -253,6 +259,8 @@ internal sealed partial class ScenarioBoard
             AutomationProperties.SetName(hex, "任意色のカラーコード");
             var decide = Button("決定", ButtonRole.Primary);
             var back = Button("キャンセル", ButtonRole.Subtle);
+            back.MinHeight = decide.MinHeight;
+            back.Padding = ButtonLabelPadding(9);
             var sample = new Border { Width = 30, Height = 30, Background = Brush(ScenarioMarks.Rgb(picker.Color)),
                 BorderBrush = Edge, BorderThickness = new Thickness(1), VerticalAlignment = VerticalAlignment.Center };
             bool updating = false;

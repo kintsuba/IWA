@@ -40,7 +40,7 @@ for name,level,sub,icon,color in [
     work=dict(Path=str(summary),Title=name,Author="確認用",Description="村外れの廃墟に、奇妙な物音が響くという。",
               Format="WSN",LevelMin=level[0],LevelMax=level[1],HasImage=False,Unreadable=False,Missing=False,
               RequiresCoupons=False,RequirementsMet=True)
-    entry=dict(Work=work,Favorite=name=="廃墟の調査",LastPlayed=datetime.now(timezone.utc).isoformat(),
+    entry=dict(Work=work,Favorite=name=="廃墟の調査",LastPlayed=datetime.now(timezone.utc).replace(microsecond=0).isoformat(),
                Tags=["短編","確認"],Position=len(entries))
     if icon is not None:entry.update(MarkIcon=icon,MarkColor=color)
     entries.append(entry)

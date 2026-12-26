@@ -474,10 +474,15 @@ internal sealed partial class ScenarioBoard : Grid
         }
         var title = Line(entry.Name, 19, FontRole.ListItem, Ink);
         var detail = Line(entry.Metadata, 15, FontRole.ListDetail);
-        // The visible Mincho glyphs sit above the middle of the line box.
-        title.Margin = detail.Margin = new Thickness(0, 4, 0, 0);
+        title.Margin = new Thickness(0, 2, 0, 2);
+        CenterScenarioRowLabel(title);
         return Row(icon, title, detail);
     }
+
+    // Keep both the list and its mark-editor preview aligned by visible ink,
+    // including when the list-item font size is increased.
+    private static void CenterScenarioRowLabel(TextBlock title) =>
+        title.RenderTransform = new TranslateTransform { Y = title.FontSize * .215 };
 
     private void CancelDetail()
     {
