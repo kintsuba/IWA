@@ -57,8 +57,15 @@ for width, height in ((1600, 900), (1000, 720)):
         act('冒険を中断');act('中断して宿へ戻る');req('wait',name='冒険の再開',type='Button')
     with client() as (req,act,shot):
         act('スタート');act('入る');act('冒険の再開');req('wait',name='演出を続ける',type='Button');resumed,_=shot('resumed')
-        act('演出を続ける');req('wait',name='演出を続ける',type='Button');flash,_=shot('flash')
-        act('演出を続ける');req('wait',name='OK',type='Button');after,_=shot('after')
+        # Use actual pointer input, not the automation InvokePattern: the upper
+        # corner and the party row must both work without a visible button.
+        req('left-click' if width == 1600 else 'right-click',x=50,y=90)
+        req('wait',name='演出を続ける',type='Button');flash,_=shot('flash')
+        if width == 1600:
+            req('left-click',x=350,y=740)
+        else:
+            req('key',key='Space')
+        req('wait',name='OK',type='Button');req('wait',name='演出を続ける',type='Button',until='absent');after,_=shot('after')
         act('OK');req('wait',name='OK',type='Button');pattern,_=shot('pattern')
     print(width,height,scratch, before.size,flush=True)
     assert before.size == (width,height), before.size
@@ -71,6 +78,11 @@ for width, height in ((1600, 900), (1000, 720)):
         assert all(abs(f-(b*191+255*64)/255)<=2 for b,f in zip(base,flash.getpixel(pt)))
         assert after.getpixel(pt)==before.getpixel(pt),(pt,after.getpixel(pt),before.getpixel(pt))
     assert pattern.getpixel(points[0])==(20,22,21),pattern.getpixel(points[0])
+    # The former button occupied the center of the upper stage near its bottom.
+    # Every pixel in this band must now be the unbroken effect color.
+    for im in (dark,resumed,flash):
+        color=im.getpixel(points[0]); band=im.crop((width//2-65, height//2, width//2+65,height-260))
+        assert band.getextrema()==tuple((c,c) for c in color),band.getextrema()
     def card_bounds(im,color):
         roi=im.crop((0,height-280,width,height-48));delta=ImageChops.difference(roi,Image.new('RGB',roi.size,color))
         return delta.point(lambda n:0 if n==0 else 255).convert('L').point(lambda n:255 if n==0 else 0).getbbox()

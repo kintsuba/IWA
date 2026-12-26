@@ -392,10 +392,9 @@ internal sealed partial class AdventureScreen : Grid
         _scene.Children.Add(dialogueArea);
         SetRowSpan(_dialog, 2);
         _scene.Children.Add(_dialog);
-        // Click waits are scene actions, not footer modes. Keep the stage size unchanged.
-        _effectBoosterContinue.HorizontalAlignment = HorizontalAlignment.Center;
-        _effectBoosterContinue.VerticalAlignment = VerticalAlignment.Bottom;
-        _effectBoosterContinue.Margin = new Thickness(0, 0, 0, 12);
+        // The original effect wait accepts a click anywhere on the game scene.
+        // Leave the footer outside it so saving and settings remain usable.
+        Grid.SetRowSpan(_effectBoosterContinue, 2);
         _scene.Children.Add(_effectBoosterContinue);
         dialogueArea.SizeChanged += (_, args) =>
         {
@@ -1398,6 +1397,10 @@ internal sealed partial class AdventureScreen : Grid
             case VirtualKey.F5:
                 args.Handled = true;
                 if (!repeat) _ = ShowLogAsync();
+                break;
+            case VirtualKey.Space when _effectBoosterRequiresClick:
+                // The focused transparent scene action handles Space normally;
+                // do not start an underlying battle round during a click wait.
                 break;
             case VirtualKey.Space when _messageChoice:
                 var source = args.OriginalSource as DependencyObject;

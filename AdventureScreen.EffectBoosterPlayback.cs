@@ -4,6 +4,8 @@ using System.Runtime.InteropServices.WindowsRuntime;
 using System.Text.Json.Nodes;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Markup;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
 using Windows.Foundation;
@@ -27,7 +29,27 @@ internal sealed partial class AdventureScreen
     private readonly Border _effectBoosterScreenTint = new()
     { IsHitTestVisible = false, Visibility = Visibility.Collapsed };
     private ImageSource? _capturedEffectBoosterBackdrop;
-    private readonly Button _effectBoosterContinue = Button("続ける", primary: true, accessibleName: "演出を続ける");
+    private readonly Button _effectBoosterContinue = CreateEffectBoosterContinueSurface();
+
+    private static Button CreateEffectBoosterContinueSurface()
+    {
+        // Like the original click wait, the scene itself is the action. An
+        // accessible, focusable transparent surface also preserves keyboard input.
+        var surface = new PointerButton
+        {
+            Template = (ControlTemplate)XamlReader.Load("""
+                <ControlTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    TargetType="Button"><Grid Background="Transparent" /></ControlTemplate>
+                """),
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            VerticalAlignment = VerticalAlignment.Stretch,
+            UseSystemFocusVisuals = false,
+            Visibility = Visibility.Collapsed
+        };
+        AutomationProperties.SetName(surface, "演出を続ける");
+        AutomationProperties.SetHelpText(surface, "画面をクリックするか、EnterまたはSpaceを押すと進みます。");
+        return surface;
+    }
     private readonly DispatcherTimer _effectBoosterWaitTimer = new();
     private FrozenEffectBoosterOverlay? _frozenEffectBoosterOverlay;
     private FrozenEffectBoosterOverlay? _displayEffectBoosterOverlay;
