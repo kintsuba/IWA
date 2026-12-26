@@ -25,10 +25,10 @@ internal static class CardMotion
     }
 
     internal static Storyboard SlideParty(FrameworkElement party, TranslateTransform offset,
-        double fromOffset, double fromOpacity, bool visible)
+        double fromOffset, double fromOpacity, bool visible, double hiddenOffset = 24)
     {
         var motion = new Storyboard();
-        Add(motion, offset, nameof(TranslateTransform.Y), fromOffset, visible ? 0 : 24, 165);
+        Add(motion, offset, nameof(TranslateTransform.Y), fromOffset, visible ? 0 : hiddenOffset, 165);
         Add(motion, party, nameof(UIElement.Opacity), fromOpacity, visible ? 1 : 0, 165);
         return motion;
     }

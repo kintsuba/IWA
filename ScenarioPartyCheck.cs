@@ -120,7 +120,12 @@ internal sealed class ScenarioPartyCheck : Grid
         };
         Children.Add(_sheet);
         SizeChanged += (_, args) => Clip = new RectangleGeometry { Rect = new Windows.Foundation.Rect(0, 0, args.NewSize.Width, args.NewSize.Height) };
-        Unloaded += (_, _) => { _motion?.Stop(); _motion = null; };
+        Unloaded += (_, _) =>
+        {
+            _motion?.Stop();
+            _motion = null;
+            SettleVisibility();
+        };
         if (HasMembers) Select(0);
     }
 
@@ -199,20 +204,46 @@ internal sealed class ScenarioPartyCheck : Grid
     internal void SetOpen(bool show)
     {
         if (IsOpen == show || show && !HasMembers) return;
+        double hiddenOffset = double.IsFinite(Height) ? Math.Min(Height, 48) : 48;
+        bool wasDisplayed = Visibility == Visibility.Visible;
+        // Capture the current visual state before stopping an animation. Rapid
+        // presses can reverse an in-progress close without a flash or stale callback.
+        double fromOffset = wasDisplayed ? _slide.Y : hiddenOffset;
+        double fromOpacity = wasDisplayed ? _sheet.Opacity : 0;
         _motion?.Stop();
         _motion = null;
         IsOpen = show;
+        _sheet.IsHitTestVisible = show;
+        if (!CardMotion.Enabled)
+            SettleVisibility();
+        else
+        {
+            // Retain the drawer's layout slot while it slides out. Reclaim
+            // the space only after the matching reverse animation completes.
+            Visibility = Visibility.Visible;
+            var motion = CardMotion.SlideParty(_sheet, _slide, fromOffset, fromOpacity, show, hiddenOffset);
+            _motion = motion;
+            motion.Completed += (_, _) =>
+            {
+                if (!ReferenceEquals(_motion, motion)) return;
+                _motion = null;
+                SettleVisibility();
+            };
+            motion.Begin();
+        }
+        if (show)
+        {
+            DispatcherQueue.TryEnqueue(RevealSelection);
+            QueueDetailsHeightCheck();
+        }
+    }
+
+    private void SettleVisibility()
+    {
+        Visibility = IsOpen ? Visibility.Visible : Visibility.Collapsed;
         _slide.Y = 0;
         _sheet.Opacity = 1;
-        Visibility = show ? Visibility.Visible : Visibility.Collapsed;
-        if (!show) return;
-        if (CardMotion.Enabled)
-        {
-            _motion = CardMotion.SlideParty(_sheet, _slide, double.IsFinite(Height) ? Math.Min(Height, 48) : 48, .5, true);
-            _motion.Begin();
-        }
-        DispatcherQueue.TryEnqueue(RevealSelection);
-        QueueDetailsHeightCheck();
+        _sheet.IsHitTestVisible = IsOpen;
     }
 
     private void Select(int slot)

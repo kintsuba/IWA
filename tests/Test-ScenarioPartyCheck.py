@@ -71,7 +71,29 @@ with subprocess.Popen(["powershell.exe","-NoProfile","-File",str(root/"Inspect-I
         found=[c for c in (view or state())["controls"] if c.get("id")==id]
         assert len(found)==1,(id,found)
         return found[0]
-    def shot(name):req("screenshot",path=str(scratch/(name+".png")))
+    def shot(name):
+        path=scratch/(name+".png");req("screenshot",path=str(path));return path
+    def check_toggle_icon(path):
+        from PIL import Image
+        view=state();win=view["window"];button=bounds("ScenarioPartyCheckToggle",view)
+        label=next(c["bounds"] for c in view["controls"] if c.get("name")=="パーティー確認" and c["type"]=="Text" and
+            button["x"]<=c["bounds"]["x"]<button["x"]+button["width"] and button["y"]<=c["bounds"]["y"]<button["y"]+button["height"])
+        bx,by,bw,bh=map(round,(button["x"]-win["x"],button["y"]-win["y"],button["width"],button["height"]))
+        lx,ly,lw,lh=map(round,(label["x"]-win["x"],label["y"]-win["y"],label["width"],label["height"]))
+        with Image.open(path) as opened:
+            im=opened.convert("RGB")
+            def center(left,top,right,bottom):
+                ys=[]
+                for y in range(top,bottom):
+                    for x in range(left,right):
+                        rgb=im.getpixel((x,y))
+                        if (sum(rgb)>540 if dark else sum(rgb)<450):ys.append(y)
+                assert ys,(path,left,top,right,bottom)
+                return (min(ys)+max(ys))/2
+            label_center=center(lx,ly,lx+lw,ly+lh)
+            glyph_center=center(lx+lw+2,by+5,bx+bw-5,by+bh-5)
+            assert abs(label_center-glyph_center)<=3,(path,label_center,glyph_center)
+            print("toggle ink centers",label_center,glyph_center,flush=True)
     def choose(name):
         act(name=name,type="ListItem")
         if any(c["name"]=="詳細" and c["type"]=="Button" for c in state()["controls"]):act(name="詳細",type="Button")
@@ -93,11 +115,11 @@ with subprocess.Popen(["powershell.exe","-NoProfile","-File",str(root/"Inspect-I
             assert ctl("ScenarioPartyCheckToggle")["enabled"] is False
             assert not any(c.get("id")=="ScenarioPartyCheckClose" for c in state()["controls"])
             sys.exit(0)
-        before=bounds("ScenarioOverview");assert_footer();shot("closed")
+        before=bounds("ScenarioOverview");assert_footer();check_toggle_icon(shot("closed"))
         toggle();req("wait",id="ScenarioPartyMember0");detail("レオン");assert_footer()
         assert abs(bounds("ScenarioOverview")["x"]-before["x"])<=2 and abs(bounds("ScenarioOverview")["y"]-before["y"])<=2
         assert "誠実" in ctl("ScenarioPartyTraits")["name"]
-        shot("wide")
+        check_toggle_icon(shot("wide"))
         # Regression: the short traits line must be visible in the same
         # 935x746 layout as the reported clipped text. Keep the portrait size.
         if not large:
@@ -135,7 +157,13 @@ with subprocess.Popen(["powershell.exe","-NoProfile","-File",str(root/"Inspect-I
             except AssertionError:pass  # short overview already fits
             time.sleep(.5);req("wait",id="ScenarioOverview");shot(f"{width}-overview")
             act(id="ScenarioAttachmentTab");req("wait",id="ScenarioDocumentReader")
-        act(id="ScenarioPartyCheckClose");req("wait",id="ScenarioPartyCheckClose",until="absent");req("wait",id="ScenarioDocument")
+        # Repeated toggles during the transition must not let a stale closing
+        # completion hide a reopened drawer or change its selection.
+        req("activate",id="ScenarioPartyCheckToggle")
+        req("activate",id="ScenarioPartyCheckToggle")
+        time.sleep(.4);req("wait",id="ScenarioPartyCheckClose");detail("レオン" if single else names[5])
+        req("activate",id="ScenarioPartyCheckClose");time.sleep(.06);shot("closing-frame")
+        req("wait",id="ScenarioPartyCheckClose",until="absent");req("wait",id="ScenarioDocument")
         toggle();detail("レオン" if single else names[5]);toggle();req("wait",id="ScenarioPartyCheckClose",until="absent")
         req("resize",width=1100,height=790);time.sleep(.6)
         assert_footer();choose("別の依頼");req("wait",id="ScenarioOverview");toggle();detail("レオン" if single else names[5]);shot("other-entry")

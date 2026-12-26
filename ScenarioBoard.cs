@@ -363,7 +363,9 @@ internal sealed partial class ScenarioBoard : Grid
         label.TextWrapping = TextWrapping.NoWrap;
         var arrow = new FontIcon { FontFamily = new FontFamily("Segoe MDL2 Assets"),
             Glyph = _partyCheck.IsOpen ? "\uE70D" : "\uE70E", FontSize = 12, Foreground = Ink,
-            VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false };
+            VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false,
+            // The chevron glyph sits low inside its font metrics; align its ink with the label.
+            RenderTransform = new TranslateTransform { Y = -2 } };
         _partyCheckButton.Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8,
             Opacity = _partyCheck.HasMembers ? 1 : .50, Children = { label, arrow } };
         AutomationProperties.SetItemStatus(_partyCheckButton, _partyCheck.IsOpen ? "表示中" : "非表示");
