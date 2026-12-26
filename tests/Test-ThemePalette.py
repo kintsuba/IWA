@@ -42,15 +42,22 @@ for mode, selected, surface, control, footer in (
         def snap(label):
             time.sleep(.5);path=scratch/(label+'.png');req('screenshot',path=str(path))
             return Image.open(path).convert('RGB'),req('state',bounds=True)
+        def count_color(counts, color):
+            # Capture can differ by one channel value after compositor rounding.
+            return sum(n for rgb,n in counts.items() if all(abs(a-b)<=1 for a,b in zip(rgb,color)))
         def count_in(im,view,color,**query):
             bounds=next(x['bounds'] for x in view['controls'] if all(x.get(k)==v for k,v in query.items()))
             w=view['window'];x=round(bounds['x']-w['x']);y=round(bounds['y']-w['y']);a=round(bounds['width']);b=round(bounds['height'])
-            return Counter(im.crop((x,y,x+a,y+b)).getdata())[color]
+            return count_color(Counter(im.crop((x,y,x+a,y+b)).getdata()),color)
         try:
             req('resize',width=1120,height=790);act('スタート');req('wait',name='入る',type='Button')
             im,v=snap('picker');assert count_in(im,v,selected,name='配色検証の宿',type='ListItem')>500
             act('入る')
             im,v=snap('inn-unavailable')
+            # The unillustrated portrait exposes the shared physical card stock.
+            # Keep it warm in both modes without applying the UI accent to the art.
+            card_stock = (208,196,177) if mode=='dark' else (226,216,199)
+            assert count_in(im,v,card_stock,name='一人目',type='Button')>500
             resume=next(c for c in v['controls'] if c['name']=='冒険の再開' and c['type']=='Button')
             assert not resume['enabled']
             assert count_in(im,v,(136,132,125),name='冒険の再開',type='Button')>=30
@@ -90,7 +97,7 @@ for mode, selected, surface, control, footer in (
             assert count_in(im,v,selected,id='InventoryPocketMember1')>40
             act('宿へ戻る');req('resize',width=1120,height=790);act('貼紙を見る');req('wait',name='配色検証',type='ListItem');act('配色検証','ListItem')
             im,v=snap('board');counts=Counter(im.getdata())
-            assert all(counts[c]>1000 for c in (surface,control,footer,selected)),(mode,[(c,counts[c]) for c in (surface,control,footer,selected)])
+            assert all(count_color(counts,c)>1000 for c in (surface,control,footer,selected)),(mode,[(c,count_color(counts,c)) for c in (surface,control,footer,selected)])
             print(mode,'shared colors, unavailable menu, inn member shortcut, camp formation, save/load, inventory and board OK',scratch,flush=True)
         finally:
             assert req('force-quit')['exited'];p.wait(timeout=15)

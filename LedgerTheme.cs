@@ -53,8 +53,8 @@ internal static class LedgerTheme
     internal static readonly SolidColorBrush DangerPaper = Brush(0xFC6960);
     internal static readonly SolidColorBrush FaintPaper = Brush(0x5050AE);
     internal static readonly SolidColorBrush CardPaper = Brush(0xD2D1CB);
-    // A card is a physical object on the scene, not a themed control surface.
-    internal static readonly SolidColorBrush CharacterCardPaper = Brush(0xD2D1CB);
+    // Card stock stays light enough for the original artwork even in dark mode.
+    internal static readonly SolidColorBrush CharacterCardPaper = Brush(0xE2D8C7);
     internal static readonly SolidColorBrush PlainSurface = Brush(WarmSurfaceLight);
     internal static readonly SolidColorBrush BattleShelf = Brush(WarmSurfaceLight);
     internal static readonly SolidColorBrush RoundBadgePaper = new(ColorFromRgb(WarmControlLight)) { Opacity = .96 };
@@ -133,6 +133,7 @@ internal static class LedgerTheme
         Set(DangerPaper, 0xFC6960, 0x8D302E);
         Set(FaintPaper, 0x5050AE, 0x323477);
         Set(CardPaper, 0xD2D1CB, 0x383532);
+        Set(CharacterCardPaper, 0xE2D8C7, 0xD0C4B1);
         Set(PlainSurface, WarmSurfaceLight, WarmSurfaceDark);
         Set(BattleShelf, WarmSurfaceLight, WarmSurfaceDark);
         Set(RoundBadgePaper, WarmControlLight, WarmFooterDark);
