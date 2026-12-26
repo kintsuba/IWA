@@ -53,7 +53,20 @@ for mode, selected, surface, control, footer in (
             im,v=snap('inn-unavailable')
             resume=next(c for c in v['controls'] if c['name']=='冒険の再開' and c['type']=='Button')
             assert not resume['enabled']
-            assert count_in(im,v,(87,85,80),name='冒険の再開',type='Button')>=30
+            assert count_in(im,v,(136,132,125),name='冒険の再開',type='Button')>=30
+            # A player card opens the existing owned-card pane directly (Py-style),
+            # including at narrow widths where only one pane can fit.
+            for width,height,slot,member in ((1120,790,1,'二人目'),(750,650,0,'一人目')):
+                req('resize',width=width,height=height)
+                act(member);req('wait',id='InventoryPocketMember'+str(slot))
+                im,v=snap('inn-member-'+str(slot))
+                assert count_in(im,v,selected,id='InventoryPocketMember'+str(slot))>40
+                assert count_in(im,v,selected,id='InventoryPocketMember'+str(1-slot))<40
+                act('宿へ戻る')
+            req('resize',width=1120,height=790)
+            act(id='InnCamp');req('wait',name='パーティ編成',type='Button')
+            assert not any(c['name']=='パーティ情報' for c in req('state')['controls'])
+            act('パーティ編成');req('wait',name='戻る',type='Button');act('戻る');act(id='InnTable')
             act('パーティ編成');act('一人目')
             im,v=snap('formation-first')
             assert count_in(im,v,(230,213,184),name='一人目',type='Button')>60
@@ -78,6 +91,6 @@ for mode, selected, surface, control, footer in (
             act('宿へ戻る');req('resize',width=1120,height=790);act('貼紙を見る');req('wait',name='配色検証',type='ListItem');act('配色検証','ListItem')
             im,v=snap('board');counts=Counter(im.getdata())
             assert all(counts[c]>1000 for c in (surface,control,footer,selected)),(mode,[(c,counts[c]) for c in (surface,control,footer,selected)])
-            print(mode,'shared colors, unavailable menu, formation, save/load, inventory selection and board OK',scratch,flush=True)
+            print(mode,'shared colors, unavailable menu, inn member shortcut, camp formation, save/load, inventory and board OK',scratch,flush=True)
         finally:
             assert req('force-quit')['exited'];p.wait(timeout=15)

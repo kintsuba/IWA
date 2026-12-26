@@ -81,11 +81,11 @@ internal sealed class InventoryScreen : Grid
         }
     }
 
-    public InventoryScreen(string path, InnView inn, Func<Task> leave, bool startStorage = false, string? editId = null, Action<string>? updateTitle = null)
+    public InventoryScreen(string path, InnView inn, Func<Task> leave, bool startStorage = false, string? editId = null, Action<string>? updateTitle = null, int? startMember = null)
         : this(inn, leave, () => EngineClient.GetInnInventoryAsync(path, editId),
             (source, slot) => EngineClient.MoveCardAsync(path, source.Revision, source.Card, source.Owner, slot, editId),
             "宿へ戻る", startStorage, source => EngineClient.MoveStorageCardAsync(path, source.Revision, source.Card, source.FromStorage, editId),
-            (revision, money) => EngineClient.SetPartyMoneyAsync(path, revision, money, editId), updateTitle: updateTitle) { }
+            (revision, money) => EngineClient.SetPartyMoneyAsync(path, revision, money, editId), updateTitle: updateTitle, startMember: startMember) { }
 
     internal InventoryScreen(InnView inn, Action leave, InventoryView inventory,
         Func<FrameworkElement, int, bool>? inspectMember = null)
@@ -95,14 +95,15 @@ internal sealed class InventoryScreen : Grid
     private InventoryScreen(InnView inn, Func<Task> leave, Func<Task<(InnView Inn, InventoryView Inventory)>> read,
         Func<DraggedCard, int, Task<InventoryView>>? move, string backLabel, bool startStorage = false,
         Func<DraggedCard, Task<InventoryView>>? moveStorage = null, Func<string, int, Task<InnView>>? setMoney = null,
-        Func<FrameworkElement, int, bool>? inspectMember = null, Action<string>? updateTitle = null)
+        Func<FrameworkElement, int, bool>? inspectMember = null, Action<string>? updateTitle = null, int? startMember = null)
     {
         _read = read;
         _inspectMember = inspectMember;
         _move = move;
         _moveStorage = moveStorage;
         _setMoney = setMoney;
-        _showStorage = _showPocket = startStorage;
+        _showStorage = startStorage;
+        _showPocket = startStorage || startMember.HasValue;
         _inn = inn;
         _bag = new Pane("荷物袋", shared: true, _cardSize, () => DrawCards(_bag!, null));
         _pocket = new Pane("所有カード", shared: false, _cardSize, () => DrawCards(_pocket!, _member));
@@ -249,7 +250,7 @@ internal sealed class InventoryScreen : Grid
         Loaded += async (_, _) =>
         {
             _back.IsEnabled = false;
-            await ReloadAsync();
+            await ReloadAsync(preferredMember: startMember);
             _back.IsEnabled = true;
         };
         AddHandler(PointerMovedEvent, new PointerEventHandler((_, args) => TrackDrag(args)), true);
@@ -272,7 +273,7 @@ internal sealed class InventoryScreen : Grid
         }
     }
 
-    private async Task ReloadAsync(string? notice = null, bool resetMember = true)
+    private async Task ReloadAsync(string? notice = null, bool resetMember = true, int? preferredMember = null)
     {
         try
         {
@@ -281,9 +282,10 @@ internal sealed class InventoryScreen : Grid
             if (inventory.Pockets.Length != inn.Members.Length)
                 throw new LocalizedException(L.Get("Error.InventoryChanged"));
             _inn = inn;
-            _member = resetMember ? 0 : Math.Clamp(_member, 0, Math.Max(0, inn.Members.Length - 1));
-            if (resetMember && inventory.Pockets.FirstOrDefault() is { Length: > 0 } firstPocket)
-                _kind = Math.Max(0, Array.IndexOf(Kinds, firstPocket[0].Kind));
+            _member = Math.Clamp(resetMember ? preferredMember ?? 0 : _member, 0, Math.Max(0, inn.Members.Length - 1));
+            if (resetMember)
+                _kind = inventory.Pockets.ElementAtOrDefault(_member) is { Length: > 0 } pocket
+                    ? Math.Max(0, Array.IndexOf(Kinds, pocket[0].Kind)) : 0;
             Apply(inventory);
             var availability = _move is null ? "冒険中のカード移動には未対応です。"
                 : inventory.HasCheckpoint ? "冒険を中断している間はカードや資金を移せません。"

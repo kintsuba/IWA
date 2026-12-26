@@ -14,7 +14,7 @@ internal sealed class InnScreen : Grid
     private const double PageInset = CoverMargin + CoverContentInset + PageContentInset;
 
     public InnScreen(InnView? inn, bool camping, Action<bool> changeMode,
-        Action openFormation, Action<int> openParty, Action openBoard, Action openGuild, Action openInventory, Action openStorage,
+        Action openFormation, Action<int> openMemberCards, Action openBoard, Action openGuild, Action openInventory, Action openStorage,
         Action resume, Action leave, Action save, Func<Task> showSettings, Func<Task> editFunds, Action? discardCheckpoint = null, Action? openAlbum = null, Func<Task<(InnView Inn, InventoryView Inventory)>>? loadInventory = null, Action? openSkinSystem = null)
     {
         bool party = inn?.Members.Length > 0;
@@ -53,9 +53,8 @@ internal sealed class InnScreen : Grid
                 const string backpack = "パーティで共有するカードを確認します。仲間に渡したり、仲間の所有カードを荷物袋に戻したりできます。";
                 commands.Add("荷物袋", "COMMAND7", openInventory, backpack);
                 campCommands.Add("荷物袋", "COMMAND7", openInventory, backpack);
-                campCommands.Add("パーティ情報", "FATHER", () => openParty(-1),
-                    "パーティの仲間を確認し、並び順を変更します。",
-                    ClassicPictures.HasPicture("FATHER") ? null : Icon(Symbol.People));
+                campCommands.Add("パーティ編成", "COMMAND2", openFormation,
+                    "パーティの仲間を確認し、並び順を変更します。");
             }
             if (inn.SupportsInnSnapshots && !inn.HasCheckpoint)
                 commands.Add("セーブ", "COMMAND11", save,
@@ -103,7 +102,7 @@ internal sealed class InnScreen : Grid
         {
             RowDefinitions.Add(new RowDefinition());
             RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            var members = new PartyRow(inn, openParty, inspectMember: (anchor, slot) =>
+            var members = new PartyRow(inn, openMemberCards, inspectMember: (anchor, slot) =>
                 InspectorData.ShowInn(anchor, inn, slot, loadInventory));
             SetRow(members, 1);
             Children.Add(members);

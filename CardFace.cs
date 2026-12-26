@@ -51,6 +51,7 @@ internal sealed partial class CardFace : Grid
     private readonly Border _targetMark;
     private readonly Border _selectedOutline;
     private bool _unavailable;
+    private bool _menuCommand;
     private bool _selected;
     private bool _target;
     private bool _hovered;
@@ -378,24 +379,10 @@ internal sealed partial class CardFace : Grid
                 "COMMAND11" => Symbol.Save,
                 _ => Symbol.Contact
             });
-        var face = new CardFace(name, art, portrait: large);
+        var face = new CardFace(name, art, portrait: large) { _menuCommand = true };
         button = face.CreateButton();
         button.IsEnabled = action is not null;
         face.SetState(unavailable: action is null);
-        if (action is null)
-        {
-            // A menu command can be inspected even when it cannot be invoked.
-            // Keep the card art and caption, with a small, non-interactive lock mark.
-            var glyph = new FontIcon { Glyph = "\uE72E", FontFamily = new FontFamily("Segoe MDL2 Assets"), FontSize = 14, Foreground = Ivory };
-            var mark = new Border { Background = Brush(0x575550), BorderBrush = Brush(0xD2D1CB),
-                BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(3),
-                Width = 22, Height = 22, Child = new Viewbox { Width = 14, Height = 14, Child = glyph },
-                HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom,
-                Margin = new Thickness(0, 0, 4, 4), IsHitTestVisible = false };
-            SetRowSpan(mark, 3);
-            AutomationProperties.SetAccessibilityView(mark, AccessibilityView.Raw);
-            face.Children.Add(mark);
-        }
         if (action is not null) button.Click += (_, _) => action();
         return face.Frame(button);
     }
@@ -627,7 +614,9 @@ internal sealed partial class CardFace : Grid
             _selected ? SelectedEdge : _unavailable ? DisabledCardEdge : _hovered ? HoverEdge : NormalEdge;
         _selectedOutline.Visibility = !_fieldConcealed && _selected ? Visibility.Visible : Visibility.Collapsed;
         _targetMark.Visibility = !_fieldConcealed && _selected && _target ? Visibility.Visible : Visibility.Collapsed;
-        _art.Opacity = _unavailable ? 0.52 : 1;
+        // A menu command is visibly unavailable without adding a misleading lock.
+        // Depleted cards and combat-target feedback retain their existing treatment.
+        _art.Opacity = _unavailable ? (_menuCommand ? 0.30 : 0.52) : 1;
     }
 
     private void FitHealthStrip(double width)

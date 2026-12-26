@@ -499,15 +499,6 @@ internal sealed partial class MainWindow : WindowEx
             _audio.PlaySystemEffect("Click");
             action();
         };
-        void OpenParty(int slot)
-        {
-            Title = "CardWirth REIWA · パーティ";
-            _pickerScreen = null;
-            picker.Visibility = Visibility.Collapsed;
-            scroll.Visibility = Visibility.Visible;
-            ShowScreen(root, SelectedInn?.View);
-            if (slot >= 0) _partyList.SelectedIndex = slot;
-        }
         void OpenFormation(long? selectedId = null, int selectedSlot = -1, string? confirmation = null)
         {
             if (SelectedInn is not { } inn) return;
@@ -759,12 +750,12 @@ internal sealed partial class MainWindow : WindowEx
             finally { _busy = false; UpdateControls(); }
         }
 
-        void OpenInventory(bool storage = false)
+        void OpenInventory(bool storage = false, int? member = null)
         {
             if (SelectedInn is not { } inn) return;
             Title = "CardWirth REIWA · " + (storage ? "カード置場" : "荷物袋");
             ShowScreen(new InventoryScreen(inn.Path, inn.View, () => ReloadAndOpenInnAsync(inn), storage, EditIdFor(inn.Path),
-                heading => Title = "CardWirth REIWA · " + heading), showStatusBar: false);
+                heading => Title = "CardWirth REIWA · " + heading, startMember: member), showStatusBar: false);
         }
 
         async Task EditInnFundsAsync()
@@ -965,7 +956,7 @@ internal sealed partial class MainWindow : WindowEx
             _audio.PlaySystemMusic("DefInn");
             Title = "CardWirth REIWA · " + (SelectedInn?.View.Name ?? "冒険者の宿");
             var screen = new InnScreen(SelectedInn?.View, innCamp, showCamp => innCamp = showCamp,
-                WithCardSound(OpenFormationFromInn), slot => { _audio.PlaySystemEffect("Click"); OpenParty(slot); },
+                WithCardSound(OpenFormationFromInn), slot => { _audio.PlaySystemEffect("Click"); OpenInventory(member: slot); },
                 WithCardSound(OpenScenarioBoard), WithCardSound(OpenGuild), WithCardSound(() => OpenInventory()), WithCardSound(() => OpenInventory(storage: true)),
                 WithCardSound(ResumeAdventure), WithCardSound(LeaveInn),
                 WithCardSound(ShowInnSnapshots), ShowSettingsAsync, EditInnFundsAsync,
