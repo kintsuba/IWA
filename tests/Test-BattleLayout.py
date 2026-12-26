@@ -10,6 +10,8 @@ app = Path(sys.argv[1]).resolve()
 root = Path(__file__).resolve().parents[1]
 auto = "--auto" in sys.argv
 dark = "--dark" in sys.argv
+full_party = "--full-party" in sys.argv
+large_text = "--large-text" in sys.argv
 portrait_dir = Path(sys.argv[sys.argv.index("--portraits") + 1]) if "--portraits" in sys.argv else None
 sys.path.insert(0, str(root.parent / "CardWirthRE" / "tests"))
 from coupon_roundtrip import next_text
@@ -29,9 +31,12 @@ if auto:
     battle_file.write_bytes(data)
 settings = scratch / "settings.json"
 settings.write_text(json.dumps(dict(PlayMusic=False, PlayEffects=False, InnAutoSave=False,
-                                    OpenLastInn=False, ShareDiscordActivity=False, DarkMode=dark, NumericDisplay=1)), encoding="utf8")
+                                    OpenLastInn=False, ShareDiscordActivity=False, DarkMode=dark, NumericDisplay=1,
+                                    **({role: {"scale": 1.5} for role in ("status", "input", "cardCaption", "body", "listDetail")} if large_text else {}))), encoding="utf8")
 party = [dict(name="検証者", coupons={}, level=6, aptitudes=dict(physical=[6,7,8,9,10,11], mental=[-1,2,3,-4,5])),
          dict(name="仲間", coupons={}, level=6)]
+if full_party:
+    party.extend(dict(name=f"仲間{i}", coupons={}, level=6) for i in range(2, 6))
 if portrait_dir:
     # Local optional comparison art; never extract or modify a real inn.
     from PIL import Image
@@ -117,19 +122,34 @@ with subprocess.Popen(["powershell.exe", "-NoProfile", "-File", str(root / "Insp
         # Keep the card independent of window-edge chrome and give the two text
         # lines balanced top/bottom space. The collapse button spans the badge.
         assert normal["BattleRoundLabel"][0] >= 24 and normal["BattleRoundToggle"][1] >= 35, normal
-        if not auto:
+        if not auto and not large_text:
             assert normal["BattleMember0"][2] >= 90, normal
-            assert normal["BattleRoundToggle"][0] + normal["BattleRoundToggle"][2] <= stage(normal)[0], normal
-        assert normal["hand_count"] >= 7, normal
+        # A disabled escape card can be absent from UI Automation even though drawn.
+        assert normal["hand_count"] >= 6, normal
         act(id="BattleRoundToggle")
         collapsed = shot("collapsed")
         same_fighters(normal, collapsed)
         act(id="BattleRoundToggle")
         same_fighters(normal, shot("expanded"))
-        req("resize", width=550, height=500)
+        req("resize", width=650, height=540)
         narrow = shot("narrow")
+        assert narrow["BattleCard0"][2] <= 72, narrow
+        assert abs(narrow["BattleCard0"][3] / narrow["BattleCard0"][2] - 110/80) < .04, narrow
+        assert abs(narrow["BattleMember0"][3] / narrow["BattleMember0"][2] - 130/95) < .04, narrow
         if not auto:
-            assert narrow["BattleRoundToggle"][1] + narrow["BattleRoundToggle"][3] <= stage(narrow)[1] + 2, narrow
+            # The badge is in front of the stage, not in its own reserved row.
+            assert narrow["BattleRoundToggle"][1] + narrow["BattleRoundToggle"][3] > stage(narrow)[1] + 20, narrow
+            if not large_text:
+                assert narrow["BattleMember0"][2] >= 60, narrow
+        act(id="BattleRoundToggle")
+        same_fighters(narrow, shot("narrow-collapsed"))
+        act(id="BattleRoundToggle")
+        same_fighters(narrow, shot("narrow-expanded"))
+        req("resize", width=550, height=500)
+        extreme = shot("extreme")
+        assert extreme["BattleCard0"][2] <= 72, extreme
+        if not auto:
+            assert extreme["BattleRoundToggle"][1] + extreme["BattleRoundToggle"][3] > stage(extreme)[1] + 20, extreme
         req("resize", width=1600, height=900)
         wide = shot("wide")
         # The caption keeps its small viewport inset even beyond TableWidth.

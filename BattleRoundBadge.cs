@@ -79,12 +79,9 @@ internal sealed class BattleRoundBadge : Grid
         Unloaded += (_, _) => Position(animate: false);
     }
 
-    internal void FitToWidth(double width, double? gutter = null)
+    internal void FitToWidth(double width)
     {
-        double labelWidth = gutter is double maximum ? Math.Max(0, maximum - 58) : double.PositiveInfinity;
-        _battleName.MaxWidth = Math.Min(Math.Clamp(width * 0.45 - 105, 92, 210), labelWidth);
-        _label.MaxWidth = labelWidth;
-        _label.TextTrimming = gutter.HasValue ? TextTrimming.CharacterEllipsis : TextTrimming.None;
+        _battleName.MaxWidth = Math.Clamp(width * 0.45 - 105, 92, 210);
     }
 
     internal void Display(string? battleName, int? round)

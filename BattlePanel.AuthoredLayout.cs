@@ -11,9 +11,6 @@ internal sealed partial class BattlePanel
 {
     private const double AuthoredWidth = 632;
     private const double AuthoredHeight = 420;
-    private const double AuthoredGutterGap = 8;
-    private static double AuthoredGutterWidth => 208 * Math.Max(1, UiFonts.Size(FontRole.Status, 17) / 17);
-    private bool _authoredSideHeader;
     private readonly Canvas _authoredArena = new()
     {
         HorizontalAlignment = HorizontalAlignment.Center,
@@ -33,46 +30,18 @@ internal sealed partial class BattlePanel
     {
         _enemyScroll.Visibility = _allyScroll.Visibility = authored ? Visibility.Collapsed : Visibility.Visible;
         _authoredArena.Visibility = authored ? Visibility.Visible : Visibility.Collapsed;
-        // Keep the header decision across battle replies. FitAuthoredFighters
-        // changes it only when the viewport cannot safely contain both gutters.
-        if (!authored) _authoredSideHeader = false;
-        ApplyAuthoredHeader(authored);
         if (!authored) NotifyAuthoredLayoutChanged();
-    }
-
-    private void ApplyAuthoredHeader(bool authored)
-    {
-        bool reserveRow = authored && !_authoredSideHeader;
-        _layout.RowDefinitions[0].Height = reserveRow ? GridLength.Auto : new GridLength(0);
-        SetRow(_roundLayer, reserveRow ? 0 : 1);
-        _roundLayer.MinHeight = reserveRow ? 60 : 0;
-        _roundBadge.FitToWidth(_roundLayer.ActualWidth, _authoredSideHeader ? AuthoredGutterWidth : null);
     }
 
     private void FitAuthoredFighters()
     {
         double availableWidth = Math.Max(0, _tableScroll.ActualWidth - _board.Margin.Left - _board.Margin.Right);
-        double upperHeight = _layout.ActualHeight - (_shelf.Visibility == Visibility.Visible ? _shelf.ActualHeight : 0);
-        double fullHeight = Math.Max(0, upperHeight - _board.Margin.Top - _board.Margin.Bottom);
+        double availableHeight = Math.Max(0, _tableScroll.ActualHeight - _board.Margin.Top - _board.Margin.Bottom);
         double captionHeight = Ready ? _intentStripHeight + IntentGap + _allyRouteGap : 0;
-        if (availableWidth <= 0 || upperHeight <= 0) return;
-        // Calculate the unobstructed stage first. Overlay the header only if
-        // the complete stage (not just visible cards) leaves both gutters safe.
-        // The calculation does not depend on the current header row height.
+        if (availableWidth <= 0 || availableHeight <= 0) return;
+        // The floating badge never changes the authored stage's scale or origin.
         double widthScale = Math.Min(availableWidth / AuthoredWidth, CardFace.DefaultWidth / PartyRow.ClassicWidth);
-        double FullScale(double height) => Math.Min(widthScale, Math.Max(0.25, (height - captionHeight) / AuthoredHeight));
-        double candidate = FullScale(fullHeight);
-        double gutter = (_tableScroll.ActualWidth - candidate * AuthoredWidth) / 2;
-        bool side = gutter >= AuthoredGutterWidth + AuthoredGutterGap;
-        if (side != _authoredSideHeader)
-        {
-            _authoredSideHeader = side;
-            ApplyAuthoredHeader(authored: true);
-        }
-        // Reserve the independent header row on small windows. The current
-        // battle report cannot change the amount reserved.
-        double availableHeight = side ? fullHeight : Math.Max(0, fullHeight - Math.Max(60, _roundBadge.ActualHeight));
-        double scale = FullScale(availableHeight);
+        double scale = Math.Min(widthScale, Math.Max(0.25, (availableHeight - captionHeight) / AuthoredHeight));
         double stageWidth = AuthoredWidth * scale, stageHeight = AuthoredHeight * scale;
         _board.RowSpacing = 0;
         _board.Height = Math.Max(availableHeight, stageHeight + captionHeight);

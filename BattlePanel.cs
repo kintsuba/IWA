@@ -33,7 +33,7 @@ internal sealed partial class BattlePanel : Grid
     private readonly ScrollViewer _enemyScroll;
     private readonly ScrollViewer _allyScroll;
     private readonly Grid _layout;
-    private readonly Grid _roundLayer;
+    private readonly Canvas _roundLayer;
     private readonly StackPanel _table;
     private readonly StackPanel _hand = CardRow();
     private readonly TextBlock _handLabel = Text("", 16, Ink, role: FontRole.Status);
@@ -52,6 +52,7 @@ internal sealed partial class BattlePanel : Grid
     internal Func<Task>? OpenBattleLog { get; set; }
     private readonly BattleRoundBadge _roundBadge;
     private readonly Border _shelf;
+    private readonly Grid _handControls;
     private readonly ContentControl _content;
     private readonly Grid _entryCue = new() { Visibility = Visibility.Collapsed, Opacity = 0, IsHitTestVisible = false };
     private Storyboard? _entryMotion;
@@ -120,7 +121,7 @@ internal sealed partial class BattlePanel : Grid
         };
         _hand.Spacing = 5;
         _handScroll.Margin = new Thickness(0, 5, 0, 5);
-        var controls = new Grid { ColumnSpacing = 8 };
+        var controls = _handControls = new Grid { ColumnSpacing = 8 };
         controls.ColumnDefinitions.Add(new ColumnDefinition());
         controls.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         for (int row = 0; row < 2; row++)
@@ -191,20 +192,17 @@ internal sealed partial class BattlePanel : Grid
             FitFighterCards();
         };
         _layout = new Grid();
-        _layout.RowDefinitions.Add(new RowDefinition { Height = new GridLength(0) });
         _layout.RowDefinitions.Add(new RowDefinition());
         _layout.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        SetRow(_tableScroll, 1);
         _layout.Children.Add(_tableScroll);
-        // The folding badge belongs to the viewport edge, not to the centered
-        // card table. Keep the overlay full-width even on ultrawide windows.
-        _roundLayer = new Grid { Children = { _roundBadge } };
-        SetRow(_roundLayer, 1);
+        // Canvas children do not contribute to measure: the round badge
+        // always floats above the viewport, even in authored battles.
+        _roundLayer = new Canvas { Children = { _roundBadge } };
+        Canvas.SetZIndex(_roundLayer, 1);
         _layout.Children.Add(_roundLayer);
-        _roundLayer.SizeChanged += (_, args) =>
-            _roundBadge.FitToWidth(args.NewSize.Width, _authoredSideHeader ? AuthoredGutterWidth : null);
+        _roundLayer.SizeChanged += (_, args) => _roundBadge.FitToWidth(args.NewSize.Width);
         _layout.SizeChanged += (_, _) => FitFighterCards();
-        SetRow(_shelf, 2);
+        SetRow(_shelf, 1);
         _layout.Children.Add(_shelf);
         _content = new ContentControl
         {
@@ -888,12 +886,20 @@ internal sealed partial class BattlePanel : Grid
     private void FitHand()
     {
         if (ActualWidth <= 0 || ActualHeight <= 0) return;
+        // On short windows give the battlefield first claim on vertical space.
+        // Keep the original hand card ratio and readable minimum; scroll rather
+        // than shrinking below it. Reserve enough space for the selected lift.
+        bool compact = ActualHeight < 600 || ActualWidth < 760;
+        _shelf.Padding = compact ? new Thickness(10, 3, 10, 3) : new Thickness(10, 7, 10, 7);
+        _handScroll.Margin = compact ? new Thickness(0, 1, 0, 2) : new Thickness(0, 5, 0, 5);
+        _hand.Padding = new Thickness(CardRowPadding, compact ? 8 : CardMarkerPadding, CardRowPadding, CardRowPadding);
+        _handControls.RowDefinitions[0].MinHeight = compact ? 36 : 44;
         double available = _tableScroll.ActualWidth - _shelf.Padding.Left - _shelf.Padding.Right;
-        // Let the battlefield grow before making an already readable hand larger.
-        // At larger viewport heights, restore the previous upper size gradually.
-        double battleReserve = 420 + 60 + 75 + _intentStripHeight + IntentGap + _allyRouteGap + 11;
+        double battleReserve = 420 + 75 + _intentStripHeight + IntentGap + _allyRouteGap + 11;
         double heightLimit = Math.Min(ActualHeight * 0.165,
             Math.Max(100, (ActualHeight - battleReserve) / CardFace.HeightRatio));
+        if (compact)
+            heightLimit = Math.Min(heightLimit, Math.Clamp(MinimumCardWidth + (ActualHeight - 500) * 0.08, MinimumCardWidth, SixHandCardWidth));
         // Seven cards fit at the original card size when the width permits.
         // Keep the existing readable minimum and scroll extra cards when needed.
         bool fitSeven = Math.Min(WidthForRow(available, _hand, 7), heightLimit) >= SixHandCardWidth;
@@ -903,7 +909,7 @@ internal sealed partial class BattlePanel : Grid
         _previousHand.Visibility = _nextHand.Visibility =
             WidthForRow(available, _hand, _hand.Children.Count) < _handWidth ? Visibility.Visible : Visibility.Collapsed;
         foreach (var card in _handCards.Values) CardFace.Resize(card.Host, _handWidth);
-        double scale = Math.Clamp(_handWidth / 96, 0.9, 1.35);
+        double scale = Math.Clamp(_handWidth / 96, 1, 1.35);
         _handLabel.FontSize = UiFonts.Size(FontRole.Status, 16 * scale);
     }
 
