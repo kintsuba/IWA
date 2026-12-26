@@ -10,8 +10,8 @@ namespace IWA;
 
 internal sealed class BattleRoundBadge : Grid
 {
-    private readonly TextBlock _battleName = Text("", 13, Brush(0xC8C3B7), role: FontRole.Status);
-    private readonly TextBlock _label = Text("", 17, Ivory, role: FontRole.Status);
+    private readonly TextBlock _battleName = Text("", 13, Muted, role: FontRole.Status);
+    private readonly TextBlock _label = Text("", 17, Ink, role: FontRole.Status);
     private readonly Grid _sheet = new();
     private readonly TranslateTransform _slide = new();
     private readonly RectangleGeometry _clip = new();
@@ -30,14 +30,14 @@ internal sealed class BattleRoundBadge : Grid
         Visibility = Visibility.Collapsed;
 
         _toggle = StepIconButton(false, "ラウンド表示を折りたたむ", Toggle);
-        _toggle.Foreground = Ivory;
+        _toggle.Foreground = Ink;
         _toggle.Width = _toggle.MinWidth = 32;
         _toggle.MinHeight = 48;
         _toggle.VerticalAlignment = VerticalAlignment.Stretch;
-        _toggle.Resources["ButtonBackgroundPointerOver"] = Brush(0x43413E);
-        _toggle.Resources["ButtonBackgroundPressed"] = Brush(0x514A43);
-        _toggle.Resources["ButtonForegroundPointerOver"] = Ivory;
-        _toggle.Resources["ButtonForegroundPressed"] = Ivory;
+        _toggle.Resources["ButtonBackgroundPointerOver"] = PaperHover;
+        _toggle.Resources["ButtonBackgroundPressed"] = PaperPressed;
+        _toggle.Resources["ButtonForegroundPointerOver"] = Ink;
+        _toggle.Resources["ButtonForegroundPressed"] = Ink;
         AutomationProperties.SetAutomationId(_toggle, "BattleRoundToggle");
         AutomationProperties.SetAutomationId(_label, "BattleRoundLabel");
         AutomationProperties.SetAutomationId(_battleName, "BattleRoundName");
@@ -54,7 +54,7 @@ internal sealed class BattleRoundBadge : Grid
                 _battleName, _label,
                 new Border
                 {
-                    Background = Brush(0xB7AD97), Width = 25, Height = 1,
+                    Background = Edge, Width = 25, Height = 1,
                     HorizontalAlignment = HorizontalAlignment.Left,
                     Margin = new Thickness(0, 1, 0, 0)
                 }
@@ -66,7 +66,7 @@ internal sealed class BattleRoundBadge : Grid
         _sheet.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
         var paper = new Border
         {
-            Background = new SolidColorBrush(Windows.UI.Color.FromArgb(228, 36, 37, 39)),
+            Background = RoundBadgePaper, BorderBrush = Edge, BorderThickness = new Thickness(0, 0, 1, 1),
             CornerRadius = new CornerRadius(0, 5, 5, 0), IsHitTestVisible = false
         };
         SetColumnSpan(paper, 2);

@@ -9,6 +9,7 @@ import uuid
 app = Path(sys.argv[1]).resolve()
 root = Path(__file__).resolve().parents[1]
 auto = "--auto" in sys.argv
+dark = "--dark" in sys.argv
 portrait_dir = Path(sys.argv[sys.argv.index("--portraits") + 1]) if "--portraits" in sys.argv else None
 sys.path.insert(0, str(root.parent / "CardWirthRE" / "tests"))
 from coupon_roundtrip import next_text
@@ -28,7 +29,7 @@ if auto:
     battle_file.write_bytes(data)
 settings = scratch / "settings.json"
 settings.write_text(json.dumps(dict(PlayMusic=False, PlayEffects=False, InnAutoSave=False,
-                                    OpenLastInn=False, ShareDiscordActivity=False, NumericDisplay=1)), encoding="utf8")
+                                    OpenLastInn=False, ShareDiscordActivity=False, DarkMode=dark, NumericDisplay=1)), encoding="utf8")
 party = [dict(name="検証者", coupons={}, level=6, aptitudes=dict(physical=[6,7,8,9,10,11], mental=[-1,2,3,-4,5])),
          dict(name="仲間", coupons={}, level=6)]
 if portrait_dir:
@@ -108,6 +109,11 @@ with subprocess.Popen(["powershell.exe", "-NoProfile", "-File", str(root / "Insp
         act("番兵と戦う", "Button")
         req("wait", id="BattleStartRound")
         normal = shot("normal")
+        from PIL import Image
+        with Image.open(scratch / "normal.png") as image:
+            label = normal["BattleRoundLabel"]; toggle = normal["BattleRoundToggle"]
+            rgb = image.convert("RGB").getpixel((label[0]-6, toggle[1]+4))
+            assert (sum(rgb)/3 < 100 if dark else sum(rgb)/3 > 155), (rgb, dark)
         if not auto:
             assert normal["BattleMember0"][2] >= 90, normal
             assert normal["BattleRoundToggle"][0] + normal["BattleRoundToggle"][2] <= stage(normal)[0], normal

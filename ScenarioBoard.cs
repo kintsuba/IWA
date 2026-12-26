@@ -15,8 +15,7 @@ internal sealed partial class ScenarioBoard : Grid
 {
     private readonly CenteredEntry _search = new()
     {
-        PlaceholderText = "作品名・作者で検索",
-        EditorOpticalOffset = -2, PlaceholderOpticalOffset = 1
+        PlaceholderText = "作品名・作者で検索"
     };
     private readonly ComboBox _sort = PaperSelector("並び順");
     private readonly ComboBox _collection = PaperSelector("表示する作品");
@@ -64,7 +63,8 @@ internal sealed partial class ScenarioBoard : Grid
         _startProblem = startProblem;
         ConfigureImport();
         StyleEntry(_search, 19);
-        _search.Padding = new Thickness(36, 8, 8, 2);
+        // Equal top and bottom insets for the Gothic input role; the left inset is for the search icon.
+        _search.Padding = new Thickness(36, 4, 8, 4);
         _search.Background = CaptionPaper;
         _search.BorderThickness = new Thickness(1);
         _search.Resources["TextControlBackgroundPointerOver"] = CaptionPaper;
