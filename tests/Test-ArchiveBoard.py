@@ -95,12 +95,19 @@ def launch(restart=False):
             select("単体の依頼"); time.sleep(.5)
             assert not contains("添付文書", "Button"), state()
             select("街道の依頼"); document("街道の依頼"); shot("first-document")
-            act("お気に入りに追加"); select("森の依頼"); document("森の依頼"); shot("second-document-wide")
+            act("お気に入りに追加")
+            act("マーク・タグを編集"); act("マークを編集", "MenuItem")
+            act("アイコン：盾"); act("色：赤"); act("保存")
+            select("森の依頼"); document("森の依頼"); shot("second-document-wide")
+            act("マーク・タグを編集"); act("マークを編集", "MenuItem")
+            act("アイコン：本"); act("色：青"); act("保存")
             act("マーク・タグを編集"); act("タグを編集", "MenuItem")
             req("set", name="作品のタグ", type="Edit", value="二話専用"); act("タグを保存")
             saved = entries(); first, second = saved["一話/Summary.xml"], saved["二話/Summary.xml"]
             assert first["Favorite"] is True and second["Favorite"] is False, saved
             assert first.get("Tags") != second.get("Tags") == ["二話専用"], saved
+            assert (first.get("MarkIcon"), first.get("MarkColor")) == ("shield", "red"), saved
+            assert (second.get("MarkIcon"), second.get("MarkColor")) == ("book", "blue"), saved
             assert first["Work"]["Path"] == second["Work"]["Path"] == str(archive), saved
             req("resize", width=650, height=540); time.sleep(.5)
             if contains("詳細", "Button"): act("詳細")
