@@ -3,9 +3,19 @@ using System.Text;
 namespace IWA;
 
 internal sealed record ScenarioView(string Path, string? Title, string? Author, string? Description,
-    string? Format, uint? LevelMin, uint? LevelMax, bool HasImage, bool Unreadable, bool Missing = false, bool? RequiresCoupons = null, bool? RequirementsMet = null)
+    string? Format, uint? LevelMin, uint? LevelMax, bool HasImage, bool Unreadable, bool Missing = false, bool? RequiresCoupons = null, bool? RequirementsMet = null,
+    string? ArchiveMember = null, string? ArchiveRevision = null)
 {
-    internal string Name => string.IsNullOrWhiteSpace(Title) ? Directory.GetParent(Path)!.Name : Title;
+    // Real filesystem paths and member names are kept separate. NUL cannot occur
+    // in either, and is only used as an in-memory dictionary identity delimiter.
+    internal string Identity => ArchiveMember is null ? Path : Path + "\0" + ArchiveMember;
+    internal bool IsArchive => ArchiveMember is not null;
+    internal bool IsPackedWsn => System.IO.Path.GetExtension(Path).Equals(".wsn", StringComparison.OrdinalIgnoreCase);
+    internal string Name => string.IsNullOrWhiteSpace(Title)
+        ? IsArchive || IsPackedWsn ? System.IO.Path.GetFileName(Path) : Directory.GetParent(Path)?.Name ?? Path
+        : Title;
+    internal string? ArchiveLocation => ArchiveMember is { } member
+        ? System.IO.Path.GetFileName(Path) + " / " + member : IsPackedWsn ? System.IO.Path.GetFileName(Path) : null;
     internal string? Level => (LevelMin, LevelMax) switch
     {
         (0, uint max) => $"Lv. {max} 以下",
@@ -41,7 +51,7 @@ internal sealed class ScenarioFolder(string path, ScenarioFolder? parent = null)
             folder.Count++;
             // A directory containing Summary.wsm represents the quest, while its parents are browsing folders.
             var parts = relative.Split(Path.DirectorySeparatorChar);
-            foreach (string part in parts.SkipLast(1))
+            foreach (string part in (scenario.IsArchive || scenario.IsPackedWsn ? parts : parts.SkipLast(1)).Where(part => part != "." && part.Length > 0))
             {
                 if (!folder.Folders.TryGetValue(part, out var child))
                 {

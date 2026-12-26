@@ -275,7 +275,12 @@ internal static class EngineClient
         if (editId is not null) request["edit_id"] = editId;
         var result = await RequestAsync(request, cancellation)
             .ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
-        var rows = result["scenarios"]!.AsArray();
+        return ReadScenarioRows(result["scenarios"]);
+    }
+
+    internal static ScenarioView[] ReadScenarioRows(JsonNode? list)
+    {
+        var rows = list?.AsArray() ?? throw new LocalizedException("シナリオ一覧の応答が正しくありません。");
         if (rows.Any(item => item?["error"] is null && item?["requirements_met"] is null))
             throw new LocalizedException(L.Get("Error.ScenarioRequirementsEngine"));
         return rows.Select(item => new ScenarioView(
@@ -283,12 +288,27 @@ internal static class EngineClient
             item["description"]?.GetValue<string>(), item["format"]?.GetValue<string>(),
             item["level_min"]?.GetValue<uint>(), item["level_max"]?.GetValue<uint>(),
             item["has_image"]?.GetValue<bool>() ?? false, item["error"] is not null,
-            RequiresCoupons: item["requires_coupons"]?.GetValue<bool>(), RequirementsMet: item["requirements_met"]?.GetValue<bool>())).ToArray();
+            RequiresCoupons: item["requires_coupons"]?.GetValue<bool>(), RequirementsMet: item["requirements_met"]?.GetValue<bool>(),
+            ArchiveMember: item["archive_member"]?.GetValue<string>(), ArchiveRevision: item["archive_revision"]?.GetValue<string>())).ToArray();
     }
 
-    internal static async Task<(byte[] Primary, ScenarioImageLayers.Variant[] Variants)> GetScenarioImageAsync(string path, CancellationToken cancellation)
+    internal static JsonObject WithScenario(JsonObject request, ScenarioView work)
     {
-        var result = await RequestAsync(new() { ["command"] = "scenario_image", ["path"] = path }, cancellation)
+        request["path"] = work.Path;
+        if (work.ArchiveMember is { } member)
+        {
+            request["archive_member"] = member;
+            request["archive_revision"] = work.ArchiveRevision ?? throw new LocalizedException("書庫の内容を再確認してください。");
+        }
+        return request;
+    }
+
+    internal static Task<(byte[] Primary, ScenarioImageLayers.Variant[] Variants)> GetScenarioImageAsync(string path, CancellationToken cancellation) =>
+        GetScenarioImageAsync(new ScenarioView(path, null, null, null, null, null, null, false, false), cancellation);
+
+    internal static async Task<(byte[] Primary, ScenarioImageLayers.Variant[] Variants)> GetScenarioImageAsync(ScenarioView work, CancellationToken cancellation)
+    {
+        var result = await RequestAsync(WithScenario(new() { ["command"] = "scenario_image" }, work), cancellation)
             .ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
         var image = result["image"]!.AsArray();
         int total = image.Count;
