@@ -25,8 +25,7 @@ internal sealed partial class MainWindow : WindowEx
     private readonly ListView _innList = new() { MaxHeight = 240 };
     private readonly ListView _partyList = new() { MaxHeight = 296 };
     private readonly CenteredEntry _innName = new();
-    private readonly ComboBox _skinPicker = new() { HorizontalAlignment = HorizontalAlignment.Stretch,
-        DisplayMemberPath = nameof(SkinChoice.Label) };
+    private readonly ComboBox _skinPicker = PaperSelector("スキン");
     private readonly TextBlock _skinNotice = Text(SkinExperimentalNotice, 15, Muted, role: FontRole.Status);
     private SkinDefinition[] _skinChoices = [];
     private readonly Button _create = Button("作成", primary: true);
@@ -309,10 +308,9 @@ internal sealed partial class MainWindow : WindowEx
             string type = source.View.Skin?.Type ?? "MedievalFantasy";
             var compatible = catalog.Skins.Where(d => d.Type == type && (d.Id == "Classic" || d.RegistrationAvailable)).ToArray();
             if (compatible.Length == 0) throw new LocalizedException("互換性のあるスキンが見つかりません。");
-            var selector = new ComboBox { ItemsSource = compatible.Select(d => d.Label).ToArray(),
-                SelectedIndex = Math.Max(0, Array.FindIndex(compatible, d => d.Id == (source.View.Skin?.Id ?? "Classic"))),
-                HorizontalAlignment = HorizontalAlignment.Stretch };
-            AutomationProperties.SetName(selector, "変更先のスキン");
+            var selector = PaperSelector("変更先のスキン", compatible.Select(d => d.Label).ToArray());
+            selector.SelectedIndex = Math.Max(0, Array.FindIndex(compatible, d => d.Id == (source.View.Skin?.Id ?? "Classic")));
+            selector.HorizontalAlignment = HorizontalAlignment.Stretch;
             var dialog = new ContentDialog { XamlRoot = manage.XamlRoot, Title = "スキンを変更（試験的機能）",
                 Content = Stack(Text("同じ世界観タイプのスキンのみ変更できます。キャラクターの能力値や資金は変更しません。", 16),
                     selector, Text("Pyスキン対応は試験的機能です。独自の宿画面やカード性能の一部に対応していますが、原作と異なる動作や未対応のイベントがあります。", 14, Muted)),
@@ -416,7 +414,8 @@ internal sealed partial class MainWindow : WindowEx
         createHeading.Orientation = Orientation.Horizontal;
         var labeledCreateRow = Stack(Text("宿の名前", 17, role: FontRole.FieldLabel), createRow);
         labeledCreateRow.Spacing = 4;
-        AutomationProperties.SetName(_skinPicker, "スキン");
+        _skinPicker.HorizontalAlignment = HorizontalAlignment.Stretch;
+        _skinPicker.DisplayMemberPath = nameof(SkinChoice.Label);
         _skinPicker.ItemsSource = new[] { new SkinChoice(null, "標準（中世ファンタジーⅠ型）") };
         _skinPicker.SelectedIndex = 0;
         var skinDirectory = Button("スキンフォルダーを開く", ButtonRole.Standard);

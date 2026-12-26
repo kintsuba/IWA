@@ -74,11 +74,37 @@ try:
     click('再読み込み');assert_experimental()
     ask('screenshot',path=str(run/'installed.png'))
     toggle();assert_management(False)
+    # Open the themed dropdown and choose both options, rather than relying
+    # on the selection made automatically by the importer.
+    def select_skin(fragment):
+        click('スキン','ComboBox')
+        deadline=time.monotonic()+6
+        while time.monotonic()<deadline:
+            controls=ask('state',bounds=True)['controls']
+            entry=next((c for c in controls if c['type']=='ListItem' and fragment in c['name']),None)
+            if entry is not None: break
+            time.sleep(.15)
+        else: raise AssertionError(('skin dropdown option missing',fragment,controls))
+        ask('screenshot',path=str(run/('dropdown-'+fragment+'.png')))
+        click(entry['name'],'ListItem')
+        time.sleep(.35)
+    select_skin('標準（中世ファンタジーⅠ型）')
+    select_skin('JUDGMENT')
     click('作成')
     ask('wait',name='スキン検証宿',type='ListItem')
     created=next(data for file in inns.glob('*.json')
                  if (data:=json.loads(file.read_text(encoding='utf-8-sig')))['name']=='スキン検証宿')
     assert created['skin']['id']=='JUDGMENT', created
+    click('「スキン検証宿」の管理')
+    click('スキンを変更…','MenuItem')
+    click('変更先のスキン','ComboBox')
+    ask('wait',name='キャンセル',type='Button')
+    ask('screenshot',path=str(run/'change-skin-dropdown.png'))
+    changed_option=next(c for c in ask('state')['controls'] if c['type']=='ListItem' and 'JUDGMENT' in c['name'])
+    click(changed_option['name'],'ListItem')
+    time.sleep(.3)
+    click('キャンセル')
+    time.sleep(.6)
     click('宿を新規作成');assert_management(False);click('宿の選択に戻る')
     print('collapsed default, standard creation, management, ZIP installation, selected skin creation and reset succeeded',run,flush=True)
 except Exception:

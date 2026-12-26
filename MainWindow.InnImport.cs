@@ -179,6 +179,7 @@ internal sealed partial class MainWindow
         FitSelectBody();
         var select = Dialog("宿の取り込み", selectBody, "内容を確認");
         select.Resources["ContentDialogMaxWidth"] = 664d;
+        select.DefaultButton = ContentDialogButton.Primary;
         select.IsPrimaryButtonEnabled = false;
         path.TextChanged += (_, _) => select.IsPrimaryButtonEnabled = !string.IsNullOrWhiteSpace(path.Text);
         browse.Click += async (_, _) =>
