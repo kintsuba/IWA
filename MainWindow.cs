@@ -70,15 +70,6 @@ internal sealed partial class MainWindow : WindowEx
 
     private FrameworkElement? _pickerScreen;
 
-    private void SaveScenarioDirectory(string path)
-    {
-        if (ScenarioFiles.Override is not null) return;
-        var updated = _settings with { ScenarioFolder = path };
-        updated.Save();
-        _settings = updated;
-        DataFolders.Current = DataFolders.Resolve(updated);
-    }
-
     private async Task ShowSettingsAsync()
     {
         if (_settingsOpen || _busy || _layout.XamlRoot is not { } root) return;
@@ -610,7 +601,7 @@ internal sealed partial class MainWindow : WindowEx
             Title = "CardWirth REIWA · 貼紙";
             string? startProblem = inn.View.HasCheckpoint ? "この宿には中断中の冒険があります。"
                 : inn.View.Members.Length == 0 ? "「パーティ編成」で冒険者を編入してください。" : null;
-            ShowScreen(new ScenarioBoard(SaveScenarioDirectory, OpenInn, (work, cancellation) => OpenAdventureAsync(inn, work, cancellation),
+            ShowScreen(new ScenarioBoard(OpenInn, (work, cancellation) => OpenAdventureAsync(inn, work, cancellation),
                 startProblem, _statusHost, inn.Path, EditIdFor(inn.Path), inn.View), inn.View);
         }
 

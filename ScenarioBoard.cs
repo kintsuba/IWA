@@ -6,7 +6,6 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Markup;
-using Windows.Storage.Pickers;
 using static IWA.LedgerTheme;
 
 namespace IWA;
@@ -15,25 +14,15 @@ internal sealed partial class ScenarioBoard : Grid
 {
     private readonly CenteredEntry _search = new()
     {
-        PlaceholderText = "作品名・作者で検索"
+        PlaceholderText = "作品を検索"
     };
     private readonly ComboBox _sort = PaperSelector("並び順");
-    private readonly ComboBox _collection = PaperSelector("表示する作品");
-    private readonly ComboBox _level = PaperSelector("対象レベルで絞り込み");
-    private readonly CenteredEntry _targetLevel = new() { PlaceholderText = "レベルを入力", MaxLength = 10,
-        MinWidth = 0, Visibility = Visibility.Collapsed, InputScope = new InputScope
-        { Names = { new InputScopeName { NameValue = InputScopeNameValue.Number } } } };
     private readonly ListView _entries = new();
-    private readonly TextBlock _location = Line("", 17, FontRole.ListDetail);
     private readonly TextBlock _count = Text("", 16, Muted, role: FontRole.Status);
-    private readonly TextBlock _filterSummary = Text("", 15, Muted, role: FontRole.Status);
-    private readonly Button _filterButton = ToolbarIcon(Symbol.Filter, "絞り込み");
-    private readonly StackPanel _filterDetails = new() { Spacing = 5, Visibility = Visibility.Collapsed };
     private readonly TextBlock _status = Text("", 17, Muted, role: FontRole.Status);
     private readonly ContentControl _startDetails = new() { Visibility = Visibility.Collapsed };
     private readonly TextBlock _startStatus = Text("", 16, Muted, role: FontRole.Status);
     private readonly Button _up;
-    private readonly Button _chooseDirectory = ToolbarIcon(Symbol.Folder, "シナリオフォルダーを選択");
     private readonly Button _entryAction = Button("詳細", ButtonRole.Standard);
     private readonly Button _partyCheckButton = Button("パーティー確認", ButtonRole.Standard);
     private readonly ScenarioPartyCheck _partyCheck;
@@ -47,6 +36,7 @@ internal sealed partial class ScenarioBoard : Grid
     private string _directory = "";
     private CancellationTokenSource? _detailRequest;
     private object? _shownEntry;
+    private Action? _refreshOrganizationOrder;
     private bool _updatingList;
     private bool _compact;
     private bool _readingCompact;
@@ -55,13 +45,11 @@ internal sealed partial class ScenarioBoard : Grid
     private readonly string _innPath;
     private readonly string? _editId;
 
-    private readonly Action<string> _saveDirectory;
 
-    internal ScenarioBoard(Action<string> saveDirectory, Action back, Func<ScenarioView, CancellationToken, Task> start, string? startProblem, FrameworkElement statusBar, string innPath, string? editId, InnView inn)
+    internal ScenarioBoard(Action back, Func<ScenarioView, CancellationToken, Task> start, string? startProblem, FrameworkElement statusBar, string innPath, string? editId, InnView inn)
     {
         _innPath = innPath;
         _editId = editId;
-        _saveDirectory = saveDirectory;
         _startProblem = startProblem;
         _partyCheck = new ScenarioPartyCheck(inn, () => TogglePartyCheck(false));
         _partyCheckButton.HorizontalAlignment = HorizontalAlignment.Left;
@@ -92,6 +80,7 @@ internal sealed partial class ScenarioBoard : Grid
             AutomationProperties.SetName(args.ItemContainer, entry.Name);
         };
         AutomationProperties.SetName(_search, "シナリオを検索");
+        ToolTipService.SetToolTip(_search, "作品名・作者・タグで検索");
         AutomationProperties.SetName(_entries, "フォルダーとシナリオ");
         AutomationProperties.SetLiveSetting(_status, AutomationLiveSetting.Polite);
         AutomationProperties.SetLiveSetting(_startStatus, AutomationLiveSetting.Polite);
@@ -101,30 +90,12 @@ internal sealed partial class ScenarioBoard : Grid
         _sort.Items.Add("最近遊んだ順");
         ReserveCompactSelectorWidth(_sort);
         _sort.SelectedIndex = 0;
-        _collection.ItemsSource = new[] { "フォルダー", "お気に入り", "最近遊んだ作品" };
-        _collection.SelectedIndex = 0;
-        _level.ItemsSource = new[] { "すべての対象レベル", "対象レベル未設定", "レベルを指定" };
-        _level.SelectedIndex = 0;
-        StyleEntry(_targetLevel, 16);
-        AutomationProperties.SetName(_targetLevel, "対象レベル");
         _up = CompactIconButton(Symbol.Up, "上のフォルダーへ", () =>
         {
             if (_folder?.Parent is { } parent) OpenFolder(parent, _folder);
         });
         _search.TextChanged += (_, _) => RefreshRows();
-        _sort.SelectionChanged += (_, _) => RefreshRows();
-        _collection.SelectionChanged += (_, _) =>
-        {
-            int sort = _collection.SelectedIndex == 2 ? 3 : _sort.SelectedIndex == 3 ? 0 : _sort.SelectedIndex;
-            if (sort == _sort.SelectedIndex) RefreshRows();
-            else _sort.SelectedIndex = sort;
-        };
-        _level.SelectionChanged += (_, _) =>
-        {
-            _targetLevel.Visibility = _level.SelectedIndex == 2 ? Visibility.Visible : Visibility.Collapsed;
-            RefreshRows();
-        };
-        _targetLevel.TextChanged += (_, _) => RefreshRows();
+        _sort.SelectionChanged += (_, _) => { if (!_syncScope) RefreshRows(); };
         _entries.SelectionChanged += (_, _) => { if (!_updatingList) ShowSelectedEntry(); };
 
         var searchIcon = Icon(Symbol.Find);
@@ -135,47 +106,20 @@ internal sealed partial class ScenarioBoard : Grid
         var searchField = new Grid();
         searchField.Children.Add(_search);
         searchField.Children.Add(searchIcon);
-        _collection.HorizontalAlignment = _level.HorizontalAlignment = _sort.HorizontalAlignment = HorizontalAlignment.Stretch;
-        _collection.Background = _level.Background = _sort.Background = CaptionPaper;
-        var clear = Button("絞り込みを解除", ButtonRole.Subtle);
-        clear.Click += (_, _) =>
-        {
-            if (_starting) return;
-            _search.Text = "";
-            _collection.SelectedIndex = 0;
-            _level.SelectedIndex = 0;
-            _targetLevel.Text = "";
-            RefreshRows();
-        };
-        foreach (var input in new UIElement[] { _collection, _level, _targetLevel, clear })
-            _filterDetails.Children.Add(input);
-
-        _filterButton.Click += (_, _) =>
-        {
-            _filterDetails.Visibility = _filterDetails.Visibility == Visibility.Visible
-                ? Visibility.Collapsed : Visibility.Visible;
-            UpdateFilterIndicator();
-        };
+        SetupLevelFilter();
         AutomationProperties.SetLiveSetting(_count, AutomationLiveSetting.Polite);
-        AutomationProperties.SetLiveSetting(_filterSummary, AutomationLiveSetting.Polite);
         AutomationProperties.SetName(this, "貼紙");
-        _count.VerticalAlignment = VerticalAlignment.Center;
-        var sortAndCount = Stack(8, _sort, _count);
-        sortAndCount.Orientation = Orientation.Horizontal;
-        var location = Row(_up, _location, sortAndCount);
+        var location = SetupScopeToolbar();
         var toolbar = new Grid { ColumnSpacing = 5 };
         toolbar.ColumnDefinitions.Add(new());
         toolbar.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
-        toolbar.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
         Put(toolbar, searchField, 0);
         Put(toolbar, _filterButton, 0, 1);
-        Put(toolbar, _chooseDirectory, 0, 2);
-        UpdateFilterIndicator();
         var index = new Grid { RowSpacing = 5 };
         index.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         index.RowDefinitions.Add(new RowDefinition());
         index.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        Put(index, Stack(4, toolbar, location, _filterSummary, _filterDetails), 0);
+        Put(index, Stack(4, toolbar, location), 0);
         Put(index, _entries, 1);
         Put(index, _status, 2);
         _status.Visibility = Visibility.Collapsed;
@@ -264,9 +208,8 @@ internal sealed partial class ScenarioBoard : Grid
             if (StartProblem(work) is not null) return;
             var cancellation = _lifetime.Token;
             _starting = true;
-            _entries.IsEnabled = _search.IsEnabled = _sort.IsEnabled = _collection.IsEnabled = _level.IsEnabled =
-                _targetLevel.IsEnabled = _filterButton.IsEnabled = _chooseDirectory.IsEnabled = backToList.IsEnabled = false;
-            _up.IsEnabled = false;
+            UpdateBoardControls();
+            backToList.IsEnabled = false;
             UpdateEntryAction();
             _startStatus.Text = "依頼を受けています…";
             try { await start(work, cancellation); }
@@ -280,9 +223,8 @@ internal sealed partial class ScenarioBoard : Grid
             finally
             {
                 _starting = false;
-                _entries.IsEnabled = _search.IsEnabled = _sort.IsEnabled = _collection.IsEnabled = _level.IsEnabled =
-                    _targetLevel.IsEnabled = _filterButton.IsEnabled = _chooseDirectory.IsEnabled = backToList.IsEnabled = true;
-                _up.IsEnabled = _collection.SelectedIndex == 0 && _folder?.Parent is not null;
+                UpdateBoardControls();
+                backToList.IsEnabled = true;
                 _entryAction.IsEnabled = StartProblem(work) is null;
                 _partyCheckButton.IsEnabled = _partyCheck.HasMembers && !_importing;
             }
@@ -296,14 +238,6 @@ internal sealed partial class ScenarioBoard : Grid
         backToList.Click += (_, _) => ReturnToList();
         spread.SizeChanged += (_, _) => ArrangePanes();
         _partyCheck.SizeChanged += (_, _) => _partyCheck.RevealSelection();
-        _chooseDirectory.Click += async (_, _) =>
-        {
-            if (_importing) return;
-            _readingCompact = false;
-            ArrangePanes();
-            await ChooseDirectoryAsync();
-        };
-
         var title = Text("貼紙", 23, Ink, role: FontRole.Heading);
         var backButton = CompactIconButton(Symbol.Back, "宿へ戻る", () => { if (!_importing) back(); });
         _entryAction.HorizontalAlignment = HorizontalAlignment.Right;
@@ -333,6 +267,7 @@ internal sealed partial class ScenarioBoard : Grid
         {
             args.Handled = true;
             if (_importing) return;
+            if (_filterOpen) { _levelFlyout.Hide(); return; }
             if (_partyCheck.IsOpen) { TogglePartyCheck(false); return; }
             if (!_starting && _compact && _readingCompact) ReturnToList();
             else back();
@@ -372,41 +307,14 @@ internal sealed partial class ScenarioBoard : Grid
         ToolTipService.SetToolTip(_partyCheckButton, _partyCheck.HasMembers ? "パーティー確認" : "パーティーに冒険者がいません");
     }
 
-    private async Task ChooseDirectoryAsync()
-    {
-        _chooseDirectory.IsEnabled = false;
-        var cancellation = _lifetime.Token;
-        try
-        {
-            var picker = new FolderPicker { SuggestedStartLocation = PickerLocationId.DocumentsLibrary };
-            picker.FileTypeFilter.Add("*");
-            WinRT.Interop.InitializeWithWindow.Initialize(picker,
-                Microsoft.UI.Win32Interop.GetWindowFromWindowId(XamlRoot.ContentIslandEnvironment.AppWindowId));
-            var directory = await picker.PickSingleFolderAsync();
-            if (directory is null || cancellation.IsCancellationRequested) return;
-            _directory = directory.Path;
-            await LoadAsync();
-            if (cancellation.IsCancellationRequested) return;
-            try { _saveDirectory(_directory); }
-            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
-            {
-                _status.Text = "次回起動用にフォルダーの場所を保存できませんでした。";
-            }
-        }
-        catch (Exception error)
-        {
-            if (!cancellation.IsCancellationRequested) _status.Text = L.Format("Error.ChooseFolder", ErrorMessages.Describe(error));
-        }
-        finally { _chooseDirectory.IsEnabled = true; }
-    }
-
     private async Task LoadAsync(bool preserveFolder = false)
     {
         var cancellation = _lifetime.Token;
         string? folderPath = preserveFolder ? _folder?.DirectoryPath : null;
         string? previous = preserveFolder ? ((_entries.SelectedItem as BoardEntry)?.Value as ScenarioView)?.Path : null;
+        _loading = true;
         _importButton.IsEnabled = false;
-        _chooseDirectory.IsEnabled = _search.IsEnabled = _sort.IsEnabled = _collection.IsEnabled = _level.IsEnabled = false;
+        UpdateBoardControls();
         _folder = null;
         _knownWorks.Clear();
         RefreshRows();
@@ -429,7 +337,6 @@ internal sealed partial class ScenarioBoard : Grid
             _directory = directory;
             _library = library ?? _library;
             _libraryProblem = library is null ? "お気に入りと履歴を読み込めませんでした。" : null;
-            _location.Text = new DirectoryInfo(directory).Name;
             var bookmarks = _library.Entries.ToArray();
             var (knownWorks, folder, missingWorks) = await Task.Run(async () =>
             {
@@ -455,14 +362,14 @@ internal sealed partial class ScenarioBoard : Grid
             }
             else OpenFolder(folder);
             if (!exists)
-                _status.Text = "検索欄の右にあるフォルダーアイコンから、シナリオの保存場所を選んでください。";
+                _status.Text = "設定画面でシナリオの保存先を確認してください。";
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
         catch (Exception error)
         {
             _status.Text = L.Format("Error.BoardLoad", ErrorMessages.Describe(error));
         }
-        finally { UpdateImportControls(); }
+        finally { _loading = false; UpdateImportControls(); }
     }
 
     private static ScenarioFolder? FindFolder(ScenarioFolder folder, string? path)
@@ -486,24 +393,20 @@ internal sealed partial class ScenarioBoard : Grid
         RefreshRows(preferred);
     }
 
-    private void RefreshRows(object? preferred = null)
+    private void RefreshRows(object? preferred = null, bool redraw = false)
     {
         var selected = preferred ?? (_entries.SelectedItem as BoardEntry)?.Value;
-        bool folderView = _collection.SelectedIndex == 0;
-        _up.IsEnabled = folderView && _folder?.Parent is not null;
+        bool folderView = _scope == 0;
+        UpdateScopeIndicator();
         _updatingList = true;
         var rows = new List<BoardEntry>();
         if (_folder is { } folder)
         {
-            string relative = Path.GetRelativePath(_directory, folder.DirectoryPath);
-            _location.Text = folderView
-                ? new DirectoryInfo(_directory).Name + (relative == "." ? "" : " / " + relative.Replace("\\", " / "))
-                : (string)_collection.SelectedItem;
             string query = _search.Text.Trim();
-            bool filtered = query.Length > 0 || _level.SelectedIndex > 0;
+            bool filtered = query.Length > 0 || _appliedLevel.Mode != LevelMode.Any;
             IEnumerable<ScenarioView> works = folderView
                 ? filtered ? folder.AllScenarios() : folder.Scenarios
-                : _library.Entries.Where(entry => _collection.SelectedIndex == 1 ? entry.Favorite : entry.LastPlayed.HasValue)
+                : _library.Entries.Where(entry => _scope == 1 ? entry.Favorite : entry.LastPlayed.HasValue)
                     .Select(entry => _knownWorks.TryGetValue(entry.Path, out var current) ? current :
                         entry.Work with { Missing = _missingWorks.Contains(entry.Path), RequirementsMet = null })
                     .Where(work => work.RequirementsMet == true || (work.Missing && work.RequiresCoupons == false) || (work.Unreadable && !work.Missing));
@@ -511,15 +414,7 @@ internal sealed partial class ScenarioBoard : Grid
                 works = works.Where(work => work.Name.Contains(query, StringComparison.CurrentCultureIgnoreCase)
                     || work.Author?.Contains(query, StringComparison.CurrentCultureIgnoreCase) == true
                     || _library.Get(work).Tags?.Any(tag => tag.Contains(query, StringComparison.CurrentCultureIgnoreCase)) == true);
-            bool invalidLevel = false;
-            if (_level.SelectedIndex == 1)
-                works = works.Where(work => work.Level is null);
-            else if (_level.SelectedIndex == 2)
-            {
-                invalidLevel = !uint.TryParse(_targetLevel.Text, out uint level) || level == 0;
-                works = invalidLevel ? [] : works.Where(work =>
-                    work.LevelMin is uint min && work.LevelMax is uint max && min <= level && level <= max);
-            }
+            works = works.Where(_appliedLevel.Matches);
             if (folderView && !filtered)
                 foreach (var subfolder in folder.Folders.Values.OrderBy(item => item.Name, StringComparer.CurrentCultureIgnoreCase))
                     rows.Add(new(subfolder, Symbol.Folder, subfolder.Name, $"{subfolder.Count}件"));
@@ -540,22 +435,18 @@ internal sealed partial class ScenarioBoard : Grid
             }
 
             _count.Text = $"{rows.Count}件";
-            var conditions = new List<string>();
-            if (!folderView) conditions.Add((string)_collection.SelectedItem);
-            if (_level.SelectedIndex == 1) conditions.Add("レベル未設定");
-            if (_level.SelectedIndex == 2) conditions.Add(invalidLevel ? "レベル指定" : $"Lv. {_targetLevel.Text}");
-            _filterSummary.Text = conditions.Count == 0 ? "" : "絞り込み： " + string.Join("／", conditions);
-            UpdateFilterIndicator();
-            _status.Text = invalidLevel ? "1以上の対象レベルを入力してください。" : rows.Count == 0
+            _status.Text = rows.Count == 0
                 ? filtered ? "条件に一致するシナリオがありません。" : "表示するシナリオがありません。"
                 : "";
         }
+        else _count.Text = "0件";
         _entries.ItemsSource = rows;
         _entries.SelectedItem = rows.Find(item => item.Value is ScenarioView work && selected is ScenarioView previous
             ? StringComparer.OrdinalIgnoreCase.Equals(work.Path, previous.Path)
             : ReferenceEquals(item.Value, selected)) ?? rows.FirstOrDefault();
         _updatingList = false;
-        ShowSelectedEntry(redraw: true);
+        ShowSelectedEntry(redraw);
+        _refreshOrganizationOrder?.Invoke();
     }
 
     private static Button ToolbarIcon(Symbol symbol, string label)
@@ -565,19 +456,6 @@ internal sealed partial class ScenarioBoard : Grid
         button.Content = Icon(symbol);
         button.Background = CaptionPaper;
         return button;
-    }
-
-    private void UpdateFilterIndicator()
-    {
-        bool applied = _filterSummary.Text.Length > 0;
-        bool open = _filterDetails.Visibility == Visibility.Visible;
-        _filterSummary.Visibility = applied ? Visibility.Visible : Visibility.Collapsed;
-        _filterButton.Background = open ? PaperPressed : CaptionPaper;
-        _filterButton.BorderBrush = open ? AccentText : Edge;
-        AutomationProperties.SetItemStatus(_filterButton,
-            (open ? "展開" : "折りたたみ") + (applied ? "、" + _filterSummary.Text : ""));
-        ToolTipService.SetToolTip(_filterButton,
-            (open ? "絞り込みを閉じる" : "絞り込みを開く") + (applied ? "（条件を適用中）" : ""));
     }
 
     private sealed record BoardEntry(object Value, Symbol Symbol, string Name, string Metadata);
@@ -603,11 +481,13 @@ internal sealed partial class ScenarioBoard : Grid
     private void ShowSelectedEntry(bool redraw = false)
     {
         object? selected = (_entries.SelectedItem as BoardEntry)?.Value;
-        if (!redraw && ReferenceEquals(_shownEntry, selected)) return;
+        if (!redraw && (ReferenceEquals(_shownEntry, selected) ||
+            _shownEntry is ScenarioView before && selected is ScenarioView after && before == after)) return;
         if (!_compact) _readingCompact = false;
         if (!ReferenceEquals(_shownEntry, selected)) _startStatus.Text = "";
         _shownEntry = selected;
         CancelDetail();
+        _refreshOrganizationOrder = null;
         _detail.Child = selected switch
         {
             ScenarioFolder folder => BuildFolder(folder),
@@ -806,19 +686,17 @@ internal sealed partial class ScenarioBoard : Grid
         notice.Visibility = _libraryProblem is null ? Visibility.Collapsed : Visibility.Visible;
         bool available = _libraryProblem is null;
         favorite.IsEnabled = edit.IsEnabled = saveTags.IsEnabled = tags.IsEnabled = available;
-        bool manual = _sort.SelectedIndex == 2;
-        ScenarioView[] visible = available && manual
+        ScenarioView[] VisibleOrder() => available && _sort.SelectedIndex == 2
             ? _entries.Items.Cast<BoardEntry>().Select(item => item.Value).OfType<ScenarioView>().ToArray()
             : [];
-        int current = Array.FindIndex(visible, item => StringComparer.OrdinalIgnoreCase.Equals(item.Path, work.Path));
-        earlier.IsEnabled = current > 0;
-        later.IsEnabled = current >= 0 && current < visible.Length - 1;
+        int IndexOf(ScenarioView[] visible) => Array.FindIndex(visible,
+            item => StringComparer.OrdinalIgnoreCase.Equals(item.Path, work.Path));
         void Save(params ScenarioBookmark[] updates)
         {
             try
             {
                 _library.Save(updates);
-                RefreshRows(work);
+                RefreshRows(work, redraw: true);
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException)
             {
@@ -834,6 +712,9 @@ internal sealed partial class ScenarioBoard : Grid
         });
         void Move(int direction)
         {
+            var visible = VisibleOrder();
+            int current = IndexOf(visible);
+            if (current < 0 || current + direction < 0 || current + direction >= visible.Length) return;
             var fullOrder = _knownWorks.Values.Concat(_library.Entries.Select(item => item.Work))
                 .DistinctBy(item => item.Path, StringComparer.OrdinalIgnoreCase)
                 .OrderBy(item => _library.Get(item).Position ?? int.MaxValue)
@@ -850,7 +731,15 @@ internal sealed partial class ScenarioBoard : Grid
         var reorder = Stack(2, earlier, later);
         reorder.Orientation = Orientation.Horizontal;
         reorder.HorizontalAlignment = HorizontalAlignment.Right;
-        reorder.Visibility = manual ? Visibility.Visible : Visibility.Collapsed;
+        _refreshOrganizationOrder = () =>
+        {
+            var visible = VisibleOrder();
+            int current = IndexOf(visible);
+            earlier.IsEnabled = current > 0;
+            later.IsEnabled = current >= 0 && current < visible.Length - 1;
+            reorder.Visibility = _sort.SelectedIndex == 2 ? Visibility.Visible : Visibility.Collapsed;
+        };
+        _refreshOrganizationOrder();
         return Stack(4, tagPanel, reorder, notice);
     }
 

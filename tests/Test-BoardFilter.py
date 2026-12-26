@@ -1,0 +1,163 @@
+"""Exercise board searches, draft range filters and responsive scope controls in the real IWA."""
+import json, sys, time, subprocess, uuid
+from pathlib import Path
+from datetime import datetime, timezone, timedelta
+
+root = Path(__file__).resolve().parents[1]
+app = Path(sys.argv[1]).resolve()
+dark = "--dark" in sys.argv
+large = "--large-text" in sys.argv
+run = root / "out" / ("board-filter-" + uuid.uuid4().hex[:8])
+inns = run / "Inns"
+scenarios = run / "Scenario"
+inns.mkdir(parents=True)
+scenarios.mkdir()
+settings = run / "settings.json"
+settings.write_text(json.dumps(dict(PlayMusic=False, PlayEffects=False, InnAutoSave=False,
+    OpenLastInn=False, ShareDiscordActivity=False, DarkMode=dark)), encoding="utf8")
+fonts = run / "fonts.json"
+fonts.write_text(json.dumps({role:{"scale":1.5} for role in
+    ("input","status","button","listDetail","listItem","tab","body")} if large else {}), encoding="utf8")
+(inns / "test.json").write_text(json.dumps(dict(format="reiwa-cardwirth-inn",version=7,name="絞り込み検証の宿",
+    party=dict(money=0,backpack=[],members=[dict(name="検証者",coupons={},level=3)]),
+    adventurers=[],gossips=[],completion_stamps=[],last_adventurer_id=1)),encoding="utf8")
+entries=[]
+for i in range(32):
+    name=("街道の依頼" if i==0 else f"森の探索 {i:02}" if i%3==0 else f"街道の旅 {i:02}" if i%3==1 else f"宿場の物語 {i:02}")
+    author="確認用" if i%2==0 else "村の作者"
+    level=None if i%4==3 else (1,3) if i%4==0 else (3,5) if i%4==1 else (5,8)
+    folder=scenarios/("森のシナリオ" if i>=16 else "")/name
+    (folder/"Area").mkdir(parents=True,exist_ok=True)
+    desc="旅の商人から依頼を受けた冒険者たち。"
+    levels="" if level is None else f'<Level min="{level[0]}" max="{level[1]}"/>'
+    summary=folder/"Summary.xml"
+    summary.write_text(f'<Summary dataVersion="4"><Property><Name>{name}</Name><Author>{author}</Author>{levels}<Description>{desc}</Description><StartAreaId>1</StartAreaId></Property></Summary>',encoding="utf8")
+    (folder/"Area/01.xml").write_text('<Area><Property><Id>1</Id><Name>街道</Name></Property></Area>',encoding="utf8")
+    if i==0: (folder/"readme.txt").write_text("旅人の依頼の詳細です。\n"+"説明です。\n"*60+"末尾の条件",encoding="utf8")
+    work=dict(Path=str(summary),Title=name,Author=author,Description=desc,Format="WSN",LevelMin=level[0] if level else None,LevelMax=level[1] if level else None,HasImage=False,Unreadable=False,Missing=False,RequiresCoupons=False,RequirementsMet=True)
+    entries.append(dict(Work=work,Favorite=i%5==0,LastPlayed=(datetime.now(timezone.utc)-timedelta(days=i)).isoformat() if i%4==0 else None,
+                        Tags=["短編","戦闘"] if i%3==0 else ["長編","探索"],Position=i))
+(run/"scenario-library.json").write_text(json.dumps(entries,ensure_ascii=False),encoding="utf8")
+print("artifacts:", run, flush=True)
+with subprocess.Popen(["powershell.exe","-NoProfile","-File",str(root/"Inspect-IWA.ps1"),"-Executable",str(app),
+    "-InnDirectory",str(inns),"-ScenarioDirectory",str(scenarios),"-FontSettings",str(fonts)],
+    stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True,encoding="utf8",cwd=root) as p:
+    ready=json.loads(p.stdout.readline());assert ready["ready"],ready
+    def req(command,**kw):
+        p.stdin.write(json.dumps(dict(command=command,**kw))+"\n");p.stdin.flush()
+        r=json.loads(p.stdout.readline());assert r.get("ok"),(command,kw,r)
+        return r["result"]
+    def act(name,typ="Button"):
+        req("wait",name=name,type=typ);req("activate",name=name,type=typ);time.sleep(.2)
+    def choose(name,choice):
+        act(name,"ComboBox");act(choice,"ListItem")
+    def st():return req("state",text=True,bounds=True)
+    def find(name,typ=None):
+        return [c for c in st()["controls"] if c["name"]==name and (typ is None or c["type"]==typ)]
+    def click_control(name,typ):
+        view=st();b=next(c["bounds"] for c in view["controls"] if c["name"]==name and c["type"]==typ)
+        win=view["window"]
+        req("left-click",x=round(b["x"]+b["width"]/2-win["x"]),y=round(b["y"]+b["height"]/2-win["y"]))
+    def shot(name):
+        time.sleep(.25);view=st()
+        req("screenshot",path=str(run/(name+".png")))
+        (run/(name+".json")).write_text(json.dumps(view,ensure_ascii=False),encoding="utf8")
+        print(name,flush=True)
+    def count(n):
+        req("wait",name=f"{n}件",type="Text")
+    def search(v):
+        req("set",name="シナリオを検索",type="Edit",value=v);time.sleep(.2)
+    def set_level(lo,hi):
+        req("set",name="対象レベルの下限",type="Edit",value=str(lo))
+        req("set",name="対象レベルの上限",type="Edit",value=str(hi))
+    def open_level():
+        act("絞り込み");req("wait",name="範囲指定",type="RadioButton")
+    def range_draft(lo,hi):
+        open_level();act("範囲指定","RadioButton");set_level(lo,hi)
+    def apply():
+        act("適用");req("wait",name="範囲指定",type="RadioButton",until="absent")
+    def clear():
+        open_level();act("指定なし","RadioButton");apply()
+    def scope(name):
+        if find(name,"Button"): act(name)
+        else: choose("表示する作品",name)
+    try:
+        req("resize",width=1600,height=900)
+        act("スタート");act("絞り込み検証の宿","ListItem");act("入る");act("貼紙を見る")
+        count(17);shot("01-wide")
+        assert not find("シナリオフォルダーを選択")
+        if "--interaction-only" in sys.argv:
+            choose("並び順","対象レベル順")
+            scope("最近遊んだ作品");count(8)
+            req("resize",width=650,height=540);time.sleep(.4)
+            assert find("並び順","Button")[0]["itemStatus"]=="最近遊んだ順"
+            choose("表示する作品","Scenario");count(17)
+            assert find("並び順","Button")[0]["itemStatus"]=="対象レベル順"
+            # Optional physical keyboard check: some remote desktop sessions disallow
+            # foreground/mouse input. The regular UI Automation test still exercises apply/cancel.
+            try:
+                click_control("シナリオを検索","Edit")
+                keyboard=True
+            except AssertionError as error:
+                print("Keyboard input unavailable:",error,flush=True)
+                keyboard=False
+            range_draft(2,4)
+            if keyboard:
+                req("focus",name="対象レベルの上限",type="Edit");req("key",key="Enter")
+                req("wait",name="範囲指定",type="RadioButton",until="absent")
+            else: apply()
+            count(16)
+            range_draft(7,8)
+            if keyboard: req("key",key="Escape")
+            else: act("キャンセル")
+            req("wait",name="範囲指定",type="RadioButton",until="absent");count(16)
+            req("resize",width=550,height=500);time.sleep(.4)
+            range_draft(4,2);shot("12-small-invalid");count(16)
+            act("キャンセル");count(16)
+            print("PASS interaction",flush=True)
+            sys.exit(0)
+        act("森のシナリオ","ListItem");act("開く");count(16)
+        req("wait",name="シナリオ一覧：森のシナリオ",type="Button")
+        scope("お気に入り");count(7);scope("最近遊んだ作品");count(8)
+        act("シナリオ一覧：森のシナリオ");count(16);act("上のフォルダーへ");count(17)
+        range_draft(2,4);count(17);shot("02-draft");apply();count(16);shot("03-range")
+        range_draft(7,2);count(16);req("wait",name="下限は上限以下にしてください。",type="Text");shot("04-invalid")
+        act("キャンセル");count(16)
+        range_draft(0,4);req("wait",name="1以上の整数を入力してください。",type="Text")
+        act("キャンセル");count(16)
+        range_draft("",2);apply();count(8)
+        range_draft(4,"");apply();count(16)
+        range_draft(5,5);apply();count(16)
+        open_level();act("レベル未設定の作品","RadioButton");apply();count(8)
+        clear();count(17)
+        search("街道");count(12);req("wait",name="街道の依頼",type="ListItem")
+        act("街道の依頼","ListItem");act("添付文書")
+        req("scroll",id="ScenarioDocumentReader",percent=100)
+        range_draft(2,4);apply();count(7)
+        req("wait",id="ScenarioDocumentReader")
+        assert not find("作品名・作者で検索")
+        shot("05-attachment-preserved")
+        clear();count(12);req("wait",id="ScenarioDocumentReader")
+        search("")
+        range_draft(2,4);apply();count(16)
+        scope("お気に入り");count(4);shot("06-favorites")
+        scope("最近遊んだ作品");count(8);shot("07-history")
+        if find("シナリオ一覧：Scenario","Button"):act("シナリオ一覧：Scenario")
+        else:choose("表示する作品","Scenario")
+        count(16)
+        req("resize",width=650,height=540);time.sleep(.4);shot("08-narrow")
+        assert find("表示する作品","ComboBox") and not find("お気に入り","Button")
+        scope("お気に入り");count(4);scope("最近遊んだ作品");count(8)
+        choose("表示する作品","Scenario");count(16)
+        range_draft(2,5);count(16);shot("09-narrow-draft");apply();count(24)
+        req("resize",width=550,height=500);time.sleep(.4);shot("10-small")
+        assert find("表示する作品","ComboBox")
+        open_level();act("範囲指定","RadioButton");set_level(2,4);count(24);shot("11-small-draft");act("キャンセル");count(24)
+        clear();count(17)
+        print("PASS",flush=True)
+    except Exception:
+        try:shot("failure")
+        except Exception:pass
+        raise
+    finally:
+        assert req("force-quit")["exited"] is True

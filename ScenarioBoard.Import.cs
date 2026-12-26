@@ -155,7 +155,7 @@ internal sealed partial class ScenarioBoard
     private async Task ImportItemsAsync(IReadOnlyList<IStorageItem> items)
     {
         if (items.Count == 0 || _starting || _lifetime.IsCancellationRequested || XamlRoot is not { } root) return;
-        string? destination = _collection.SelectedIndex == 0 ? _folder?.DirectoryPath : _directory;
+        string? destination = _scope == 0 ? _folder?.DirectoryPath : _directory;
         if (destination is null || !IsLocalImport(destination) || !Directory.Exists(destination))
         {
             _status.Text = L.Get("Error.ImportDestination");
@@ -268,10 +268,7 @@ internal sealed partial class ScenarioBoard
     private void UpdateImportControls()
     {
         _importButton.IsEnabled = !_importing && !_starting;
-        _chooseDirectory.IsEnabled = _entries.IsEnabled = _search.IsEnabled = _sort.IsEnabled =
-            _collection.IsEnabled = _level.IsEnabled = _targetLevel.IsEnabled = _filterButton.IsEnabled = !_importing;
-        if (_importing) _up.IsEnabled = false;
-        else if (_collection.SelectedIndex == 0) _up.IsEnabled = _folder?.Parent is not null;
+        UpdateBoardControls();
         UpdateEntryAction();
     }
 

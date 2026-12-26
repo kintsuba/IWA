@@ -1,4 +1,4 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param(
     [Parameter(Mandatory)][string]$Executable,
     [ValidateSet('Formation','Settings','Appearance','Input','Tabs','Enlist','Funds','Toolbar')]
@@ -293,18 +293,17 @@ function Test-Toolbar {
     Push-Button '貼紙を見る'
     $null = Request wait @{ name = 'シナリオを検索'; type = 'Edit' }
     $null = Request screenshot @{ path = (Join-Path $run "board-filter-closed-$Width.png") }
-    Push-Button '絞り込み'
-    $null = Request wait @{ name = '対象レベルで絞り込み'; type = 'ComboBox' }
-    $board = @(
-        @{ Name = 'シナリオを検索'; Type = 'Edit'; Inset = 32 },
-        @{ Name = '並び順'; Type = 'ComboBox'; Inset = 7 },
-        @{ Name = '対象レベルで絞り込み'; Type = 'ComboBox'; Inset = 7 }
-    )
+    $board = @(@{ Name = 'シナリオを検索'; Type = 'Edit'; Inset = 32 })
+    if ((Request state @{ bounds = $true }).controls | Where-Object { $_.type -eq 'ComboBox' -and $_.name -eq '並び順' }) {
+        $board += @{ Name = '並び順'; Type = 'ComboBox'; Inset = 7 }
+    }
     Assert-ToolbarLabels 'board-placeholder' $board
     $null = Request set @{ name = 'シナリオを検索'; type = 'Edit'; value = 'さがす' }
     Assert-ToolbarLabels 'board-entered' $board
     Push-Button '絞り込み'
-    $null = Request wait @{ name = '対象レベルで絞り込み'; type = 'ComboBox'; until = 'absent' }
+    $null = Request wait @{ name = '範囲指定'; type = 'RadioButton' }
+    Push-Button 'キャンセル'
+    $null = Request wait @{ name = '範囲指定'; type = 'RadioButton'; until = 'absent' }
     Push-Button '宿へ戻る'
     Push-Button 'カード置場'
     $null = Request wait @{ name = 'カード置場を検索'; type = 'Edit' }
