@@ -925,7 +925,8 @@ internal sealed partial class AdventureScreen : Grid
         bool legacyCardFrame = _dialogueOverPositionedCards || _menuPlaybackHost.Visibility == Visibility.Visible ||
             ((_inArea || _waitingForScenario) && HasPositionedCards);
         bool contain = (_sceneFrameRequired ?? legacyCardFrame) || _hasAuthoredBackgroundContent ||
-            _frozenEffectBoosterOverlay is not null || _effectBoosterBackdrop.Source is not null;
+            _frozenEffectBoosterOverlay is not null || _displayEffectBoosterOverlay is not null || _effectBoosterBackdrop.Source is not null ||
+            (_inspectView is { } playback && UsesLiveEffectBoosterDisplay(playback));
         double width = contain ? sceneWidth : ActualWidth;
         double height = contain ? sceneHeight : ActualHeight;
         double scale = contain ? Math.Min(width / SceneWidth, height / SceneHeight)

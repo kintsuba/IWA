@@ -28,6 +28,7 @@ internal sealed partial class AdventureScreen
     private readonly Button _effectBoosterContinue = Button("続ける", primary: true, accessibleName: "演出を続ける");
     private readonly DispatcherTimer _effectBoosterWaitTimer = new();
     private FrozenEffectBoosterOverlay? _frozenEffectBoosterOverlay;
+    private FrozenEffectBoosterOverlay? _displayEffectBoosterOverlay;
     private ulong? _effectBoosterFrameId;
     private ulong? _lastEffectBoosterSoundFrame;
     private JsonNode? _effectBoosterSceneView;
@@ -58,7 +59,7 @@ internal sealed partial class AdventureScreen
 
     private void ClearEffectBoosterOverlay()
     {
-        _frozenEffectBoosterOverlay = null;
+        _frozenEffectBoosterOverlay = _displayEffectBoosterOverlay = null;
         _effectBoosterTop.Children.Clear();
     }
 
@@ -69,6 +70,7 @@ internal sealed partial class AdventureScreen
     private async Task<bool> ShowEffectBoosterBackdropAsync(JsonNode view, CancellationToken cancellation)
     {
         if (!UsesEffectBoosterBackdrop(view)) return true;
+        if (UsesLiveEffectBoosterDisplay(view)) return true; // Capture is still logical; keep the live cards visible.
         if (String(view["effect_booster_resume_backdrop_png_b64"]) is string saved)
         {
             try
@@ -117,33 +119,31 @@ internal sealed partial class AdventureScreen
         _party.Opacity = _area.Opacity = _frontHost.Opacity = _positionedHost.Opacity = _battle.Opacity = _foreground.Opacity = 1;
     }
 
+    private bool UsesLiveEffectBoosterDisplay(JsonNode view) =>
+        _engine.HasCapability("effect_booster_live_overlay") && view["effect_booster_live_display"] is JsonObject;
+
     private async Task<bool> ShowEffectBoosterFrameAsync(JsonNode view, CancellationToken cancellation)
     {
-        if (view["effect_booster_clear_overlay"]?.GetValue<bool>() == true) ClearEffectBoosterOverlay();
-        if (view["effect_booster_overlay"] is not JsonObject overlay) return true;
-
         try
         {
-            if (Number(overlay["x"]) is not double x || Number(overlay["y"]) is not double y ||
-                Number(overlay["width"]) is not double width || Number(overlay["height"]) is not double height ||
-                width is < 1 or > 2048 || height is < 1 or > 2048 ||
-                String(overlay["png_b64"]) is not string encoded || encoded.Length > 4 * 1024 * 1024)
-                return false;
-            BitmapImage image;
-            if (_frozenEffectBoosterOverlay is { } previous && previous.Encoded == encoded)
-                image = previous.Source; // Pure movement often reuses the same PNG at a new position.
-            else
+            // The logical raster remains available to JPDC mode 2 even while
+            // the display uses a different, source-over transparent layer.
+            var previousDisplay = _displayEffectBoosterOverlay;
+            if (view["effect_booster_clear_overlay"]?.GetValue<bool>() == true) _frozenEffectBoosterOverlay = null;
+            if (view["effect_booster_overlay"] is JsonObject logical)
+                _frozenEffectBoosterOverlay = await ReadEffectBoosterOverlayAsync(logical, _frozenEffectBoosterOverlay, cancellation);
+            if (UsesLiveEffectBoosterDisplay(view) && view["effect_booster_live_display"] is JsonObject live)
             {
-                if (!ReadFrozenOverlayPng(encoded, out byte[] pixels)) return false;
-                using var file = new MemoryStream(pixels, writable: false);
-                using var stream = file.AsRandomAccessStream();
-                image = new BitmapImage();
-                await image.SetSourceAsync(stream);
+                if (live["clear"]?.GetValue<bool>() == true) _displayEffectBoosterOverlay = null;
+                if (live["image"] is JsonObject image)
+                    _displayEffectBoosterOverlay = await ReadEffectBoosterOverlayAsync(image, _displayEffectBoosterOverlay, cancellation);
             }
-            cancellation.ThrowIfCancellationRequested();
-            _effectBoosterTop.Children.Clear();
-            _frozenEffectBoosterOverlay = new(image, encoded, x, y, width, height);
-            _frozenEffectBoosterOverlay.AddTo(_effectBoosterTop);
+            else _displayEffectBoosterOverlay = _frozenEffectBoosterOverlay;
+            if (!ReferenceEquals(previousDisplay, _displayEffectBoosterOverlay))
+            {
+                _effectBoosterTop.Children.Clear();
+                _displayEffectBoosterOverlay?.AddTo(_effectBoosterTop);
+            }
             return true;
         }
         catch (Exception error) when (error is InvalidOperationException or ArgumentException or
@@ -152,6 +152,29 @@ internal sealed partial class AdventureScreen
             Trace.TraceWarning("EffectBooster overlay could not be rendered: {0}", error.Message);
             return false;
         }
+    }
+
+    private static async Task<FrozenEffectBoosterOverlay> ReadEffectBoosterOverlayAsync(JsonObject overlay,
+        FrozenEffectBoosterOverlay? previous, CancellationToken cancellation)
+    {
+        if (Number(overlay["x"]) is not double x || Number(overlay["y"]) is not double y ||
+            Number(overlay["width"]) is not double width || Number(overlay["height"]) is not double height ||
+            width is < 1 or > 2048 || height is < 1 or > 2048 ||
+            String(overlay["png_b64"]) is not string encoded || encoded.Length > 4 * 1024 * 1024)
+            throw new InvalidOperationException("Invalid EffectBooster overlay geometry.");
+        BitmapImage image;
+        if (previous is not null && previous.Encoded == encoded)
+            image = previous.Source; // Pure movement often reuses the same PNG at a new position.
+        else
+        {
+            if (!ReadFrozenOverlayPng(encoded, out byte[] pixels)) throw new InvalidOperationException("Invalid EffectBooster overlay PNG.");
+            using var file = new MemoryStream(pixels, writable: false);
+            using var stream = file.AsRandomAccessStream();
+            image = new BitmapImage();
+            await image.SetSourceAsync(stream);
+        }
+        cancellation.ThrowIfCancellationRequested();
+        return new(image, encoded, x, y, width, height);
     }
 
     private static bool ReadFrozenOverlayPng(string encoded, out byte[] png)

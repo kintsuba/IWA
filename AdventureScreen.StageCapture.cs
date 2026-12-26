@@ -45,7 +45,12 @@ internal sealed partial class AdventureScreen
                     ["capture_id"] = JsonValue.Create(id),
                     ["width"] = (int)SceneWidth,
                     ["height"] = (int)SceneHeight,
-                    ["rgba_b64"] = rgba
+                    ["rgba_b64"] = rgba,
+                    // Only the party may use a different visual coordinate system here.
+                    // Menu cards, enemies and authored card layers need the exact raster.
+                    ["effect_booster_live_overlay"] = backdrop && _engine.HasCapability("effect_booster_live_overlay") &&
+                        result["battle"] is null && result["scene_cards"] is not JsonArray { Count: > 0 } &&
+                        result["cards"] is not JsonArray { Count: > 0 }
                 }, cancellation);
                 UpdateMaterialScope(result);
                 if (backdrop && UsesEffectBoosterBackdrop(result))
