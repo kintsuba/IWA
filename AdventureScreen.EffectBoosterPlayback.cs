@@ -24,6 +24,8 @@ internal sealed partial class AdventureScreen
         Width = SceneWidth, Height = SceneHeight, Stretch = Stretch.Fill,
         IsHitTestVisible = false, Visibility = Visibility.Collapsed
     };
+    private readonly Border _effectBoosterScreenTint = new()
+    { IsHitTestVisible = false, Visibility = Visibility.Collapsed };
     private ImageSource? _capturedEffectBoosterBackdrop;
     private readonly Button _effectBoosterContinue = Button("続ける", primary: true, accessibleName: "演出を続ける");
     private readonly DispatcherTimer _effectBoosterWaitTimer = new();
@@ -60,6 +62,7 @@ internal sealed partial class AdventureScreen
     private void ClearEffectBoosterOverlay()
     {
         _frozenEffectBoosterOverlay = _displayEffectBoosterOverlay = null;
+        _effectBoosterScreenTint.Visibility = Visibility.Collapsed;
         _effectBoosterTop.Children.Clear();
     }
 
@@ -70,7 +73,7 @@ internal sealed partial class AdventureScreen
     private async Task<bool> ShowEffectBoosterBackdropAsync(JsonNode view, CancellationToken cancellation)
     {
         if (!UsesEffectBoosterBackdrop(view)) return true;
-        if (UsesLiveEffectBoosterDisplay(view)) return true; // Capture is still logical; keep the live cards visible.
+        if (UsesLiveEffectBoosterDisplay(view) || UsesScreenEffectBoosterDisplay(view)) return true; // Capture is still logical; keep the live cards visible.
         if (String(view["effect_booster_resume_backdrop_png_b64"]) is string saved)
         {
             try
@@ -122,6 +125,9 @@ internal sealed partial class AdventureScreen
     private bool UsesLiveEffectBoosterDisplay(JsonNode view) =>
         _engine.HasCapability("effect_booster_live_overlay") && view["effect_booster_live_display"] is JsonObject;
 
+    private bool UsesScreenEffectBoosterDisplay(JsonNode view) =>
+        _engine.HasCapability("effect_booster_screen_overlay") && view["effect_booster_screen_display"] is JsonObject;
+
     private async Task<bool> ShowEffectBoosterFrameAsync(JsonNode view, CancellationToken cancellation)
     {
         try
@@ -132,13 +138,29 @@ internal sealed partial class AdventureScreen
             if (view["effect_booster_clear_overlay"]?.GetValue<bool>() == true) _frozenEffectBoosterOverlay = null;
             if (view["effect_booster_overlay"] is JsonObject logical)
                 _frozenEffectBoosterOverlay = await ReadEffectBoosterOverlayAsync(logical, _frozenEffectBoosterOverlay, cancellation);
-            if (UsesLiveEffectBoosterDisplay(view) && view["effect_booster_live_display"] is JsonObject live)
+            if (UsesScreenEffectBoosterDisplay(view) && view["effect_booster_screen_display"] is JsonObject screen)
             {
+                _displayEffectBoosterOverlay = null;
+                if (screen["clear"]?.GetValue<bool>() == true) _effectBoosterScreenTint.Visibility = Visibility.Collapsed;
+                if (screen["rgba"] is JsonArray { Count: 4 } rgba)
+                {
+                    byte[] channels = rgba.Select(c => c!.GetValue<byte>()).ToArray();
+                    _effectBoosterScreenTint.Background = new SolidColorBrush(Windows.UI.Color.FromArgb(channels[3], channels[0], channels[1], channels[2]));
+                    _effectBoosterScreenTint.Visibility = channels[3] == 0 ? Visibility.Collapsed : Visibility.Visible;
+                }
+            }
+            else if (UsesLiveEffectBoosterDisplay(view) && view["effect_booster_live_display"] is JsonObject live)
+            {
+                _effectBoosterScreenTint.Visibility = Visibility.Collapsed;
                 if (live["clear"]?.GetValue<bool>() == true) _displayEffectBoosterOverlay = null;
                 if (live["image"] is JsonObject image)
                     _displayEffectBoosterOverlay = await ReadEffectBoosterOverlayAsync(image, _displayEffectBoosterOverlay, cancellation);
             }
-            else _displayEffectBoosterOverlay = _frozenEffectBoosterOverlay;
+            else
+            {
+                _effectBoosterScreenTint.Visibility = Visibility.Collapsed;
+                _displayEffectBoosterOverlay = _frozenEffectBoosterOverlay;
+            }
             if (!ReferenceEquals(previousDisplay, _displayEffectBoosterOverlay))
             {
                 _effectBoosterTop.Children.Clear();

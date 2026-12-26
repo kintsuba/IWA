@@ -235,6 +235,9 @@ internal sealed partial class AdventureScreen : Grid
         _scene.Children.Add(_frontHost);
         AddLayers(_scene, _effectBoosterBackdrop, 2);
         AddLayers(_scene, _effectBoosterTop, 2);
+        // Uniform scene-wide effects cover the actual game layout, not the footer or dialogue.
+        Grid.SetRowSpan(_effectBoosterScreenTint, 2);
+        _scene.Children.Add(_effectBoosterScreenTint);
         _scene.AddHandler(PointerPressedEvent, new PointerEventHandler((_, args) =>
         {
             if (_menuPlayback is null) return;
@@ -924,8 +927,9 @@ internal sealed partial class AdventureScreen : Grid
         // Older engines have no hint: use the previous visible-card heuristic for those.
         bool legacyCardFrame = _dialogueOverPositionedCards || _menuPlaybackHost.Visibility == Visibility.Visible ||
             ((_inArea || _waitingForScenario) && HasPositionedCards);
+        bool screenTint = _inspectView is { } tintView && UsesScreenEffectBoosterDisplay(tintView);
         bool contain = (_sceneFrameRequired ?? legacyCardFrame) || _hasAuthoredBackgroundContent ||
-            _frozenEffectBoosterOverlay is not null || _displayEffectBoosterOverlay is not null || _effectBoosterBackdrop.Source is not null ||
+            (!screenTint && _frozenEffectBoosterOverlay is not null) || _displayEffectBoosterOverlay is not null || _effectBoosterBackdrop.Source is not null ||
             (_inspectView is { } playback && UsesLiveEffectBoosterDisplay(playback));
         double width = contain ? sceneWidth : ActualWidth;
         double height = contain ? sceneHeight : ActualHeight;
