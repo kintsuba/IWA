@@ -65,10 +65,10 @@ internal sealed partial class ScenarioBoard : Grid
         StyleEntry(_search, 19);
         // Equal top and bottom insets for the Gothic input role; the left inset is for the search icon.
         _search.Padding = new Thickness(36, 4, 8, 4);
-        _search.Background = CaptionPaper;
+        _search.Background = BoardControl;
         _search.BorderThickness = new Thickness(1);
-        _search.Resources["TextControlBackgroundPointerOver"] = CaptionPaper;
-        _search.Resources["TextControlBackgroundFocused"] = CaptionPaper;
+        _search.Resources["TextControlBackgroundPointerOver"] = BoardControl;
+        _search.Resources["TextControlBackgroundFocused"] = BoardControl;
         StyleList(_entries);
         _entries.ItemContainerStyle.Setters.Add(new Setter(Control.HorizontalContentAlignmentProperty, HorizontalAlignment.Stretch));
         _entries.ItemTemplate = (DataTemplate)XamlReader.Load("""
@@ -128,6 +128,7 @@ internal sealed partial class ScenarioBoard : Grid
         searchField.Children.Add(_search);
         searchField.Children.Add(searchIcon);
         _collection.HorizontalAlignment = _level.HorizontalAlignment = _sort.HorizontalAlignment = HorizontalAlignment.Stretch;
+        _collection.Background = _level.Background = _sort.Background = BoardControl;
         var clear = Button("絞り込みを解除", ButtonRole.Subtle);
         clear.Click += (_, _) =>
         {
@@ -176,7 +177,7 @@ internal sealed partial class ScenarioBoard : Grid
         var spread = new Grid();
         spread.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(0.9, GridUnitType.Star) });
         spread.ColumnDefinitions.Add(new ColumnDefinition());
-        var indexPage = new Border { Background = PlainSurface, Padding = new Thickness(20, 16, 20, 12), Child = index };
+        var indexPage = new Border { Background = BoardSurface, Padding = new Thickness(20, 16, 20, 12), Child = index };
         var backToList = CompactIconButton(Symbol.Back, "一覧に戻る");
         backToList.HorizontalAlignment = HorizontalAlignment.Left;
         var compactDetail = new Grid { RowSpacing = 8 };
@@ -184,7 +185,7 @@ internal sealed partial class ScenarioBoard : Grid
         compactDetail.RowDefinitions.Add(new RowDefinition());
         Put(compactDetail, backToList, 0);
         Put(compactDetail, _detail, 1);
-        var detailPage = new Border { Background = PlainSurface, BorderBrush = Edge, BorderThickness = new Thickness(1, 0, 0, 0), Padding = new Thickness(12, 10, 12, 10), Child = compactDetail };
+        var detailPage = new Border { Background = BoardSurface, BorderBrush = Edge, BorderThickness = new Thickness(1, 0, 0, 0), Padding = new Thickness(12, 10, 12, 10), Child = compactDetail };
         Put(spread, indexPage, 0);
         Put(spread, detailPage, 0, 1);
         void ArrangePanes()
@@ -291,16 +292,16 @@ internal sealed partial class ScenarioBoard : Grid
             _startStatus.Visibility = _startStatus.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
         });
         var footer = Footer(Stack(5, _startStatus, _startDetails, _importStatus, _entryAction));
-        footer.Background = FooterPaper;
+        footer.Background = BoardFooter;
         var board = new Grid();
         board.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         board.RowDefinitions.Add(new RowDefinition());
         board.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        Put(board, new Border { Background = PlainSurface, BorderBrush = Edge, BorderThickness = new Thickness(0, 0, 0, 1),
+        Put(board, new Border { Background = BoardSurface, BorderBrush = Edge, BorderThickness = new Thickness(0, 0, 0, 1),
             Padding = new Thickness(20, 10, 20, 10), Child = NavigationHeader(backButton, title, _importButton) }, 0);
         Put(board, spread, 1);
         Put(board, footer, 2);
-        Children.Add(new PageViewport(new Border { Background = PlainSurface, BorderBrush = Edge,
+        Children.Add(new PageViewport(new Border { Background = BoardSurface, BorderBrush = Edge,
             BorderThickness = new Thickness(1), MaxWidth = 1440, MaxHeight = 1120,
             Margin = new Thickness(12), Child = board }, statusBar));
 
@@ -514,7 +515,7 @@ internal sealed partial class ScenarioBoard : Grid
         var button = SquareIconButton(label, ButtonRole.Standard);
         button.MinWidth = button.Width = button.MinHeight = button.Height = 44;
         button.Content = Icon(symbol);
-        button.Background = CaptionPaper;
+        button.Background = BoardControl;
         return button;
     }
 
@@ -523,7 +524,7 @@ internal sealed partial class ScenarioBoard : Grid
         bool applied = _filterSummary.Text.Length > 0;
         bool open = _filterDetails.Visibility == Visibility.Visible;
         _filterSummary.Visibility = applied ? Visibility.Visible : Visibility.Collapsed;
-        _filterButton.Background = open ? PaperPressed : CaptionPaper;
+        _filterButton.Background = open ? PaperPressed : BoardControl;
         _filterButton.BorderBrush = open ? AccentText : Edge;
         AutomationProperties.SetItemStatus(_filterButton,
             (open ? "展開" : "折りたたみ") + (applied ? "、" + _filterSummary.Text : ""));
@@ -663,7 +664,7 @@ internal sealed partial class ScenarioBoard : Grid
         catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return; }
         if (files.Length == 0 || cancellation.IsCancellationRequested) return;
 
-        var document = new ScenarioAttachmentReader(files, cancellation) { Visibility = Visibility.Collapsed, Background = PlainSurface, Padding = new Thickness(10) };
+        var document = new ScenarioAttachmentReader(files, cancellation) { Visibility = Visibility.Collapsed, Background = BoardSurface, Padding = new Thickness(10) };
         body.Children.Add(document);
         Button Tab(string label, string id)
         {

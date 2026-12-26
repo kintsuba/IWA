@@ -48,6 +48,9 @@ internal static class LedgerTheme
     internal static readonly SolidColorBrush RoundBadgePaper = new(ColorFromRgb(0xE2DFD8)) { Opacity = .96 };
     internal static readonly SolidColorBrush BattleIntent = Brush(0xE2DFD8);
     internal static readonly SolidColorBrush IntentSelected = Brush(0xE0D9AE);
+    internal static readonly SolidColorBrush BoardSurface = Brush(0xEEE7DC);
+    internal static readonly SolidColorBrush BoardControl = Brush(0xF7F0E4);
+    internal static readonly SolidColorBrush BoardFooter = Brush(0xE6DACA);
     internal static readonly SolidColorBrush BoardBack = Brush(0x554539);
     internal static readonly SolidColorBrush QuestInk = Brush(0x352D22);
     internal static readonly SolidColorBrush QuestMuted = Brush(0x615440);
@@ -118,6 +121,9 @@ internal static class LedgerTheme
         Set(BattleShelf, 0xE2DFD8, 0x343230);
         Set(RoundBadgePaper, 0xE2DFD8, 0x242527);
         Set(BattleIntent, 0xE2DFD8, 0x302E2C);
+        Set(BoardSurface, 0xEEE7DC, 0x37312D);
+        Set(BoardControl, 0xF7F0E4, 0x443A33);
+        Set(BoardFooter, 0xE6DACA, 0x312B27);
         Set(CaptionPaper, 0xE6E3DC, 0x403B36);
         Set(FooterPaper, 0xDFDCD3, 0x343230);
         Set(PaperHover, 0xE8E5DE, 0x48433D);
