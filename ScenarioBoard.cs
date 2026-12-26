@@ -612,7 +612,8 @@ internal sealed partial class ScenarioBoard : Grid
         details.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         details.RowDefinitions.Add(new RowDefinition());
         var organization = Organization(work, out var actions);
-        Put(details, Stack(3, Row(new Grid(), new Grid(), actions), organization), 0);
+        var tabHost = new Grid();
+        Put(details, Stack(3, Row(tabHost, new Grid(), actions), organization), 0);
 
         var illustration = new Border
         {
@@ -649,11 +650,11 @@ internal sealed partial class ScenarioBoard : Grid
             reader.Content = loading;
             _ = LoadOverviewAsync(work, reader, overview, illustration, cancellation);
         }
-        _ = LoadAttachmentsAsync(work, actions, body, reader, cancellation);
+        _ = LoadAttachmentsAsync(work, tabHost, body, reader, cancellation);
         return details;
     }
 
-    private static async Task LoadAttachmentsAsync(ScenarioView work, StackPanel actions, Grid body, ScrollViewer reader,
+    private static async Task LoadAttachmentsAsync(ScenarioView work, Grid tabHost, Grid body, ScrollViewer reader,
         CancellationToken cancellation)
     {
         string[] files;
@@ -680,7 +681,7 @@ internal sealed partial class ScenarioBoard : Grid
         var documentTab = Tab("添付文書", "ScenarioAttachmentTab");
         var tabs = Stack(2, summaryTab, documentTab);
         tabs.Orientation = Orientation.Horizontal;
-        tabs.Margin = new Thickness(0, 0, 8, 0);
+        tabs.HorizontalAlignment = HorizontalAlignment.Left;
         tabs.VerticalAlignment = VerticalAlignment.Center;
         void MarkTab(Button tab, bool active)
         {
@@ -698,12 +699,12 @@ internal sealed partial class ScenarioBoard : Grid
         summaryTab.Click += (_, _) => ShowDocument(false);
         documentTab.Click += (_, _) => ShowDocument(true);
         ShowDocument(false);
-        // Share the existing action row, immediately before the favorite star.
-        // No extra row is reserved for attachments, so the reader keeps its height.
-        actions.Children.Insert(0, tabs);
+        // Tabs stay at the left edge of the detail pane; favorite and tag actions
+        // remain on the right, with the flexible middle column between them.
+        tabHost.Children.Add(tabs);
     }
 
-    private FrameworkElement Organization(ScenarioView work, out StackPanel actions)
+    private FrameworkElement Organization(ScenarioView work, out FrameworkElement actions)
     {
         var entry = _library.Get(work);
         string favoriteLabel = entry.Favorite ? "お気に入りを解除" : "お気に入りに追加";

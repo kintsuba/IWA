@@ -78,6 +78,8 @@ with subprocess.Popen(["powershell.exe", "-NoProfile", "-File", str(root/"Inspec
         star = bounds(view, name=favorite)
         tag = bounds(view, name="タグを編集")
         assert a[0]+a[2] <= b[0]+1 and b[0]+b[2] <= star[0]+1 and star[0]+star[2] <= tag[0]+1, (a,b,star,tag)
+        # The space between the two groups should grow with the pane.
+        assert star[0] - (b[0]+b[2]) >= 20, (a,b,star,tag)
         centers = [y+h/2 for x,y,w,h in (a,b,star,tag)]
         assert max(centers)-min(centers) <= 3, (a,b,star,tag)
         assert tag[0]+tag[2] <= view["window"]["width"], (tag,view["window"])
@@ -108,6 +110,8 @@ with subprocess.Popen(["powershell.exe", "-NoProfile", "-File", str(root/"Inspec
             star=bounds(view,name="お気に入りに追加")
             selector=bounds(view,name="添付文書を選ぶ")
             assert selector[1] >= star[1]+star[3]-2, (selector, star)
+            overview_tab=bounds(view,id="ScenarioOverviewTab")
+            assert 0 < selector[0]-overview_tab[0] <= 45, (selector, overview_tab)
             shot(f"{width}-document")
             act(name="添付文書を選ぶ",type="ComboBox")
             act(name="notes.md",type="ListItem")
