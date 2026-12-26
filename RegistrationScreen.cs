@@ -398,8 +398,11 @@ internal sealed class RegistrationScreen : Grid
     private static Button LabeledIcon(Symbol symbol, string label, string name, Action? action = null)
     {
         var button = Button(label, ButtonRole.Standard, action, accessibleName: name);
-        var content = Stack(5, ActionGlyph(symbol),
-            Text(label, 15, role: FontRole.Button));
+        var glyph = ActionGlyph(symbol);
+        glyph.VerticalAlignment = VerticalAlignment.Center;
+        // The icon typeface sits below the optical center of the Japanese label.
+        glyph.RenderTransform = new TranslateTransform { Y = -3 };
+        var content = Stack(5, glyph, Text(label, 15, role: FontRole.Button));
         content.Orientation = Orientation.Horizontal;
         button.Content = content;
         return button;
