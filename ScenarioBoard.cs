@@ -42,6 +42,7 @@ internal sealed partial class ScenarioBoard : Grid
     private ScenarioLibrary _library = new();
     private string? _libraryProblem;
     private string _directory = "";
+    private readonly ScenarioNoticeCache _overviewCache = new();
     private CancellationTokenSource? _detailRequest;
     private object? _shownEntry;
     private Action? _refreshOrganizationOrder;
@@ -102,7 +103,7 @@ internal sealed partial class ScenarioBoard : Grid
         {
             if (_folder?.Parent is { } parent) OpenFolder(parent, _folder);
         });
-        _search.TextChanged += (_, _) => RefreshRows();
+        ConfigureSearch();
         _sort.SelectionChanged += (_, _) => { if (!_syncScope) RefreshRows(); };
         _entries.SelectionChanged += (_, _) => { if (!_updatingList) ShowSelectedEntry(); };
 
@@ -173,6 +174,7 @@ internal sealed partial class ScenarioBoard : Grid
         }
         void OpenEntry(object? entry)
         {
+            if (_searchPending) return;
             if (entry is ScenarioFolder folder)
             {
                 OpenFolder(folder);
@@ -207,7 +209,7 @@ internal sealed partial class ScenarioBoard : Grid
         }), handledEventsToo: true);
         _entryAction.Click += async (_, _) =>
         {
-            if (_starting || _importing) return;
+            if (_starting || _importing || _searchPending) return;
             if (_shownEntry is not ScenarioView work || (_compact && !_readingCompact))
             {
                 OpenEntry(_shownEntry);
@@ -292,6 +294,9 @@ internal sealed partial class ScenarioBoard : Grid
             _markFlyout?.Hide();
             StopCatalogWatcher();
             _scanRequest?.Cancel();
+            _searchTimer?.Stop();
+            InvalidateRowCandidates();
+            _overviewCache.Clear();
             _lifetime.Cancel();
             _lifetime.Dispose();
             CancelDetail();
@@ -354,6 +359,8 @@ internal sealed partial class ScenarioBoard : Grid
             cancellation.ThrowIfCancellationRequested();
             _directory = directory;
             _library = library ?? _library;
+            InvalidateRowCandidates();
+            if (force || changedPaths is { Length: > 0 }) _overviewCache.Clear();
             _libraryProblem = library is null ? "お気に入りと履歴を読み込めませんでした。" : null;
             var bookmarks = _library.Entries.ToArray();
             var additional = bookmarks.Select(b => b.Path).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
@@ -385,7 +392,7 @@ internal sealed partial class ScenarioBoard : Grid
             {
                 ulong id = reply["scan_id"]!.GetValue<ulong>();
                 handedOff = true;
-                _ = PollCatalogAsync(connection, request, id);
+                _ = PollCatalogAsync(connection, request, id, force, changedPaths);
             }
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
@@ -409,7 +416,7 @@ internal sealed partial class ScenarioBoard : Grid
         }
     }
 
-    private async Task PollCatalogAsync(EngineConnection connection, CancellationTokenSource request, ulong id)
+    private async Task PollCatalogAsync(EngineConnection connection, CancellationTokenSource request, ulong id, bool force, string[]? changedPaths)
     {
         var cancellation = request.Token;
         bool initialEmpty = _knownWorks.Count == 0;
@@ -447,7 +454,9 @@ internal sealed partial class ScenarioBoard : Grid
                 _scanning = !complete;
                 if (changed || complete)
                 {
-                    ApplyCatalogRows(initial: false, complete: complete, allowFirst: initialEmpty);
+                    bool redraw = complete && (_entries.SelectedItem as BoardEntry)?.Value is ScenarioView selected &&
+                        (force || changedPaths?.Contains(selected.Path, StringComparer.OrdinalIgnoreCase) == true);
+                    ApplyCatalogRows(initial: false, complete: complete, allowFirst: initialEmpty, redraw: redraw);
                     if (_entries.SelectedItem is not null) initialEmpty = false;
                 }
                 else UpdateScanStatus();
@@ -474,7 +483,7 @@ internal sealed partial class ScenarioBoard : Grid
         }
     }
 
-    private void ApplyCatalogRows(bool initial, bool complete, bool allowFirst)
+    private void ApplyCatalogRows(bool initial, bool complete, bool allowFirst, bool redraw = false)
     {
         var selected = (_entries.SelectedItem as BoardEntry)?.Value;
         string? folderPath = _folder?.DirectoryPath;
@@ -485,9 +494,10 @@ internal sealed partial class ScenarioBoard : Grid
             _missingWorks = _library.Entries.Where(b => !_knownWorks.ContainsKey(b.Identity)).Select(b => b.Identity).ToHashSet(StringComparer.OrdinalIgnoreCase);
         else if (complete && !_catalogSupported)
             _missingWorks = _library.Entries.Where(b => !_knownWorks.ContainsKey(b.Identity) && !File.Exists(b.Path)).Select(b => b.Identity).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        InvalidateRowCandidates();
         _folder = initial ? folder : FindFolder(folder, folderPath) ?? folder;
         if (initial) OpenFolder(folder);
-        else RefreshRows(selected, preserveViewport: true, selectFirstWhenMissing: allowFirst);
+        else RefreshRows(selected, redraw: redraw, preserveViewport: true, selectFirstWhenMissing: allowFirst, useAppliedQuery: true);
         UpdateScanStatus();
     }
 
@@ -514,64 +524,67 @@ internal sealed partial class ScenarioBoard : Grid
     private void OpenFolder(ScenarioFolder folder, object? preferred = null)
     {
         _folder = folder;
+        _composingSearch = false;
         if (_search.Text.Length > 0) _search.Text = "";
-        RefreshRows(preferred);
+        RefreshRows(preferred, preserveViewport: false);
     }
 
-    private void RefreshRows(object? preferred = null, bool redraw = false, bool preserveViewport = false, bool selectFirstWhenMissing = true)
+    private void RefreshRows(object? preferred = null, bool redraw = false, bool preserveViewport = true,
+        bool selectFirstWhenMissing = true, bool useAppliedQuery = false)
     {
+        long perfStarted = _boardPerfLog is null ? 0 : System.Diagnostics.Stopwatch.GetTimestamp();
+        int generation = ++_viewportGeneration;
         var selected = preferred ?? (_entries.SelectedItem as BoardEntry)?.Value;
+        var anchor = preserveViewport ? CaptureViewport() : default;
+        string query = useAppliedQuery && _searchPending ? _appliedQuery : CurrentQuery();
         bool folderView = _scope == 0;
-        UpdateScopeIndicator();
-        _updatingList = true;
+        UpdateScopeIndicatorIfChanged();
         var rows = new List<BoardEntry>();
         if (_folder is { } folder)
         {
-            string query = _search.Text.Trim();
             bool filtered = query.Length > 0 || _appliedLevel.Mode != LevelMode.Any;
-            IEnumerable<ScenarioView> works = folderView
-                ? filtered ? folder.AllScenarios() : folder.Scenarios
-                : _library.Entries.Where(entry => _scope == 1 ? entry.Favorite : entry.LastPlayed.HasValue)
-                    .Select(entry => _knownWorks.TryGetValue(entry.Identity, out var current) ? current :
-                        entry.Work with { Missing = _missingWorks.Contains(entry.Identity), RequirementsMet = null })
-                    .Where(work => work.RequirementsMet == true || (work.Missing && work.RequiresCoupons == false) || (work.Unreadable && !work.Missing));
-            if (query.Length > 0)
-                works = works.Where(work => work.Name.Contains(query, StringComparison.CurrentCultureIgnoreCase)
-                    || work.Author?.Contains(query, StringComparison.CurrentCultureIgnoreCase) == true
-                    || _library.Get(work).Tags?.Any(tag => tag.Contains(query, StringComparison.CurrentCultureIgnoreCase)) == true);
-            works = works.Where(_appliedLevel.Matches);
             if (folderView && !filtered)
                 foreach (var subfolder in folder.Folders.Values.OrderBy(item => item.Name, StringComparer.CurrentCultureIgnoreCase))
                     rows.Add(new(subfolder, Symbol.Folder, subfolder.Name, $"{subfolder.Count}件"));
-            var primaryOrder = _sort.SelectedIndex switch
-            {
-                1 => works.OrderBy(work => work.LevelMin ?? uint.MaxValue).ThenBy(work => work.LevelMax ?? uint.MaxValue),
-                2 => works.OrderBy(work => _library.Get(work).Position ?? int.MaxValue),
-                3 => works.OrderByDescending(work => _library.Get(work).LastPlayed),
-                _ => null
-            };
-            var order = primaryOrder?.ThenBy(work => work.Name, StringComparer.CurrentCultureIgnoreCase)
-                ?? works.OrderBy(work => work.Name, StringComparer.CurrentCultureIgnoreCase);
-            foreach (var work in order)
-            {
-                rows.Add(new(work, Symbol.Mail, work.Name,
-                    work.Missing ? "移動・削除済み" : work.Unreadable ? "読み込み不可" : work.Level ?? "レベル未設定"));
-            }
-
+            rows.AddRange(GetCandidates(folder, filtered).Where(item => item.Matches(query, _appliedLevel)).Select(item => item.Row));
             _count.Text = $"{rows.Count}件";
             _status.Text = rows.Count == 0
                 ? filtered ? "条件に一致するシナリオがありません。" : "表示するシナリオがありません。"
                 : "";
         }
-        else _count.Text = "0件";
-        _entries.ItemsSource = rows;
-        _entries.SelectedItem = rows.Find(item => item.Value is ScenarioView work && selected is ScenarioView previous
-            ? StringComparer.OrdinalIgnoreCase.Equals(work.Identity, previous.Identity)
-            : ReferenceEquals(item.Value, selected)) ?? (selectFirstWhenMissing ? rows.FirstOrDefault() : null);
-        _updatingList = false;
+        else
+        {
+            _count.Text = "0件";
+            InvalidateCatalogViews();
+        }
+        long perfPrepared = perfStarted == 0 ? 0 : System.Diagnostics.Stopwatch.GetTimestamp();
+        _updatingList = true;
+        bool changed;
+        BoardEntry? next;
+        try
+        {
+            changed = ApplyVisibleRows(rows);
+            next = _visibleRows.FirstOrDefault(item => SameRow(item.Value, selected)) ??
+                (selectFirstWhenMissing ? _visibleRows.FirstOrDefault() : null);
+            if (!ReferenceEquals(_entries.SelectedItem, next)) _entries.SelectedItem = next;
+        }
+        finally { _updatingList = false; }
         ShowSelectedEntry(redraw);
+        // A no-op result still ends the pending query and reenables the action.
+        // Avoid restyling the unchanged footer just to update its enabled state.
+        _entryAction.IsEnabled = !_starting && !_importing && !_searchPending &&
+            (_shownEntry is not ScenarioView work || (_compact && !_readingCompact) || StartProblem(work) is null);
         _refreshOrganizationOrder?.Invoke();
         UpdateScanStatus();
+        if (changed && preserveViewport) RestoreViewport(anchor, next, generation);
+        else if (changed)
+            DispatcherQueue.TryEnqueue(() =>
+            {
+                if (_viewportGeneration != generation || _lifetime.IsCancellationRequested) return;
+                if (preferred is not null && next is not null) _entries.ScrollIntoView(next, ScrollIntoViewAlignment.Leading);
+                else EntriesScroll()?.ChangeView(null, 0, null, true);
+            });
+        LogBoardPerformance(perfStarted, perfPrepared, rows.Count, changed);
     }
 
     private static Button ToolbarIcon(Symbol symbol, string label)
@@ -597,6 +610,8 @@ internal sealed partial class ScenarioBoard : Grid
         }
         var title = Line(entry.Name, 19, FontRole.ListItem, Ink);
         var detail = Line(entry.Metadata, 15, FontRole.ListDetail);
+        if (entry.Value is ScenarioView duplicate && duplicate.ArchiveLocation is { } archiveName && entry.Metadata.Contains(archiveName, StringComparison.Ordinal))
+            detail.MaxWidth = 180;
         title.Margin = new Thickness(0, 2, 0, 2);
         CenterScenarioRowLabel(title);
         var row = Row(icon, title, detail);
@@ -649,7 +664,7 @@ internal sealed partial class ScenarioBoard : Grid
         _entryAction.Content = isFolder ? "開く" : isStart ? "依頼を受ける" : "詳細";
         StyleButton(_entryAction, isStart ? ButtonRole.Primary : ButtonRole.Standard);
         _entryAction.Visibility = isFolder || work is not null ? Visibility.Visible : Visibility.Collapsed;
-        _entryAction.IsEnabled = !_starting && !_importing && problem is null;
+        _entryAction.IsEnabled = !_starting && !_importing && !_searchPending && problem is null;
         // Showing the detail button resizes the panes. Keep this entry's error across that layout pass.
         if (!_starting && isStart && problem is null && _startDetails.Content is not null) return;
         _startStatus.Text = _starting ? "依頼を受けています…" : problem ?? "";
@@ -727,7 +742,10 @@ internal sealed partial class ScenarioBoard : Grid
         var body = new Grid { Background = BoardBack, Padding = new Thickness(18, 16, 18, 16) };
         body.Children.Add(reader);
         Put(details, body, 1);
-        if (work.HasImage && !work.Missing && !work.Unreadable)
+        if (work.HasImage && !work.Missing && !work.Unreadable &&
+            _overviewCache.TryGet(work, out var cached) && cached is not null)
+            ShowOverviewImage(cached, illustration);
+        else if (work.HasImage && !work.Missing && !work.Unreadable)
         {
             var loading = Text("概要を読み込んでいます…", 17, QuestMuted, role: FontRole.Status);
             loading.TextAlignment = TextAlignment.Center;
@@ -912,7 +930,7 @@ internal sealed partial class ScenarioBoard : Grid
         return Stack(4, tagPanel, reorder, notice);
     }
 
-    private static async Task LoadOverviewAsync(ScenarioView work, ScrollViewer reader, StackPanel overview,
+    private async Task LoadOverviewAsync(ScenarioView work, ScrollViewer reader, StackPanel overview,
         Border illustration, CancellationToken cancellation)
     {
         try
@@ -923,21 +941,27 @@ internal sealed partial class ScenarioBoard : Grid
             if (cancellation.IsCancellationRequested) return;
             if (bitmap is not null)
             {
-                if (ScenarioArtViewport.Notice(bitmap) is { } legacy)
-                    illustration.Child = legacy;
-                else
-                {
-                    var image = new Image { MaxHeight = 116, MaxWidth = 164, Stretch = Stretch.Uniform };
-                    ScenarioDensityArt.SetSource(image, bitmap);
-                    illustration.Child = image;
-                }
-                illustration.Visibility = Visibility.Visible;
+                _overviewCache.Put(work, bitmap, variants);
+                ShowOverviewImage(bitmap, illustration);
             }
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { return; }
         catch (Exception error) { System.Diagnostics.Trace.TraceWarning("Could not show scenario image: {0}", error.Message); }
 
         if (!cancellation.IsCancellationRequested) reader.Content = overview;
+    }
+
+    private static void ShowOverviewImage(ImageSource bitmap, Border illustration)
+    {
+        if (ScenarioArtViewport.Notice(bitmap) is { } legacy)
+            illustration.Child = legacy;
+        else
+        {
+            var image = new Image { MaxHeight = 116, MaxWidth = 164, Stretch = Stretch.Uniform };
+            ScenarioDensityArt.SetSource(image, bitmap);
+            illustration.Child = image;
+        }
+        illustration.Visibility = Visibility.Visible;
     }
 
     private static TextBlock Line(string value, double size, FontRole role, SolidColorBrush? color = null)

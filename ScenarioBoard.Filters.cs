@@ -376,7 +376,7 @@ internal sealed partial class ScenarioBoard
         _collection.SelectedIndex = scope;
         _sort.SelectedIndex = _sortByScope[scope];
         _syncScope = false;
-        RefreshRows(_scopeSelections[scope] ?? previous);
+        RefreshRows(_scopeSelections[scope] ?? previous, preserveViewport: false);
         DispatcherQueue.TryEnqueue(() =>
         {
             if (_scope != scope || _lifetime.IsCancellationRequested) return;

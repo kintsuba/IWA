@@ -14,6 +14,7 @@ internal sealed class ScenarioLibrary
     private static string LibraryPath => Path.GetFullPath(Path.Combine(ClientSettings.DirectoryPath, "scenario-library.json"));
     private readonly Dictionary<string, ScenarioBookmark> _entries = new(StringComparer.OrdinalIgnoreCase);
     internal IEnumerable<ScenarioBookmark> Entries => _entries.Values;
+    internal long Revision { get; private set; }
 
     internal static ScenarioLibrary Load()
     {
@@ -42,6 +43,7 @@ internal sealed class ScenarioLibrary
         }
         finally { if (File.Exists(temporary)) File.Delete(temporary); }
         foreach (var entry in updates) _entries[entry.Identity] = entry;
+        Revision++;
     }
 
     internal static void RecordPlay(ScenarioView work)
