@@ -17,8 +17,9 @@ internal sealed partial class DetailInspector
     private Button? _enemyOwnedClose;
     private FrameworkElement? _enemyOwnedHandShelf;
     private Border? _enemyOwnedShelf;
+    private Viewbox? _enemyOwnedView;
     private double _enemyOwnedPreviousOpacity;
-    private (double Left, double Width, double Bottom, double Height)? _enemyOwnedPosition;
+    private (double Left, double Width, double Bottom, double LogicalWidth, double LogicalHeight)? _enemyOwnedPosition;
     private bool EnemyOwnedOpen => _enemyOwnedOverlay.Visibility == Visibility.Visible;
 
     private void InitializeEnemyOwnedCards()
@@ -57,13 +58,13 @@ internal sealed partial class DetailInspector
         _enemyOwnedHighlight = inspectionHighlight;
         _enemyOwnedHighlight?.Invoke(true);
         _enemyOwnedSource = FocusManager.GetFocusedElement(anchor.XamlRoot) as FrameworkElement ?? anchor;
-        var heading = Text($"{name}の所有カード（閲覧のみ）", 16, Ivory, role: FontRole.Status);
+        var heading = Text($"{name}の所有カード（閲覧のみ）", 16, Ink, role: FontRole.Status);
         heading.VerticalAlignment = VerticalAlignment.Center;
         heading.MaxLines = 2;
         heading.TextTrimming = TextTrimming.CharacterEllipsis;
         AutomationProperties.SetAutomationId(heading, "EnemyOwnedShelf");
         _enemyOwnedClose = DismissIconButton(() => DismissEnemyOwnedCards(), ButtonRole.Standard);
-        _enemyOwnedClose.Foreground = Ivory;
+        _enemyOwnedClose.Foreground = Ink;
         AutomationProperties.SetAutomationId(_enemyOwnedClose, "EnemyOwnedClose");
         var body = new Grid { ColumnSpacing = 8, RowSpacing = 5 };
         body.ColumnDefinitions.Add(new ColumnDefinition());
@@ -77,7 +78,7 @@ internal sealed partial class DetailInspector
         {
             body.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             var stats = Button(NumericDisplay.ShowNumbers ? "能力値" : "詳細", ButtonRole.Standard, inspectStats);
-            stats.Foreground = Ivory;
+            stats.Foreground = Ink;
             AutomationProperties.SetAutomationId(stats, "EnemyNumericDetails");
             SetColumn(stats, body.ColumnDefinitions.Count - 1);
             body.Children.Add(stats);
@@ -93,16 +94,23 @@ internal sealed partial class DetailInspector
         body.Children.Add(row);
         _enemyOwnedShelf = new Border
         {
-            Background = new SolidColorBrush(ColorFromRgb(0x343230)) { Opacity = InspectorBackgroundOpacity },
-            BorderBrush = Brush(0xA49B8B), BorderThickness = new Thickness(0, 2, 0, 0),
+            Background = InspectorPaper,
+            BorderBrush = Edge, BorderThickness = new Thickness(0, 2, 0, 0),
             VerticalAlignment = VerticalAlignment.Bottom, HorizontalAlignment = HorizontalAlignment.Left,
-            MaxWidth = 1320, Padding = new Thickness(10, 7, 10, 7), Child = body,
+            MaxWidth = 1320, Padding = handShelf is Border hand ? hand.Padding : new Thickness(10, 7, 10, 7), Child = body,
         };
         // Retain the hand's layout, selected cards and scroll position while its view is replaced.
         _enemyOwnedHandShelf = handShelf;
         _enemyOwnedPreviousOpacity = handShelf.Opacity;
         handShelf.Opacity = 0;
-        _enemyOwnedOverlay.Children.Add(_enemyOwnedShelf);
+        // The inspector lives outside the scaled game surface. Match that
+        // scale so the replacement shelf doesn't grow over the fighters.
+        _enemyOwnedView = new Viewbox
+        {
+            Child = _enemyOwnedShelf, Stretch = Stretch.Uniform,
+            HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Bottom
+        };
+        _enemyOwnedOverlay.Children.Add(_enemyOwnedView);
         _enemyOwnedOverlay.Visibility = Visibility.Visible;
         _game.IsHitTestVisible = false;
         PlaceEnemyOwnedShelf();
@@ -111,7 +119,8 @@ internal sealed partial class DetailInspector
 
     private void PlaceEnemyOwnedShelf()
     {
-        if (_enemyOwnedShelf is not { } shelf || _enemyOwnedHandShelf is not { IsLoaded: true } hand ||
+        if (_enemyOwnedShelf is not { } shelf || _enemyOwnedView is not { } view ||
+            _enemyOwnedHandShelf is not { IsLoaded: true } hand ||
             hand.XamlRoot != XamlRoot || ActualWidth <= 0 || ActualHeight <= 0) return;
         var bounds = hand.TransformToVisual(this).TransformBounds(new Rect(0, 0, hand.ActualWidth, hand.ActualHeight));
         if (bounds.Width <= 0 || bounds.Height <= 0) return;
@@ -119,13 +128,13 @@ internal sealed partial class DetailInspector
         double width = Math.Clamp(bounds.Right - left, 1, ActualWidth - left);
         // If the real hand is scrolled below the viewport, keep its replacement within view.
         double bottom = Math.Clamp(ActualHeight - bounds.Bottom, 0, Math.Max(0, ActualHeight - 200));
-        double height = Math.Min(bounds.Height, ActualHeight - bottom);
-        var position = (left, width, bottom, height);
+        var position = (left, width, bottom, hand.ActualWidth, hand.ActualHeight);
         if (_enemyOwnedPosition == position) return;
         _enemyOwnedPosition = position;
-        shelf.Width = width;
-        shelf.MinHeight = height;
-        shelf.Margin = new Thickness(left, 0, 0, bottom);
+        shelf.Width = hand.ActualWidth;
+        shelf.MinHeight = hand.ActualHeight;
+        view.Width = width;
+        view.Margin = new Thickness(left, 0, 0, bottom);
     }
 
     private void DismissEnemyOwnedCards(bool restoreFocus = true)
@@ -135,10 +144,11 @@ internal sealed partial class DetailInspector
         _enemyOwnedOverlay.Visibility = Visibility.Collapsed;
         _enemyOwnedHighlight?.Invoke(false);
         _enemyOwnedHighlight = null;
-        if (_enemyOwnedShelf is { } shelf) _enemyOwnedOverlay.Children.Remove(shelf);
+        if (_enemyOwnedView is { } view) _enemyOwnedOverlay.Children.Remove(view);
         if (_enemyOwnedHandShelf is { } hand) hand.Opacity = _enemyOwnedPreviousOpacity;
         _enemyOwnedHandShelf = null;
         _enemyOwnedShelf = null;
+        _enemyOwnedView = null;
         _enemyOwnedPosition = null;
         _enemyOwnedClose = null;
         if (_overlay.Visibility != Visibility.Visible) _game.IsHitTestVisible = true;

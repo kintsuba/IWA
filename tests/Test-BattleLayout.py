@@ -12,6 +12,7 @@ auto = "--auto" in sys.argv
 dark = "--dark" in sys.argv
 full_party = "--full-party" in sys.argv
 large_text = "--large-text" in sys.argv
+enemy_theme = "--enemy-theme" in sys.argv
 portrait_dir = Path(sys.argv[sys.argv.index("--portraits") + 1]) if "--portraits" in sys.argv else None
 sys.path.insert(0, str(root.parent / "CardWirthRE" / "tests"))
 from coupon_roundtrip import next_text
@@ -96,6 +97,41 @@ with subprocess.Popen(["powershell.exe", "-NoProfile", "-File", str(root / "Insp
         print(label, result, flush=True)
         return result
 
+    def check_enemy_theme(label):
+        before = req("state", text=True, bounds=True)
+        act(id="BattleEnemyInspect0")
+        req("wait", id="EnemyOwnedShelf")
+        view = req("state", text=True, bounds=True)
+        heading = next(c for c in view["controls"] if c["id"] == "EnemyOwnedShelf")
+        assert "閲覧のみ" in heading["name"], heading
+        owned = bounds(view, "EnemyOwnedCard0")
+        hand = bounds(before, "BattleCard0")
+        assert abs(owned[2] - hand[2]) <= 2 and abs(owned[3] - hand[3]) <= 2, (owned, hand)
+        path = scratch / (label + "-enemy-owned.png")
+        req("screenshot", path=str(path))
+        from PIL import Image
+        x, y, w, h = bounds(view, "EnemyOwnedShelf")
+        with Image.open(path) as image:
+            rgb = image.convert("RGB").getpixel((x-3, y+2))
+            assert (sum(rgb)/3 < 100 if dark else sum(rgb)/3 > 155), (rgb, dark)
+            # At least some glyph pixels contrast against the themed shelf.
+            levels = [sum(pixel)/3 for pixel in image.convert("RGB").crop((x, y, x+w, y+h)).getdata()]
+            assert (max(levels) > 180 if dark else min(levels) < 100), (min(levels), max(levels), dark)
+        act(id="EnemyNumericDetails")
+        req("wait", id="InspectorClose")
+        act(id="InspectorClose")
+        act(id="BattleEnemyInspect3")
+        req("wait", id="EnemyOwnedShelf")
+        view = req("state", text=True, bounds=True)
+        assert any(c["name"] == "所有カードはありません。" for c in view["controls"]), view
+        req("screenshot", path=str(scratch / (label + "-enemy-empty.png")))
+        act(id="EnemyOwnedClose")
+        after = req("state", text=True, bounds=True)
+        assert bounds(before, "BattleRoundToggle") == bounds(after, "BattleRoundToggle")
+        assert bounds(before, "BattleCard0") == bounds(after, "BattleCard0")
+        assert not any(c["id"] == "EnemyOwnedShelf" for c in after["controls"])
+        print(label, "enemy owned shelf theme and restored hand verified", rgb, flush=True)
+
     def same_fighters(a, b):
         for i in ("BattleEnemy0", "BattleMember0"):
             assert all(abs(v-w) <= 2 for v,w in zip(a[i], b[i])), (a, b)
@@ -114,6 +150,7 @@ with subprocess.Popen(["powershell.exe", "-NoProfile", "-File", str(root / "Insp
         act("番兵と戦う", "Button")
         req("wait", id="BattleStartRound")
         normal = shot("normal")
+        if enemy_theme: check_enemy_theme("normal")
         from PIL import Image
         with Image.open(scratch / "normal.png") as image:
             label = normal["BattleRoundLabel"]; toggle = normal["BattleRoundToggle"]
@@ -133,6 +170,10 @@ with subprocess.Popen(["powershell.exe", "-NoProfile", "-File", str(root / "Insp
         same_fighters(normal, shot("expanded"))
         req("resize", width=650, height=540)
         narrow = shot("narrow")
+        if enemy_theme:
+            check_enemy_theme("narrow")
+            # The theme-only check exercises the changed overlay at both sizes.
+            sys.exit(0)
         assert narrow["BattleCard0"][2] <= 72, narrow
         assert abs(narrow["BattleCard0"][3] / narrow["BattleCard0"][2] - 110/80) < .04, narrow
         assert abs(narrow["BattleMember0"][3] / narrow["BattleMember0"][2] - 130/95) < .04, narrow

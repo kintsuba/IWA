@@ -1120,11 +1120,12 @@ internal sealed partial class BattlePanel : Grid
             .Where(card => KindOrder(card["kind"]?.GetValue<string>()) >= 0)
             .OrderBy(card => KindOrder(card["kind"]?.GetValue<string>())).ToArray();
         if (entries.Length == 0)
-            return DetailInspector.ShowEnemyOwnedCards(anchor, _shelf, enemyName, Text("所有カードはありません。", 15, Ivory), statusArt, inspectStats, InspectionHighlight(id));
+            return DetailInspector.ShowEnemyOwnedCards(anchor, _shelf, enemyName, Text("所有カードはありません。", 15, Ink), statusArt, inspectStats, InspectionHighlight(id));
 
         var details = entries.Select(InspectorData.OwnedBattleCard).ToArray();
         var row = CardRow();
         row.Spacing = 5;
+        row.Padding = _hand.Padding;
         var scroll = ScrollCards(row, "敵の所有カード");
         AutomationProperties.SetAutomationId(scroll, "EnemyOwnedScroll");
         var anchors = new List<FrameworkElement>();
