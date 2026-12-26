@@ -20,12 +20,12 @@ with subprocess.Popen(['powershell.exe','-NoProfile','-File',str(root/'Inspect-I
     ready=json.loads(p.stdout.readline());assert ready['ready'],ready
     def req(command,**kw):
         p.stdin.write(json.dumps(dict(command=command,**kw))+'\n');p.stdin.flush();r=json.loads(p.stdout.readline());assert r.get('ok'),(command,kw,r);return r['result']
-    def act(name,typ='Button'):req('wait',name=name,type=typ);req('activate',name=name,type=typ)
+    def act(name,typ='Button'):req('wait',name=name,type=typ);req('activate',name=name,type=typ);time.sleep(.25)
     def wait_count(n):req('wait',name=f'{n}件',type='Text',timeout=30000)
-    def shot(name):req('screenshot',path=str(run/(name+'.png')));print(name,flush=True)
+    def shot(name):time.sleep(.4);req('screenshot',path=str(run/(name+'.png')));print(name,flush=True)
     try:
         req('resize',width=1600,height=900);act('スタート');act('更新確認の宿','ListItem');act('入る');act('貼紙を見る');wait_count(3)
-        act('保存確認','ListItem');act('添付文書');req('scroll',id='ScenarioDocumentReader',percent=100);shot('01-before')
+        act('保存確認','ListItem');act('添付文書');req('wait',id='ScenarioDocumentReader');time.sleep(.5);shot('00-attachment');req('scroll',id='ScenarioDocumentReader',percent=100);shot('01-before')
         write_archive('追加作品甲','追加作品乙');wait_count(5);req('wait',id='ScenarioDocumentReader');shot('02-added')
         stamp=archive.stat();write_archive('変更作品甲','追加作品乙');assert archive.stat().st_size==stamp.st_size;os.utime(archive,ns=(stamp.st_atime_ns,stamp.st_mtime_ns))
         req('wait',name='変更作品甲',type='ListItem',timeout=30000);req('wait',name='追加作品甲',type='ListItem',until='absent');req('wait',id='ScenarioDocumentReader');shot('03-replaced')
@@ -33,5 +33,7 @@ with subprocess.Popen(['powershell.exe','-NoProfile','-File',str(root/'Inspect-I
         (keep/'Summary.xml').unlink();wait_count(0);req('wait',name='依頼を受ける',type='Button',until='absent');shot('04-removed')
         req('set',name='シナリオを検索',type='Edit',value='');wait_count(4);req('resize',width=550,height=500);shot('05-small')
         act('シナリオを再確認');wait_count(4);req('wait',name='変更作品甲',type='ListItem');shot('06-refresh')
+    except Exception:
+        shot('failure');(run/'failure.json').write_text(json.dumps(req('state',text=True,bounds=True),ensure_ascii=False),encoding='utf8');raise
     finally:assert req('force-quit')['exited'] is True
 print('PASS',flush=True)
