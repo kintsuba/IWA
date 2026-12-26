@@ -35,7 +35,7 @@ if not (run/"fixture-ready").exists():
         work=dict(Path=str(summary),Title=name,Author=author,Description=desc,Format="WSN",LevelMin=level[0],LevelMax=level[1],HasImage=False,Unreadable=False,Missing=False,RequiresCoupons=False,RequirementsMet=True)
         entries.append(dict(Work=work,Favorite=i%5==0,LastPlayed=(datetime.now(timezone.utc)-timedelta(days=i)).replace(microsecond=0).isoformat() if i%4==0 else None,Tags=["短編"] if i%3==0 else ["長編"],Position=i))
     (run/"scenario-library.json").write_text(json.dumps(entries,ensure_ascii=False),encoding="utf8");(run/"fixture-ready").touch()
-results={"count":args.count,"folder":args.folder,"dark":args.dark,"large_text":args.large_text,"app":str(app),"list_ms":[],"load_ms":[],"search_ms":[],"realized":[]}
+results={"count":args.count,"folder":args.folder,"dark":args.dark,"large_text":args.large_text,"app":str(app),"list_ms":[],"load_ms":[],"first_ms":[],"search_ms":[],"realized":[]}
 engine=app.parent/"cardwirth-engine.exe"
 request=json.dumps(dict(version=1,command="list",directory=str(scenarios),inn_path=str(inn)))+"\n"
 with subprocess.Popen([str(engine)],stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True,encoding="utf8",cwd=app.parent) as proc:
@@ -61,7 +61,15 @@ with subprocess.Popen(["powershell.exe","-NoProfile","-File",str(root/"Inspect-I
     try:
         req("resize",width=1600,height=900);act("スタート");act("性能確認の宿","ListItem");act("入る")
         for turn in range(2):
-            t=time.perf_counter();act("貼紙を見る");count(args.count//100 if args.folder else args.count);dt=(time.perf_counter()-t)*1000;results['load_ms'].append(dt);print('open board:',round(dt,1),flush=True)
+            t=time.perf_counter();act("貼紙を見る")
+            req("wait",name="シナリオを検索",type="Edit",timeout=30000)
+            for _ in range(300):
+                controls=req('state',text=True,bounds=True)['controls']
+                if any(c['type']=='ListItem' and (c['name'].startswith('探索 ') or c['name'].endswith('区画')) for c in controls): break
+                time.sleep(.05)
+            else: raise AssertionError('no visible scenario row')
+            first=(time.perf_counter()-t)*1000;results['first_ms'].append(first)
+            count(args.count//100 if args.folder else args.count);dt=(time.perf_counter()-t)*1000;results['load_ms'].append(dt);print('open board first/all:',round(first,1),round(dt,1),flush=True)
             if turn==0:
                 shot("wide")
                 if args.folder:search("探索",args.count)
