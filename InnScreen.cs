@@ -56,6 +56,7 @@ internal sealed class InnScreen : Grid
                 campCommands.Add("パーティ編成", "COMMAND2", openFormation,
                     "パーティの仲間を確認し、並び順を変更します。");
             }
+            else commands.ReserveSlot();
             if (inn.SupportsInnSnapshots && !inn.HasCheckpoint)
                 commands.Add("セーブ", "COMMAND11", save,
                     "今の宿の状態を保存枠に記録します。以前の記録を別の宿として復元することもできます。");
@@ -98,12 +99,12 @@ internal sealed class InnScreen : Grid
             page.Children.Add(checkpoint);
         }
 
-        if (inn is not null && party)
+        if (inn is not null)
         {
             RowDefinitions.Add(new RowDefinition());
             RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             var members = new PartyRow(inn, openMemberCards, inspectMember: (anchor, slot) =>
-                InspectorData.ShowInn(anchor, inn, slot, loadInventory));
+                InspectorData.ShowInn(anchor, inn, slot, loadInventory), reserveEmptySpace: true);
             SetRow(members, 1);
             Children.Add(members);
         }
@@ -111,7 +112,7 @@ internal sealed class InnScreen : Grid
         int preferredColumns = Math.Max(2, (commands.Children.Count + 1) / 2);
         double commandsWidth = preferredColumns * CardFace.DefaultWidth + (preferredColumns - 1) * CardGap;
         double roomWidth = commandsWidth + (hasIllustration ? ArtWidth + ArtGap : 0);
-        double coverWidth = party ? PartyCoverWidth : 820;
+        double coverWidth = PartyCoverWidth;
         double compactWidth = Math.Min(roomWidth + 2 * PageInset, coverWidth + 2 * CoverMargin);
         void ArrangeRoom(double viewportWidth)
         {
@@ -174,6 +175,13 @@ internal sealed class InnScreen : Grid
             ColumnSpacing = RowSpacing = CardGap;
             HorizontalAlignment = HorizontalAlignment.Center;
         }
+
+        // An empty backpack slot preserves the table geometry, without an invisible button.
+        internal void ReserveSlot() => Children.Add(new Border
+        {
+            Width = CardFace.DefaultWidth, Height = CardFace.HeightFor(CardFace.DefaultWidth),
+            IsHitTestVisible = false
+        });
 
         internal void Add(string name, string picture, Action? action, string description, FrameworkElement? art = null)
         {

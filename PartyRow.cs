@@ -20,15 +20,17 @@ internal sealed class PartyRow : Grid
     private const int TabStopsPerMember = 4;
     private readonly List<MemberCard> _cards = [];
     private readonly bool _selectMember;
+    private readonly bool _reserveEmptySpace;
     private readonly (Button Previous, Button Next, Button Remove)? _actions;
     private int _selected = -1;
     private readonly HashSet<int> _concealed = [];
 
     internal PartyRow(InnView inn, Action<int>? openMember = null,
         (Button Previous, Button Next, Button Remove)? actions = null,
-        Func<FrameworkElement, int, bool>? inspectMember = null)
+        Func<FrameworkElement, int, bool>? inspectMember = null, bool reserveEmptySpace = false)
     {
         _actions = actions;
+        _reserveEmptySpace = reserveEmptySpace;
         bool selectMember = actions.HasValue;
         _selectMember = selectMember;
         if (!selectMember)
@@ -127,6 +129,13 @@ internal sealed class PartyRow : Grid
             double width = Math.Clamp(Math.Floor(column), 64, CardFace.DefaultWidth);
             foreach (var card in _cards)
                 if (card.Frame.Width != width) CardFace.Resize(card.Frame, width, portrait: true);
+
+            // Keep the inn table's vertical geometry stable without displaying a phantom card.
+            if (_reserveEmptySpace && _cards.Count == 0)
+            {
+                var measured = base.MeasureOverride(availableSize);
+                return new Size(measured.Width, Math.Max(measured.Height, CardFace.HeightFor(width, portrait: true)));
+            }
         }
         return base.MeasureOverride(availableSize);
     }
