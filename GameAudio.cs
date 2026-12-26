@@ -27,10 +27,9 @@ internal sealed class GameAudio : IDisposable
     internal void SelectSystemSkin(InnSkin? skin) => _systemSkin = skin?.Available == true ? skin.Definition : null;
 
     internal async Task ApplyScenarioResponseAsync(JsonNode result, Func<string?, string?> assetPath,
-        Action<string> status, string scenarioPath,
+        Action<string> status, string scenarioPath, bool archive,
         Func<JsonObject, CancellationToken, Task<JsonNode>> request, CancellationToken cancellation)
     {
-        bool archive = Path.GetExtension(scenarioPath).Equals(".wsn", StringComparison.OrdinalIgnoreCase);
         if (!string.Equals(_materialScenario, scenarioPath, StringComparison.OrdinalIgnoreCase))
         {
             _materialScenario = scenarioPath;

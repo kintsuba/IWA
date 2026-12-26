@@ -9,7 +9,7 @@ internal sealed class ScenarioAttachmentReader : Grid
 {
     private readonly ComboBox _files = new() { HorizontalAlignment = HorizontalAlignment.Stretch };
 
-    internal ScenarioAttachmentReader(string[] paths, CancellationToken cancellation)
+    internal ScenarioAttachmentReader(ScenarioView work, string[] paths, CancellationToken cancellation)
     {
         RowSpacing = 8;
         RowDefinitions.Add(new() { Height = GridLength.Auto });
@@ -37,9 +37,9 @@ internal sealed class ScenarioAttachmentReader : Grid
             int request = ++generation;
             text.Text = "読み込んでいます…";
             string content;
-            try { content = await ScenarioFiles.ReadAttachmentAsync(paths[selected], cancellation); }
+            try { content = await ScenarioFiles.ReadAttachmentAsync(work, paths[selected], cancellation); }
             catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { return; }
-            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or EngineFailure or EngineDisconnectedException or LocalizedException)
             {
                 content = "添付文書を読み込めませんでした。";
             }

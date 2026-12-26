@@ -476,7 +476,10 @@ internal sealed partial class ScenarioBoard : Grid
         var detail = Line(entry.Metadata, 15, FontRole.ListDetail);
         title.Margin = new Thickness(0, 2, 0, 2);
         CenterScenarioRowLabel(title);
-        return Row(icon, title, detail);
+        var row = Row(icon, title, detail);
+        if (entry.Value is ScenarioView archived && archived.ArchiveLocation is { } location)
+            ToolTipService.SetToolTip(row, archived.Name + "\n" + location);
+        return row;
     }
 
     // Keep both the list and its mark-editor preview aligned by visible ink,
@@ -578,7 +581,19 @@ internal sealed partial class ScenarioBoard : Grid
         description.TextAlignment = TextAlignment.Left;
         var rule = new Border { Width = 84, Height = 1, Background = QuestMuted,
             HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 10, 0, 6) };
-        var overview = Stack(12, title, byline, rule, illustration, description);
+        var overview = Stack(12, title, byline);
+        if (work.ArchiveLocation is { } location)
+        {
+            var origin = Text(location, 14, QuestMuted, role: FontRole.ListDetail);
+            origin.TextAlignment = TextAlignment.Center;
+            origin.TextTrimming = TextTrimming.CharacterEllipsis;
+            origin.MaxLines = 2;
+            ToolTipService.SetToolTip(origin, work.Path + (work.IsArchive ? " / " + work.ArchiveMember : ""));
+            overview.Children.Add(origin);
+        }
+        overview.Children.Add(rule);
+        overview.Children.Add(illustration);
+        overview.Children.Add(description);
         var reader = new ScrollViewer { Content = overview, Background = NoticeSheet(),
             Padding = new Thickness(32, 28, 32, 24), MaxWidth = 710,
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
@@ -605,12 +620,12 @@ internal sealed partial class ScenarioBoard : Grid
         CancellationToken cancellation)
     {
         string[] files;
-        try { files = await Task.Run(() => ScenarioFiles.Attachments(work), cancellation); }
+        try { files = await ScenarioFiles.AttachmentsAsync(work, cancellation); }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { return; }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return; }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or EngineFailure or EngineDisconnectedException or LocalizedException) { return; }
         if (files.Length == 0 || cancellation.IsCancellationRequested) return;
 
-        var document = new ScenarioAttachmentReader(files, cancellation) { Visibility = Visibility.Collapsed, Background = PlainSurface, Padding = new Thickness(10) };
+        var document = new ScenarioAttachmentReader(work, files, cancellation) { Visibility = Visibility.Collapsed, Background = PlainSurface, Padding = new Thickness(10) };
         body.Children.Add(document);
         Button Tab(string label, string id)
         {
@@ -721,7 +736,7 @@ internal sealed partial class ScenarioBoard : Grid
             ? _entries.Items.Cast<BoardEntry>().Select(item => item.Value).OfType<ScenarioView>().ToArray()
             : [];
         int IndexOf(ScenarioView[] visible) => Array.FindIndex(visible,
-            item => StringComparer.OrdinalIgnoreCase.Equals(item.Path, work.Path));
+            item => StringComparer.OrdinalIgnoreCase.Equals(item.Identity, work.Identity));
         void Save(params ScenarioBookmark[] updates)
         {
             try
@@ -747,13 +762,13 @@ internal sealed partial class ScenarioBoard : Grid
             int current = IndexOf(visible);
             if (current < 0 || current + direction < 0 || current + direction >= visible.Length) return;
             var fullOrder = _knownWorks.Values.Concat(_library.Entries.Select(item => item.Work))
-                .DistinctBy(item => item.Path, StringComparer.OrdinalIgnoreCase)
+                .DistinctBy(item => item.Identity, StringComparer.OrdinalIgnoreCase)
                 .OrderBy(item => _library.Get(item).Position ?? int.MaxValue)
                 .ThenBy(item => item.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
-            string neighbor = visible[current + direction].Path;
-            int from = fullOrder.FindIndex(item => StringComparer.OrdinalIgnoreCase.Equals(item.Path, work.Path));
+            string neighbor = visible[current + direction].Identity;
+            int from = fullOrder.FindIndex(item => StringComparer.OrdinalIgnoreCase.Equals(item.Identity, work.Identity));
             fullOrder.RemoveAt(from);
-            int adjacent = fullOrder.FindIndex(item => StringComparer.OrdinalIgnoreCase.Equals(item.Path, neighbor));
+            int adjacent = fullOrder.FindIndex(item => StringComparer.OrdinalIgnoreCase.Equals(item.Identity, neighbor));
             fullOrder.Insert(adjacent + (direction > 0 ? 1 : 0), work);
             Save(fullOrder.Select((item, position) => _library.Get(item) with { Position = position }).ToArray());
         }
@@ -779,7 +794,7 @@ internal sealed partial class ScenarioBoard : Grid
     {
         try
         {
-            var (bytes, variants) = await EngineClient.GetScenarioImageAsync(work.Path, cancellation);
+            var (bytes, variants) = await EngineClient.GetScenarioImageAsync(work, cancellation);
             cancellation.ThrowIfCancellationRequested();
             var bitmap = await ScenarioDensityArt.NoticeAsync(bytes, variants);
             if (cancellation.IsCancellationRequested) return;

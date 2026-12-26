@@ -94,7 +94,7 @@ internal sealed partial class ScenarioBoard
         {
             var window = Microsoft.UI.Win32Interop.GetWindowFromWindowId(root.ContentIslandEnvironment.AppWindowId);
             var picker = new FileOpenPicker { SuggestedStartLocation = PickerLocationId.Downloads };
-            foreach (string extension in new[] { ".zip", ".wsn", ".wsm", ".xml", ".cab", ".lzh", ".lha" })
+            foreach (string extension in new[] { ".zip", ".wsn", ".wsm", ".xml", ".cab", ".lzh", ".lha", ".7z" })
                 picker.FileTypeFilter.Add(extension);
             WinRT.Interop.InitializeWithWindow.Initialize(picker, window);
             return await picker.PickMultipleFilesAsync();

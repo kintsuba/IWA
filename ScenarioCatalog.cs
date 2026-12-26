@@ -49,7 +49,8 @@ internal sealed class ScenarioFolder(string path, ScenarioFolder? parent = null)
 
             var folder = root;
             folder.Count++;
-            // A directory containing Summary.wsm represents the quest, while its parents are browsing folders.
+            // Loose Summary files occupy a quest folder; archives appear in the folder
+            // where the player placed the actual file, not its parent.
             var parts = relative.Split(Path.DirectorySeparatorChar);
             foreach (string part in (scenario.IsArchive || scenario.IsPackedWsn ? parts : parts.SkipLast(1)).Where(part => part != "." && part.Length > 0))
             {
@@ -88,14 +89,34 @@ internal static class ScenarioFiles
         return null;
     }
 
-    internal static string[] Attachments(ScenarioView scenario) =>
+    internal static async Task<string[]> AttachmentsAsync(ScenarioView scenario, CancellationToken cancellation)
+    {
+        if (scenario.Missing || scenario.Unreadable) return [];
+        if (scenario.IsArchive || scenario.IsPackedWsn)
+        {
+            try { return await EngineClient.GetScenarioDocumentsAsync(scenario, cancellation).ConfigureAwait(false); }
+            // Older REs cannot list contained documents. Never read unrelated
+            // files in the archive's containing directory as a fallback.
+            catch (EngineFailure error) when (error.Code == "engine.unknown_command") { return []; }
+        }
+        return await Task.Run(() => Attachments(scenario), cancellation).ConfigureAwait(false);
+    }
+
+    private static string[] Attachments(ScenarioView scenario) =>
         Directory.EnumerateFiles(Path.GetDirectoryName(scenario.Path)!, "*", new EnumerationOptions
             { AttributesToSkip = FileAttributes.ReparsePoint })
             .Where(path => Path.GetExtension(path).ToLowerInvariant() is ".txt" or ".md")
             .OrderByDescending(path => Path.GetFileNameWithoutExtension(path).Equals("readme", StringComparison.OrdinalIgnoreCase))
             .ThenBy(Path.GetFileName, StringComparer.CurrentCultureIgnoreCase).ToArray();
 
-    internal static async Task<string> ReadAttachmentAsync(string path, CancellationToken cancellation)
+    internal static async Task<string> ReadAttachmentAsync(ScenarioView scenario, string path, CancellationToken cancellation)
+    {
+        if (scenario.IsArchive || scenario.IsPackedWsn)
+            return await EngineClient.GetScenarioDocumentAsync(scenario, path, cancellation).ConfigureAwait(false);
+        return await ReadLooseAttachmentAsync(path, cancellation).ConfigureAwait(false);
+    }
+
+    private static async Task<string> ReadLooseAttachmentAsync(string path, CancellationToken cancellation)
     {
         var bytes = await File.ReadAllBytesAsync(path, cancellation).ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
         using var stream = new MemoryStream(bytes);

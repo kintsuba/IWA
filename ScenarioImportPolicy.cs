@@ -24,7 +24,7 @@ internal static class ScenarioImportPolicy
         string name = Path.GetFileName(path);
         string ext = Path.GetExtension(name).ToLowerInvariant();
         if (ext is ".url" or ".website" or ".webloc") return "Error.ImportWebLink";
-        if (ext is ".zip" or ".wsn" or ".cab" or ".lzh" or ".lha") return null;
+        if (ext is ".zip" or ".wsn" or ".cab" or ".lzh" or ".lha" or ".7z") return null;
         if (name.Equals("Summary.wsm", StringComparison.OrdinalIgnoreCase) ||
             name.Equals("Summary.xml", StringComparison.OrdinalIgnoreCase)) return null;
         return "Engine.scenario.unsupported_input";

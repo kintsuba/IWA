@@ -633,7 +633,9 @@ internal sealed partial class MainWindow : WindowEx
                 {
                     if (work.Format is { } format && !engine.SupportsFormat(format))
                         throw new LocalizedException("このエンジンは選択したシナリオ形式に対応していません。");
-                    request["path"] = work.Path;
+                    if (work.IsArchive && !engine.Supports("scenario_documents"))
+                        throw new LocalizedException("このエンジンは書庫のままのシナリオに対応していません。");
+                    EngineClient.WithScenario(request, work);
                 }
                 var arrival = await engine.RequestAsync(request, cancellation);
                 cancellation.ThrowIfCancellationRequested();
@@ -654,7 +656,8 @@ internal sealed partial class MainWindow : WindowEx
                         _ => Path.GetExtension(scenarioPath).ToLowerInvariant() is ".xml" or ".wsn" ? "WSN" : "NEXT"
                     };
                     work = new ScenarioView(scenarioPath, arrival["title"]?.GetValue<string>(),
-                        null, null, format, null, null, false, false);
+                        null, null, format, null, null, false, false,
+                        ArchiveMember: arrival["archive_member"]?.GetValue<string>(), ArchiveRevision: arrival["archive_revision"]?.GetValue<string>());
                 }
                 _audio.StopEffects();
                 var adventure = new AdventureScreen(work, inn.View, engine, arrival, _audio, ToggleFullScreen,

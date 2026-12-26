@@ -35,7 +35,8 @@ internal sealed partial class AdventureScreen : Grid
     private bool _skinBackground;
     private readonly Func<JsonObject, Task>? _returnFromSkinCommand;
     private JsonObject? _skinCommand;
-    private readonly string _scenarioPath;
+    private readonly string _scenarioMaterialIdentity;
+    private readonly bool _packedScenario;
     private readonly string _assetDirectory;
     private readonly CancellationTokenSource _lifetime = new();
     private readonly GameAudio _audio;
@@ -170,7 +171,8 @@ internal sealed partial class AdventureScreen : Grid
         _skinDeparture = arrival["skin_departure"]?.GetValue<bool>() == true;
         _returnFromSkinCommand = returnFromSkinCommand;
         if (_skinSystem && returnFromSkinCommand is null) throw new ArgumentException("Skin system requires a client command handler.");
-        _scenarioPath = work.Path;
+        _scenarioMaterialIdentity = work.Identity + (work.ArchiveRevision is { } revision ? "\0" + revision : "");
+        _packedScenario = work.IsArchive || work.IsPackedWsn;
         _assetDirectory = Path.GetDirectoryName(work.Path)!;
         _audio = audio;
         _settings = getSettings;
@@ -646,11 +648,13 @@ internal sealed partial class AdventureScreen : Grid
         if (_busy || _closing is not null || XamlRoot is null) return;
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
         FrameworkElement content;
-        try { content = new ScenarioAttachmentReader(ScenarioFiles.Attachments(work), cancellation.Token); }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        try { content = new ScenarioAttachmentReader(work, await ScenarioFiles.AttachmentsAsync(work, cancellation.Token), cancellation.Token); }
+        catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { return; }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or EngineFailure or EngineDisconnectedException or LocalizedException)
         {
             content = Text("添付文書の一覧を読み込めませんでした。", 18);
         }
+        if (_busy || _closing is not null || XamlRoot is null || cancellation.IsCancellationRequested) return;
         content.Height = Math.Clamp(ActualHeight * 0.55, 100, 440);
         try
         {
@@ -683,7 +687,8 @@ internal sealed partial class AdventureScreen : Grid
         {
             cancellation.ThrowIfCancellationRequested();
             result = await ResolveStageCapturesAsync(result, cancellation);
-            await _audio.ApplyScenarioResponseAsync(result, AssetPath, SetStatus, _skinDeparture ? _scenarioPath + "#skin-departure" : _scenarioPath,
+            await _audio.ApplyScenarioResponseAsync(result, AssetPath, SetStatus, _skinDeparture ? _scenarioMaterialIdentity + "#skin-departure" : _scenarioMaterialIdentity,
+                _packedScenario,
                 (request, token) => _engine.RequestAsync(request, token), cancellation);
             var message = new AdventureMessage(result);
             await message.DecodeGlyphsAsync(cancellation);
@@ -751,7 +756,8 @@ internal sealed partial class AdventureScreen : Grid
             var result = await _engine.RequestAsync(input, cancellation);
             cancellation.ThrowIfCancellationRequested();
             result = await ResolveStageCapturesAsync(result, cancellation);
-            await _audio.ApplyScenarioResponseAsync(result, AssetPath, SetStatus, _skinDeparture ? _scenarioPath + "#skin-departure" : _scenarioPath,
+            await _audio.ApplyScenarioResponseAsync(result, AssetPath, SetStatus, _skinDeparture ? _scenarioMaterialIdentity + "#skin-departure" : _scenarioMaterialIdentity,
+                _packedScenario,
                 (request, token) => _engine.RequestAsync(request, token), cancellation);
             if (selectingOrder && _battle.ApplyOrders(result))
             {
@@ -1815,7 +1821,7 @@ internal sealed partial class AdventureScreen : Grid
     // resources and original-engine fallback are resolved by CardWirthRE.
     private string? AssetPath(string? relativePath)
     {
-        if (_skinDeparture || !IsRelativeMaterialName(relativePath)) return null;
+        if (_packedScenario || _skinDeparture || !IsRelativeMaterialName(relativePath)) return null;
         try
         {
             string path = Path.GetFullPath(relativePath!, _assetDirectory);

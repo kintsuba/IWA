@@ -38,7 +38,7 @@ internal sealed partial class AdventureScreen
         // decoder behavior for those files, including files larger than the API
         // transfer bound. Never use the containing folder of a WSN archive as
         // its resource root; only RE can read the archive safely.
-        bool archive = _wsn && Path.GetExtension(_scenarioPath).Equals(".wsn", StringComparison.OrdinalIgnoreCase);
+        bool archive = _packedScenario;
         if (!archive && OpenLocalMaterial(name) is { } local) return local;
         if (_materialLookupUnavailable) return OpenLegacyBundledImage(name);
         if (!_materialImages.TryGetValue(name, out byte[]? data))

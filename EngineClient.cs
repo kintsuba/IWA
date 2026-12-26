@@ -308,12 +308,27 @@ internal static class EngineClient
 
     internal static async Task<(byte[] Primary, ScenarioImageLayers.Variant[] Variants)> GetScenarioImageAsync(ScenarioView work, CancellationToken cancellation)
     {
-        var result = await RequestAsync(WithScenario(new() { ["command"] = "scenario_image" }, work), cancellation)
+        var result = await RequestAsync(WithScenario(new() { ["command"] = "scenario_image" }, work), cancellation,
+            work.IsArchive ? ScenarioImportTimeout : null)
             .ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
         var image = result["image"]!.AsArray();
         int total = image.Count;
         return (ScenarioImageLayers.ReadBytes(image),
             ScenarioImageLayers.ReadVariants(result["image_variants"], ref total));
+    }
+
+    internal static async Task<string[]> GetScenarioDocumentsAsync(ScenarioView work, CancellationToken cancellation)
+    {
+        var result = await RequestAsync(WithScenario(new() { ["command"] = "scenario_documents" }, work), cancellation,
+            ScenarioImportTimeout).ConfigureAwait(false);
+        return result["documents"]!.AsArray().Select(item => item!.GetValue<string>()).ToArray();
+    }
+
+    internal static async Task<string> GetScenarioDocumentAsync(ScenarioView work, string document, CancellationToken cancellation)
+    {
+        var result = await RequestAsync(WithScenario(new() { ["command"] = "scenario_document", ["document"] = document }, work),
+            cancellation, ScenarioImportTimeout).ConfigureAwait(false);
+        return result["text"]!.GetValue<string>();
     }
 
     internal static async Task<InspectorCard[]> InspectInnAdventurerAsync(string path, long id,

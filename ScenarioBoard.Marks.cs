@@ -42,7 +42,7 @@ internal sealed partial class ScenarioBoard
         foreach (BoardEntry entry in _entries.Items)
         {
             if (entry.Value is not ScenarioView visible ||
-                !StringComparer.OrdinalIgnoreCase.Equals(visible.Path, work.Path)) continue;
+                !StringComparer.OrdinalIgnoreCase.Equals(visible.Identity, work.Identity)) continue;
             if (_entries.ContainerFromItem(entry) is ListViewItem item &&
                 item.ContentTemplateRoot is ContentPresenter presenter &&
                 presenter.Content is Grid row && row.Children[0] is Border { Child: FontIcon glyph })
