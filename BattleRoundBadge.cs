@@ -26,6 +26,7 @@ internal sealed class BattleRoundBadge : Grid
         _save = save;
         HorizontalAlignment = HorizontalAlignment.Left;
         VerticalAlignment = VerticalAlignment.Top;
+        Margin = new Thickness(8, 4, 0, 4);
         Clip = _clip;
         Visibility = Visibility.Collapsed;
 
@@ -45,19 +46,14 @@ internal sealed class BattleRoundBadge : Grid
         _battleName.TextWrapping = TextWrapping.NoWrap;
         _battleName.TextTrimming = TextTrimming.CharacterEllipsis;
         _label.TextWrapping = TextWrapping.NoWrap;
+        _label.FontWeight = Microsoft.UI.Text.FontWeights.SemiBold;
         var caption = new StackPanel
         {
-            Spacing = 0, Margin = new Thickness(12, 4, 8, 4),
+            Spacing = 2, Margin = new Thickness(10, 6, 8, 6),
             VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false,
             Children =
             {
-                _battleName, _label,
-                new Border
-                {
-                    Background = Edge, Width = 25, Height = 1,
-                    HorizontalAlignment = HorizontalAlignment.Left,
-                    Margin = new Thickness(0, 1, 0, 0)
-                }
+                _battleName, _label
             }
         };
 
@@ -66,8 +62,8 @@ internal sealed class BattleRoundBadge : Grid
         _sheet.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
         var paper = new Border
         {
-            Background = RoundBadgePaper, BorderBrush = Edge, BorderThickness = new Thickness(0, 0, 1, 1),
-            CornerRadius = new CornerRadius(0, 5, 5, 0), IsHitTestVisible = false
+            Background = RoundBadgePaper, BorderBrush = Edge, BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(4), IsHitTestVisible = false
         };
         SetColumnSpan(paper, 2);
         SetColumn(_toggle, 1);
@@ -85,7 +81,7 @@ internal sealed class BattleRoundBadge : Grid
 
     internal void FitToWidth(double width, double? gutter = null)
     {
-        double labelWidth = gutter is double maximum ? Math.Max(0, maximum - 52) : double.PositiveInfinity;
+        double labelWidth = gutter is double maximum ? Math.Max(0, maximum - 58) : double.PositiveInfinity;
         _battleName.MaxWidth = Math.Min(Math.Clamp(width * 0.45 - 105, 92, 210), labelWidth);
         _label.MaxWidth = labelWidth;
         _label.TextTrimming = gutter.HasValue ? TextTrimming.CharacterEllipsis : TextTrimming.None;

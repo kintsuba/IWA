@@ -114,6 +114,9 @@ with subprocess.Popen(["powershell.exe", "-NoProfile", "-File", str(root / "Insp
             label = normal["BattleRoundLabel"]; toggle = normal["BattleRoundToggle"]
             rgb = image.convert("RGB").getpixel((label[0]-6, toggle[1]+4))
             assert (sum(rgb)/3 < 100 if dark else sum(rgb)/3 > 155), (rgb, dark)
+        # Keep the card independent of window-edge chrome and give the two text
+        # lines balanced top/bottom space. The collapse button spans the badge.
+        assert normal["BattleRoundLabel"][0] >= 24 and normal["BattleRoundToggle"][1] >= 35, normal
         if not auto:
             assert normal["BattleMember0"][2] >= 90, normal
             assert normal["BattleRoundToggle"][0] + normal["BattleRoundToggle"][2] <= stage(normal)[0], normal
@@ -129,7 +132,7 @@ with subprocess.Popen(["powershell.exe", "-NoProfile", "-File", str(root / "Insp
             assert narrow["BattleRoundToggle"][1] + narrow["BattleRoundToggle"][3] <= stage(narrow)[1] + 2, narrow
         req("resize", width=1600, height=900)
         wide = shot("wide")
-        # The caption starts 12 DIP from the client edge, even beyond TableWidth.
+        # The caption keeps its small viewport inset even beyond TableWidth.
         assert wide["BattleRoundLabel"][0] <= normal["BattleRoundLabel"][0] + 2, (normal, wide)
         act(id="BattleRoundToggle")
         wide_collapsed = shot("wide-collapsed")
