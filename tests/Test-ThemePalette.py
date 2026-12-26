@@ -97,6 +97,8 @@ for mode, selected, surface, control, footer in (
             assert count_in(im,v,selected,id='InventoryPocketMember1')>40
             act('宿へ戻る');req('resize',width=1120,height=790);act('貼紙を見る');req('wait',name='配色検証',type='ListItem');act('配色検証','ListItem')
             im,v=snap('board');counts=Counter(im.getdata())
+            primary = (53,85,120) if mode=='blue' else (121,45,58)
+            assert count_in(im,v,primary,name='依頼を受ける',type='Button')>500, mode
             assert all(count_color(counts,c)>1000 for c in (surface,control,footer,selected)),(mode,[(c,count_color(counts,c)) for c in (surface,control,footer,selected)])
             print(mode,'shared colors, unavailable menu, inn member shortcut, camp formation, save/load, inventory and board OK',scratch,flush=True)
         finally:

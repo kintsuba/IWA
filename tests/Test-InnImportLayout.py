@@ -63,7 +63,7 @@ with subprocess.Popen(["powershell.exe", "-NoProfile", "-File", str(root/"Inspec
             b = next(c["bounds"] for c in controls if c["name"] == name and c["type"] == "Button")
             a,t,w2,h2=map(round,(b["x"]-win["x"], b["y"]-win["y"], b["width"], b["height"]))
             counts=Counter(pixels.crop((a+3,t+3,a+w2-3,t+h2-3)).getdata())
-            return sum(n for rgb,n in counts.items() if all(abs(x-y)<=2 for x,y in zip(rgb,(82,97,77))))
+            return sum(n for rgb,n in counts.items() if all(abs(x-y)<=2 for x,y in zip(rgb,(121,45,58))))
         confirm_enabled = next(c["enabled"] for c in controls if c["name"]=="内容を確認" and c["type"]=="Button")
         assert accent_count("キャンセル") < 40, label
         assert (accent_count("内容を確認") > 1000) == confirm_enabled, (label, confirm_enabled)

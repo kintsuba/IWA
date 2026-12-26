@@ -73,6 +73,9 @@ internal static class LedgerTheme
     internal static readonly SolidColorBrush Clear = new(Microsoft.UI.Colors.Transparent);
     internal static readonly SolidColorBrush ActionHover = Brush(0x904353);
     internal static readonly SolidColorBrush ActionPressed = Brush(0x542936);
+    internal static readonly SolidColorBrush PrimaryFill = Brush(0x792D3A);
+    internal static readonly SolidColorBrush PrimaryFillHover = Brush(0x913D4C);
+    internal static readonly SolidColorBrush PrimaryFillPressed = Brush(0x5D222E);
     private static readonly SolidColorBrush DisabledInk = Brush(0x837665);
     private static readonly LinearGradientBrush Primary = Bevel(0x65323E, 0xC69283, 0x3A1823);
     private static readonly LinearGradientBrush PrimaryHover = Bevel(0x7C3C4D, 0xD4A095, 0x4C2330);
@@ -90,8 +93,8 @@ internal static class LedgerTheme
                 new(0x2F4C6A, 0x95AFCC, 0x1B2B43), new(0x3B5B7B, 0xACC2D7, 0x233958), new(0x2B415E, 0x20324C, 0x6E8DAF)),
             PreviousGreen => new(0x24332B, 0x385F4B, 0x233F32, 0xDCE8D9, 0xCEDECB, 0xBACFBA,
                 new(0x315843, 0x97B69A, 0x1E3429), new(0x3B6650, 0xAECAAC, 0x244334), new(0x284A38, 0x21382D, 0x739B7D)),
-            DefaultThemeColor => new(0x343230, 0x52614D, 0x374332, DefaultSelectionLight, 0xE2CDAA, 0xD5BE98,
-                new(0x52614D, 0x85937E, 0x354230), new(0x61705A, 0x9BA691, 0x45513F), new(0x45513F, 0x2E392B, 0x84917C)),
+            DefaultThemeColor => new(0x343230, 0x52614D, 0x45202A, DefaultSelectionLight, 0xE2CDAA, 0xD5BE98,
+                new(0x792D3A, 0xC69283, 0x3A1823), new(0x913D4C, 0xD4A095, 0x4C2330), new(0x5D222E, 0x391A24, 0xA56964)),
             PreviousDefaultRed => new(0x343230, 0x792D3A, 0x45202A, 0xEBD3CB, 0xE7C7BF, 0xDDB8AE,
                 new(0x65323E, 0xC69283, 0x3A1823), new(0x7C3C4D, 0xD4A095, 0x4C2330), new(0x542936, 0x391A24, 0xA56964)),
             _ => new(Mix(0x16161C, color, .16), Mix(0x202024, color, .30), Mix(0x16161C, color, .22),
@@ -104,6 +107,10 @@ internal static class LedgerTheme
         Seal.Color = ColorFromRgb(palette.Accent);
         ActionHover.Color = ColorFromRgb(Mix(palette.Accent, 0xFFFFFF, .10));
         ActionPressed.Color = ColorFromRgb(Mix(palette.Accent, 0x000000, .24));
+        // Only the default theme uses the icon's burgundy independently of the UI accent.
+        PrimaryFill.Color = color == DefaultThemeColor ? ColorFromRgb(palette.Button.Face) : Seal.Color;
+        PrimaryFillHover.Color = color == DefaultThemeColor ? ColorFromRgb(palette.ButtonHover.Face) : ActionHover.Color;
+        PrimaryFillPressed.Color = color == DefaultThemeColor ? ColorFromRgb(palette.ButtonPressed.Face) : ActionPressed.Color;
         Set(DisabledInk, 0x746A5E, 0xB5AA9E);
         Set(DisabledOutline, 0xA49A8D, 0x796D63);
         Set(FocusOutline, 0x365D91, 0xA2BBF1);
@@ -889,11 +896,11 @@ internal static class LedgerTheme
         CenterButtonContent(button, subtle ? new Thickness(9, 3, 9, 2) : ButtonLabelPadding(primary ? 14 : 9));
         button.FontSize = ButtonFontSize(role);
         button.FontWeight = primary ? FontWeights.SemiBold : FontWeights.Normal;
-        button.Background = primary ? Seal : Clear;
+        button.Background = primary ? PrimaryFill : Clear;
         button.Foreground = primary ? Ivory : Ink;
         button.BorderBrush = primary ? PrimaryEdge : subtle ? Clear : Edge;
-        button.Resources["ButtonBackgroundPointerOver"] = primary ? ActionHover : PaperHover;
-        button.Resources["ButtonBackgroundPressed"] = primary ? ActionPressed : PaperPressed;
+        button.Resources["ButtonBackgroundPointerOver"] = primary ? PrimaryFillHover : PaperHover;
+        button.Resources["ButtonBackgroundPressed"] = primary ? PrimaryFillPressed : PaperPressed;
         button.Resources["ButtonBorderBrushPointerOver"] = primary ? PrimaryEdge : SelectionOutline;
         button.Resources["ButtonBorderBrushPressed"] = primary ? PrimaryEdge : AccentText;
         button.Resources["ButtonForegroundPointerOver"] = primary ? Ivory : Ink;

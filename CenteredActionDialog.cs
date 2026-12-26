@@ -19,9 +19,9 @@ internal class CenteredActionDialog : ContentDialog
         Resources["ContentDialogSeparatorBorderBrush"] = Edge;
         Resources["ContentDialogContentForegroundBrush"] = Ink;
         // WinUI chooses the accent button from DefaultButton and handles Enter/Esc.
-        Resources["AccentButtonBackground"] = Seal;
-        Resources["AccentButtonBackgroundPointerOver"] = ActionHover;
-        Resources["AccentButtonBackgroundPressed"] = ActionPressed;
+        Resources["AccentButtonBackground"] = PrimaryFill;
+        Resources["AccentButtonBackgroundPointerOver"] = PrimaryFillHover;
+        Resources["AccentButtonBackgroundPressed"] = PrimaryFillPressed;
         Resources["AccentButtonForeground"] = Ivory;
         Resources["AccentButtonForegroundPointerOver"] = Ivory;
         Resources["AccentButtonForegroundPressed"] = Ivory;
