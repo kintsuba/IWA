@@ -13,6 +13,7 @@ root = Path(__file__).resolve().parents[1]
 dark = "--dark" in sys.argv
 reference_art = "--reference-art" in sys.argv
 large_text = "--large-text" in sys.argv
+action_readout = "--action-readout" in sys.argv
 sys.path.insert(0, str(root.parent / "CardWirthRE" / "tests"))
 from card_visual_cues import make_fixture
 
@@ -22,6 +23,9 @@ inns.mkdir(parents=True)
 scenario = make_fixture(scratch / "Scenario" / "probe.wsn", battle=True, name="画面デザイン確認", dialogue=False)
 with ZipFile(scenario) as z:
     files = {n:z.read(n) for n in z.namelist()}
+if action_readout:
+    # Keep an all-target attack; make the recovery card targetable for ally/self tests.
+    files["ItemCard/02.xml"] = files["ItemCard/02.xml"].replace(b"Heal all", "旅の手当て".encode()).replace(b'allrange="True"', b'allrange="False"')
 files["CastCard/01.xml"] = files["CastCard/01.xml"].replace(b"Enemy 1", "ゴブリン".encode()).replace(b"</Status>", b'<FaceUp duration="100"/></Status>')
 files["CastCard/02.xml"] = files["CastCard/02.xml"].replace(b"Enemy 2", "ゴブリン".encode()).replace(b'>100</Life>', b'>80</Life>')
 files["CastCard/03.xml"] = files["CastCard/02.xml"].replace(b"<Id>2</Id>", b"<Id>3</Id>").replace(b'>80</Life>', b'>35</Life>')
@@ -86,6 +90,17 @@ with subprocess.Popen(["powershell.exe","-NoProfile","-File",str(root/"Inspect-I
     def names(): return [c["name"] for c in state()["controls"]]
     def intent():
         return next(c["name"] for c in state()["controls"] if c.get("id")=="BattleIntent0")
+    def prompt():
+        return next(c["name"] for c in state()["controls"] if c.get("id")=="BattlePrompt")
+    def wait_prompt(*parts):
+        end=time.monotonic()+8
+        while time.monotonic()<end:
+            value=prompt()
+            if all(part in value for part in parts): return value
+            time.sleep(.15)
+        raise AssertionError((parts,value))
+    def hand_id(name):
+        return next(c["id"] for c in state()["controls"] if c.get("id","").startswith("BattleCard") and c.get("name")==name)
     def mode(label):
         act("設定","Button");act("画面","TabItem");act("ゲーム内の数値表示","ComboBox");act(label,"ListItem");act("保存","Button")
         req("wait",id="BattleStartRound");time.sleep(.6)
@@ -114,11 +129,42 @@ with subprocess.Popen(["powershell.exe","-NoProfile","-File",str(root/"Inspect-I
         shot("debug")
         mode("標準（数値を隠す）")
         check_hidden(shot("standard-again"))
-        drain=next(c["id"] for c in state()["controls"] if c.get("id","").startswith("BattleCard") and c.get("name")=="Drain")
+        drain=hand_id("Drain")
+        original=prompt()
+        assert "レオンの手札" in original and "│" in original,original
+        if action_readout:
+            act(id=drain)
+            wait_prompt("Drain","敵を選んでください")
+            shot("pending-target")
+            act(id="BattleCancelTarget")
+            assert prompt()==original,(original,prompt())
+            act(id=hand_id("Damage all"))
+            req("wait",id="BattleStartRound")
+            wait_prompt("Damage all","対象の指定なし")
+            shot("whole-target")
+            act(id=hand_id("旅の手当て"))
+            wait_prompt("旅の手当て","味方を選んでください")
+            act(id="BattleMember1")
+            req("wait",id="BattleStartRound")
+            wait_prompt("旅の手当て","→ ミラ")
+            shot("ally-target")
+            act(id=hand_id("旅の手当て"));act(id="BattleMember0")
+            req("wait",id="BattleStartRound")
+            wait_prompt("旅の手当て","→ 自分")
+            act(id="BattleMember1")
+            wait_prompt("ミラの手札","│")
+            act(id="BattleMember0")
+            wait_prompt("レオンの手札","旅の手当て","→ 自分")
+            prior=prompt()
+            act(id="BattleEscape")
+            wait_prompt("戦闘からの逃走を試みますか？")
+            act(id="BattleCancelTarget")
+            assert prompt()==prior,(prior,prompt())
         act(id=drain);act(id="BattleEnemy2")
         req("wait",id="BattleStartRound")
         before=intent()
         assert "Drain" in before and "3." in before,before
+        assigned_prompt=wait_prompt("レオンの手札","Drain","→ 3. ゴブリン")
         shot("target")
         act(id="BattleEnemyInspect0")
         req("wait",id="EnemyOwnedClose")
@@ -138,7 +184,15 @@ with subprocess.Popen(["powershell.exe","-NoProfile","-File",str(root/"Inspect-I
         req("resize",width=750,height=600);time.sleep(.7)
         shot("narrow")
         assert intent()==before
-        print("hidden unequal HP same bar, numeric debug, target/inspection separation, board and theme verified",flush=True)
+        assert prompt()==assigned_prompt,(assigned_prompt,prompt())
+        req("resize",width=650,height=540);time.sleep(.6)
+        shot("very-narrow")
+        assert prompt()==assigned_prompt
+        view=state()
+        bounds=next(c["bounds"] for c in view["controls"] if c["id"]=="BattleStartRound")
+        win=view["window"]
+        assert bounds["x"]+bounds["width"]<=win["x"]+win["width"]
+        print("hidden unequal HP same bar, numeric debug, target/inspection separation, action readout and theme verified",flush=True)
     except Exception:
         try:
             shot("failure");(scratch/"failure-state.json").write_text(json.dumps(state(),ensure_ascii=False),encoding="utf8")

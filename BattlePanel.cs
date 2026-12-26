@@ -4,6 +4,7 @@ using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
+using Microsoft.UI.Xaml.Documents;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Animation;
@@ -726,12 +727,59 @@ internal sealed partial class BattlePanel : Grid
         AutomationProperties.SetName(_cancel, cancelLabel);
         ToolTipService.SetToolTip(_cancel, cancelLabel);
         string actor = BattleMemberName(_member);
-        _handLabel.FontWeight = Microsoft.UI.Text.FontWeights.SemiBold;
-        _handLabel.Text = _confirmEscape ? "戦闘からの逃走を試みますか？" : pending is not null
-            ? $"{actor}　·　{pending["name"]?.GetValue<string>()}　·　{TargetPrompt(target)}"
-            : hand.Length == 0 ? $"{actor}は行動できません。"
-            : $"▼ {actor}の手札";
+        if (_confirmEscape)
+            SetHandHeader("戦闘からの逃走を試みますか？");
+        else if (hand.Length == 0)
+            SetHandHeader($"{actor}は行動できません。");
+        else
+            SetHandHeader($"▼ {actor}の手札", DescribeOrder(_member, members.ElementAtOrDefault(_member), pending));
         SetTargetingLayout(pending is not null);
+    }
+
+    private sealed record OrderReadout(string Action, string? Target = null, bool Directed = false)
+    {
+        public string Description => Target is null ? Action : $"{Action}{(Directed ? " → " : "　·　")}{Target}";
+    }
+
+    private OrderReadout DescribeOrder(int slot, JsonNode? member, JsonNode? pending)
+    {
+        var order = Element(_view?["battle_orders"], slot);
+        var hand = Hand(slot);
+        var card = pending ?? (order?["hand_index"]?.GetValue<int>() is int index ? hand.ElementAtOrDefault(index) : null);
+        if (card is null)
+            return new(member?["active"]?.GetValue<bool>() == false || hand.Length == 0 ? "行動不可" : "未選択");
+        string action = card["name"]?.GetValue<string>() ?? "カード";
+        string? target = card["target"]?.GetValue<string>();
+        if (pending is not null) return new(action, TargetPrompt(target));
+        if (order?["enemy_id"]?.GetValue<int>() is int enemy)
+            return new(action, CueFighterName("enemy", enemy) ?? "対象不明", true);
+        if (order?["target_member_slot"]?.GetValue<int>() is int ally)
+            return new(action, ally == slot ? "自分" : CueFighterName("party", ally) ?? "対象不明", true);
+        // target=none is the public input contract for self, no-target and
+        // whole-group cards. Do not infer a specific target from hidden stats.
+        return target == "none" ? new(action, "対象の指定なし") : new(action, "対象未選択");
+    }
+
+    private void SetHandHeader(string title, OrderReadout? order = null)
+    {
+        _handLabel.FontWeight = Microsoft.UI.Text.FontWeights.SemiBold;
+        _handLabel.Inlines.Clear();
+        _handLabel.Inlines.Add(new Run { Text = title });
+        if (order is not null)
+        {
+            _handLabel.Inlines.Add(new Run { Text = "  │  ", Foreground = SelectionOutline });
+            _handLabel.Inlines.Add(new Run { Text = order.Action });
+            if (order.Target is string target)
+            {
+                _handLabel.Inlines.Add(new Run { Text = order.Directed ? " → " : "　·　", Foreground = SelectionOutline });
+                _handLabel.Inlines.Add(new Run { Text = target, FontWeight = Microsoft.UI.Text.FontWeights.Normal });
+            }
+        }
+        string description = order is null ? title : $"{title}  │  {order.Description}";
+        AutomationProperties.SetName(_handLabel, description);
+        // The line may wrap or be clipped on a very narrow window; retain the
+        // complete readable action and target in a tooltip and accessibility name.
+        ToolTipService.SetToolTip(_handLabel, description);
     }
 
     private void SetTargetingLayout(bool targeting)
@@ -855,23 +903,14 @@ internal sealed partial class BattlePanel : Grid
 
     private void UpdateIntent(IntentView view, int slot, JsonNode member, JsonNode? pending)
     {
-        var order = Element(_view?["battle_orders"], slot);
-        var hand = Hand(slot);
-        var card = pending ?? (order?["hand_index"]?.GetValue<int>() is int index ? hand.ElementAtOrDefault(index) : null);
-        string action = card?["name"]?.GetValue<string>() ??
-            (member["active"]?.GetValue<bool>() == false || hand.Length == 0 ? "行動不可" : "未選択");
-        string targetName = pending is not null ? "対象選択中" :
-            order?["enemy_id"]?.GetValue<int>() is int enemy ? $"→ {BattleEnemyName(enemy)}" :
-            order?["target_member_slot"]?.GetValue<int>() is int ally ? $"→ {(ally == slot ? "自分" : BattleMemberName(ally))}" :
-            "";
-        view.Action.Text = action;
+        var order = DescribeOrder(slot, member, pending);
+        view.Action.Text = order.Action;
         view.Container.Background = slot == _member ? IntentSelected : BattleIntent;
         view.Container.BorderBrush = slot == _member ? ModeSelectionOutline : Edge;
         view.Action.Foreground = slot == _member ? Brush(0x292721) : Ink;
         view.Action.FontWeight = slot == _member ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal;
         // The board shows the route; retain its public destination in the accessible action name.
-        string description = targetName.Length == 0 ? action : $"{action} {targetName}";
-        AutomationProperties.SetName(view.Action, $"{BattleMemberName(slot)}　{description}");
+        AutomationProperties.SetName(view.Action, $"{BattleMemberName(slot)}　{order.Description}");
     }
 
     private static TextBlock IntentLine(string value, SolidColorBrush foreground, double size)
