@@ -37,7 +37,7 @@ internal sealed partial class BattlePanel
     {
         double availableWidth = Math.Max(0, _tableScroll.ActualWidth - _board.Margin.Left - _board.Margin.Right);
         double availableHeight = Math.Max(0, _tableScroll.ActualHeight - _board.Margin.Top - _board.Margin.Bottom);
-        double captionHeight = Ready ? _intentStripHeight + IntentGap + _allyRouteGap : 0;
+        double captionHeight = Ready ? _intentStripHeight + IntentGap + IntentTrailingGap + _allyRouteGap : 0;
         if (availableWidth <= 0 || availableHeight <= 0) return;
         // The floating badge never changes the authored stage's scale or origin.
         double widthScale = Math.Min(availableWidth / AuthoredWidth, CardFace.DefaultWidth / PartyRow.ClassicWidth);
@@ -76,7 +76,7 @@ internal sealed partial class BattlePanel
             {
                 intent.Container.Width = width;
                 Canvas.SetLeft(intent.Container, x);
-                Canvas.SetTop(intent.Container, stageHeight + IntentGap + _allyRouteGap);
+                Canvas.SetTop(intent.Container, PartyRow.ClassicTop * scale + CardFace.HeightFor(width, portrait: true) + IntentGap);
             }
         }
         _targetLines.Refresh();

@@ -33,7 +33,8 @@ internal sealed class BattleTargetLines : Canvas
 
     private static double AllyLaneDepth(int lane) => FirstAllyLane + AllyLaneSpacing * lane;
 
-    internal sealed record Route(FrameworkElement Actor, FrameworkElement Target, bool IsAlly, FrameworkElement? AuthoredBounds = null)
+    internal sealed record Route(FrameworkElement Actor, FrameworkElement Target, bool IsAlly, FrameworkElement? AuthoredBounds = null,
+        FrameworkElement? ActorCaption = null, FrameworkElement? TargetCaption = null)
     {
         internal bool Matches(FrameworkElement? fighter) => Actor == fighter || !IsAlly && Target == fighter;
     }
@@ -101,10 +102,16 @@ internal sealed class BattleTargetLines : Canvas
                 // Assign the arrowheads left to right in party order to keep the fan readable.
                 double share = (i + 1d) / (routes.Length + 1);
                 double targetAnchor = route.IsAlly ? 0.26 + 0.72 * share : share;
-                var end = new Point(targetOrigin.X + target.ActualWidth * targetAnchor,
-                    targetOrigin.Y + target.ActualHeight + 3);
+                // Friendly routes run below the action labels, not through the
+                // gap between a character's HP gauge and its chosen action.
+                var targetBase = route.IsAlly ? route.TargetCaption ?? target : target;
+                var actorBase = route.IsAlly ? route.ActorCaption ?? actor : actor;
+                Point targetBaseOrigin = targetBase.TransformToVisual(this).TransformPoint(default);
+                Point actorBaseOrigin = actorBase.TransformToVisual(this).TransformPoint(default);
+                var end = new Point(targetBaseOrigin.X + targetBase.ActualWidth * targetAnchor,
+                    targetBaseOrigin.Y + targetBase.ActualHeight + 3);
                 var start = route.IsAlly
-                    ? new Point(actorOrigin.X + actor.ActualWidth * 0.14, actorOrigin.Y + actor.ActualHeight + 3)
+                    ? new Point(actorBaseOrigin.X + actorBase.ActualWidth * 0.14, actorBaseOrigin.Y + actorBase.ActualHeight + 3)
                     : new Point(actorOrigin.X + actor.ActualWidth * 0.5, actorOrigin.Y - 13);
                 double depth = route.IsAlly ? AllyLaneDepth(allyLanes[route]) : 0;
                 var outward = new Point(0, 1);

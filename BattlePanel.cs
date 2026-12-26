@@ -16,7 +16,8 @@ internal sealed partial class BattlePanel : Grid
 {
     private const double MinimumCardWidth = 64;
     private const double SixHandCardWidth = 72;
-    private const double IntentGap = 4;
+    private const double IntentGap = 1;
+    private const double IntentTrailingGap = 3;
     private const double CardRowPadding = 3;
     private const double CardMarkerPadding = 18;
     private const double TableWidth = 1320;
@@ -89,7 +90,10 @@ internal sealed partial class BattlePanel : Grid
         // Reserve an unclipped line at the largest action font, including text scaling.
         var intentSample = IntentLine("渾身の一撃 Ag", Ivory, 16);
         intentSample.Measure(new Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity));
-        _intentStripHeight = Math.Ceiling(intentSample.DesiredSize.Height) + 4;
+        // Preserve the previous reservation unless the card-caption font needs more room.
+        var statusSample = Text("渾身の一撃 Ag", 16, Ivory, role: FontRole.Status);
+        statusSample.Measure(new Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity));
+        _intentStripHeight = Math.Ceiling(Math.Max(intentSample.DesiredSize.Height, statusSample.DesiredSize.Height)) + 4;
         _send = send;
         Visibility = Visibility.Collapsed;
         AutomationProperties.SetName(this, "戦闘");
@@ -586,7 +590,7 @@ internal sealed partial class BattlePanel : Grid
                 if (authored) _authoredArena.Children.Add(intent.Container);
                 else
                 {
-                    intent.Container.Margin = new Thickness(0, IntentGap + _allyRouteGap, 0, 0);
+                    intent.Container.Margin = new Thickness(0, IntentGap, 0, IntentTrailingGap + _allyRouteGap);
                     unit.Children.Add(intent.Container);
                 }
             }
@@ -810,7 +814,9 @@ internal sealed partial class BattlePanel : Grid
                 routes.Add(new(actor.Element, opponent.Element, IsAlly: false,
                     AuthoredBounds: UsesAuthoredLayout ? _authoredFighters : null));
             else if (order?["target_member_slot"]?.GetValue<int>() is int ally && _memberCards.TryGetValue(ally, out var companion))
-                routes.Add(new(actor.Element, companion.Element, IsAlly: true));
+                routes.Add(new(actor.Element, companion.Element, IsAlly: true,
+                    ActorCaption: _intents.GetValueOrDefault(slot)?.Container,
+                    TargetCaption: _intents.GetValueOrDefault(ally)?.Container));
         }
         _targetLines.SetRoutes(routes);
     }
@@ -895,7 +901,7 @@ internal sealed partial class BattlePanel : Grid
         intent.SizeChanged += (_, args) =>
         {
             double width = args.NewSize.Width;
-            label.FontSize = UiFonts.Size(FontRole.Status, Math.Clamp(width / 6, 10, 16));
+            label.FontSize = UiFonts.Size(FontRole.CardCaption, Math.Clamp(width / 6, 10, 16));
         };
         AutomationProperties.SetAutomationId(label, $"BattleIntent{slot}");
         return new IntentView(intent, label);
@@ -915,7 +921,7 @@ internal sealed partial class BattlePanel : Grid
 
     private static TextBlock IntentLine(string value, SolidColorBrush foreground, double size)
     {
-        var label = Text(value, size, foreground, role: FontRole.Status);
+        var label = Text(value, size, foreground, role: FontRole.CardCaption);
         label.TextWrapping = TextWrapping.NoWrap;
         label.TextTrimming = TextTrimming.CharacterEllipsis;
         label.TextAlignment = TextAlignment.Center;
@@ -934,7 +940,7 @@ internal sealed partial class BattlePanel : Grid
         _hand.Padding = new Thickness(CardRowPadding, compact ? 8 : CardMarkerPadding, CardRowPadding, CardRowPadding);
         _handControls.RowDefinitions[0].MinHeight = compact ? 36 : 44;
         double available = _tableScroll.ActualWidth - _shelf.Padding.Left - _shelf.Padding.Right;
-        double battleReserve = 420 + 75 + _intentStripHeight + IntentGap + _allyRouteGap + 11;
+        double battleReserve = 420 + 75 + _intentStripHeight + IntentGap + IntentTrailingGap + _allyRouteGap + 11;
         double heightLimit = Math.Min(ActualHeight * 0.165,
             Math.Max(100, (ActualHeight - battleReserve) / CardFace.HeightRatio));
         if (compact)
@@ -968,7 +974,7 @@ internal sealed partial class BattlePanel : Grid
         double enemyWidth = WidthForRow(width, _enemies, Math.Min(6, _enemies.Children.Count));
         double allyWidth = WidthForRow(width, _allies, _allies.Children.Count);
         double enemyPadding = FighterRowPadding(width, _enemies);
-        double allyPadding = FighterRowPadding(width, _allies) + (Ready ? _intentStripHeight + IntentGap + _allyRouteGap : 0);
+        double allyPadding = FighterRowPadding(width, _allies) + (Ready ? _intentStripHeight + IntentGap + IntentTrailingGap + _allyRouteGap : 0);
         double overhead = enemyPadding + allyPadding + _board.RowSpacing;
         _board.Height = Math.Max(height, 2 * CardFace.HeightFor(MinimumCardWidth, portrait: true) + overhead);
         _board.RowDefinitions[0].Height = new GridLength((_board.Height - overhead) / 2 + enemyPadding);

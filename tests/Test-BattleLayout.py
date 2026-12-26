@@ -88,6 +88,14 @@ with subprocess.Popen(["powershell.exe", "-NoProfile", "-File", str(root / "Insp
         view = req("state", text=True, bounds=True)
         req("screenshot", path=str(scratch / (label + ".png")))
         result = {i: bounds(view, i) for i in ("BattleEnemy0", "BattleMember0", "BattleRoundToggle", "BattleCard0")}
+        # Both automatic and authored layouts attach the action to the card,
+        # while keeping reserved arrow lanes below it.
+        for slot in range(len(party)):
+            card = bounds(view, f"BattleMember{slot}")
+            intent = bounds(view, f"BattleIntent{slot}")
+            gap = intent[1] - (card[1] + card[3])
+            assert -1 <= gap <= 15, (label,slot,gap,card,intent)
+            assert abs(intent[0]+intent[2]/2-card[0]-card[2]/2)<=3, (card,intent)
         if any(c["id"] == "BattleRoundLabel" for c in view["controls"]):
             result["BattleRoundLabel"] = bounds(view, "BattleRoundLabel")
         result["window"] = [view["window"]["width"], view["window"]["height"]]

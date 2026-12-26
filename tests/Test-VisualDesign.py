@@ -88,6 +88,26 @@ with subprocess.Popen(["powershell.exe","-NoProfile","-File",str(root/"Inspect-I
         path=scratch/(label+".png");req("screenshot",path=str(path))
         return path
     def names(): return [c["name"] for c in state()["controls"]]
+    def check_intents(path=None, friendly=False):
+        view=state(); win=view["window"]
+        controls={c["id"]:c["bounds"] for c in view["controls"] if c.get("id") and "bounds" in c}
+        cards=[]; labels=[]
+        for slot in range(6):
+            card=controls[f"BattleMember{slot}"]; label=controls[f"BattleIntent{slot}"]
+            gap=label["y"]-(card["y"]+card["height"])
+            assert -1 <= gap <= 15, (slot,gap,card,label)
+            assert abs(label["x"]+label["width"]/2-card["x"]-card["width"]/2)<=3, (slot,card,label)
+            cards.append(card); labels.append(label)
+        if friendly:
+            # The friendly route must be visible below the labels, never over the text.
+            with Image.open(path) as image:
+                pixels=image.convert("RGB")
+                top=round(min(b["y"] for b in labels)-win["y"])
+                bottom=round(max(b["y"]+b["height"] for b in labels)-win["y"])
+                left=round(cards[0]["x"]-win["x"]); right=round(cards[1]["x"]+cards[1]["width"]-win["x"])
+                assert (157,230,222) not in pixels.crop((left,top,right,bottom)).getdata(), (top,bottom)
+                assert (157,230,222) in pixels.crop((left,bottom,right,bottom+55)).getdata(), (top,bottom)
+        return cards
     def intent():
         return next(c["name"] for c in state()["controls"] if c.get("id")=="BattleIntent0")
     def prompt():
@@ -122,6 +142,7 @@ with subprocess.Popen(["powershell.exe","-NoProfile","-File",str(root/"Inspect-I
         act("貼紙を見る","Button");shot("board");act("依頼を受ける","Button")
         req("wait",id="BattleStartRound");time.sleep(1.0)
         initial=shot("standard")
+        check_intents()
         assert "看破" in names() and "80/100" not in names() and "35/100" not in names(),names()
         check_hidden(initial)
         mode("デバッグ表示")
@@ -147,7 +168,7 @@ with subprocess.Popen(["powershell.exe","-NoProfile","-File",str(root/"Inspect-I
             act(id="BattleMember1")
             req("wait",id="BattleStartRound")
             wait_prompt("旅の手当て","→ ミラ")
-            shot("ally-target")
+            check_intents(shot("ally-target"), friendly=True)
             act(id=hand_id("旅の手当て"));act(id="BattleMember0")
             req("wait",id="BattleStartRound")
             wait_prompt("旅の手当て","→ 自分")
@@ -183,10 +204,12 @@ with subprocess.Popen(["powershell.exe","-NoProfile","-File",str(root/"Inspect-I
         shot("target-restored")
         req("resize",width=750,height=600);time.sleep(.7)
         shot("narrow")
+        check_intents()
         assert intent()==before
         assert prompt()==assigned_prompt,(assigned_prompt,prompt())
         req("resize",width=650,height=540);time.sleep(.6)
         shot("very-narrow")
+        check_intents()
         assert prompt()==assigned_prompt
         view=state()
         bounds=next(c["bounds"] for c in view["controls"] if c["id"]=="BattleStartRound")
