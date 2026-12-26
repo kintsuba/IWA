@@ -24,6 +24,9 @@ internal sealed class ScenarioPartyCheck : Grid
     private readonly Grid _content;
     private Storyboard? _motion;
     private double _cardWidth = 70;
+    private readonly double _minimumDetailsHeight;
+    private double _heightLimit;
+    private bool _stacked, _heightCheckQueued;
     private int _selected;
     internal bool HasMembers => _people.Length > 0;
     internal bool IsOpen { get; private set; }
@@ -81,6 +84,12 @@ internal sealed class ScenarioPartyCheck : Grid
         AutomationProperties.SetAutomationId(_traits, "ScenarioPartyTraits");
         AutomationProperties.SetLiveSetting(_identity, AutomationLiveSetting.Polite);
         var details = new StackPanel { Spacing = 2, Padding = new Thickness(1, 2, 5, 3), Children = { _identity, _traits } };
+        // Measure the actual configured typeface, rather than estimating from
+        // FontSize. Reserve a single line of identity and a single line of
+        // traits, including the detail stack's spacing and padding.
+        var sample = Text("誠実 Ag", 14, Ink, role: FontRole.Body);
+        sample.Measure(new Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity));
+        _minimumDetailsHeight = Math.Ceiling(sample.DesiredSize.Height * 2 + details.Spacing + details.Padding.Top + details.Padding.Bottom) + 1;
         _detailsScroll = new ScrollViewer
         {
             Content = details, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollMode = ScrollMode.Enabled,
@@ -89,6 +98,7 @@ internal sealed class ScenarioPartyCheck : Grid
         };
         AutomationProperties.SetAutomationId(_detailsScroll, "ScenarioPartyDetails");
         AutomationProperties.SetName(_detailsScroll, "選択した冒険者の情報");
+        _detailsScroll.SizeChanged += (_, _) => QueueDetailsHeightCheck();
         _content = new Grid { RowSpacing = 3, ColumnSpacing = 8 };
         _content.ColumnDefinitions.Add(new ColumnDefinition());
         _content.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(0) });
@@ -137,6 +147,10 @@ internal sealed class ScenarioPartyCheck : Grid
         // Use the otherwise empty horizontal space beside the strip, without
         // changing the board behind the drawer or shrinking portraits to icons.
         bool sideBySide = compact && (height < 195 || (UiFonts.Size(FontRole.Body, 14) > 17 && height < 246));
+        _stacked = !sideBySide;
+        // Allow a small extra height only for the measured shortfall. Keep the
+        // original card dimensions and never grow further for wrapped traits.
+        _heightLimit = Math.Max(height, Math.Min(availableHeight - 100, height + _minimumDetailsHeight));
         _content.ColumnDefinitions[0].Width = new GridLength(1, GridUnitType.Star);
         _content.ColumnDefinitions[1].Width = sideBySide ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
         _content.RowDefinitions[1].Height = sideBySide ? new GridLength(1, GridUnitType.Star) : GridLength.Auto;
@@ -161,7 +175,25 @@ internal sealed class ScenarioPartyCheck : Grid
         }
         // Keep the strip bounded; a very small window may need to scroll the details.
         _cardsScroll.MaxHeight = sideBySide ? double.PositiveInfinity : CardFace.HeightFor(_cardWidth, portrait: true) + caption + 19;
-        if (IsOpen) DispatcherQueue.TryEnqueue(RevealSelection);
+        if (IsOpen)
+        {
+            DispatcherQueue.TryEnqueue(RevealSelection);
+            QueueDetailsHeightCheck();
+        }
+    }
+
+    private void QueueDetailsHeightCheck()
+    {
+        if (!_stacked || !IsOpen || _heightCheckQueued) return;
+        _heightCheckQueued = DispatcherQueue.TryEnqueue(() =>
+        {
+            _heightCheckQueued = false;
+            if (!_stacked || !IsOpen || ActualHeight <= 0) return;
+            var missing = _minimumDetailsHeight - _detailsScroll.ActualHeight;
+            if (missing <= .5) return;
+            var required = Math.Min(_heightLimit, Height + Math.Ceiling(missing));
+            if (required > Height + .5) Height = required;
+        });
     }
 
     internal void SetOpen(bool show)
@@ -180,6 +212,7 @@ internal sealed class ScenarioPartyCheck : Grid
             _motion.Begin();
         }
         DispatcherQueue.TryEnqueue(RevealSelection);
+        QueueDetailsHeightCheck();
     }
 
     private void Select(int slot)

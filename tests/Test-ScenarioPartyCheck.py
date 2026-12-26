@@ -98,6 +98,14 @@ with subprocess.Popen(["powershell.exe","-NoProfile","-File",str(root/"Inspect-I
         assert abs(bounds("ScenarioOverview")["x"]-before["x"])<=2 and abs(bounds("ScenarioOverview")["y"]-before["y"])<=2
         assert "誠実" in ctl("ScenarioPartyTraits")["name"]
         shot("wide")
+        # Regression: the short traits line must be visible in the same
+        # 935x746 layout as the reported clipped text. Keep the portrait size.
+        if not large:
+            req("resize",width=935,height=746);time.sleep(.8)
+            identity=bounds("ScenarioPartyIdentity"); short_traits=bounds("ScenarioPartyTraits")
+            assert short_traits["height"] >= identity["height"] - 1, (identity, short_traits)
+            shot("935-short-traits")
+            req("resize",width=1100,height=790);time.sleep(.6)
         if not single:
             act(id="ScenarioPartyMember5");detail(names[5])
             req("scroll",id="ScenarioPartyDetails",percent=100);time.sleep(.6)
