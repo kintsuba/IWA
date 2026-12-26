@@ -141,7 +141,7 @@ public static class IwaWindowCapture
         } };
     }
 
-    public static void PointInput(IntPtr window, int x, int y, int wheelDelta, bool left)
+    public static void PointInput(IntPtr window, int x, int y, int wheelDelta, bool left, int holdMilliseconds)
     {
         if (IsIconic(window)) throw new InvalidOperationException("Restore IWA before clicking it.");
         const uint KeepSizePositionAndFocus = 0x13;
@@ -175,11 +175,27 @@ public static class IwaWindowCapture
             if (!SetCursorPos(screen.X, screen.Y))
                 throw new InvalidOperationException("Windows did not allow moving the mouse pointer.", new Win32Exception());
             const uint LeftDown = 2, LeftUp = 4, RightDown = 8, RightUp = 16, Wheel = 0x0800;
-            var inputs = wheelDelta != 0
-                ? new[] { Pointer(Wheel, wheelDelta) }
-                : new[] { Pointer(left ? LeftDown : RightDown), Pointer(left ? LeftUp : RightUp) };
-            if (SendInput((uint)inputs.Length, inputs, Marshal.SizeOf(typeof(Input))) != inputs.Length)
-                throw new InvalidOperationException("Windows did not allow sending the pointer input.", new Win32Exception());
+            if (holdMilliseconds > 0)
+            {
+                if (!left || wheelDelta != 0 || holdMilliseconds > 2000)
+                    throw new ArgumentOutOfRangeException("holdMilliseconds");
+                if (SendInput(1, new[] { Pointer(LeftDown) }, Marshal.SizeOf(typeof(Input))) != 1)
+                    throw new InvalidOperationException("Windows did not allow pressing the pointer.", new Win32Exception());
+                try { System.Threading.Thread.Sleep(holdMilliseconds); }
+                finally
+                {
+                    if (SendInput(1, new[] { Pointer(LeftUp) }, Marshal.SizeOf(typeof(Input))) != 1)
+                        throw new InvalidOperationException("Windows did not allow releasing the pointer.", new Win32Exception());
+                }
+            }
+            else
+            {
+                var inputs = wheelDelta != 0
+                    ? new[] { Pointer(Wheel, wheelDelta) }
+                    : new[] { Pointer(left ? LeftDown : RightDown), Pointer(left ? LeftUp : RightUp) };
+                if (SendInput((uint)inputs.Length, inputs, Marshal.SizeOf(typeof(Input))) != inputs.Length)
+                    throw new InvalidOperationException("Windows did not allow sending the pointer input.", new Win32Exception());
+            }
             if (raised)
                 for (int attempt = 0; attempt < 10 && GetForegroundWindow() != window; attempt++)
                     System.Threading.Thread.Sleep(20);
@@ -399,7 +415,7 @@ try {
                     if ($null -ne $request.shift -and $request.shift -isnot [bool]) { throw 'shift must be boolean.' }
                     [IwaWindowCapture]::Press($windowHandle, $keys[$request.key], [bool]$request.shift)
                 }
-                { $_ -cin 'left-click', 'right-click', 'wheel' } {
+                { $_ -cin 'left-click', 'right-click', 'wheel', 'hold-click' } {
                     foreach ($axis in 'x', 'y') {
                         if (($request.$axis -isnot [int] -and $request.$axis -isnot [long]) -or
                             $request.$axis -lt 0 -or $request.$axis -gt [int]::MaxValue) {
@@ -411,7 +427,14 @@ try {
                         if ($request.direction -cnotin 'up', 'down') { throw 'Specify wheel direction up or down.' }
                         $delta = if ($request.direction -ceq 'up') { 120 } else { -120 }
                     }
-                    [IwaWindowCapture]::PointInput($windowHandle, $request.x, $request.y, $delta, ($request.command -ceq 'left-click'))
+                    $hold = 0
+                    if ($request.command -ceq 'hold-click') {
+                        $hold = if ($null -eq $request.milliseconds) { 650 } else { $request.milliseconds }
+                        if (($hold -isnot [int] -and $hold -isnot [long]) -or $hold -lt 100 -or $hold -gt 2000) {
+                            throw 'hold-click milliseconds must be an integer between 100 and 2000.'
+                        }
+                    }
+                    [IwaWindowCapture]::PointInput($windowHandle, $request.x, $request.y, $delta, ($request.command -cin 'left-click','hold-click'), $hold)
                     @{ x = $request.x; y = $request.y }
                 }
                 { $_ -cin 'activate', 'set', 'set-range', 'wait', 'focus', 'scroll' } {
@@ -480,7 +503,7 @@ try {
                     }
                     @{ name = $name }
                 }
-                default { throw 'Unknown command. Use state, activate, focus, key, set, set-range, scroll, wait, resize, left-click, right-click, wheel, screenshot, quit or force-quit.' }
+                default { throw 'Unknown command. Use state, activate, focus, key, set, set-range, scroll, wait, resize, left-click, right-click, hold-click, wheel, screenshot, quit or force-quit.' }
             }
             Write-Reply @{ ok = $true; result = $result }
         } catch {

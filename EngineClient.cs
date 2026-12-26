@@ -334,6 +334,32 @@ internal static class EngineClient
             })
         }, editId)).ConfigureAwait(ConfigureAwaitOptions.ForceYielding));
 
+    // Both engine commands validate the full revision snapshot and commit atomically.
+    internal static async Task<InventoryView> MoveCardsAsync(string path, string revision,
+        IReadOnlyList<InventoryCard> cards, int? owner, int member, string? editId = null) =>
+        ReadInventory(await RequestAsync(WithEdit(new()
+        {
+            ["command"] = "inn_move_cards", ["inn_path"] = path, ["revision"] = revision,
+            ["source"] = owner is null ? "backpack" : "member",
+            ["moves"] = new JsonArray(cards.Select(card => (JsonNode)new JsonObject
+            {
+                ["member_slot"] = member, ["kind"] = card.Kind, ["card_index"] = card.Index,
+                ["quantity"] = owner is null ? card.BatchQuantity : 1u
+            }).ToArray())
+        }, editId)).ConfigureAwait(ConfigureAwaitOptions.ForceYielding));
+
+    internal static async Task<InventoryView> MoveStorageCardsAsync(string path, string revision,
+        IReadOnlyList<InventoryCard> cards, bool fromStorage, string? editId = null) =>
+        ReadInventory(await RequestAsync(WithEdit(new()
+        {
+            ["command"] = "inn_move_storage_cards", ["inn_path"] = path, ["revision"] = revision,
+            ["source"] = fromStorage ? "storage" : "backpack",
+            ["moves"] = new JsonArray(cards.Select(card => (JsonNode)new JsonObject
+            {
+                ["kind"] = card.Kind, ["card_index"] = card.Index, ["quantity"] = card.BatchQuantity
+            }).ToArray())
+        }, editId)).ConfigureAwait(ConfigureAwaitOptions.ForceYielding));
+
     internal static Task<InnView> SetPartyMoneyAsync(string path, string revision, int money, string? editId = null) =>
         SendAsync(path, new() { ["command"] = "inn_set_party_money", ["revision"] = revision, ["money"] = money }, editId);
 

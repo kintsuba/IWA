@@ -50,6 +50,7 @@ internal sealed partial class CardFace : Grid
     private readonly FrameworkElement _art;
     private readonly Border _targetMark;
     private readonly Border _selectedOutline;
+    private Border? _batchMark;
     private bool _unavailable;
     private bool _menuCommand;
     private bool _selected;
@@ -505,6 +506,31 @@ internal sealed partial class CardFace : Grid
     {
         _selected = selected;
         UpdateAppearance();
+    }
+
+    internal void SetBatchSelection(bool selected)
+    {
+        SetSelected(selected);
+        if (!selected)
+        {
+            if (_batchMark is not null) Children.Remove(_batchMark);
+            _batchMark = null;
+            return;
+        }
+        if (_batchMark is not null) return;
+        var glyph = Icon(Symbol.Accept);
+        glyph.Foreground = Ivory;
+        _batchMark = new Border
+        {
+            Width = 18, Height = 18, CornerRadius = new CornerRadius(2),
+            Background = Seal, BorderBrush = SelectedEdge, BorderThickness = new Thickness(1),
+            HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top,
+            Margin = new Thickness(2), IsHitTestVisible = false,
+            Child = new Viewbox { Width = 12, Height = 12, Child = glyph }
+        };
+        SetRow(_batchMark, 1);
+        Children.Add(_batchMark);
+        AutomationProperties.SetAccessibilityView(_batchMark, AccessibilityView.Raw);
     }
 
     internal void SetState(bool unavailable = false, bool selected = false, bool target = false)

@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using Microsoft.UI.Input;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Automation.Peers;
@@ -17,6 +18,8 @@ internal sealed record InventoryCard(int Index, string Kind, string Name, string
     uint? MaxUses, bool Recycle, string? Scenario = null, string? Author = null, ScenarioImageLayers.Layer[]? ImageLayers = null, System.Text.Json.Nodes.JsonObject? Numeric = null)
 {
     internal CardUses Uses => new(Kind, Remaining, MaxUses, Recycle);
+    // The engine can move an item stack; individual skill/beast cards move one at a time.
+    internal uint BatchQuantity => Kind == "item" ? Math.Max(1u, Quantity) : 1u;
 }
 internal sealed record InventoryView(string Revision, bool HasCheckpoint, InventoryCard[] Backpack, InventoryCard[][] Pockets,
     InventoryCard[]? Storage = null);
@@ -25,6 +28,10 @@ internal sealed class InventoryScreen : Grid
 {
     private const double Gap = 8;
     private const int MemberColumns = 6;
+    private const int MaxBatchRows = 128;
+    private const int MaxMemberBatchQuantity = 1024;
+    private const int HoldSelectMilliseconds = 500;
+    private const double DragThreshold = 6;
     private static readonly string[] Kinds = ["skill", "item", "beast"];
     private static readonly string[] KindNames = ["技能", "アイテム", "召喚獣"];
     private static readonly double[] CardSizes = [92, 110, 132];
@@ -37,6 +44,12 @@ internal sealed class InventoryScreen : Grid
     private readonly Func<Task<(InnView Inn, InventoryView Inventory)>> _read;
     private readonly Func<DraggedCard, int, Task<InventoryView>>? _move;
     private readonly Func<DraggedCard, Task<InventoryView>>? _moveStorage;
+    private readonly Func<DraggedCard[], int, Task<InventoryView>>? _moveMany;
+    private readonly Func<DraggedCard[], Task<InventoryView>>? _moveStorageMany;
+    private readonly Dictionary<DraggedCard, Button> _batch = [];
+    private readonly Grid _batchBar = new() { ColumnSpacing = 6, Visibility = Visibility.Collapsed };
+    private readonly TextBlock _batchCount = Text("", 16, Ink, role: FontRole.Status);
+    private readonly Button _batchMove, _batchClear;
     private readonly Func<string, int, Task<InnView>>? _setMoney;
     private InnView _inn;
     private readonly TextBlock _status = Text("", 15, Muted, role: FontRole.Status);
@@ -85,7 +98,11 @@ internal sealed class InventoryScreen : Grid
         : this(inn, leave, () => EngineClient.GetInnInventoryAsync(path, editId),
             (source, slot) => EngineClient.MoveCardAsync(path, source.Revision, source.Card, source.Owner, slot, editId),
             "宿へ戻る", startStorage, source => EngineClient.MoveStorageCardAsync(path, source.Revision, source.Card, source.FromStorage, editId),
-            (revision, money) => EngineClient.SetPartyMoneyAsync(path, revision, money, editId), updateTitle: updateTitle, startMember: startMember) { }
+            (revision, money) => EngineClient.SetPartyMoneyAsync(path, revision, money, editId), updateTitle: updateTitle, startMember: startMember,
+            moveMany: (sources, slot) => EngineClient.MoveCardsAsync(path, sources[0].Revision,
+                sources.Select(source => source.Card).ToArray(), sources[0].Owner, slot, editId),
+            moveStorageMany: sources => EngineClient.MoveStorageCardsAsync(path, sources[0].Revision,
+                sources.Select(source => source.Card).ToArray(), sources[0].FromStorage, editId)) { }
 
     internal InventoryScreen(InnView inn, Action leave, InventoryView inventory,
         Func<FrameworkElement, int, bool>? inspectMember = null)
@@ -95,19 +112,38 @@ internal sealed class InventoryScreen : Grid
     private InventoryScreen(InnView inn, Func<Task> leave, Func<Task<(InnView Inn, InventoryView Inventory)>> read,
         Func<DraggedCard, int, Task<InventoryView>>? move, string backLabel, bool startStorage = false,
         Func<DraggedCard, Task<InventoryView>>? moveStorage = null, Func<string, int, Task<InnView>>? setMoney = null,
-        Func<FrameworkElement, int, bool>? inspectMember = null, Action<string>? updateTitle = null, int? startMember = null)
+        Func<FrameworkElement, int, bool>? inspectMember = null, Action<string>? updateTitle = null, int? startMember = null,
+        Func<DraggedCard[], int, Task<InventoryView>>? moveMany = null,
+        Func<DraggedCard[], Task<InventoryView>>? moveStorageMany = null)
     {
         _read = read;
         _inspectMember = inspectMember;
         _move = move;
         _moveStorage = moveStorage;
+        _moveMany = moveMany;
+        _moveStorageMany = moveStorageMany;
         _setMoney = setMoney;
         _showStorage = startStorage;
         _showPocket = startStorage || startMember.HasValue;
         _inn = inn;
-        _bag = new Pane("荷物袋", shared: true, _cardSize, () => DrawCards(_bag!, null));
-        _pocket = new Pane("所有カード", shared: false, _cardSize, () => DrawCards(_pocket!, _member));
-        _storage = new Pane("カード置場", shared: true, _cardSize, () => DrawCards(_storage!, null));
+        _bag = new Pane("荷物袋", shared: true, _cardSize, () => RedrawFiltered(_bag!, null));
+        _pocket = new Pane("所有カード", shared: false, _cardSize, () => RedrawFiltered(_pocket!, _member));
+        _storage = new Pane("カード置場", shared: true, _cardSize, () => RedrawFiltered(_storage!, null));
+        _batchMove = Button("移動先を選ぶ", ButtonRole.Primary);
+        AutomationProperties.SetAutomationId(_batchMove, "InventoryBatchMove");
+        _batchMove.Click += async (_, _) => await ChooseBatchDestinationAsync();
+        _batchClear = Button("選択解除", ButtonRole.Standard, () => ClearBatchSelection());
+        AutomationProperties.SetAutomationId(_batchClear, "InventoryBatchClear");
+        _batchBar.ColumnDefinitions.Add(new());
+        _batchBar.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
+        _batchBar.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
+        _batchCount.TextWrapping = TextWrapping.Wrap;
+        AutomationProperties.SetAutomationId(_batchCount, "InventoryBatchCount");
+        AutomationProperties.SetLiveSetting(_batchCount, AutomationLiveSetting.Polite);
+        _batchBar.Children.Add(_batchCount);
+        SetColumn(_batchMove, 1); _batchBar.Children.Add(_batchMove);
+        SetColumn(_batchClear, 2); _batchBar.Children.Add(_batchClear);
+        AutomationProperties.SetName(_batchBar, "カードの複数選択");
         _back = CompactIconButton(Symbol.Back, backLabel);
         _back.Click += async (_, _) =>
         {
@@ -151,6 +187,7 @@ internal sealed class InventoryScreen : Grid
         body.RowDefinitions.Add(new() { Height = GridLength.Auto }); // narrow tabs
         body.RowDefinitions.Add(new() { Height = GridLength.Auto }); // funds
         body.RowDefinitions.Add(new()); // cards
+        body.RowDefinitions.Add(new() { Height = GridLength.Auto }); // batch selection
         body.RowDefinitions.Add(new() { Height = GridLength.Auto }); // feedback
         var title = Heading(startStorage ? "カード置場" : "荷物袋", 28);
         var size = PaperSelector("カードの大きさ", ["カード 小", "カード 中", "カード 大"],
@@ -196,7 +233,9 @@ internal sealed class InventoryScreen : Grid
         _status.Margin = new Thickness(0, 6, 0, 0);
         AutomationProperties.SetLiveSetting(_status, AutomationLiveSetting.Polite);
         Status = "";
-        SetRow(_status, 4);
+        SetRow(_batchBar, 4);
+        body.Children.Add(_batchBar);
+        SetRow(_status, 5);
         body.Children.Add(_status);
 
         void SelectPane(bool showPocket, bool? storage = null)
@@ -204,6 +243,8 @@ internal sealed class InventoryScreen : Grid
             if (_busy) return;
             CancelClick();
             DismissDetail();
+            if (_showPocket != showPocket || (storage is bool next && _showStorage != next))
+                ClearBatchSelection();
             _showPocket = showPocket;
             if (storage is bool selected) _showStorage = selected;
             ArrangePanes(body.ActualWidth);
@@ -255,7 +296,13 @@ internal sealed class InventoryScreen : Grid
         };
         AddHandler(PointerMovedEvent, new PointerEventHandler((_, args) => TrackDrag(args)), true);
         AddHandler(PointerReleasedEvent, new PointerEventHandler(async (_, args) => await EndDragAsync(args)), true);
-        Unloaded += (_, _) => { CancelClick(); DismissDetail(); FinishPress(); };
+        PreviewKeyDown += (_, args) =>
+        {
+            if (args.Key != Windows.System.VirtualKey.Escape || _batch.Count == 0 || _busy) return;
+            ClearBatchSelection();
+            args.Handled = true;
+        };
+        Unloaded += (_, _) => { CancelClick(); DismissDetail(); FinishPress(); ClearBatchSelection(); };
     }
 
     private void UpdatePaneButtons()
@@ -305,6 +352,7 @@ internal sealed class InventoryScreen : Grid
     {
         if (inventory.Pockets.Length != _inn.Members.Length)
             throw new LocalizedException(L.Get("Error.InventoryChanged"));
+        ClearBatchSelection();
         _inventory = inventory;
         if (inventory.Storage is null)
         {
@@ -444,6 +492,7 @@ internal sealed class InventoryScreen : Grid
             {
                 CancelClick();
                 DismissDetail();
+                if (_kind != kind) ClearBatchSelection();
                 _kind = kind;
                 DrawKindTabs();
                 _pocket.ResetScroll();
@@ -463,9 +512,10 @@ internal sealed class InventoryScreen : Grid
 
     private void SelectMember(int slot)
     {
-        if (slot == _member) return;
+        if (slot == _member || _busy) return;
         CancelClick();
         DismissDetail();
+        ClearBatchSelection();
         int previous = _member;
         _member = slot;
         StyleMemberSelection(previous);
@@ -482,6 +532,13 @@ internal sealed class InventoryScreen : Grid
         if (_inventory is null || count < 2 || delta == 0 || _press is not null) return;
         args.Handled = true;
         SelectMember((_member + (delta < 0 ? 1 : count - 1)) % count);
+    }
+
+    private void RedrawFiltered(Pane pane, int? owner)
+    {
+        // A changed filter must not leave unseen cards selected for a move.
+        ClearBatchSelection();
+        DrawCards(pane, owner);
     }
 
     private void DrawCards(Pane pane, int? owner)
@@ -539,25 +596,39 @@ internal sealed class InventoryScreen : Grid
         string location = fromStorage ? "storage" : owner is null ? "bag" : $"member-{owner}";
         AutomationProperties.SetAutomationId(button, $"inventory-{location}-{card.Kind}-{card.Index}");
         var source = new DraggedCard(card, owner, revision, fromStorage);
+        if (_batch.ContainsKey(source))
+        {
+            _batch[source] = button;
+            SetBatchSelected(button, source, true);
+        }
         var menu = CreateCardMenu(button, source);
         visibleAnchors[selected] = button;
-        DetailInspector.Bind(button, () => !_busy && _inventory?.Revision == revision &&
+        DetailInspector.Bind(button, () => !_busy && _batch.Count == 0 && _inventory?.Revision == revision &&
             DetailInspector.ShowCards(button, visibleCards.Select((item, i) => InspectorData.Card(item, owner,
                 i == selected ? () => menu.ShowAt(button) : null)).ToArray(), selected, i => visibleAnchors[i]));
         bool pointerClick = false;
         button.AddHandler(PointerPressedEvent, new PointerEventHandler((_, args) =>
         {
             var point = args.GetCurrentPoint(button);
-            if (!point.Properties.IsLeftButtonPressed) return;
+            if (!point.Properties.IsLeftButtonPressed &&
+                !(args.Pointer.PointerDeviceType == PointerDeviceType.Touch && point.IsInContact)) return;
+            if (_busy) { args.Handled = true; return; }
             pointerClick = true;
             FinishPress();
             button.CapturePointer(args.Pointer);
             _press = new(source, button, args.Pointer.PointerId, args.GetCurrentPoint(this).Position,
-                () => button.DispatcherQueue.TryEnqueue(() => pointerClick = false));
+                () => button.DispatcherQueue.TryEnqueue(() => pointerClick = false))
+            {
+                SelectOnRelease = _batch.Count > 0 ||
+                    args.KeyModifiers.HasFlag(Windows.System.VirtualKeyModifiers.Control)
+            };
+            if (!_press.SelectOnRelease && CanChooseForBatch(source)) _ = WaitForHoldAsync(_press);
         }), true);
         button.Click += (_, _) =>
         {
-            if (!pointerClick) ShowDetail(button, source);
+            if (pointerClick || _busy) return;
+            if (_batch.Count > 0) ToggleBatchSelection(button, source);
+            else ShowDetail(button, source);
         };
         button.PointerCaptureLost += (_, args) =>
         {
@@ -593,6 +664,9 @@ internal sealed class InventoryScreen : Grid
         };
         menu.Items.Add(detail);
         menu.Items.Add(copy);
+        var select = new MenuFlyoutItem { Text = "複数選択" };
+        select.Click += (_, _) => ToggleBatchSelection(button, source);
+        menu.Items.Add(select);
 
         MenuFlyoutItemBase? move = null;
         if (_move is not null && source.Owner is not null)
@@ -625,8 +699,9 @@ internal sealed class InventoryScreen : Grid
         {
             CancelClick();
             DismissDetail();
-            if (move is not null) move.IsEnabled = CanMove(source);
-            if (storageMove is not null) storageMove.IsEnabled = CanMoveStorage(source);
+            select.IsEnabled = CanChooseForBatch(source);
+            if (move is not null) move.IsEnabled = _batch.Count == 0 && CanMove(source);
+            if (storageMove is not null) storageMove.IsEnabled = _batch.Count == 0 && CanMoveStorage(source);
         };
         return menu;
     }
@@ -679,7 +754,7 @@ internal sealed class InventoryScreen : Grid
 
     private void ShowDetail(Button button, DraggedCard source)
     {
-        if (_busy || _inventory?.Revision != source.Revision) return;
+        if (_busy || _batch.Count > 0 || _inventory?.Revision != source.Revision) return;
         DismissDetail();
         var card = source.Card;
         int? target = source.Owner is null ? _member : null;
@@ -754,11 +829,176 @@ internal sealed class InventoryScreen : Grid
         flyout.ShowAt(button);
     }
 
+    private bool CanChooseForBatch(DraggedCard source) =>
+        (_moveMany is not null && CanMove(source)) ||
+        (_moveStorageMany is not null && CanMoveStorage(source));
+
+    private async Task WaitForHoldAsync(CardPress press)
+    {
+        await Task.Delay(HoldSelectMilliseconds);
+        if (!ReferenceEquals(_press, press) || press.Moved || press.Dragging ||
+            _batch.Count != 0 || !CanChooseForBatch(press.Source)) return;
+        press.Held = true;
+        CancelClick();
+        ToggleBatchSelection(press.Button, press.Source);
+    }
+
+    private static bool SameSource(DraggedCard a, DraggedCard b) =>
+        a.Owner == b.Owner && a.FromStorage == b.FromStorage && a.Revision == b.Revision;
+
+    private static long Quantity(DraggedCard source) => source.Owner is not null ? 1 : source.Card.BatchQuantity;
+    private long BatchQuantity => _batch.Keys.Sum(Quantity);
+
+    private static void SetBatchSelected(Button button, DraggedCard source, bool selected)
+    {
+        if (button.Content is CardFace face) face.SetBatchSelection(selected);
+        string status = IsDepleted(source.Card, source.Owner) ? "使用不可" : source.Card.Uses.Description;
+        AutomationProperties.SetItemStatus(button, selected ? $"選択中 {Quantity(source)}枚" : status);
+    }
+
+    private void ToggleBatchSelection(Button button, DraggedCard source)
+    {
+        if (_busy) return;
+        CancelClick();
+        DismissDetail();
+        if (_batch.Remove(source, out var previous))
+        {
+            SetBatchSelected(previous, source, false);
+            UpdateBatchBar();
+            Status = "";
+            return;
+        }
+        if (!CanChooseForBatch(source))
+        {
+            Status = MoveUnavailableReason(source);
+            return;
+        }
+        if (_batch.Count > 0 && !SameSource(_batch.Keys.First(), source))
+        {
+            Status = "同じ移動元のカードを選択してください。移動元を変える場合は選択を解除してください。";
+            return;
+        }
+        if (_batch.Count >= MaxBatchRows)
+        {
+            Status = "一度に選択できるカードは128件までです。";
+            return;
+        }
+        _batch.Add(source, button);
+        SetBatchSelected(button, source, true);
+        UpdateBatchBar();
+        Status = "";
+    }
+
+    private void ClearBatchSelection()
+    {
+        if (_batch.Count == 0) return;
+        foreach (var (source, button) in _batch)
+            SetBatchSelected(button, source, false);
+        _batch.Clear();
+        UpdateBatchBar();
+        if (!_busy) Status = "";
+    }
+
+    private void UpdateBatchBar()
+    {
+        _batchBar.Visibility = _batch.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
+        if (_batch.Count == 0) return;
+        _batchCount.Text = $"{BatchQuantity}枚選択中";
+        AutomationProperties.SetHelpText(_batchCount, $"{_batch.Count}件。アイテムの山はすべて選択します。");
+        var first = _batch.Keys.First();
+        _batchMove.Content = first.FromStorage || first.Owner is not null ? "荷物袋へ移す" : "移動先を選ぶ";
+        _batchMove.IsEnabled = _batchClear.IsEnabled = !_busy;
+    }
+
+    private async Task ChooseBatchDestinationAsync()
+    {
+        if (_busy || _batch.Count == 0) return;
+        var first = _batch.Keys.First();
+        if (first.FromStorage || first.Owner is not null)
+        {
+            await MoveBatchAsync(first.Owner, storage: first.FromStorage);
+            return;
+        }
+        var menu = new MenuFlyout();
+        if (_moveStorageMany is not null && _inventory?.Storage is not null)
+        {
+            var storage = new MenuFlyoutItem { Text = "カード置場へ預ける" };
+            storage.Click += async (_, _) => await MoveBatchAsync(null, storage: true);
+            menu.Items.Add(storage);
+        }
+        if (_moveMany is not null)
+        {
+            foreach (var (name, slot) in _inn.Members.Select((name, slot) => (name, slot)))
+            {
+                var item = new MenuFlyoutItem { Text = $"{slot + 1}. {name}に渡す" };
+                int target = slot;
+                item.Click += async (_, _) => await MoveBatchAsync(target, storage: false);
+                menu.Items.Add(item);
+            }
+        }
+        if (menu.Items.Count > 0) menu.ShowAt(_batchMove);
+    }
+
+    private async Task MoveBatchAsync(int? target, bool storage)
+    {
+        if (_busy || _batch.Count == 0) return;
+        var sources = _batch.Keys.ToArray();
+        var first = sources[0];
+        if (sources.Any(source => !SameSource(first, source) ||
+                (storage ? !CanMoveStorage(source) : !CanMove(source)))) return;
+        if (!storage && (target is not int slot || slot < 0 || slot >= _inn.Members.Length || _moveMany is null)) return;
+        if (storage && _moveStorageMany is null) return;
+        long count = sources.Sum(Quantity);
+        if (!storage && count > MaxMemberBatchQuantity)
+        {
+            Status = "一度に移せるカードは1024枚までです。選択を減らしてください。";
+            return;
+        }
+        string destination = storage ? first.FromStorage ? "荷物袋" : "カード置場"
+            : first.Owner is not null ? "荷物袋" : _inn.Members[target!.Value];
+        CancelClick();
+        DismissDetail();
+        _busy = true;
+        _back.IsEnabled = false;
+        UpdateBatchBar();
+        try
+        {
+            // No per-card loop and no partial writes: one revision-checked engine request.
+            var inventory = storage ? await _moveStorageMany!(sources) : await _moveMany!(sources, target!.Value);
+            Apply(inventory);
+            Status = $"{count}枚のカードを{destination}へ移しました。";
+        }
+        catch (InnConflictException)
+        {
+            ClearBatchSelection();
+            await ReloadAsync("他の操作で宿が更新されたため、一覧を読み直しました。移すカードを選び直してください。", resetMember: false);
+        }
+        catch (Exception error)
+        {
+            // Engine validates the entire batch. Retain the selection so the player can adjust it.
+            string reason = error is EngineFailure failure &&
+                new[] { "技能カードの所持欄がいっぱいです。", "アイテムカードの所持欄がいっぱいです。",
+                    "召喚獣カードの所持欄がいっぱいです。" }.FirstOrDefault(message =>
+                        failure.Message.EndsWith(message, StringComparison.Ordinal)) is { } full
+                ? full : ErrorMessages.Describe(error);
+            Status = L.Format("Error.MoveCard", reason);
+        }
+        finally
+        {
+            _busy = false;
+            _back.IsEnabled = true;
+            UpdateBatchBar();
+        }
+    }
+
     private Point TrackDrag(PointerRoutedEventArgs args)
     {
         var position = args.GetCurrentPoint(this).Position;
-        if (_press is not { } press || press.PointerId != args.Pointer.PointerId || press.Source.FromStorage) return position;
-        if (!press.Dragging && Math.Max(Math.Abs(position.X - press.Start.X), Math.Abs(position.Y - press.Start.Y)) >= 6)
+        if (_press is not { } press || press.PointerId != args.Pointer.PointerId) return position;
+        if (Math.Max(Math.Abs(position.X - press.Start.X), Math.Abs(position.Y - press.Start.Y)) >= DragThreshold)
+            press.Moved = true;
+        if (press.Held || press.SelectOnRelease || _batch.Count > 0 || press.Source.FromStorage) return position;
+        if (!press.Dragging && press.Moved)
         {
             press.Dragging = true;
             press.Button.Opacity = 0.55;
@@ -784,6 +1024,29 @@ internal sealed class InventoryScreen : Grid
         var position = TrackDrag(args);
         var target = press.Dragging && CanMove(press.Source) ? DropTargetAt(press.Source, position) : null;
         FinishPress();
+        if (press.Held)
+        {
+            args.Handled = true;
+            return;
+        }
+        // Even if the UI dispatcher was busy at the timer deadline, a stationary
+        // long press must not fall through to the ordinary single-card action.
+        if (!press.Moved && !press.SelectOnRelease && _batch.Count == 0 &&
+            System.Diagnostics.Stopwatch.GetElapsedTime(press.PressedAt).TotalMilliseconds >= HoldSelectMilliseconds &&
+            CanChooseForBatch(press.Source))
+        {
+            args.Handled = true;
+            ToggleBatchSelection(press.Button, press.Source);
+            return;
+        }
+        if (press.SelectOnRelease || _batch.Count > 0)
+        {
+            args.Handled = true;
+            var hit = args.GetCurrentPoint(press.Button).Position;
+            if (!press.Moved && new Rect(0, 0, press.Button.ActualWidth, press.Button.ActualHeight).Contains(hit))
+                ToggleBatchSelection(press.Button, press.Source);
+            return;
+        }
         if (press.Dragging)
         {
             args.Handled = true;
@@ -847,7 +1110,7 @@ internal sealed class InventoryScreen : Grid
     {
         CancelClick();
         DismissDetail();
-        if (_moveStorage is null || !CanMoveStorage(source)) return;
+        if (_batch.Count > 0 || _moveStorage is null || !CanMoveStorage(source)) return;
         _busy = true;
         _back.IsEnabled = false;
         try
@@ -897,7 +1160,7 @@ internal sealed class InventoryScreen : Grid
     {
         CancelClick();
         DismissDetail();
-        if (_busy || _inventory?.Revision != source.Revision) return false;
+        if (_busy || _batch.Count > 0 || _inventory?.Revision != source.Revision) return false;
         if (_move is null || source.FromStorage) return false;
         if (!source.Card.Movable || _inventory.HasCheckpoint)
         {
@@ -954,7 +1217,11 @@ internal sealed class InventoryScreen : Grid
 
     private sealed record CardPress(DraggedCard Source, Button Button, uint PointerId, Point Start, Action ReleaseClick)
     {
+        public long PressedAt { get; } = System.Diagnostics.Stopwatch.GetTimestamp();
         public bool Dragging { get; set; }
+        public bool Moved { get; set; }
+        public bool Held { get; set; }
+        public bool SelectOnRelease { get; init; }
         public DropTarget? Target { get; set; }
     }
 
