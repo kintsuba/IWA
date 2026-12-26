@@ -29,11 +29,11 @@ var unknownDrag = new DataPackage();
 unknownDrag.SetData("custom-format", "unknown");
 Check(ScenarioImportPolicy.DropRejection(unknownDrag.GetView()) == "Error.ImportDropUnsupported", "real unknown DataPackage");
 
-foreach (string name in new[] { "file.ZIP", "file.wsn", "file.CAB", "file.lzh", "file.lha", "SUMMARY.WSM", "Summary.xml" })
+foreach (string name in new[] { "file.ZIP", "file.wsn", "file.CAB", "file.lzh", "file.lha", "file.7z", "SUMMARY.WSM", "Summary.xml" })
     Check(ScenarioImportPolicy.ItemRejection(name, false, true) is null, name);
 foreach (string name in new[] { "link.url", "link.website", "link.webloc" })
     Check(ScenarioImportPolicy.ItemRejection(name, false, true) == "Error.ImportWebLink", name);
-foreach (string name in new[] { "file.7z", "file.txt", "Area.xml", "file.wsm", "link.lnk" })
+foreach (string name in new[] { "file.rar", "file.txt", "Area.xml", "file.wsm", "link.lnk" })
     Check(ScenarioImportPolicy.ItemRejection(name, false, true) == "Engine.scenario.unsupported_input", name);
 Check(ScenarioImportPolicy.ItemRejection("folder.url", true, true) is null, "folder regardless of suffix");
 Check(ScenarioImportPolicy.ItemRejection("remote.zip", false, false) == "Error.ImportNotLocal", "remote storage");
@@ -45,7 +45,7 @@ string inputs = Directory.CreateDirectory(Path.Combine(scratch, "inputs")).FullN
 string existing = Directory.CreateDirectory(Path.Combine(library, "同名作品")).FullName;
 File.WriteAllText(Path.Combine(existing, "existing.txt"), "do not overwrite");
 string one = Path.Combine(inputs, "one.wsn"), two = Path.Combine(inputs, "two.zip");
-string broken = Path.Combine(inputs, "broken.zip"), unsupported = Path.Combine(inputs, "unsupported.7z");
+string broken = Path.Combine(inputs, "broken.zip"), unsupported = Path.Combine(inputs, "unsupported.rar");
 string folder = Directory.CreateDirectory(Path.Combine(inputs, "folder")).FullName;
 const string summary = "<Summary dataVersion=\"4\"><Property><Name>同名作品</Name><StartAreaId>1</StartAreaId></Property></Summary>";
 const string area = "<Area><Property><Id>1</Id></Property><Events><Event><Ignitions><Number>1</Number></Ignitions><Contents><Talk type=\"Message\"><Text>検証用</Text></Talk></Contents></Event></Events></Area>";

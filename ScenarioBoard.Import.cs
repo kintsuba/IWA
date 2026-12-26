@@ -217,6 +217,17 @@ internal sealed partial class ScenarioBoard
             var preview = Stack(0, Text(string.Join(Environment.NewLine, lines), BodySize, Ink, role: FontRole.Dialog));
             if (failures.Count > 0)
                 preview.Children.Add(ImportSkippedSection(failures, separate: true));
+            // Only advertise this choice after the negotiated engine validated
+            // the original archive bytes. Old engines retain the old dialog.
+            var keepArchiveLabel = Text("書庫は展開せずに追加する", 16, Ink, role: FontRole.Button);
+            keepArchiveLabel.TextWrapping = TextWrapping.Wrap;
+            var keepArchive = new PointerCheckBox { Content = keepArchiveLabel, IsChecked = false,
+                VerticalContentAlignment = VerticalAlignment.Center, MinWidth = 0,
+                MaxWidth = Math.Max(200, root.Size.Width - 120),
+                Visibility = candidates.Any(entry => entry.Inspection.ArchiveRevision is not null)
+                    ? Visibility.Visible : Visibility.Collapsed };
+            AutomationProperties.SetName(keepArchive, "書庫は展開せずに追加する");
+            AutomationProperties.SetAutomationId(keepArchive, "ScenarioImportKeepArchive");
             var confirmation = ImportDialog(root, $"{total}作品を取り込みますか？",
                 Stack(10, Text("取り込み先", NoteSize, AccentText, role: FontRole.Dialog),
                     new Border
@@ -225,8 +236,9 @@ internal sealed partial class ScenarioBoard
                         CornerRadius = new CornerRadius(2), Padding = new Thickness(10, 7, 10, 7),
                         Child = Text(destination, NoteSize, Ink, role: FontRole.Dialog)
                     },
-                    Text("元のファイルは変更せず、同名のフォルダーには上書きしません。",
+                    Text("元のファイルは変更せず、同名のファイルやフォルダーには上書きしません。",
                         NoteSize, Muted, role: FontRole.Dialog),
+                    keepArchive,
                     ImportScroll(preview, root, "取り込む作品と除外項目")),
                 close: "キャンセル", primary: "取り込む");
             if (await confirmation.ShowAsync() != ContentDialogResult.Primary)
@@ -245,7 +257,8 @@ internal sealed partial class ScenarioBoard
                 try
                 {
                     imported += await EngineClient.ImportScenarioAsync(
-                        entry.Path, entry.Inspection.Revision, destination, cancellation);
+                        entry.Path, entry.Inspection.Revision, destination, cancellation,
+                        keepArchive.IsChecked == true ? entry.Inspection.ArchiveRevision : null);
                 }
                 catch (Exception error) when (error is not OperationCanceledException)
                 {
@@ -333,4 +346,4 @@ internal sealed partial class ScenarioBoard
 }
 
 
-internal sealed record ScenarioImportInspection(string Revision, string[] Titles);
+internal sealed record ScenarioImportInspection(string Revision, string[] Titles, string? ArchiveRevision = null);

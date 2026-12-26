@@ -11,7 +11,7 @@
   <data name="Engine.scenario.invalid_cab" xml:space="preserve"><value>CABの形式を読み取れませんでした。ファイルを確認してください。</value></data>
   <data name="Engine.scenario.invalid_lzh" xml:space="preserve"><value>LZHの形式を読み取れませんでした。ファイルを確認してください。</value></data>
   <data name="Engine.scenario.unsupported_compression" xml:space="preserve"><value>この圧縮方式には対応していません。展開してから追加してください。</value></data>
-  <data name="Engine.scenario.unsupported_input" xml:space="preserve"><value>対象外の形式です。フォルダー、Summary.wsm / Summary.xml、WSN、ZIP、CAB、LZH / LHAを選んでください。</value></data>
+  <data name="Engine.scenario.unsupported_input" xml:space="preserve"><value>対象外の形式です。フォルダー、Summary.wsm / Summary.xml、WSN、ZIP、7z、CAB、LZH / LHAを選んでください。</value></data>
   <data name="Engine.scenario.archive_limit" xml:space="preserve"><value>書庫のサイズが上限を超えています。</value></data>
   <data name="Engine.scenario.expanded_limit" xml:space="preserve"><value>展開後のサイズが上限を超えています。</value></data>
   <data name="Engine.scenario.entry_limit" xml:space="preserve"><value>項目数が上限を超えています。作品を分けて追加してください。</value></data>
@@ -141,7 +141,7 @@
   <data name="Error.ImportDestination" xml:space="preserve"><value>取り込み先には既存のローカルフォルダーを指定してください。</value></data>
   <data name="Error.ImportLimit" xml:space="preserve"><value>一度に取り込める項目は{0}個までです。</value></data>
   <data name="Error.ImportWebLink" xml:space="preserve"><value>WebのURLやリンクは直接取り込めません。ブラウザーでシナリオを入手してから、ファイルやフォルダーをドロップしてください。</value></data>
-  <data name="Error.ImportDropUnsupported" xml:space="preserve"><value>シナリオのファイルやフォルダーをドロップしてください。対応形式はWSN、ZIP、CAB、LZH / LHA、Summary.wsm / Summary.xmlです。</value></data>
+  <data name="Error.ImportDropUnsupported" xml:space="preserve"><value>シナリオのファイルやフォルダーをドロップしてください。対応形式はWSN、ZIP、7z、CAB、LZH / LHA、Summary.wsm / Summary.xmlです。</value></data>
   <data name="Error.ImportCancelled" xml:space="preserve"><value>取り込みをキャンセルしました。</value></data>
   <data name="Error.ImportNotLocal" xml:space="preserve"><value>ローカルのシナリオファイルではありません。端末に保存してから追加してください。</value></data>
   <data name="Error.ImportUnreadable" xml:space="preserve"><value>読み取れるシナリオがありません。</value></data>

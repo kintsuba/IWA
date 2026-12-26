@@ -251,18 +251,25 @@ internal static class EngineClient
 
     public static async Task<ScenarioImportInspection> InspectScenarioImportAsync(string path, CancellationToken cancellation)
     {
-        var result = await RequestAsync(new() { ["command"] = "inspect_scenario_import", ["path"] = path }, cancellation, ScenarioImportTimeout);
+        await using var engine = await EngineConnection.StartAsync(cancellation).ConfigureAwait(false);
+        var result = await engine.RequestAsync(new() { ["command"] = "inspect_scenario_import", ["path"] = path }, cancellation, ScenarioImportTimeout).ConfigureAwait(false);
+        string? archive = engine.Supports("import_scenario_archive") && engine.Supports("scenario_scan_begin")
+            && engine.Supports("scenario_documents") ? result["archive_source_revision"]?.GetValue<string>() : null;
+        if (archive is { } digest && (digest.Length != 64 || digest.Any(c => !Uri.IsHexDigit(c)))) archive = null;
         return new(result["source_revision"]!.GetValue<string>(),
-            result["scenarios"]!.AsArray().Select(entry => entry!["title"]!.GetValue<string>()).ToArray());
+            result["scenarios"]!.AsArray().Select(entry => entry!["title"]!.GetValue<string>()).ToArray(), archive);
     }
 
-    public static async Task<int> ImportScenarioAsync(string path, string revision, string destination, CancellationToken cancellation)
+    public static async Task<int> ImportScenarioAsync(string path, string revision, string destination, CancellationToken cancellation,
+        string? archiveRevision = null)
     {
-        var result = await RequestAsync(new()
+        var request = new JsonObject
         {
-            ["command"] = "import_scenario", ["path"] = path, ["source_revision"] = revision,
-            ["destination_directory"] = destination
-        }, cancellation, ScenarioImportTimeout);
+            ["command"] = archiveRevision is null ? "import_scenario" : "import_scenario_archive",
+            ["path"] = path, ["source_revision"] = revision, ["destination_directory"] = destination
+        };
+        if (archiveRevision is not null) request["archive_source_revision"] = archiveRevision;
+        var result = await RequestAsync(request, cancellation, ScenarioImportTimeout);
         return result["scenarios"]!.AsArray().Count;
     }
 
