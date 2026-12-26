@@ -389,7 +389,7 @@ internal sealed partial class ScenarioBoard
         bool enabled = BoardControlsEnabled;
         _entries.IsEnabled = _search.IsEnabled = _sort.IsEnabled = _collection.IsEnabled =
             _folderTab.IsEnabled = _favoriteTab.IsEnabled = _historyTab.IsEnabled =
-            _compactSort.IsEnabled = _filterButton.IsEnabled = enabled;
+            _compactSort.IsEnabled = _filterButton.IsEnabled = _refreshCatalog.IsEnabled = enabled;
         _up.IsEnabled = enabled && _scope == 0 && _folder?.Parent is not null;
         if (!enabled && _filterOpen) _levelFlyout.Hide();
         if (!enabled) _markFlyout?.Hide();

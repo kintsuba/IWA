@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
@@ -24,6 +25,11 @@ internal sealed partial class ScenarioBoard : Grid
     private readonly ContentControl _startDetails = new() { Visibility = Visibility.Collapsed };
     private readonly TextBlock _startStatus = Text("", 16, Muted, role: FontRole.Status);
     private readonly Button _up;
+    private readonly Button _refreshCatalog = CompactIconButton(Symbol.Refresh, "シナリオを再確認");
+    private CancellationTokenSource? _scanRequest;
+    private bool _scanning;
+    private int _scanProcessed;
+    private string? _scanWarning;
     private readonly Button _entryAction = Button("詳細", ButtonRole.Standard);
     private readonly Button _partyCheckButton = Button("パーティー確認", ButtonRole.Standard);
     private readonly ScenarioPartyCheck _partyCheck;
@@ -255,8 +261,11 @@ internal sealed partial class ScenarioBoard : Grid
         board.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         board.RowDefinitions.Add(new RowDefinition());
         board.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        _refreshCatalog.Click += async (_, _) => await LoadAsync(preserveFolder: true, force: true);
+        var headerActions = Stack(6, _refreshCatalog, _importButton);
+        headerActions.Orientation = Orientation.Horizontal;
         Put(board, new Border { Background = PlainSurface, BorderBrush = Edge, BorderThickness = new Thickness(0, 0, 0, 1),
-            Padding = new Thickness(20, 10, 20, 10), Child = NavigationHeader(backButton, title, _importButton) }, 0);
+            Padding = new Thickness(20, 10, 20, 10), Child = NavigationHeader(backButton, title, headerActions) }, 0);
         Put(board, spread, 1);
         Put(board, footer, 2);
         Children.Add(new PageViewport(new Border { Background = PlainSurface, BorderBrush = Edge,
@@ -280,6 +289,7 @@ internal sealed partial class ScenarioBoard : Grid
         Unloaded += (_, _) =>
         {
             _markFlyout?.Hide();
+            _scanRequest?.Cancel();
             _lifetime.Cancel();
             _lifetime.Dispose();
             CancelDetail();
@@ -310,18 +320,21 @@ internal sealed partial class ScenarioBoard : Grid
         ToolTipService.SetToolTip(_partyCheckButton, _partyCheck.HasMembers ? "パーティー確認" : "パーティーに冒険者がいません");
     }
 
-    private async Task LoadAsync(bool preserveFolder = false)
+    private async Task LoadAsync(bool preserveFolder = false, bool force = false)
     {
-        var cancellation = _lifetime.Token;
-        string? folderPath = preserveFolder ? _folder?.DirectoryPath : null;
-        string? previous = preserveFolder ? ((_entries.SelectedItem as BoardEntry)?.Value as ScenarioView)?.Path : null;
+        _scanRequest?.Cancel();
+        var request = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
+        _scanRequest = request;
+        var cancellation = request.Token;
+        EngineConnection? connection = null;
+        bool handedOff = false;
         _loading = true;
-        _importButton.IsEnabled = false;
-        UpdateBoardControls();
-        _folder = null;
-        _knownWorks.Clear();
-        RefreshRows();
-        _status.Text = "シナリオを探しています…";
+        _scanning = true;
+        _scanProcessed = 0;
+        _scanWarning = null;
+        UpdateImportControls();
+        if (!preserveFolder) { _folder = null; _knownWorks.Clear(); RefreshRows(); }
+        UpdateScanStatus();
         try
         {
             string currentDirectory = _directory;
@@ -341,38 +354,134 @@ internal sealed partial class ScenarioBoard : Grid
             _library = library ?? _library;
             _libraryProblem = library is null ? "お気に入りと履歴を読み込めませんでした。" : null;
             var bookmarks = _library.Entries.ToArray();
-            var (knownWorks, folder, missingWorks) = await Task.Run(async () =>
-            {
-                var scenarios = await EngineClient.ListScenariosAsync(exists ? directory : null, _innPath, _editId,
-                    bookmarks.Select(bookmark => bookmark.Path).Where(File.Exists), cancellation);
-                var known = scenarios.DistinctBy(work => work.Path, StringComparer.OrdinalIgnoreCase)
-                    .ToDictionary(work => work.Path, StringComparer.OrdinalIgnoreCase);
-                var missing = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                foreach (var bookmark in bookmarks)
-                {
-                    cancellation.ThrowIfCancellationRequested();
-                    if (!known.ContainsKey(bookmark.Path) && !File.Exists(bookmark.Path)) missing.Add(bookmark.Path);
-                }
-                return (known, ScenarioFolder.FromListing(directory, scenarios.Where(work => work.RequirementsMet == true || work.Unreadable)), missing);
-            }, cancellation);
+            var additional = bookmarks.Select(b => b.Path).Distinct(StringComparer.OrdinalIgnoreCase).Where(File.Exists).ToArray();
+            connection = await EngineConnection.StartAsync(cancellation);
+            bool incremental = connection.HasCapability("scenario_catalog");
+            var args = new JsonObject { ["command"] = incremental ? "scenario_scan_begin" : "list", ["inn_path"] = _innPath,
+                ["additional_paths"] = System.Text.Json.JsonSerializer.SerializeToNode(additional) };
+            if (exists) args["directory"] = directory;
+            if (_editId is not null) args["edit_id"] = _editId;
+            if (incremental) args["force"] = force;
+            // Do not cancel a JSON-line exchange that has already been sent.
+            var reply = await connection.RequestAsync(args, CancellationToken.None);
             cancellation.ThrowIfCancellationRequested();
-            _knownWorks = knownWorks;
-            _missingWorks = missingWorks;
-            if (preserveFolder)
+            var rows = await Task.Run(() => EngineClient.ReadScenarioRows(reply["scenarios"]), cancellation);
+            cancellation.ThrowIfCancellationRequested();
+            _knownWorks = rows.DistinctBy(w => w.Identity, StringComparer.OrdinalIgnoreCase).ToDictionary(w => w.Identity, StringComparer.OrdinalIgnoreCase);
+            _scanning = incremental;
+            if (!exists) _scanWarning = "設定画面でシナリオの保存先を確認してください。";
+            ApplyCatalogRows(initial: !preserveFolder, complete: !incremental, allowFirst: true);
+            _loading = false;
+            UpdateImportControls();
+            if (incremental)
             {
-                _folder = FindFolder(folder, folderPath) ?? folder;
-                RefreshRows(previous is not null ? _knownWorks.GetValueOrDefault(previous) : null);
+                ulong id = reply["scan_id"]!.GetValue<ulong>();
+                handedOff = true;
+                _ = PollCatalogAsync(connection, request, id);
             }
-            else OpenFolder(folder);
-            if (!exists)
-                _status.Text = "設定画面でシナリオの保存先を確認してください。";
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
         catch (Exception error)
         {
-            _status.Text = L.Format("Error.BoardLoad", ErrorMessages.Describe(error));
+            if (!cancellation.IsCancellationRequested)
+            {
+                _scanning = false;
+                _scanWarning = L.Format("Error.BoardLoad", ErrorMessages.Describe(error));
+                UpdateScanStatus();
+            }
         }
-        finally { _loading = false; UpdateImportControls(); }
+        finally
+        {
+            if (!handedOff)
+            {
+                if (connection is not null) await connection.DisposeAsync();
+                if (ReferenceEquals(_scanRequest, request)) { _scanRequest = null; _loading = false; UpdateImportControls(); }
+                request.Dispose();
+            }
+        }
+    }
+
+    private async Task PollCatalogAsync(EngineConnection connection, CancellationTokenSource request, ulong id)
+    {
+        var cancellation = request.Token;
+        bool initialEmpty = _knownWorks.Count == 0;
+        try
+        {
+            while (!cancellation.IsCancellationRequested)
+            {
+                await Task.Delay(100, cancellation);
+                while (_starting && !cancellation.IsCancellationRequested) await Task.Delay(100, cancellation);
+                var reply = await connection.RequestAsync(new() { ["command"] = "scenario_scan_poll", ["scan_id"] = id }, CancellationToken.None);
+                cancellation.ThrowIfCancellationRequested();
+                var delta = await Task.Run(() => EngineClient.ReadScenarioRows(reply["upsert"]), cancellation);
+                cancellation.ThrowIfCancellationRequested();
+                var removed = reply["remove"]!.AsArray();
+                bool changed = false;
+                foreach (var item in removed)
+                {
+                    string path = item!["path"]!.GetValue<string>();
+                    string key = item["archive_member"]?.GetValue<string>() is { } member ? path + "\0" + member : path;
+                    changed |= _knownWorks.Remove(key);
+                }
+                foreach (var work in delta)
+                {
+                    if (!_knownWorks.TryGetValue(work.Identity, out var before) || before != work)
+                    { _knownWorks[work.Identity] = work; changed = true; }
+                }
+                _scanProcessed = reply["processed"]!.GetValue<int>();
+                if (reply["errors"] is JsonArray errors && errors.Count > 0)
+                {
+                    _scanWarning = "確認できなかったシナリオがあります。";
+                    foreach (var error in errors) System.Diagnostics.Trace.TraceWarning("Scenario scan: {0}", error);
+                }
+                bool complete = reply["complete"]!.GetValue<bool>();
+                _scanning = !complete;
+                if (changed || complete)
+                {
+                    ApplyCatalogRows(initial: false, complete: complete, allowFirst: initialEmpty);
+                    if (_entries.SelectedItem is not null) initialEmpty = false;
+                }
+                else UpdateScanStatus();
+                if (complete) return;
+            }
+        }
+        catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
+        catch (Exception error)
+        {
+            if (!cancellation.IsCancellationRequested)
+            {
+                _scanning = false;
+                _scanWarning = L.Format("Error.BoardLoad", ErrorMessages.Describe(error));
+                UpdateScanStatus();
+            }
+        }
+        finally
+        {
+            try { await connection.RequestAsync(new() { ["command"] = "scenario_scan_cancel", ["scan_id"] = id }, CancellationToken.None); }
+            catch (Exception error) { System.Diagnostics.Trace.TraceWarning("Scenario scan close: {0}", error.Message); }
+            await connection.DisposeAsync();
+            if (ReferenceEquals(_scanRequest, request)) _scanRequest = null;
+            request.Dispose();
+        }
+    }
+
+    private void ApplyCatalogRows(bool initial, bool complete, bool allowFirst)
+    {
+        var selected = (_entries.SelectedItem as BoardEntry)?.Value;
+        string? folderPath = _folder?.DirectoryPath;
+        var folder = ScenarioFolder.FromListing(_directory, _knownWorks.Values.Where(w => w.RequirementsMet == true || w.Unreadable));
+        _missingWorks = new HashSet<string>(_library.Entries.Where(b => !_knownWorks.ContainsKey(b.Identity)
+            && (!File.Exists(b.Path) || complete && _scanWarning is null && b.Work.IsArchive)).Select(b => b.Identity), StringComparer.OrdinalIgnoreCase);
+        _folder = initial ? folder : FindFolder(folder, folderPath) ?? folder;
+        if (initial) OpenFolder(folder);
+        else RefreshRows(selected, preserveViewport: true, selectFirstWhenMissing: allowFirst);
+        UpdateScanStatus();
+    }
+
+    private void UpdateScanStatus()
+    {
+        if (_scanning) _status.Text = _scanProcessed == 0 ? "シナリオを確認しています…" : $"シナリオを確認中… {_scanProcessed}件";
+        else if (_scanWarning is { } warning) _status.Text = warning;
     }
 
     private static ScenarioFolder? FindFolder(ScenarioFolder folder, string? path)
@@ -396,7 +505,7 @@ internal sealed partial class ScenarioBoard : Grid
         RefreshRows(preferred);
     }
 
-    private void RefreshRows(object? preferred = null, bool redraw = false)
+    private void RefreshRows(object? preferred = null, bool redraw = false, bool preserveViewport = false, bool selectFirstWhenMissing = true)
     {
         var selected = preferred ?? (_entries.SelectedItem as BoardEntry)?.Value;
         bool folderView = _scope == 0;
@@ -410,8 +519,8 @@ internal sealed partial class ScenarioBoard : Grid
             IEnumerable<ScenarioView> works = folderView
                 ? filtered ? folder.AllScenarios() : folder.Scenarios
                 : _library.Entries.Where(entry => _scope == 1 ? entry.Favorite : entry.LastPlayed.HasValue)
-                    .Select(entry => _knownWorks.TryGetValue(entry.Path, out var current) ? current :
-                        entry.Work with { Missing = _missingWorks.Contains(entry.Path), RequirementsMet = null })
+                    .Select(entry => _knownWorks.TryGetValue(entry.Identity, out var current) ? current :
+                        entry.Work with { Missing = _missingWorks.Contains(entry.Identity), RequirementsMet = null })
                     .Where(work => work.RequirementsMet == true || (work.Missing && work.RequiresCoupons == false) || (work.Unreadable && !work.Missing));
             if (query.Length > 0)
                 works = works.Where(work => work.Name.Contains(query, StringComparison.CurrentCultureIgnoreCase)
@@ -444,11 +553,12 @@ internal sealed partial class ScenarioBoard : Grid
         else _count.Text = "0件";
         _entries.ItemsSource = rows;
         _entries.SelectedItem = rows.Find(item => item.Value is ScenarioView work && selected is ScenarioView previous
-            ? StringComparer.OrdinalIgnoreCase.Equals(work.Path, previous.Path)
-            : ReferenceEquals(item.Value, selected)) ?? rows.FirstOrDefault();
+            ? StringComparer.OrdinalIgnoreCase.Equals(work.Identity, previous.Identity)
+            : ReferenceEquals(item.Value, selected)) ?? (selectFirstWhenMissing ? rows.FirstOrDefault() : null);
         _updatingList = false;
         ShowSelectedEntry(redraw);
         _refreshOrganizationOrder?.Invoke();
+        UpdateScanStatus();
     }
 
     private static Button ToolbarIcon(Symbol symbol, string label)

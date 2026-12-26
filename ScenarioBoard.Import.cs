@@ -255,7 +255,7 @@ internal sealed partial class ScenarioBoard
             }
 
             if (imported > 0 || resultUnknown) await LoadAsync(preserveFolder: true);
-            _status.Text = "";
+            UpdateScanStatus();
             _importStatus.Text = imported > 0
                 ? _folder is null ? L.Format("Error.ImportReload", imported)
                     : $"{imported}作品を取り込みました。"
