@@ -20,13 +20,14 @@ internal sealed partial class MainWindow : WindowEx
 {
     private const int MaxPartySize = 6;
     private const double MinimumLayoutHeight = 640;
+    private const string SkinExperimentalNotice = "Pyスキンは試験的機能・部分対応です。";
 
     private readonly ListView _innList = new() { MaxHeight = 240 };
     private readonly ListView _partyList = new() { MaxHeight = 296 };
     private readonly CenteredEntry _innName = new();
     private readonly ComboBox _skinPicker = new() { HorizontalAlignment = HorizontalAlignment.Stretch,
         DisplayMemberPath = nameof(SkinChoice.Label) };
-    private readonly TextBlock _skinNotice = Text("", 15, Muted, role: FontRole.Status);
+    private readonly TextBlock _skinNotice = Text(SkinExperimentalNotice, 15, Muted, role: FontRole.Status);
     private SkinDefinition[] _skinChoices = [];
     private readonly Button _create = Button("作成", primary: true);
     private readonly Button _up = PartyMoveButton("上に移動");
@@ -432,8 +433,29 @@ internal sealed partial class MainWindow : WindowEx
         skinActions.Children.Add(skinDirectory);
         skinActions.Children.Add(refreshSkins);
         _skinNotice.TextWrapping = TextWrapping.Wrap;
+        var skinHelp = Text("Py形式のZIP・Skin.xml・スキンフォルダーを取り込めます。直接配置した場合は再読み込みしてください。原作と異なる動作や未対応のイベントがあります。",
+            15, Muted, role: FontRole.Status);
+        skinHelp.TextWrapping = TextWrapping.Wrap;
+        var skinManagement = new Expander
+        {
+            Header = Text("スキンの管理（試験的）", 16, role: FontRole.FieldLabel),
+            IsExpanded = false,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            Background = PopupPaper,
+            BorderBrush = Edge,
+            Content = Stack(skinHelp, importSkin, skinActions)
+        };
+        skinManagement.Resources["ExpanderHeaderBackground"] = CaptionPaper;
+        skinManagement.Resources["ExpanderHeaderBorderBrush"] = Edge;
+        skinManagement.Resources["ExpanderHeaderBorderPointerOverBrush"] = Edge;
+        skinManagement.Resources["ExpanderHeaderBorderPressedBrush"] = AccentText;
+        skinManagement.Resources["ToggleButtonBackgroundPointerOver"] = PaperHover;
+        skinManagement.Resources["ToggleButtonBackgroundPressed"] = PaperPressed;
+        AutomationProperties.SetName(skinManagement, "スキンの管理（試験的）");
+        AutomationProperties.SetAutomationId(skinManagement, "InnSkinManagement");
         var creation = Stack(createHeading, labeledCreateRow,
-            Text("スキン", 17, role: FontRole.FieldLabel), _skinPicker, _skinNotice, importSkin, skinActions);
+            Text("スキン", 17, role: FontRole.FieldLabel), _skinPicker, _skinNotice, skinManagement);
         var pageContent = new Border { Child = selection };
         var paper = Cover(Page(pageContent), width: 620, height: double.PositiveInfinity);
         var pickerScroll = ScrollPage(paper);
@@ -1032,6 +1054,7 @@ internal sealed partial class MainWindow : WindowEx
             if (_busy) return;
             _innName.Text = "";
             _creationResult.Text = "";
+            skinManagement.IsExpanded = false;
             Title = "CardWirth REIWA · 宿の作成";
             pageContent.Child = creation;
             _innName.Focus(FocusState.Programmatic);
@@ -1248,7 +1271,7 @@ internal sealed partial class MainWindow : WindowEx
             .Concat(_skinChoices.Select(d => new SkinChoice(d.Id, $"{d.Label}　初期資金 {d.InitialCash}sp　試験的"))).ToArray();
         _skinPicker.ItemsSource = choices;
         _skinPicker.SelectedIndex = Math.Max(0, Array.FindIndex(choices, c => c.Id == current));
-        _skinNotice.Text = "Py形式のZIP・Skin.xml・スキンフォルダーを取り込めます。フォルダーに直接配置して再読み込みする方法も使えます。Pyスキンは試験的機能・部分対応です。原作と異なる動作や未対応のイベントがあります。"
+        _skinNotice.Text = SkinExperimentalNotice
             + (catalog.Errors.Length > 0 ? $"\n読み込めないスキン: {string.Join("、", catalog.Errors.Take(3))}" : "");
     }
 
@@ -1267,7 +1290,7 @@ internal sealed partial class MainWindow : WindowEx
                 WinRT.Interop.InitializeWithWindow.Initialize(picker, WinRT.Interop.WindowNative.GetWindowHandle(this));
                 if (await picker.PickSingleFileAsync() is { } file) entry.Text = file.Path;
             }
-            catch (Exception error) { _skinNotice.Text = ErrorMessages.Describe(error); }
+            catch (Exception error) { _skinNotice.Text = SkinExperimentalNotice + "\n" + ErrorMessages.Describe(error); }
         };
         var folders = Button("フォルダーを選ぶ", ButtonRole.Standard);
         folders.Click += async (_, _) =>
@@ -1279,7 +1302,7 @@ internal sealed partial class MainWindow : WindowEx
                 WinRT.Interop.InitializeWithWindow.Initialize(picker, WinRT.Interop.WindowNative.GetWindowHandle(this));
                 if (await picker.PickSingleFolderAsync() is { } folder) entry.Text = folder.Path;
             }
-            catch (Exception error) { _skinNotice.Text = ErrorMessages.Describe(error); }
+            catch (Exception error) { _skinNotice.Text = SkinExperimentalNotice + "\n" + ErrorMessages.Describe(error); }
         };
         var choices = new StackPanel { Spacing = 8 };
         choices.Children.Add(Text("CardWirthPy用のZIP、Skin.xml、またはスキンフォルダーを指定します。試験的機能です。既存のスキンは上書きしません。", 16));
