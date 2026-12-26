@@ -90,12 +90,13 @@ internal static class ScenarioFiles
         return null;
     }
 
-    internal static async Task<string[]> AttachmentsAsync(ScenarioView scenario, CancellationToken cancellation)
+    internal static async Task<string[]> AttachmentsAsync(ScenarioView scenario, CancellationToken cancellation, ScenarioArchiveDetails? session = null)
     {
         if (scenario.Missing || scenario.Unreadable) return [];
         if (scenario.IsArchiveFile || scenario.IsPackedWsn)
         {
-            try { return await EngineClient.GetScenarioDocumentsAsync(scenario, cancellation).ConfigureAwait(false); }
+            try { return session is null ? await EngineClient.GetScenarioDocumentsAsync(scenario, cancellation).ConfigureAwait(false)
+                    : await session.DocumentsAsync(scenario, cancellation).ConfigureAwait(false); }
             // Older REs cannot list contained documents. Never read unrelated
             // files in the archive's containing directory as a fallback.
             catch (EngineFailure error) when (error.Code == "engine.unknown_command") { return []; }
@@ -110,10 +111,11 @@ internal static class ScenarioFiles
             .OrderByDescending(path => Path.GetFileNameWithoutExtension(path).Equals("readme", StringComparison.OrdinalIgnoreCase))
             .ThenBy(Path.GetFileName, StringComparer.CurrentCultureIgnoreCase).ToArray();
 
-    internal static async Task<string> ReadAttachmentAsync(ScenarioView scenario, string path, CancellationToken cancellation)
+    internal static async Task<string> ReadAttachmentAsync(ScenarioView scenario, string path, CancellationToken cancellation, ScenarioArchiveDetails? session = null)
     {
         if (scenario.IsArchiveFile || scenario.IsPackedWsn)
-            return await EngineClient.GetScenarioDocumentAsync(scenario, path, cancellation).ConfigureAwait(false);
+            return session is null ? await EngineClient.GetScenarioDocumentAsync(scenario, path, cancellation).ConfigureAwait(false)
+                : await session.DocumentAsync(scenario, path, cancellation).ConfigureAwait(false);
         return await ReadLooseAttachmentAsync(path, cancellation).ConfigureAwait(false);
     }
 

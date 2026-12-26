@@ -43,6 +43,7 @@ internal sealed partial class ScenarioBoard : Grid
     private string? _libraryProblem;
     private string _directory = "";
     private readonly ScenarioNoticeCache _overviewCache = new();
+    private readonly ScenarioArchiveDetails _archiveDetails = new();
     private CancellationTokenSource? _detailRequest;
     private object? _shownEntry;
     private Action? _refreshOrganizationOrder;
@@ -300,6 +301,7 @@ internal sealed partial class ScenarioBoard : Grid
             _lifetime.Cancel();
             _lifetime.Dispose();
             CancelDetail();
+            _ = _archiveDetails.DisposeAsync();
         };
     }
 
@@ -757,16 +759,16 @@ internal sealed partial class ScenarioBoard : Grid
         return details;
     }
 
-    private static async Task LoadAttachmentsAsync(ScenarioView work, Grid tabHost, Grid body, ScrollViewer reader,
+    private async Task LoadAttachmentsAsync(ScenarioView work, Grid tabHost, Grid body, ScrollViewer reader,
         CancellationToken cancellation)
     {
         string[] files;
-        try { files = await ScenarioFiles.AttachmentsAsync(work, cancellation); }
+        try { files = await ScenarioFiles.AttachmentsAsync(work, cancellation, _archiveDetails); }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { return; }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or EngineFailure or EngineDisconnectedException or LocalizedException) { return; }
         if (files.Length == 0 || cancellation.IsCancellationRequested) return;
 
-        var document = new ScenarioAttachmentReader(work, files, cancellation) { Visibility = Visibility.Collapsed, Background = PlainSurface, Padding = new Thickness(10) };
+        var document = new ScenarioAttachmentReader(work, files, cancellation, _archiveDetails) { Visibility = Visibility.Collapsed, Background = PlainSurface, Padding = new Thickness(10) };
         body.Children.Add(document);
         Button Tab(string label, string id)
         {
@@ -935,7 +937,8 @@ internal sealed partial class ScenarioBoard : Grid
     {
         try
         {
-            var (bytes, variants) = await EngineClient.GetScenarioImageAsync(work, cancellation);
+            var (bytes, variants) = work.IsArchiveFile || work.IsPackedWsn
+                ? await _archiveDetails.ImageAsync(work, cancellation) : await EngineClient.GetScenarioImageAsync(work, cancellation);
             cancellation.ThrowIfCancellationRequested();
             var bitmap = await ScenarioDensityArt.NoticeAsync(bytes, variants);
             if (cancellation.IsCancellationRequested) return;
