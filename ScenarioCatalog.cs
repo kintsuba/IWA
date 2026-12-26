@@ -10,9 +10,10 @@ internal sealed record ScenarioView(string Path, string? Title, string? Author, 
     // in either, and is only used as an in-memory dictionary identity delimiter.
     internal string Identity => ArchiveMember is null ? Path : Path + "\0" + ArchiveMember;
     internal bool IsArchive => ArchiveMember is not null;
+    internal bool IsArchiveFile => System.IO.Path.GetExtension(Path).ToLowerInvariant() is ".zip" or ".cab" or ".lzh" or ".lha" or ".7z";
     internal bool IsPackedWsn => System.IO.Path.GetExtension(Path).Equals(".wsn", StringComparison.OrdinalIgnoreCase);
     internal string Name => string.IsNullOrWhiteSpace(Title)
-        ? IsArchive || IsPackedWsn ? System.IO.Path.GetFileName(Path) : Directory.GetParent(Path)?.Name ?? Path
+        ? IsArchiveFile || IsPackedWsn ? System.IO.Path.GetFileName(Path) : Directory.GetParent(Path)?.Name ?? Path
         : Title;
     internal string? ArchiveLocation => ArchiveMember is { } member
         ? System.IO.Path.GetFileName(Path) + " / " + member : IsPackedWsn ? System.IO.Path.GetFileName(Path) : null;
@@ -52,7 +53,7 @@ internal sealed class ScenarioFolder(string path, ScenarioFolder? parent = null)
             // Loose Summary files occupy a quest folder; archives appear in the folder
             // where the player placed the actual file, not its parent.
             var parts = relative.Split(Path.DirectorySeparatorChar);
-            foreach (string part in (scenario.IsArchive || scenario.IsPackedWsn ? parts : parts.SkipLast(1)).Where(part => part != "." && part.Length > 0))
+            foreach (string part in (scenario.IsArchiveFile || scenario.IsPackedWsn ? parts : parts.SkipLast(1)).Where(part => part != "." && part.Length > 0))
             {
                 if (!folder.Folders.TryGetValue(part, out var child))
                 {
@@ -92,7 +93,7 @@ internal static class ScenarioFiles
     internal static async Task<string[]> AttachmentsAsync(ScenarioView scenario, CancellationToken cancellation)
     {
         if (scenario.Missing || scenario.Unreadable) return [];
-        if (scenario.IsArchive || scenario.IsPackedWsn)
+        if (scenario.IsArchiveFile || scenario.IsPackedWsn)
         {
             try { return await EngineClient.GetScenarioDocumentsAsync(scenario, cancellation).ConfigureAwait(false); }
             // Older REs cannot list contained documents. Never read unrelated
@@ -111,7 +112,7 @@ internal static class ScenarioFiles
 
     internal static async Task<string> ReadAttachmentAsync(ScenarioView scenario, string path, CancellationToken cancellation)
     {
-        if (scenario.IsArchive || scenario.IsPackedWsn)
+        if (scenario.IsArchiveFile || scenario.IsPackedWsn)
             return await EngineClient.GetScenarioDocumentAsync(scenario, path, cancellation).ConfigureAwait(false);
         return await ReadLooseAttachmentAsync(path, cancellation).ConfigureAwait(false);
     }

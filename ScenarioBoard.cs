@@ -28,6 +28,7 @@ internal sealed partial class ScenarioBoard : Grid
     private readonly Button _refreshCatalog = CompactIconButton(Symbol.Refresh, "シナリオを再確認");
     private CancellationTokenSource? _scanRequest;
     private bool _scanning;
+    private bool _catalogSupported;
     private int _scanProcessed;
     private string? _scanWarning;
     private readonly Button _entryAction = Button("詳細", ButtonRole.Standard);
@@ -289,6 +290,7 @@ internal sealed partial class ScenarioBoard : Grid
         Unloaded += (_, _) =>
         {
             _markFlyout?.Hide();
+            StopCatalogWatcher();
             _scanRequest?.Cancel();
             _lifetime.Cancel();
             _lifetime.Dispose();
@@ -320,7 +322,7 @@ internal sealed partial class ScenarioBoard : Grid
         ToolTipService.SetToolTip(_partyCheckButton, _partyCheck.HasMembers ? "パーティー確認" : "パーティーに冒険者がいません");
     }
 
-    private async Task LoadAsync(bool preserveFolder = false, bool force = false)
+    private async Task LoadAsync(bool preserveFolder = false, bool force = false, string[]? changedPaths = null)
     {
         _scanRequest?.Cancel();
         var request = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
@@ -356,12 +358,16 @@ internal sealed partial class ScenarioBoard : Grid
             var bookmarks = _library.Entries.ToArray();
             var additional = bookmarks.Select(b => b.Path).Distinct(StringComparer.OrdinalIgnoreCase).Where(File.Exists).ToArray();
             connection = await EngineConnection.StartAsync(cancellation);
-            bool incremental = connection.HasCapability("scenario_catalog");
+            bool incremental = _catalogSupported = connection.HasCapability("scenario_catalog");
             var args = new JsonObject { ["command"] = incremental ? "scenario_scan_begin" : "list", ["inn_path"] = _innPath,
                 ["additional_paths"] = System.Text.Json.JsonSerializer.SerializeToNode(additional) };
             if (exists) args["directory"] = directory;
             if (_editId is not null) args["edit_id"] = _editId;
-            if (incremental) args["force"] = force;
+            if (incremental)
+            {
+                args["force"] = force;
+                if (changedPaths is { Length: > 0 }) args["changed_paths"] = System.Text.Json.JsonSerializer.SerializeToNode(changedPaths);
+            }
             // Do not cancel a JSON-line exchange that has already been sent.
             var reply = await connection.RequestAsync(args, CancellationToken.None);
             cancellation.ThrowIfCancellationRequested();
@@ -373,6 +379,7 @@ internal sealed partial class ScenarioBoard : Grid
             ApplyCatalogRows(initial: !preserveFolder, complete: !incremental, allowFirst: true);
             _loading = false;
             UpdateImportControls();
+            if (incremental && exists) StartCatalogWatcher(directory);
             if (incremental)
             {
                 ulong id = reply["scan_id"]!.GetValue<ulong>();
@@ -471,7 +478,7 @@ internal sealed partial class ScenarioBoard : Grid
         string? folderPath = _folder?.DirectoryPath;
         var folder = ScenarioFolder.FromListing(_directory, _knownWorks.Values.Where(w => w.RequirementsMet == true || w.Unreadable));
         _missingWorks = new HashSet<string>(_library.Entries.Where(b => !_knownWorks.ContainsKey(b.Identity)
-            && (!File.Exists(b.Path) || complete && _scanWarning is null && b.Work.IsArchive)).Select(b => b.Identity), StringComparer.OrdinalIgnoreCase);
+            && (!File.Exists(b.Path) || complete && _catalogSupported && _scanWarning is null && b.Work.IsArchive)).Select(b => b.Identity), StringComparer.OrdinalIgnoreCase);
         _folder = initial ? folder : FindFolder(folder, folderPath) ?? folder;
         if (initial) OpenFolder(folder);
         else RefreshRows(selected, preserveViewport: true, selectFirstWhenMissing: allowFirst);
