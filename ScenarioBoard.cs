@@ -337,7 +337,8 @@ internal sealed partial class ScenarioBoard : Grid
         var cancellation = request.Token;
         EngineConnection? connection = null;
         bool handedOff = false;
-        _loading = true;
+        // Do not disable a populated board while refreshing its cached listing.
+        _loading = !preserveFolder || _folder is null;
         _scanning = true;
         _scanProcessed = 0;
         _scanWarning = null;
@@ -360,7 +361,8 @@ internal sealed partial class ScenarioBoard : Grid
             }, cancellation);
             cancellation.ThrowIfCancellationRequested();
             _directory = directory;
-            _library = library ?? _library;
+            if (!preserveFolder || _folder is null || _libraryProblem is not null)
+                _library = library ?? _library;
             InvalidateRowCandidates();
             if (force || changedPaths is { Length: > 0 }) _overviewCache.Clear();
             _libraryProblem = library is null ? "お気に入りと履歴を読み込めませんでした。" : null;
