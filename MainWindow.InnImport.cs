@@ -3,6 +3,7 @@ using System.Text.Json.Nodes;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
+using Windows.Foundation;
 using Windows.Storage.Pickers;
 using static IWA.LedgerTheme;
 
@@ -153,12 +154,31 @@ internal sealed partial class MainWindow
             return dialog;
         }
 
-        var path = new CenteredEntry { PlaceholderText = @"例　C:\CardWirthPy\Yado\風の宿" };
+        var path = new CenteredEntry
+        {
+            PlaceholderText = @"例　C:\CardWirthPy\Yado\風の宿",
+            EditorOpticalOffset = -1.5, PlaceholderOpticalOffset = -1.5
+        };
         StyleEntry(path, 16);
         AutomationProperties.SetName(path, "移行元の宿フォルダー");
         var browse = Button("フォルダーを選択", ButtonRole.Standard);
-        var explanation = Text("Py-Reboot、Classic、NEXTの宿を取り込めます。ClassicとNEXTは試験対応です。冒険を終えて保存し、Environment.xml または Environment.wyd のあるフォルダーを指定してください。", 16, role: FontRole.Dialog);
-        var select = Dialog("宿の取り込み", Stack(explanation, path, browse), "内容を確認");
+        var explanation = Text("Py-Reboot、Classic、NEXTの宿を取り込めます。\nClassicとNEXTは試験対応です。\n\n冒険を終えて保存してください。\n次のファイルがある宿のフォルダーを選択してください。\nEnvironment.xml または Environment.wyd", 16, role: FontRole.Dialog);
+        var instructions = new ScrollViewer
+        {
+            Content = explanation, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            HorizontalScrollMode = ScrollMode.Disabled, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled
+        };
+        AutomationProperties.SetName(instructions, "取り込みの説明");
+        var selectBody = Stack(instructions, path, browse);
+        void FitSelectBody()
+        {
+            selectBody.Width = Math.Clamp(root.Size.Width - 84, 0, 590);
+            // Scroll only the instructions when space is limited, keeping the path and actions accessible.
+            instructions.MaxHeight = Math.Max(64, root.Size.Height - 330);
+        }
+        FitSelectBody();
+        var select = Dialog("宿の取り込み", selectBody, "内容を確認");
+        select.Resources["ContentDialogMaxWidth"] = 664d;
         select.IsPrimaryButtonEnabled = false;
         path.TextChanged += (_, _) => select.IsPrimaryButtonEnabled = !string.IsNullOrWhiteSpace(path.Text);
         browse.Click += async (_, _) =>
@@ -174,7 +194,13 @@ internal sealed partial class MainWindow
             catch (Exception error) { explanation.Text = L.Format("Error.InnPath", ErrorMessages.Describe(error)); }
             finally { browse.IsEnabled = true; }
         };
-        if (await select.ShowAsync() != ContentDialogResult.Primary) return false;
+        // Keep the instructions wide on desktop, while following the window when it is resized.
+        TypedEventHandler<XamlRoot, XamlRootChangedEventArgs> resize = (_, _) => FitSelectBody();
+        root.Changed += resize;
+        ContentDialogResult choice;
+        try { choice = await select.ShowAsync(); }
+        finally { root.Changed -= resize; }
+        if (choice != ContentDialogResult.Primary) return false;
 
         string source = path.Text.Trim().Trim('"');
         var preview = await EngineClient.InspectInnImportAsync(source);
