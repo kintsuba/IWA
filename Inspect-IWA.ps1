@@ -369,6 +369,7 @@ try {
                                 ($type -ceq 'Text' -and $request.text -eq $true)) {
                                 $info = @{ name = $control.Name; id = $control.AutomationId; type = $type; enabled = $control.IsEnabled }
                                 $info.hasFocus = $control.HasKeyboardFocus
+                                if ($control.ItemStatus) { $info.itemStatus = $control.ItemStatus }
                                 if ($type -ceq 'TabItem' -and ($selection = Get-Pattern $_ ([System.Windows.Automation.SelectionItemPattern]::Pattern))) {
                                     $info.selected = $selection.Current.IsSelected
                                 }

@@ -50,6 +50,7 @@ internal sealed partial class CardFace : Grid
     private readonly FrameworkElement _art;
     private readonly Border _targetMark;
     private readonly Border _selectedOutline;
+    private static readonly SolidColorBrush UncheckedBatchPaper = Brush(0xF3EBDD);
     private Border? _batchMark;
     private bool _unavailable;
     private bool _menuCommand;
@@ -508,29 +509,38 @@ internal sealed partial class CardFace : Grid
         UpdateAppearance();
     }
 
-    internal void SetBatchSelection(bool selected)
+    // null: ordinary card; false: eligible but unchecked; true: checked.
+    internal void SetBatchSelection(bool? selected)
     {
-        SetSelected(selected);
-        if (!selected)
+        if (selected is null)
         {
-            if (_batchMark is not null) Children.Remove(_batchMark);
+            if (_batchMark is null) return;
+            Children.Remove(_batchMark);
             _batchMark = null;
+            SetSelected(false);
             return;
         }
-        if (_batchMark is not null) return;
-        var glyph = Icon(Symbol.Accept);
-        glyph.Foreground = Ivory;
-        _batchMark = new Border
+        SetSelected(selected.Value);
+        if (_batchMark is null)
         {
-            Width = 18, Height = 18, CornerRadius = new CornerRadius(2),
-            Background = Seal, BorderBrush = SelectedEdge, BorderThickness = new Thickness(1),
-            HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top,
-            Margin = new Thickness(2), IsHitTestVisible = false,
-            Child = new Viewbox { Width = 12, Height = 12, Child = glyph }
-        };
-        SetRow(_batchMark, 1);
-        Children.Add(_batchMark);
-        AutomationProperties.SetAccessibilityView(_batchMark, AccessibilityView.Raw);
+            var glyph = Icon(Symbol.Accept);
+            glyph.Foreground = Ivory;
+            _batchMark = new Border
+            {
+                Width = 18, Height = 18, CornerRadius = new CornerRadius(2),
+                BorderThickness = new Thickness(1),
+                HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top,
+                Margin = new Thickness(2), IsHitTestVisible = false,
+                Child = new Viewbox { Width = 12, Height = 12, Child = glyph }
+            };
+            SetRow(_batchMark, 1);
+            Children.Add(_batchMark);
+            AutomationProperties.SetAccessibilityView(_batchMark, AccessibilityView.Raw);
+        }
+        // Card stock remains light in both themes; the empty box should too.
+        _batchMark.Background = selected.Value ? Seal : UncheckedBatchPaper;
+        _batchMark.BorderBrush = selected.Value ? SelectedEdge : NormalEdge;
+        _batchMark.Child.Visibility = selected.Value ? Visibility.Visible : Visibility.Collapsed;
     }
 
     internal void SetState(bool unavailable = false, bool selected = false, bool target = false)

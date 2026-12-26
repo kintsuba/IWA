@@ -546,6 +546,7 @@ internal sealed class InventoryScreen : Grid
         CancelClick();
         DismissDetail();
         pane.Cards.Children.Clear();
+        pane.BatchCards.Clear();
         if (_inventory is null) return;
         bool fromStorage = pane == _storage;
         var sourceCards = fromStorage ? _inventory.Storage ?? []
@@ -575,7 +576,7 @@ internal sealed class InventoryScreen : Grid
         var visibleCards = cards.ToArray();
         var visibleAnchors = new FrameworkElement?[visibleCards.Length];
         for (int i = 0; i < visibleCards.Length; i++)
-            pane.Cards.Children.Add(CreateCard(visibleCards[i], owner, revision, _cardSize, fromStorage, visibleCards, visibleAnchors, i));
+            pane.Cards.Children.Add(CreateCard(pane, visibleCards[i], owner, revision, _cardSize, fromStorage, visibleCards, visibleAnchors, i));
         pane.Empty.Text = sourceCards.Length == 0 ? "カードがありません。"
             : pane.Cards.Children.Count == 0 ? "一致するカードがありません。" : "";
         pane.ArrangeCards();
@@ -586,7 +587,7 @@ internal sealed class InventoryScreen : Grid
     internal static bool IsDepleted(InventoryCard card, int? owner) =>
         card.Remaining == 0 && (card.Kind is "item" or "beast" || (card.Kind == "skill" && owner is not null));
 
-    private Grid CreateCard(InventoryCard card, int? owner, string revision, double size, bool fromStorage,
+    private Grid CreateCard(Pane pane, InventoryCard card, int? owner, string revision, double size, bool fromStorage,
         InventoryCard[] visibleCards, FrameworkElement?[] visibleAnchors, int selected)
     {
         bool depleted = IsDepleted(card, owner);
@@ -596,11 +597,9 @@ internal sealed class InventoryScreen : Grid
         string location = fromStorage ? "storage" : owner is null ? "bag" : $"member-{owner}";
         AutomationProperties.SetAutomationId(button, $"inventory-{location}-{card.Kind}-{card.Index}");
         var source = new DraggedCard(card, owner, revision, fromStorage);
-        if (_batch.ContainsKey(source))
-        {
-            _batch[source] = button;
-            SetBatchSelected(button, source, true);
-        }
+        pane.BatchCards.Add((source, button));
+        if (_batch.ContainsKey(source)) _batch[source] = button;
+        UpdateBatchCard(button, source);
         var menu = CreateCardMenu(button, source);
         visibleAnchors[selected] = button;
         DetailInspector.Bind(button, () => !_busy && _batch.Count == 0 && _inventory?.Revision == revision &&
@@ -849,11 +848,25 @@ internal sealed class InventoryScreen : Grid
     private static long Quantity(DraggedCard source) => source.Owner is not null ? 1 : source.Card.BatchQuantity;
     private long BatchQuantity => _batch.Keys.Sum(Quantity);
 
-    private static void SetBatchSelected(Button button, DraggedCard source, bool selected)
+    private void UpdateBatchCard(Button button, DraggedCard source)
     {
+        bool? selected = _batch.Count > 0 && SameSource(_batch.Keys.First(), source) &&
+            (_batch.ContainsKey(source) || CanChooseForBatch(source)) ? _batch.ContainsKey(source) : null;
         if (button.Content is CardFace face) face.SetBatchSelection(selected);
         string status = IsDepleted(source.Card, source.Owner) ? "使用不可" : source.Card.Uses.Description;
-        AutomationProperties.SetItemStatus(button, selected ? $"選択中 {Quantity(source)}枚" : status);
+        AutomationProperties.SetItemStatus(button, selected switch
+        {
+            true => $"選択中 {Quantity(source)}枚",
+            false => $"未選択 {Quantity(source)}枚",
+            _ => status
+        });
+    }
+
+    private void RefreshBatchMarks()
+    {
+        foreach (var pane in new[] { _bag, _pocket, _storage })
+            foreach (var (source, button) in pane.BatchCards)
+                UpdateBatchCard(button, source);
     }
 
     private void ToggleBatchSelection(Button button, DraggedCard source)
@@ -863,7 +876,8 @@ internal sealed class InventoryScreen : Grid
         DismissDetail();
         if (_batch.Remove(source, out var previous))
         {
-            SetBatchSelected(previous, source, false);
+            if (_batch.Count == 0) RefreshBatchMarks();
+            else UpdateBatchCard(previous, source);
             UpdateBatchBar();
             Status = "";
             return;
@@ -883,8 +897,10 @@ internal sealed class InventoryScreen : Grid
             Status = "一度に選択できるカードは128件までです。";
             return;
         }
+        bool entering = _batch.Count == 0;
         _batch.Add(source, button);
-        SetBatchSelected(button, source, true);
+        if (entering) RefreshBatchMarks();
+        else UpdateBatchCard(button, source);
         UpdateBatchBar();
         Status = "";
     }
@@ -892,9 +908,8 @@ internal sealed class InventoryScreen : Grid
     private void ClearBatchSelection()
     {
         if (_batch.Count == 0) return;
-        foreach (var (source, button) in _batch)
-            SetBatchSelected(button, source, false);
         _batch.Clear();
+        RefreshBatchMarks();
         UpdateBatchBar();
         if (!_busy) Status = "";
     }
@@ -987,6 +1002,7 @@ internal sealed class InventoryScreen : Grid
         {
             _busy = false;
             _back.IsEnabled = true;
+            if (_batch.Count > 0) RefreshBatchMarks();
             UpdateBatchBar();
         }
     }
@@ -1230,6 +1246,7 @@ internal sealed class InventoryScreen : Grid
         internal Grid Root { get; } = new() { RowSpacing = 7, Background = Clear };
         internal StackPanel Header { get; } = new() { Spacing = 7 };
         internal Grid Cards { get; } = new() { ColumnSpacing = Gap, RowSpacing = Gap, HorizontalAlignment = HorizontalAlignment.Left };
+        internal List<(DraggedCard Source, Button Button)> BatchCards { get; } = [];
         internal TextBlock Empty { get; } = Text("", 16, Muted);
         internal TextBox Search { get; }
         internal ComboBox Sort { get; }

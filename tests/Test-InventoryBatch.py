@@ -1,5 +1,7 @@
 """End-to-end multi-selection using an isolated inn and real long-press input."""
 import json
+from collections import Counter
+from PIL import Image
 from pathlib import Path
 import subprocess
 import sys
@@ -54,10 +56,12 @@ with subprocess.Popen(["powershell.exe","-NoProfile","-File",str(root/"Inspect-I
     def act(name=None,kind="Button",id=None):
         q=dict(id=id) if id else dict(name=name,type=kind)
         req("wait",**q);req("activate",**q);time.sleep(.35)
-    def point(id,hold=False):
+    def point(id,hold=False,by_name=False):
         time.sleep(.3)
-        view=wait_for(lambda cs:any(c["id"]==id and "bounds" in c for c in cs),id)
-        b=next(c["bounds"] for c in view["controls"] if c["id"]==id)
+        def match(c):
+            return c["type"]=="Button" and c["name" if by_name else "id"]==id and "bounds" in c
+        view=wait_for(lambda cs:any(match(c) for c in cs),id)
+        b=next(c["bounds"] for c in view["controls"] if match(c))
         w=view["window"]
         x=round(b["x"]+b["width"]/2-w["x"]);y=round(b["y"]+b["height"]/2-w["y"])
         req("hold-click" if hold else "left-click",x=x,y=y,**({"milliseconds":850} if hold else {}))
@@ -71,13 +75,56 @@ with subprocess.Popen(["powershell.exe","-NoProfile","-File",str(root/"Inspect-I
     def wait_ids(loc,n):
         return wait_for(lambda cs:sum(c["type"]=="Button" and c["id"].startswith("inventory-"+loc+"-") for c in cs)==n,f"{loc} has {n} rows")
     def shot(name): req("screenshot",path=str(run/(name+".png")))
+    def check_marks(label, expected):
+        # Check actual painted empty/checked squares as well as the accessible state.
+        view=state(); win=view["window"]
+        shot(label)
+        im=Image.open(run/(label+".png")).convert("RGB")
+        for id,mark in expected.items():
+            c=next(c for c in view["controls"] if c["id"]==id)
+            status=c.get("itemStatus","")
+            assert status.startswith("選択中 ")== (mark is True), (id,status,mark)
+            assert status.startswith("未選択 ")== (mark is False), (id,status,mark)
+            b=c["bounds"]
+            x,y,w,h=map(round,(b["x"]-win["x"],b["y"]-win["y"],b["width"],b["height"]))
+            pixels=Counter(im.crop((x+round(w*.73),y+round(h*.10),x+w-2,y+round(h*.46))).getdata())
+            empty=(243,235,221)
+            filled=(82,97,77)
+            def amount(rgb):
+                return sum(n for p,n in pixels.items() if all(abs(a-b)<=2 for a,b in zip(p,rgb)))
+            if mark is None:
+                assert amount(empty)<30 and amount(filled)<30,(label,id,amount(empty),amount(filled))
+            elif mark:
+                assert amount(filled)>50,(label,id,amount(filled))
+            else:
+                assert amount(empty)>70,(label,id,amount(empty))
     try:
+        focused="--checkboxes-only" in sys.argv
         req("resize",width=1120,height=790)
-        act("スタート");act("一括移動確認の宿","ListItem");act("入る");act("カード置場")
-        wait_ids("bag",4);wait_ids("storage",1)
+        act("スタート");act("一括移動確認の宿","ListItem");act("入る")
+        act("荷物袋" if focused else "カード置場")
+        wait_ids("bag",4)
+        if not focused: wait_ids("storage",1)
+        check_marks("before-selection",{"inventory-bag-item-0":None,"inventory-bag-item-1":None})
+        # UIA navigation does not necessarily activate the window. Focus the blank
+        # cover above the cards before measuring a physical mouse hold.
+        req("left-click",x=560,y=58);time.sleep(.3)
         point("inventory-bag-item-0",True);count(2)
-        point("inventory-bag-item-1");count(3)
-        point("inventory-bag-item-1");count(2)
+        marks={"inventory-bag-item-0":True,"inventory-bag-item-1":False,"inventory-bag-item-2":False}
+        if not focused: marks["inventory-storage-item-0"]=None
+        check_marks("checkboxes",marks)
+        act(id="inventory-bag-item-1");count(3)
+        check_marks("two-checked",{"inventory-bag-item-0":True,"inventory-bag-item-1":True})
+        act(id="inventory-bag-item-1");count(2)
+        check_marks("unchecked-again",{"inventory-bag-item-0":True,"inventory-bag-item-1":False})
+        if focused:
+            # Resize with the bag still active; the selection and its boxes must survive.
+            req("resize",width=650,height=540);count(2)
+            check_marks("narrow-checkboxes",{"inventory-bag-item-0":True,"inventory-bag-item-1":False})
+            act(id="inventory-bag-item-0");cleared()
+            check_marks("last-unchecked",{"inventory-bag-item-0":None,"inventory-bag-item-1":None})
+            print("Checked, unchecked and exit states verified in wide and narrow layouts.",flush=True)
+            raise SystemExit(0)
         point("inventory-bag-item-1");count(3)
         shot("selected-bag")
         # A card of a different source cannot be silently added.
