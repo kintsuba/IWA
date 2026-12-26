@@ -70,6 +70,7 @@ internal sealed partial class ScenarioBoard : Grid
         _search.Resources["TextControlBackgroundPointerOver"] = BoardControl;
         _search.Resources["TextControlBackgroundFocused"] = BoardControl;
         StyleList(_entries);
+        _entries.Resources["ListViewItemBackgroundSelected"] = BoardSelection;
         _entries.ItemContainerStyle.Setters.Add(new Setter(Control.HorizontalContentAlignmentProperty, HorizontalAlignment.Stretch));
         _entries.ItemTemplate = (DataTemplate)XamlReader.Load("""
             <DataTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation">

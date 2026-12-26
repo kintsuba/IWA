@@ -51,6 +51,7 @@ internal static class LedgerTheme
     internal static readonly SolidColorBrush BoardSurface = Brush(0xEEE7DC);
     internal static readonly SolidColorBrush BoardControl = Brush(0xF7F0E4);
     internal static readonly SolidColorBrush BoardFooter = Brush(0xE6DACA);
+    internal static readonly SolidColorBrush BoardSelection = Brush(0xE6D5B8);
     internal static readonly SolidColorBrush BoardBack = Brush(0x554539);
     internal static readonly SolidColorBrush QuestInk = Brush(0x352D22);
     internal static readonly SolidColorBrush QuestMuted = Brush(0x615440);
@@ -104,6 +105,7 @@ internal static class LedgerTheme
         ModeSelectionHover.Color = ColorFromRgb(palette.Hover);
         ModeSelectionPressed.Color = ColorFromRgb(palette.Pressed);
         Selection.Color = ColorFromRgb(dark ? (color == DefaultThemeColor ? 0x514A3Fu : Mix(0x343230, color, .20)) : palette.Selected);
+        BoardSelection.Color = !dark && color == DefaultThemeColor ? ColorFromRgb(0xE6D5B8) : Selection.Color;
         SelectionHover.Color = ColorFromRgb(dark ? (color == DefaultThemeColor ? 0x5A5346u : Mix(0x343230, color, .25)) : palette.Hover);
         SelectionPressed.Color = ColorFromRgb(dark ? (color == DefaultThemeColor ? 0x494337u : Mix(0x343230, color, .30)) : palette.Pressed);
         Recolor(Primary, palette.Button);
