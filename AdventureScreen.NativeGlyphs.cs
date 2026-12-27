@@ -1,3 +1,4 @@
+using CommunityToolkit.WinUI;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
@@ -45,7 +46,7 @@ internal sealed partial class AdventureScreen
         foreach (var (slot, art) in _nativeGlyphs)
         {
             if (slot.ActualHeight <= 0 || slot.XamlRoot is null) continue;
-            Point position = slot.TransformToVisual(_nativeGlyphLayer).TransformPoint(new Point());
+            Point position = slot.CoordinatesFrom(_nativeGlyphLayer);
             // Reboot adds one logical pixel to each coordinate for a user-provided glyph.
             // Do not center by the bitmap height: tall art is authored to extend down from the cell.
             double inset = _wsn ? 1 : 0;

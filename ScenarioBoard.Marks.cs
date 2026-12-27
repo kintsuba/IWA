@@ -84,9 +84,10 @@ internal sealed partial class ScenarioBoard
             Background = Selection, Padding = new Thickness(8, 8, 8, 8),
             Child = Row(previewIcon, title, metadata)
         };
-        var shapes = new Grid { ColumnSpacing = 4, RowSpacing = 4 };
-        for (int i = 0; i < 5; i++) shapes.ColumnDefinitions.Add(new());
-        for (int i = 0; i < 2; i++) shapes.RowDefinitions.Add(new() { Height = GridLength.Auto });
+        var shapes = new CommunityToolkit.WinUI.Controls.UniformGrid
+        {
+            Columns = 5, ColumnSpacing = 4, RowSpacing = 4
+        };
 
         var shapeButtons = new List<(Button Button, FontIcon Check, string? Id)>();
         var toneButtons = new List<(Button Button, FontIcon Check, string? Id)>();
@@ -162,7 +163,7 @@ internal sealed partial class ScenarioBoard
             ToolTipService.SetToolTip(button, option.Name);
             button.Click += (_, _) => { shape = option.Id; UpdateDraft(); };
             shapeButtons.Add((button, check, option.Id));
-            Put(shapes, button, i / 5, i % 5);
+            shapes.Children.Add(button);
         }
         for (int i = 0; i < ScenarioMarks.Tones.Length; i++)
         {

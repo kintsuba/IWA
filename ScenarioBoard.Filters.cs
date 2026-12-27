@@ -1,3 +1,4 @@
+using CommunityToolkit.WinUI;
 using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
@@ -349,20 +350,7 @@ internal sealed partial class ScenarioBoard
             ((ToggleMenuFlyoutItem)_sortMenu.Items[i]).IsChecked = i == _sort.SelectedIndex;
     }
 
-    private ScrollViewer? EntriesScroll()
-    {
-        static ScrollViewer? Find(DependencyObject element)
-        {
-            for (int i = 0; i < VisualTreeHelper.GetChildrenCount(element); i++)
-            {
-                var child = VisualTreeHelper.GetChild(element, i);
-                if (child is ScrollViewer scroll) return scroll;
-                if (Find(child) is { } found) return found;
-            }
-            return null;
-        }
-        return Find(_entries);
-    }
+    private ScrollViewer? EntriesScroll() => _entries.FindDescendant<ScrollViewer>();
 
     private void SwitchScope(int scope)
     {

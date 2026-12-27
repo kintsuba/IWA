@@ -275,7 +275,7 @@ internal sealed partial class MainWindow : WindowEx
         sign.Height = 56;
         sign.VerticalAlignment = VerticalAlignment.Top;
         var previewName = Heading("", 22);
-        var members = new PartyNameWrapPanel();
+        var members = new CommunityToolkit.WinUI.Controls.WrapPanel { HorizontalSpacing = 14, VerticalSpacing = 2 };
         var previewBody = new StackPanel { Spacing = 3 };
         previewBody.Children.Add(Text("選択中の宿", 14, Muted, role: FontRole.Status));
         previewBody.Children.Add(previewName);

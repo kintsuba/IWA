@@ -77,6 +77,19 @@ def launch(restart=False):
             view=st()
             req("screenshot",path=str(run/(name+".png")))
             (run/(name+".json")).write_text(json.dumps(view,ensure_ascii=False),encoding="utf8")
+            if name in ("02-preset-draft", "05-narrow", "07-small"):
+                tiles = [c["bounds"] for c in view["controls"]
+                         if c["type"] == "Button" and c["name"].startswith("アイコン：")]
+                assert len(tiles) == 10, tiles
+                top, bottom = tiles[:5], tiles[5:]
+                for row in (top, bottom):
+                    assert all(abs(b["y"] - row[0]["y"]) <= 1 for b in row), row
+                    assert all(a["x"] + a["width"] <= b["x"] for a, b in zip(row, row[1:])), row
+                for a, b in zip(top, bottom):
+                    assert abs(a["x"] - b["x"]) <= 1 and a["y"] + a["height"] <= b["y"], (a, b)
+                for dimension in ("width", "height"):
+                    sizes = [b[dimension] for b in tiles]
+                    assert min(sizes) > 0 and max(sizes) - min(sizes) <= 1, sizes
             print(name,flush=True)
         def mark():
             act("マーク・タグを編集")

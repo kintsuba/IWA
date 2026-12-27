@@ -1,3 +1,4 @@
+using CommunityToolkit.WinUI;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Automation.Peers;
@@ -53,12 +54,7 @@ internal sealed class CardNamePreview : Canvas
         SizeChanged += (_, _) => _hovered?.SetHover(false);
     }
 
-    internal static CardNamePreview? Find(CardFace face)
-    {
-        for (DependencyObject? parent = face; parent is not null; parent = VisualTreeHelper.GetParent(parent))
-            if (parent is CardScreenLayout layout) return layout.CardNames;
-        return null;
-    }
+    internal static CardNamePreview? Find(CardFace face) => face.FindAscendant<CardScreenLayout>()?.CardNames;
 
     internal void Hover(CardFace face, Point position)
     {
@@ -114,8 +110,7 @@ internal sealed class CardNamePreview : Canvas
             if (next is not null)
             {
                 LayoutUpdated += Reposition;
-                for (var parent = VisualTreeHelper.GetParent(next); parent is not null;
-                    parent = VisualTreeHelper.GetParent(parent))
+                foreach (var parent in next.FindAscendants())
                 {
                     if (parent is not ScrollViewer scroll) continue;
                     _scrollers.Add(scroll);
@@ -156,7 +151,7 @@ internal sealed class CardNamePreview : Canvas
         }
         var screen = new Rect(0, 0, ActualWidth, ActualHeight);
         var visible = screen;
-        for (var parent = VisualTreeHelper.GetParent(face); parent is not null; parent = VisualTreeHelper.GetParent(parent))
+        foreach (var parent in face.FindAscendants())
             if (parent is ScrollContentPresenter viewport) visible.Intersect(Bounds(viewport));
         if (face == _hovered && (!visible.Contains(_pointer) || !Bounds(face).Contains(_pointer)))
         {

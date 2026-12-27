@@ -1,3 +1,4 @@
+using CommunityToolkit.WinUI;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Automation.Peers;
@@ -93,12 +94,12 @@ internal sealed class BattleTargetLines : Canvas
         {
             var routes = incoming.ToArray();
             var target = incoming.Key;
-            Point targetOrigin = target.TransformToVisual(this).TransformPoint(new Point());
+            Point targetOrigin = target.CoordinatesFrom(this);
             for (int i = 0; i < routes.Length; i++)
             {
                 var route = routes[i];
                 var actor = route.Actor;
-                Point actorOrigin = actor.TransformToVisual(this).TransformPoint(new Point());
+                Point actorOrigin = actor.CoordinatesFrom(this);
                 // Assign the arrowheads left to right in party order to keep the fan readable.
                 double share = (i + 1d) / (routes.Length + 1);
                 double targetAnchor = route.IsAlly ? 0.26 + 0.72 * share : share;
@@ -106,8 +107,8 @@ internal sealed class BattleTargetLines : Canvas
                 // gap between a character's HP gauge and its chosen action.
                 var targetBase = route.IsAlly ? route.TargetCaption ?? target : target;
                 var actorBase = route.IsAlly ? route.ActorCaption ?? actor : actor;
-                Point targetBaseOrigin = targetBase.TransformToVisual(this).TransformPoint(default);
-                Point actorBaseOrigin = actorBase.TransformToVisual(this).TransformPoint(default);
+                Point targetBaseOrigin = targetBase.CoordinatesFrom(this);
+                Point actorBaseOrigin = actorBase.CoordinatesFrom(this);
                 var end = new Point(targetBaseOrigin.X + targetBase.ActualWidth * targetAnchor,
                     targetBaseOrigin.Y + targetBase.ActualHeight + 3);
                 var start = route.IsAlly
@@ -120,7 +121,7 @@ internal sealed class BattleTargetLines : Canvas
                     // The logical canvas can clip a large enemy at its edge. Use
                     // its visible bounds, not an offscreen endpoint or the area
                     // covered by the party at the bottom of the canvas.
-                    var origin = stage.TransformToVisual(this).TransformPoint(default);
+                    var origin = stage.CoordinatesFrom(this);
                     double left = Math.Max(targetOrigin.X, origin.X);
                     double right = Math.Min(targetOrigin.X + target.ActualWidth, origin.X + stage.ActualWidth);
                     double top = Math.Max(targetOrigin.Y, origin.Y);

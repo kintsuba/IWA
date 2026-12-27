@@ -1,9 +1,9 @@
+using CommunityToolkit.WinUI;
 using CommunityToolkit.WinUI.Behaviors;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Media;
 using Microsoft.Xaml.Interactivity;
 
 namespace IWA;
@@ -79,25 +79,15 @@ internal sealed class TransientNotices : Canvas
     private void ApplyNoticeFont()
     {
         if (!_bar.IsLoaded) return;
-        static FrameworkElement? Find(DependencyObject root, string name)
-        {
-            for (int i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++)
-            {
-                var child = VisualTreeHelper.GetChild(root, i);
-                if (child is FrameworkElement element && element.Name == name) return element;
-                if (Find(child, name) is { } found) return found;
-            }
-            return null;
-        }
-        if (Find(_bar, "Message") is TextBlock message)
+        if (_bar.FindDescendant("Message") is TextBlock message)
         {
             message.FontSize = _bar.FontSize;
             message.FontFamily = _bar.FontFamily;
         }
-        if (Find(_bar, "StandardIconArea") is { } area) area.VerticalAlignment = VerticalAlignment.Center;
+        if (_bar.FindDescendant("StandardIconArea") is { } area) area.VerticalAlignment = VerticalAlignment.Center;
         foreach (string name in new[] { "IconBackground", "StandardIcon" })
         {
-            if (Find(_bar, name) is not TextBlock icon) continue;
+            if (_bar.FindDescendant(name) is not TextBlock icon) continue;
             icon.Margin = new Thickness(icon.Margin.Left, 0, icon.Margin.Right, 0);
             icon.VerticalAlignment = VerticalAlignment.Center;
         }

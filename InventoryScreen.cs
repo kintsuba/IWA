@@ -1,3 +1,4 @@
+using CommunityToolkit.WinUI;
 using System.Runtime.InteropServices;
 using Microsoft.UI.Input;
 using Microsoft.UI.Xaml;
@@ -814,7 +815,7 @@ internal sealed class InventoryScreen : Grid
         _detail = flyout;
         _detailFace = button.Content as CardFace;
         _detailFace?.SetSelected(true);
-        var point = button.TransformToVisual(this).TransformPoint(new Point(0, 0));
+        var point = button.CoordinatesFrom(this);
         double popupWidth = stack.Width + 30;
         bool narrow = _narrowOwner.Visibility == Visibility.Visible;
         bool rightCard = source.FromStorage || source.Owner is not null;

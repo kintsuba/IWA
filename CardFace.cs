@@ -1,3 +1,4 @@
+using CommunityToolkit.WinUI;
 using Microsoft.UI.Composition;
 using Microsoft.UI.Input;
 using Microsoft.UI.Xaml;
@@ -146,16 +147,8 @@ internal sealed partial class CardFace : Grid
                     SetRow(badge, 1);
                 }
                 if (badge is not null) Children.Add(badge);
-                if (uses.Kind == "skill")
-                {
-                    for (DependencyObject? parent = VisualTreeHelper.GetParent(this); parent is not null;
-                        parent = VisualTreeHelper.GetParent(parent))
-                    {
-                        if (parent is not Button button) continue;
-                        AutomationProperties.SetItemStatus(button, status.Length != 0 ? status : uses.Description);
-                        break;
-                    }
-                }
+                if (uses.Kind == "skill" && this.FindAscendant<Button>() is { } button)
+                    AutomationProperties.SetItemStatus(button, status.Length != 0 ? status : uses.Description);
             }
             UpdateUses();
             if (uses.Kind == "skill")

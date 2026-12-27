@@ -1,3 +1,4 @@
+using CommunityToolkit.WinUI;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
@@ -145,7 +146,7 @@ internal sealed partial class BattlePanel
         transform = null;
         if (!UsesAuthoredLayout || Visibility != Visibility.Visible || !_authoredFighters.IsLoaded ||
             _authoredFighters.ActualWidth <= 0 || _authoredFighters.ActualHeight <= 0) return false;
-        var origin = _authoredFighters.TransformToVisual(relativeTo).TransformPoint(default);
+        var origin = _authoredFighters.CoordinatesFrom(relativeTo);
         double scale = _authoredFighters.ActualWidth / AuthoredWidth;
         transform = new CompositeTransform { ScaleX = scale, ScaleY = scale, TranslateX = origin.X, TranslateY = origin.Y };
         return true;

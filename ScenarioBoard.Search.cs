@@ -1,3 +1,4 @@
+using CommunityToolkit.WinUI;
 using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.Text.Json;
@@ -230,7 +231,7 @@ internal sealed partial class ScenarioBoard
         {
             try
             {
-                double y = container.TransformToVisual(scroll).TransformPoint(new(0, 0)).Y;
+                double y = container.CoordinatesFrom(scroll).Y;
                 return new(RowIdentity(_visibleRows[i].Value), y, offset);
             }
             catch (ArgumentException) { }
@@ -262,7 +263,7 @@ internal sealed partial class ScenarioBoard
                     _entries.ContainerFromItem(top) is not FrameworkElement container || EntriesScroll() is not { } scroll) return;
                 try
                 {
-                    double y = container.TransformToVisual(scroll).TransformPoint(new(0, 0)).Y;
+                    double y = container.CoordinatesFrom(scroll).Y;
                     scroll.ChangeView(null, Math.Clamp(scroll.VerticalOffset + y - anchor.Top, 0, scroll.ScrollableHeight), null, true);
                 }
                 catch (ArgumentException) { }

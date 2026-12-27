@@ -1,3 +1,4 @@
+using CommunityToolkit.WinUI;
 using System.Text.Json.Nodes;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
@@ -831,7 +832,7 @@ internal sealed partial class BattlePanel : Grid
     {
         _tipDelay.Stop();
         if (_hoveredFighter is not { IsLoaded: true } card || !_content.IsEnabled) return;
-        var origin = card.TransformToVisual(_tipLayer).TransformPoint(default);
+        var origin = card.CoordinatesFrom(_tipLayer);
         double width = _tipLayer.ActualWidth, height = _tipLayer.ActualHeight;
         double below = origin.Y + card.ActualHeight + 5;
         double above = origin.Y - 5;

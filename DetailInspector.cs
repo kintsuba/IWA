@@ -1,3 +1,4 @@
+using CommunityToolkit.WinUI;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
@@ -132,12 +133,7 @@ internal sealed partial class DetailInspector : Grid
         if (restoreCloseFocus) _close.Focus(FocusState.Programmatic);
     }
 
-    private static DetailInspector? Find(DependencyObject? source)
-    {
-        for (var p = source; p is not null; p = VisualTreeHelper.GetParent(p))
-            if (p is DetailInspector host) return host;
-        return null;
-    }
+    private static DetailInspector? Find(DependencyObject? source) => source?.FindAscendantOrSelf<DetailInspector>();
 
     internal static bool IsOpen(DependencyObject? source) => Find(source) is { } host &&
         (host._overlay.Visibility == Visibility.Visible || host.EnemyOwnedOpen || host._tooltipCards is not null);

@@ -116,12 +116,13 @@ foreach ($required in @('IWA.exe', 'cardwirth-engine.exe', 'LICENSE-IWA.txt', 'L
     if (!$files.ContainsKey("App/$required")) { throw "Missing required package file: $required" }
 }
 
-# The in-app notification dependencies and their licenses must describe the actual runtime build.
+# The UI dependencies and their licenses must describe the actual runtime build.
 $deps = Get-Content -Raw -Encoding UTF8 -LiteralPath (Join-Path $build 'IWA.deps.json') | ConvertFrom-Json
 $toolkitVersions = @(
     'CommunityToolkit.Common/8.2.1',
     'CommunityToolkit.WinUI.Animations/8.2.251219',
     'CommunityToolkit.WinUI.Behaviors/8.2.251219',
+    'CommunityToolkit.WinUI.Controls.Primitives/8.2.251219',
     'CommunityToolkit.WinUI.Extensions/8.2.251219',
     'Microsoft.Xaml.Behaviors.WinUI.Managed/3.0.0'
 )
@@ -129,7 +130,7 @@ $actualToolkitVersions = @($deps.libraries.PSObject.Properties.Name | Where-Obje
     $_ -match '^(CommunityToolkit\.|Microsoft\.Xaml\.Behaviors\.)'
 })
 if (Compare-Object $toolkitVersions $actualToolkitVersions) {
-    throw 'Update TOOLKIT-LICENSES.txt and its version check for the published notification dependencies before packaging.'
+    throw 'Update TOOLKIT-LICENSES.txt and its version check for the published UI dependencies before packaging.'
 }
 
 $outputDir = Split-Path -Parent $destination
@@ -166,7 +167,7 @@ IWA と CardWirthRE は MIT ライセンスで公開しています。
 
 IWA　App\LICENSE-IWA.txt
 https://github.com/kintsuba/IWA
-アプリ内通知の依存ライブラリ　App\TOOLKIT-LICENSES.txt
+画面表示の依存ライブラリ　App\TOOLKIT-LICENSES.txt
 CardWirthRE　App\LICENSE-CardWirthRE.txt
 https://github.com/kintsuba/CardWirthRE
 "@
