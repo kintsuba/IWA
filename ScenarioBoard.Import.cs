@@ -11,7 +11,7 @@ namespace IWA;
 
 internal sealed partial class ScenarioBoard
 {
-    private readonly Button _importButton = Button("＋ シナリオを追加", ButtonRole.Standard, accessibleName: "シナリオを追加");
+    private readonly Button _importButton = Button("シナリオを追加", ButtonRole.Standard, accessibleName: "シナリオを追加");
     private readonly TextBlock _importStatus = Text("", 16, Muted, role: FontRole.Status);
     private bool _importing;
     private bool CanImport => !_starting && !_importing && !_lifetime.IsCancellationRequested && XamlRoot is not null;

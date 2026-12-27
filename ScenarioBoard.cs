@@ -25,7 +25,7 @@ internal sealed partial class ScenarioBoard : Grid
     private readonly ContentControl _startDetails = new() { Visibility = Visibility.Collapsed };
     private readonly TextBlock _startStatus = Text("", 16, Muted, role: FontRole.Status);
     private readonly Button _up;
-    private readonly Button _refreshCatalog = CompactIconButton(Symbol.Refresh, "シナリオを再確認");
+    private readonly Button _refreshCatalog = Button("シナリオを再確認", ButtonRole.Standard, accessibleName: "シナリオを再確認");
     private CancellationTokenSource? _scanRequest;
     private bool _scanning;
     private bool _catalogSupported;
@@ -46,7 +46,6 @@ internal sealed partial class ScenarioBoard : Grid
     private readonly ScenarioArchiveDetails _archiveDetails = new();
     private CancellationTokenSource? _detailRequest;
     private object? _shownEntry;
-    private Action? _refreshOrganizationOrder;
     private bool _updatingList;
     private bool _compact;
     private bool _readingCompact;
@@ -96,7 +95,6 @@ internal sealed partial class ScenarioBoard : Grid
         AutomationProperties.SetLiveSetting(_startStatus, AutomationLiveSetting.Polite);
         _sort.Items.Add("作品名順");
         _sort.Items.Add("対象レベル順");
-        _sort.Items.Add("手動順");
         _sort.Items.Add("最近遊んだ順");
         ReserveCompactSelectorWidth(_sort);
         _sort.SelectedIndex = 0;
@@ -268,8 +266,12 @@ internal sealed partial class ScenarioBoard : Grid
         _refreshCatalog.Click += async (_, _) => await LoadAsync(preserveFolder: true, force: true);
         var headerActions = Stack(6, _refreshCatalog, _importButton);
         headerActions.Orientation = Orientation.Horizontal;
+        var refreshLabel = SetHeaderActionContent(_refreshCatalog, Symbol.Refresh, "シナリオを再確認");
+        var importLabel = SetHeaderActionContent(_importButton, Symbol.Add, "シナリオを追加");
+        var header = NavigationHeader(backButton, title, headerActions);
+        ArrangeHeaderActions(header, backButton, title, refreshLabel, importLabel);
         Put(board, new Border { Background = PlainSurface, BorderBrush = Edge, BorderThickness = new Thickness(0, 0, 0, 1),
-            Padding = new Thickness(20, 10, 20, 10), Child = NavigationHeader(backButton, title, headerActions) }, 0);
+            Padding = new Thickness(20, 10, 20, 10), Child = header }, 0);
         Put(board, spread, 1);
         Put(board, footer, 2);
         Children.Add(new PageViewport(new Border { Background = PlainSurface, BorderBrush = Edge,
@@ -302,6 +304,46 @@ internal sealed partial class ScenarioBoard : Grid
             _lifetime.Dispose();
             CancelDetail();
             _ = _archiveDetails.DisposeAsync();
+        };
+    }
+
+    private static TextBlock SetHeaderActionContent(Button button, Symbol symbol, string label)
+    {
+        var text = new TextBlock { Text = label, FontFamily = button.FontFamily, FontSize = button.FontSize,
+            TextWrapping = TextWrapping.NoWrap, VerticalAlignment = VerticalAlignment.Center };
+        var glyph = ActionGlyph(symbol, 18);
+        glyph.VerticalAlignment = VerticalAlignment.Center;
+        // The button's label padding compensates for the Mincho line box; the symbol uses its own centered metrics.
+        glyph.RenderTransform = new TranslateTransform { Y = -2 };
+        button.Content = new StackPanel
+        {
+            Orientation = Orientation.Horizontal, Spacing = 6,
+            VerticalAlignment = VerticalAlignment.Center, Children = { glyph, text }
+        };
+        return text;
+    }
+
+    private void ArrangeHeaderActions(Grid header, Button back, TextBlock title, TextBlock refresh, TextBlock import)
+    {
+        // Both actions retain text even in narrow windows. Measure rather than using a fixed width
+        // so increasing the UI font size cannot squeeze the page title out of the header.
+        static double Width(TextBlock sample, string label)
+        {
+            var text = new TextBlock { Text = label, FontFamily = sample.FontFamily, FontSize = sample.FontSize };
+            text.Measure(new Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity));
+            return Math.Ceiling(text.DesiredSize.Width);
+        }
+        static double Chrome(Button button) =>
+            18 + 6 + button.Padding.Left + button.Padding.Right + button.BorderThickness.Left + button.BorderThickness.Right;
+        double fixedWidth = back.Width + Width(title, title.Text) + 2 * header.ColumnSpacing + 6
+            + Chrome(_refreshCatalog) + Chrome(_importButton) + 8;
+        double full = fixedWidth + Width(refresh, "シナリオを再確認") + Width(import, "シナリオを追加");
+        double shortRefresh = fixedWidth + Width(refresh, "再確認") + Width(import, "シナリオを追加");
+        header.SizeChanged += (_, args) =>
+        {
+            double width = args.NewSize.Width;
+            refresh.Text = width >= full ? "シナリオを再確認" : "再確認";
+            import.Text = width >= shortRefresh ? "シナリオを追加" : "追加";
         };
     }
 
@@ -578,7 +620,6 @@ internal sealed partial class ScenarioBoard : Grid
         // Avoid restyling the unchanged footer just to update its enabled state.
         _entryAction.IsEnabled = !_starting && !_importing && !_searchPending &&
             (_shownEntry is not ScenarioView work || (_compact && !_readingCompact) || StartProblem(work) is null);
-        _refreshOrganizationOrder?.Invoke();
         UpdateScanStatus();
         if (changed && preserveViewport) RestoreViewport(anchor, next, generation);
         else if (changed)
@@ -645,7 +686,6 @@ internal sealed partial class ScenarioBoard : Grid
         if (!ReferenceEquals(_shownEntry, selected)) _startStatus.Text = "";
         _shownEntry = selected;
         CancelDetail();
-        _refreshOrganizationOrder = null;
         _detail.Child = selected switch
         {
             ScenarioFolder folder => BuildFolder(folder),
@@ -828,13 +868,6 @@ internal sealed partial class ScenarioBoard : Grid
         var buttons = Stack(0, favorite, edit);
         buttons.Orientation = Orientation.Horizontal;
         actions = buttons;
-        var earlier = CompactIconButton(Symbol.Up, "手動順で前へ");
-        var later = CompactIconButton(Symbol.Up, "手動順で後ろへ");
-        if (later.Content is FrameworkElement downGlyph)
-        {
-            downGlyph.RenderTransformOrigin = new(.5, .5);
-            downGlyph.RenderTransform = new RotateTransform { Angle = 180 };
-        }
         var tags = new CenteredEntry { Text = string.Join("、", entry.Tags ?? []), PlaceholderText = "タグ（読点で区切る）", MinWidth = 0 };
         StyleEntry(tags, 16);
         AutomationProperties.SetName(tags, "作品のタグ");
@@ -877,11 +910,6 @@ internal sealed partial class ScenarioBoard : Grid
         notice.Visibility = _libraryProblem is null ? Visibility.Collapsed : Visibility.Visible;
         bool available = _libraryProblem is null;
         favorite.IsEnabled = edit.IsEnabled = saveTags.IsEnabled = tags.IsEnabled = available;
-        ScenarioView[] VisibleOrder() => available && _sort.SelectedIndex == 2
-            ? _entries.Items.Cast<BoardEntry>().Select(item => item.Value).OfType<ScenarioView>().ToArray()
-            : [];
-        int IndexOf(ScenarioView[] visible) => Array.FindIndex(visible,
-            item => StringComparer.OrdinalIgnoreCase.Equals(item.Identity, work.Identity));
         void Save(params ScenarioBookmark[] updates)
         {
             try
@@ -901,37 +929,7 @@ internal sealed partial class ScenarioBoard : Grid
             Tags = tags.Text.Split(['、', ',', '，'], StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
                 .Distinct(StringComparer.CurrentCultureIgnoreCase).ToArray()
         });
-        void Move(int direction)
-        {
-            var visible = VisibleOrder();
-            int current = IndexOf(visible);
-            if (current < 0 || current + direction < 0 || current + direction >= visible.Length) return;
-            var fullOrder = _knownWorks.Values.Concat(_library.Entries.Select(item => item.Work))
-                .DistinctBy(item => item.Identity, StringComparer.OrdinalIgnoreCase)
-                .OrderBy(item => _library.Get(item).Position ?? int.MaxValue)
-                .ThenBy(item => item.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
-            string neighbor = visible[current + direction].Identity;
-            int from = fullOrder.FindIndex(item => StringComparer.OrdinalIgnoreCase.Equals(item.Identity, work.Identity));
-            fullOrder.RemoveAt(from);
-            int adjacent = fullOrder.FindIndex(item => StringComparer.OrdinalIgnoreCase.Equals(item.Identity, neighbor));
-            fullOrder.Insert(adjacent + (direction > 0 ? 1 : 0), work);
-            Save(fullOrder.Select((item, position) => _library.Get(item) with { Position = position }).ToArray());
-        }
-        earlier.Click += (_, _) => Move(-1);
-        later.Click += (_, _) => Move(1);
-        var reorder = Stack(2, earlier, later);
-        reorder.Orientation = Orientation.Horizontal;
-        reorder.HorizontalAlignment = HorizontalAlignment.Right;
-        _refreshOrganizationOrder = () =>
-        {
-            var visible = VisibleOrder();
-            int current = IndexOf(visible);
-            earlier.IsEnabled = current > 0;
-            later.IsEnabled = current >= 0 && current < visible.Length - 1;
-            reorder.Visibility = _sort.SelectedIndex == 2 ? Visibility.Visible : Visibility.Collapsed;
-        };
-        _refreshOrganizationOrder();
-        return Stack(4, tagPanel, reorder, notice);
+        return Stack(4, tagPanel, notice);
     }
 
     private async Task LoadOverviewAsync(ScenarioView work, ScrollViewer reader, StackPanel overview,

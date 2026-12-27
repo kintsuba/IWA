@@ -49,14 +49,16 @@ library.write_text(json.dumps(entries,ensure_ascii=False),encoding="utf8")
 def saved():
     return next(e for e in json.loads(library.read_text(encoding="utf8")) if e["Work"]["Title"]=="廃墟の調査")
 base = saved()
-def check(icon,color,tags=None):
+def check(icon,color,tags=None,legacy=False):
     e=saved()
     assert (e.get("MarkIcon"),e.get("MarkColor"))==(icon,color),e
-    for field in ("Favorite","LastPlayed","Position"):
+    for field in ("Favorite","LastPlayed"):
         # JSON may normalize the date zone formatting; it must denote the same instant.
         if field=="LastPlayed":assert datetime.fromisoformat(e[field])==datetime.fromisoformat(base[field])
         else:assert e[field]==base[field],e
     assert e["Tags"]==(tags or base["Tags"]),e
+    if legacy:assert e["Position"]==base["Position"],e
+    else:assert "Position" not in e, "旧手動順の位置情報は保存対象から除外"
 print("artifacts:",run,flush=True)
 def launch(restart=False):
     with subprocess.Popen(["powershell.exe","-NoProfile","-File",str(root/"Inspect-IWA.ps1"),"-Executable",str(app),
@@ -111,7 +113,7 @@ def launch(restart=False):
             mark();assert status("アイコン：封筒")=="選択中" and status("色：標準色")=="選択中"
             assert len([c for c in st()["controls"] if c["type"]=="Button" and c["name"].startswith("アイコン：")])==10
             assert len([c for c in st()["controls"] if c["type"]=="Button" and c["name"].startswith("色：")])==10
-            act("アイコン：盾");act("色：赤");shot("02-preset-draft");check(None,None);save();check("shield","red")
+            act("アイコン：盾");act("色：赤");shot("02-preset-draft");check(None,None,legacy=True);save();check("shield","red")
             req("wait",id="ScenarioDocumentReader");shot("03-saved")
             mark();act("アイコン：本");act("色：青");act("キャンセル");check("shield","red")
             mark();assert status("アイコン：盾")=="選択中" and status("色：赤")=="選択中"

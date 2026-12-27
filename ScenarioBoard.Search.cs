@@ -16,7 +16,7 @@ internal sealed partial class ScenarioBoard
         ScenarioLibrary Library, long LibraryRevision, Dictionary<string, ScenarioView> Known,
         HashSet<string> Missing);
     private sealed record Candidate(BoardEntry Row, string? Author, string[]? Tags,
-        int Position, DateTimeOffset? LastPlayed)
+        DateTimeOffset? LastPlayed)
     {
         internal ScenarioView Work => (ScenarioView)Row.Value;
         internal bool Matches(string query, LevelFilter level) => level.Matches(Work) &&
@@ -143,13 +143,12 @@ internal sealed partial class ScenarioBoard
             return new Candidate(new(work, Symbol.Mail, work.Name,
                 work.Missing ? "移動・削除済み" : work.Unreadable ? "読み込み不可" :
                 duplicateNames.Contains(work.Name) && work.ArchiveLocation is { } location ? location : work.Level ?? "レベル未設定"),
-                work.Author, organization.Tags, organization.Position ?? int.MaxValue, organization.LastPlayed);
+                work.Author, organization.Tags, organization.LastPlayed);
         });
         var primary = _sort.SelectedIndex switch
         {
             1 => candidates.OrderBy(item => item.Work.LevelMin ?? uint.MaxValue).ThenBy(item => item.Work.LevelMax ?? uint.MaxValue),
-            2 => candidates.OrderBy(item => item.Position),
-            3 => candidates.OrderByDescending(item => item.LastPlayed),
+            2 => candidates.OrderByDescending(item => item.LastPlayed),
             _ => null
         };
         var sorted = (primary?.ThenBy(item => item.Row.Name, StringComparer.CurrentCultureIgnoreCase)

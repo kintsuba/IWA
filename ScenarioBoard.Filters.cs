@@ -59,7 +59,7 @@ internal sealed partial class ScenarioBoard
     private readonly Border _upSlot = new();
     private readonly Button _compactSort = CompactIconButton(Symbol.Sort, "並び順");
     private readonly MenuFlyout _sortMenu = new();
-    private readonly int[] _sortByScope = [0, 0, 3];
+    private readonly int[] _sortByScope = [0, 0, 2];
     private readonly object?[] _scopeSelections = new object?[3];
     private readonly double[] _scopeOffsets = new double[3];
     private bool _syncScope;

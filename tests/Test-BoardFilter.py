@@ -17,7 +17,7 @@ settings.write_text(json.dumps(dict(PlayMusic=False, PlayEffects=False, InnAutoS
     OpenLastInn=False, ShareDiscordActivity=False, DarkMode=dark)), encoding="utf8")
 fonts = run / "fonts.json"
 fonts.write_text(json.dumps({role:{"scale":1.5} for role in
-    ("input","status","button","listDetail","listItem","tab","body")} if large else {}), encoding="utf8")
+    ("heading","input","status","button","listDetail","listItem","tab","body")} if large else {}), encoding="utf8")
 (inns / "test.json").write_text(json.dumps(dict(format="reiwa-cardwirth-inn",version=7,name="絞り込み検証の宿",
     party=dict(money=0,backpack=[],members=[dict(name="検証者",coupons={},level=3)]),
     adventurers=[],gossips=[],completion_stamps=[],last_adventurer_id=1)),encoding="utf8")
@@ -36,7 +36,7 @@ for i in range(32):
     if i==0: (folder/"readme.txt").write_text("旅人の依頼の詳細です。\n"+"説明です。\n"*60+"末尾の条件",encoding="utf8")
     work=dict(Path=str(summary),Title=name,Author=author,Description=desc,Format="WSN",LevelMin=level[0] if level else None,LevelMax=level[1] if level else None,HasImage=False,Unreadable=False,Missing=False,RequiresCoupons=False,RequirementsMet=True)
     entries.append(dict(Work=work,Favorite=i%5==0,LastPlayed=(datetime.now(timezone.utc)-timedelta(days=i)).isoformat() if i%4==0 else None,
-                        Tags=["短編","戦闘"] if i%3==0 else ["長編","探索"],Position=i))
+                        Tags=["短編","戦闘"] if i%3==0 else ["長編","探索"],Position=31-i))
 (run/"scenario-library.json").write_text(json.dumps(entries,ensure_ascii=False),encoding="utf8")
 print("artifacts:", run, flush=True)
 with subprocess.Popen(["powershell.exe","-NoProfile","-File",str(root/"Inspect-IWA.ps1"),"-Executable",str(app),
@@ -86,6 +86,48 @@ with subprocess.Popen(["powershell.exe","-NoProfile","-File",str(root/"Inspect-I
         act("スタート");act("絞り込み検証の宿","ListItem");act("入る");act("貼紙を見る")
         count(17);shot("01-wide")
         assert not find("シナリオフォルダーを選択")
+        if "--sort-header-only" in sys.argv:
+            # The fixture contains old Position values in reverse order. Reading it
+            # must not revive the discontinued sort or damage the other data.
+            def check_sort_menu(compact, label, capture=None):
+                act("並び順", "Button" if compact else "ComboBox")
+                typ="MenuItem" if compact else "ListItem"
+                for name in ("作品名順","対象レベル順","最近遊んだ順"):
+                    req("wait",name=name,type=typ)
+                assert not find("手動順"),st()
+                if capture:shot(capture)
+                act(label,typ)
+            def check_header():
+                refresh=find("シナリオを再確認","Button")[0]["bounds"]
+                add=find("シナリオを追加","Button")[0]["bounds"]
+                assert refresh["x"]+refresh["width"] <= add["x"]+1
+                assert abs(refresh["y"]-add["y"])<=1 and abs(refresh["height"]-add["height"])<=1
+                win=st()["window"]
+                assert refresh["x"]>win["x"] and add["x"]+add["width"]<=win["x"]+win["width"]
+            check_header()
+            check_sort_menu(False,"対象レベル順","02-sort-wide")
+            req("wait",name="街道の依頼",type="ListItem")
+            act("街道の依頼","ListItem")
+            assert not find("手動順で前へ") and not find("手動順で後ろへ")
+            scope("お気に入り");count(7)
+            check_sort_menu(False,"作品名順")
+            scope("最近遊んだ作品");count(8)
+            check_sort_menu(False,"最近遊んだ順")
+            shot("03-history")
+            scope("シナリオ一覧：Scenario");count(17)
+            req("resize",width=650,height=540);time.sleep(.4);check_header()
+            check_sort_menu(True,"作品名順","04-sort-narrow")
+            shot("05-header-narrow")
+            req("resize",width=550,height=500);time.sleep(.4);check_header()
+            shot("06-header-small")
+            act("シナリオを再確認");count(17)
+            req("wait",name="街道の依頼",type="ListItem")
+            shot("07-refresh-small")
+            req("resize",width=1600,height=900);time.sleep(.4);check_header()
+            shot("08-header-restored")
+            assert json.loads((run/"scenario-library.json").read_text(encoding="utf8"))==entries
+            print("PASS sort/header",flush=True)
+            sys.exit(0)
         if "--interaction-only" in sys.argv:
             choose("並び順","対象レベル順")
             scope("最近遊んだ作品");count(8)
