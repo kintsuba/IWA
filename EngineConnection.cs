@@ -16,6 +16,7 @@ internal sealed class EngineConnection : IAsyncDisposable
     private static readonly object SelectionLock = new();
     private static string? _pinnedExecutable;
     private static byte[]? _pinnedDigest;
+    internal static volatile bool RebootAutoSelection;
 
     private static string ExecutablePath() => Path.GetFullPath(
         Environment.GetEnvironmentVariable("CARDWIRTHRE_ENGINE")
@@ -48,7 +49,7 @@ internal sealed class EngineConnection : IAsyncDisposable
     internal static readonly string[] ClientCapabilities =
     [
         "visual_playback", "yield_waits", "capture_stage", "scenario_catalog",
-        "effect_booster_playback", "effect_booster_blend_capture", "effect_booster_checkpoint", "effect_booster_live_overlay", "effect_booster_screen_overlay", "numeric_display"
+        "effect_booster_playback", "effect_booster_blend_capture", "effect_booster_checkpoint", "effect_booster_live_overlay", "effect_booster_screen_overlay", "numeric_display", "experimental_auto_selection"
     ];
     internal bool SupportsFormat(string format) => _formats.Contains(format);
     internal bool Supports(string command) => _commands?.Contains(command) == true;
@@ -165,7 +166,7 @@ internal sealed class EngineConnection : IAsyncDisposable
 
     internal void ConfigurePlayback(JsonObject request)
     {
-        foreach (string capability in ClientCapabilities.Where(c => c != "numeric_display" && c != "effect_booster_live_overlay" && c != "scenario_catalog"))
+        foreach (string capability in ClientCapabilities.Where(c => c != "numeric_display" && c != "effect_booster_live_overlay" && c != "scenario_catalog" && c != "experimental_auto_selection"))
             request[capability] = HasCapability(capability);
     }
 
@@ -250,6 +251,10 @@ internal sealed class EngineConnection : IAsyncDisposable
     private async Task<JsonNode> ExchangeAsync(JsonObject request, CancellationToken cancellation, TimeSpan? operationTimeout)
     {
         request["version"] = 1;
+        // This is a string-valued request option, not a playback boolean.
+        if (HasCapability("experimental_auto_selection") && RebootAutoSelection)
+            request["experimental_auto_selection"] = "reboot";
+        else request.Remove("experimental_auto_selection");
         if (HasCapability("numeric_display") && NumericDisplay.ShowNumbers) request["numeric_display"] = NumericDisplay.Debug ? "debug" : "numeric";
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
         timeout.CancelAfter(RequestTimeout(request, operationTimeout));

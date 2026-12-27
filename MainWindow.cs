@@ -88,6 +88,7 @@ internal sealed partial class MainWindow : WindowEx
             var previous = DataFolders.Current;
             CardFace.SetNameStyle(_settings.NameStyle);
             NumericDisplay.Apply(_settings.NumericDisplay);
+            EngineConnection.RebootAutoSelection = _settings.RebootAutoSelection;
             DataFolders.Current = DataFolders.Resolve(_settings);
             if (previous.Inns != DataFolders.Current.Inns)
             {
@@ -175,6 +176,7 @@ internal sealed partial class MainWindow : WindowEx
         DataFolders.Current = DataFolders.Resolve(_settings);
         CardFace.SetNameStyle(_settings.NameStyle);
         NumericDisplay.Apply(_settings.NumericDisplay);
+        EngineConnection.RebootAutoSelection = _settings.RebootAutoSelection;
         ApplyTheme(_settings.ThemeColor, _settings.DarkMode);
         _audio = new GameAudio(DispatcherQueue, _settings.PlaybackVolumes, _settings.MidiSoundFontPath,
             _settings.MidiOutputId is { Length: > 0 } id

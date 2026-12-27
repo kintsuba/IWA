@@ -21,7 +21,7 @@ if (Environment.GetEnvironmentVariable("IWA_ENGINE_CONNECTION_FIXTURE") == "engi
             string mode = Environment.GetEnvironmentVariable("IWA_FIXTURE_MODE") ?? "";
             if (mode == "legacy") { Console.WriteLine("{\"version\":1,\"error\":\"unknown command\"}"); continue; }
             if (mode == "invalid") { Console.WriteLine("{\"version\":1,\"result\":{},\"error\":\"both\"}"); continue; }
-            var commands = EngineConnection.RequiredCommands.Where(c => mode != "missing" || c != "inn_get").ToArray();
+            var commands = EngineConnection.RequiredCommands.Where(c => mode != "missing" || c != "inn_get").Concat(mode == "auto-selection" ? new[]{"ack_wait"} : Array.Empty<string>()).ToArray();
             Console.WriteLine(new JsonObject
             {
                 ["version"] = 1,
@@ -32,8 +32,9 @@ if (Environment.GetEnvironmentVariable("IWA_ENGINE_CONNECTION_FIXTURE") == "engi
                     ["engine_version"] = "fixture",
                     ["commands"] = new JsonArray(commands.Select(c => (JsonNode?)JsonValue.Create(c)).ToArray()),
                     ["scenario_formats"] = new JsonArray("Classic", "NEXT"),
-                    ["capabilities"] = new JsonArray(),
-                    ["selected_capabilities"] = new JsonArray(),
+                    ["capabilities"] = mode == "auto-selection" ? new JsonArray("experimental_auto_selection") : new JsonArray(),
+                    ["selected_capabilities"] = mode == "auto-selection" && request?["client_capabilities"]!.AsArray().Any(c => c?.GetValue<string>() == "experimental_auto_selection") == true
+                        ? new JsonArray("experimental_auto_selection") : new JsonArray(),
                 }
             }.ToJsonString());
             continue;
@@ -54,7 +55,8 @@ if (Environment.GetEnvironmentVariable("IWA_ENGINE_CONNECTION_FIXTURE") == "engi
         Console.WriteLine(new JsonObject
         {
             ["version"] = 1,
-            ["result"] = new JsonObject { ["pid"] = Environment.ProcessId, ["inn_gets"] = innGets }
+            ["result"] = new JsonObject { ["pid"] = Environment.ProcessId, ["inn_gets"] = innGets,
+                ["auto_selection"] = request?["experimental_auto_selection"]?.DeepClone() }
         }.ToJsonString());
     }
     return;
@@ -96,6 +98,25 @@ try
         Check(refused, "save preflight rejects unsupported version");
         Check((await incompatibleInn.RequestAsync(Request("list"), default))["inn_gets"]!.GetValue<int>() == 0,
             "no inn_get after failed preflight");
+    }
+    Environment.SetEnvironmentVariable("IWA_FIXTURE_MODE", "auto-selection");
+    await using (var capable = await EngineConnection.StartAsync(default))
+    {
+        Check(capable.HasCapability("experimental_auto_selection"), "auto selection negotiated");
+        var req = Request("start");
+        capable.ConfigurePlayback(req);
+        Check(!req.ContainsKey("experimental_auto_selection"), "not a playback flag");
+        Check((await capable.RequestAsync(req, default))["auto_selection"] is null, "default legacy");
+        EngineConnection.RebootAutoSelection = true;
+        foreach (var command in new[] { "start", "resume", "click", "start_battle_round", "ack_wait" })
+            Check((await capable.RequestAsync(Request(command), default))["auto_selection"]?.GetValue<string>() == "reboot", command + " auto selection");
+        EngineConnection.RebootAutoSelection = false;
+        Check((await capable.RequestAsync(req, default))["auto_selection"] is null, "switch off");
+        Environment.SetEnvironmentVariable("IWA_FIXTURE_MODE", null);
+        await using var old = await EngineConnection.StartAsync(default);
+        EngineConnection.RebootAutoSelection = true;
+        Check((await old.RequestAsync(Request("start"), default))["auto_selection"] is null, "unsupported engine unchanged");
+        EngineConnection.RebootAutoSelection = false;
     }
     Environment.SetEnvironmentVariable("IWA_FIXTURE_MODE", null);
     await using var unrelated = await EngineConnection.StartAsync(default);

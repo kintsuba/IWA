@@ -25,7 +25,8 @@ internal sealed record ClientSettings(int Music = 30, int Effects = 30, bool Pla
     string? DataFolder = null, string? ScenarioFolder = null, string? PortraitFolder = null,
     string? ImportedPortraitFolder = null, bool HasFolderSettings = false, CardNameStyle NameStyle = CardFace.DefaultNameStyle,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? OriginalAudioFolder = null,
-    string? MaterialFolder = null, bool DefaultClassicLayout = false, NumericDisplayMode NumericDisplay = NumericDisplayMode.Standard, int ThemePaletteVersion = 1)
+    string? MaterialFolder = null, bool DefaultClassicLayout = false, NumericDisplayMode NumericDisplay = NumericDisplayMode.Standard, int ThemePaletteVersion = 1,
+    bool RebootAutoSelection = false)
 {
     internal static string DirectoryPath
     {
@@ -341,6 +342,10 @@ internal static class SettingsDialog
         };
         var innAutoSave = Check("宿のオートセーブ", original.InnAutoSave);
         innAutoSave.Visibility = editSupported ? Visibility.Visible : Visibility.Collapsed;
+        var rebootAutoSelection = Check("Py式の自動選択（試験的）", original.RebootAutoSelection);
+        AutomationProperties.SetAutomationId(rebootAutoSelection, "RebootAutoSelection");
+        var rebootHint = Text("WSNの戦闘で自動選択するカードや対象が変わります。次の自動選択から有効になります。Classic・NEXTでは変わりません。", NoteSize, Muted, role: FontRole.Status);
+        var rebootSettings = Stack(4, rebootAutoSelection, rebootHint);
         var lastInn = Check("起動時に最後に開いた宿に入る", original.OpenLastInn);
         var discordActivity = Check("Discord にプレイ状況を表示する", original.ShareDiscordActivity);
         discordActivity.Visibility = discordAvailable ? Visibility.Visible : Visibility.Collapsed;
@@ -412,7 +417,7 @@ internal static class SettingsDialog
         {
             Items =
             {
-                Tab("一般", lastInn, innAutoSave, discordActivity, statusBar, rootSettings, folderHint, copy, copyHint, details,
+                Tab("一般", lastInn, innAutoSave, rebootSettings, discordActivity, statusBar, rootSettings, folderHint, copy, copyHint, details,
                     materialFolder, materialHint),
                 Tab("画面", fullScreen, displaySettings),
                 Tab("会話",
@@ -480,7 +485,8 @@ internal static class SettingsDialog
             original.BattleRoundCollapsed, folders.InnFolder, folders.DataFolder, folders.ScenarioFolder,
             folders.PortraitFolder, folders.ImportedPortraitFolder, true, (CardNameStyle)nameStyle.SelectedIndex,
             OriginalAudioFolder: null, MaterialFolder: folders.MaterialFolder,
-            DefaultClassicLayout: adventureLayout.SelectedIndex == 1, NumericDisplay: (NumericDisplayMode)numericDisplay.SelectedIndex);
+            DefaultClassicLayout: adventureLayout.SelectedIndex == 1, NumericDisplay: (NumericDisplayMode)numericDisplay.SelectedIndex,
+            RebootAutoSelection: rebootAutoSelection.IsChecked == true);
 
         resetSoundFont.Click += (_, _) =>
         {
