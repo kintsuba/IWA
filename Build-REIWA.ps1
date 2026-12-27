@@ -2,6 +2,7 @@ param(
     [Parameter(Mandatory)][string]$EngineRoot,
     [string]$ClassicSkinRoot,
     [string]$TestScenarioRoot,
+    [string]$LauncherIcon,
     [switch]$WithoutReferenceAssets,
     [switch]$DistributionBuild
 )
@@ -10,6 +11,17 @@ $engine = (Resolve-Path -LiteralPath $EngineRoot).Path
 $target = Join-Path $PSScriptRoot 'out/cargo'
 $buildId = [Guid]::NewGuid().ToString('N')
 $output = Join-Path $PSScriptRoot "out/reiwa-builds/$buildId/REIWA"
+# Development can use the locally selected icon. Distribution must receive an
+# explicitly approved icon from New-REIWAReleaseZip.ps1; never pick it up implicitly.
+if (!$LauncherIcon -and !$DistributionBuild) {
+    $localIcon = Join-Path $env:USERPROFILE 'Downloads/REIWA-release-inputs/CardWirth-REIWA.ico'
+    if (Test-Path -LiteralPath $localIcon -PathType Leaf) { $LauncherIcon = $localIcon }
+}
+if ($LauncherIcon) {
+    $icon = Get-Item -LiteralPath $LauncherIcon
+    if ($icon.PSIsContainer -or $icon.Extension -ne '.ico') { throw 'LauncherIcon must be an .ico file.' }
+    $LauncherIcon = $icon.FullName
+}
 $py = Join-Path $engine 'references/CardWirthPy'
 $skin = if ($ClassicSkinRoot) { (Resolve-Path -LiteralPath $ClassicSkinRoot).Path }
     else { Join-Path $py 'Data/Skin/Classic' }
@@ -48,10 +60,15 @@ $engineVersion = Get-SourceVersion $engine
 cargo build --locked --release --manifest-path (Join-Path $engine 'Cargo.toml') --target-dir $target | Out-Host
 if ($LASTEXITCODE) { throw 'CardWirthRE のビルドに失敗しました。' }
 $publishArgs = @('publish', (Join-Path $PSScriptRoot 'IWA.csproj'), '-c', 'Release', '-r', 'win-x64', '--self-contained', 'true', '-o', $output)
+$publishArgs += "-p:ApplicationIcon=$LauncherIcon"
 if ($DistributionBuild) { $publishArgs += '-p:ReiwaDistributionBuild=true' }
 else { $publishArgs += '-p:ReiwaDistributionBuild=false' }
 dotnet @publishArgs | Out-Host
 if ($LASTEXITCODE) { throw 'IWA のビルドに失敗しました。' }
+# The release packager adds the separately audited copy and its rights notice.
+if ($LauncherIcon -and !$DistributionBuild) {
+    Copy-Item -LiteralPath $LauncherIcon -Destination (Join-Path $output 'REIWA.ico')
+}
 Copy-Item -LiteralPath (Join-Path $target 'release/cardwirth-engine.exe') -Destination $output
 # Older engine checkouts predate the project license. Do not invent a license
 # for those binaries; use the notices that ship with the selected checkout.

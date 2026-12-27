@@ -42,4 +42,20 @@
     <None Update="TOOLKIT-LICENSES.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <None Update="Discord-LICENSE.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
+  <!-- Recompile when switching icons, including when omitting an icon from a
+       distribution build after a local build. A previously built assembly
+       must not silently carry over the local icon. -->
+  <Target Name="TrackApplicationIcon" BeforeTargets="CoreCompile">
+    <GetFileHash Files="$(ApplicationIcon)" Condition="'$(ApplicationIcon)' != ''">
+      <Output TaskParameter="Items" ItemName="_ReiwaIconHash" />
+    </GetFileHash>
+    <PropertyGroup>
+      <_ReiwaIconIdentity>none</_ReiwaIconIdentity>
+      <_ReiwaIconIdentity Condition="'$(ApplicationIcon)' != ''">@(_ReiwaIconHash->'%(FileHash)')</_ReiwaIconIdentity>
+    </PropertyGroup>
+    <WriteLinesToFile File="$(IntermediateOutputPath)reiwa-icon.txt" Lines="$(_ReiwaIconIdentity)" Overwrite="true" WriteOnlyWhenDifferent="true" />
+    <ItemGroup>
+      <CustomAdditionalCompileInputs Include="$(IntermediateOutputPath)reiwa-icon.txt" />
+    </ItemGroup>
+  </Target>
 </Project>

@@ -81,7 +81,7 @@ if ($ApprovedClassicAssets) {
     if (!$imageCount) { throw "No approved images were listed in $manifest" }
 }
 
-$iwaExe = & (Join-Path $PSScriptRoot 'Build-REIWA.ps1') -EngineRoot $engine -WithoutReferenceAssets -DistributionBuild
+$iwaExe = & (Join-Path $PSScriptRoot 'Build-REIWA.ps1') -EngineRoot $engine -WithoutReferenceAssets -DistributionBuild -LauncherIcon $icon
 $build = Split-Path -Parent $iwaExe
 $versionFile = Join-Path $build 'versions.json'
 $version = Get-Content -LiteralPath $versionFile -Raw | ConvertFrom-Json
@@ -178,6 +178,13 @@ try {
     }
     & $compiler @compilerArgs (Join-Path $PSScriptRoot 'tools/ReleaseLauncher.cs.txt') (Join-Path $PSScriptRoot 'DistributionTerms.cs') | Out-Host
     if ($LASTEXITCODE) { throw 'Launcher build failed.' }
+    if ($icon) {
+        if ((Get-FileHash -LiteralPath $icon -Algorithm SHA256).Hash -ne $iconDigest) {
+            throw 'The approved icon changed during packaging.'
+        }
+        python -X utf8 (Join-Path $PSScriptRoot 'tools/verify-application-icon.py') $icon $launcher $iwaExe | Out-Host
+        if ($LASTEXITCODE) { throw 'The embedded icons do not match the approved ICO.' }
+    }
     $assetNote = if ($ApprovedClassicAssets) {
         '原作画像（CardWirth 1.28）の著作権は groupAsk にあります。
 CardWirthPy Classic の素材については、App\CardWirthPy-Classic-Skin-ReadMe.txt もご覧ください。'
@@ -201,6 +208,9 @@ https://github.com/kintsuba/CardWirthRE
 "@
     if ($IncludeClassicMedia) {
         $rights += "`r`n`r`n■ 音楽・効果音・追加背景`r`n$musicNote"
+    }
+    if ($icon) {
+        $rights += "`r`n`r`n■ 起動アイコン`r`n出典・利用条件は App\REIWA-ICON-RIGHTS.txt をご覧ください。`r`nSHA-256: $iconDigest"
     }
     $rights += @"
 

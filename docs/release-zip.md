@@ -17,7 +17,8 @@ ZIP全体を読み返して元ファイルとの一致を確認してから出�
 
 ## α版に承認済み素材を加える場合
 
-- `-LauncherIcon` にREIWA用の `.ico`、`-LauncherIconRights` に出典・権利者の再配布許諾と対象ICOのSHA-256を記載した文書を指定すると、起動用EXEと本体ウィンドウの両方に適用します。A4は原作EXEから抽出した絵の色替えであり、原作Data素材の配布条件とは別です。許諾確認まで同梱しません。
+- `-LauncherIcon` にREIWA用の `.ico`、`-LauncherIconRights` に出典・権利者の再配布許諾と対象ICOのSHA-256を記載した文書を指定すると、起動用EXE、本体EXE、本体ウィンドウに同じアイコンを適用します。A4やA4を参考にした描き起こしは原作EXEの図案に由来するため、原作Data素材の配布条件とは区別し、許諾確認まで同梱しません。
+- 開発用の `Build-REIWA.ps1` は、`-LauncherIcon` で指定したICO、指定がなければ `%USERPROFILE%\Downloads\REIWA-release-inputs\CardWirth-REIWA.ico` が存在する場合にそのICOを適用します。開発用アイコンはリポジトリに登録せず、配布ビルドにも自動では引き継ぎません。
 - `-ApprovedClassicAssets` には、同梱を許可された画像とその出典・利用条件を置いたフォルダーを指定します。
   配布ZIPを展開した場合は `App` を指定し、隣の「著作権・利用条件.txt」も残してください。旧版では `app` 内の `CLASSIC-ASSET-NOTICES.txt` を読み込みます。
   指定したフォルダーからは、一覧にある画像と原文のReadMeだけをコピーします。
