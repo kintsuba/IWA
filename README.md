@@ -43,7 +43,7 @@ CardWirth を作り、遊び続けられるように手を入れてきた皆さ�
 
 ## ライセンス
 
-IWA の自作コードとドキュメントは [MIT License](LICENSE) です。
+IWA の自作コードとドキュメントは [MIT License](LICENSE) です。アプリ内通知の Community Toolkit とその依存ライブラリの利用条件は [TOOLKIT-LICENSES.txt](TOOLKIT-LICENSES.txt) に記載しています。
 依存ライブラリ、同梱の [SoundFont](Audio/SoundFont.txt)、原作の画像・音声、フォント、第三者のシナリオには、それぞれの利用条件が適用されます。IWA の MIT License は、それらの再配布を許諾するものではありません。
 
 配布には[Windows配布ZIPの作成手順](docs/release-zip.md)を参照してください。既定では参照用素材とテストシナリオを除外します。同梱ライブラリや SoundFont の条件は別途確認してください。

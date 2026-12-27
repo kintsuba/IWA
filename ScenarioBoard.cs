@@ -53,10 +53,13 @@ internal sealed partial class ScenarioBoard : Grid
     private readonly string? _startProblem;
     private readonly string _innPath;
     private readonly string? _editId;
+    private readonly Action<string, InfoBarSeverity> _showTransientNotice;
 
 
-    internal ScenarioBoard(Action back, Func<ScenarioView, CancellationToken, Task> start, string? startProblem, FrameworkElement statusBar, string innPath, string? editId, InnView inn)
+    internal ScenarioBoard(Action back, Func<ScenarioView, CancellationToken, Task> start, string? startProblem, FrameworkElement statusBar, string innPath, string? editId, InnView inn,
+        Action<string, InfoBarSeverity> showTransientNotice)
     {
+        _showTransientNotice = showTransientNotice;
         _innPath = innPath;
         _editId = editId;
         _startProblem = startProblem;

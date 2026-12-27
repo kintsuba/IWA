@@ -49,6 +49,7 @@ internal sealed partial class MainWindow : WindowEx
     private readonly DetailInspector _inspector;
     private readonly Border _screenHost = new();
     private readonly Border _statusHost = new();
+    private readonly TransientNotices _toasts = new();
     private readonly GameAudio _audio;
     private readonly DiscordActivity _discord = new();
     private ClientSettings _settings = ClientSettings.Load();
@@ -60,6 +61,8 @@ internal sealed partial class MainWindow : WindowEx
     {
         _inspector.Close(restoreFocus: false);
         _layout.CardNames.Clear();
+        _toasts.Clear();
+        _toasts.SetBottomInset(screen is PartyFormationScreen ? 4 : 88);
         _viewport.SetMinimumHeight(screen is PartyFormationScreen ? PartyFormationScreen.MinimumLayoutHeight : MinimumLayoutHeight);
         _screenHost.Child = screen;
         _statusHost.Child = showStatusBar
@@ -190,6 +193,12 @@ internal sealed partial class MainWindow : WindowEx
         _layout.Children.Add(_screenHost);
         _layout.Children.Add(_statusHost);
         _layout.Children.Add(_layout.CardNames);
+        _layout.Children.Add(_toasts);
+        AppWindow.Changed += (_, _) =>
+        {
+            if (!AppWindow.IsVisible || AppWindow.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Minimized })
+                _toasts.Clear();
+        };
         _layout.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((_, _) => _layout.CardNames.Clear()), true);
         Grid.SetRow(_statusHost, 1);
         _layout.KeyboardAcceleratorPlacementMode = KeyboardAcceleratorPlacementMode.Hidden;
@@ -528,6 +537,7 @@ internal sealed partial class MainWindow : WindowEx
                 }
                 ReplaceInn(inn, view, target);
                 inn = new InnEntry(inn.Path, view);
+                ShowTransientNotice("パーティの順番を変更しました。", InfoBarSeverity.Success);
                 return true;
             }
 
@@ -602,7 +612,7 @@ internal sealed partial class MainWindow : WindowEx
             string? startProblem = inn.View.HasCheckpoint ? "この宿には中断中の冒険があります。"
                 : inn.View.Members.Length == 0 ? "「パーティ編成」で冒険者を編入してください。" : null;
             ShowScreen(new ScenarioBoard(OpenInn, (work, cancellation) => OpenAdventureAsync(inn, work, cancellation),
-                startProblem, _statusHost, inn.Path, EditIdFor(inn.Path), inn.View), inn.View);
+                startProblem, _statusHost, inn.Path, EditIdFor(inn.Path), inn.View, ShowTransientNotice), inn.View);
         }
 
         void OpenGuild()
@@ -1101,6 +1111,7 @@ internal sealed partial class MainWindow : WindowEx
         Closed += async (_, _) =>
         {
             closing = true;
+            _toasts.Clear();
             _innEditing.Dispose();
             _discord.Dispose();
             _audio.Dispose();
@@ -1399,7 +1410,7 @@ internal sealed partial class MainWindow : WindowEx
         InnView view = await UpdateInnAsync(inn.Path,
             current => EngineClient.ReorderAsync(current.Path, order, current.View.Revision, EditIdFor(current.Path)));
         ReplaceInn(inn, view, target);
-        ShowNotice("パーティの順番を保存しました", string.Empty, InfoBarSeverity.Success);
+        ShowTransientNotice("パーティの順番を変更しました。", InfoBarSeverity.Success);
     }
 
     private static int[] MoveOrder(int count, int current, int target)
@@ -1486,6 +1497,12 @@ internal sealed partial class MainWindow : WindowEx
             _busy = false;
             UpdateControls();
         }
+    }
+
+    private void ShowTransientNotice(string message, InfoBarSeverity severity)
+    {
+        if (AppWindow.IsVisible && AppWindow.Presenter is not OverlappedPresenter { State: OverlappedPresenterState.Minimized })
+            _toasts.Show(message, severity);
     }
 
     private void ShowNotice(string title, string message, InfoBarSeverity severity, Exception? error = null)

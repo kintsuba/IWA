@@ -119,7 +119,8 @@ internal sealed partial class ScenarioBoard
             if (_lifetime.IsCancellationRequested) return;
             if (items.Count == 0)
             {
-                _importStatus.Text = fromPicker ? L.Get("Error.ImportCancelled") : L.Get("Error.ImportDropUnsupported");
+                if (fromPicker) _showTransientNotice(L.Get("Error.ImportCancelled"), InfoBarSeverity.Informational);
+                else _importStatus.Text = L.Get("Error.ImportDropUnsupported");
                 return;
             }
             await ImportItemsAsync(items);
@@ -244,7 +245,7 @@ internal sealed partial class ScenarioBoard
             if (await confirmation.ShowAsync() != ContentDialogResult.Primary)
             {
                 _status.Text = "";
-                _importStatus.Text = L.Get("Error.ImportCancelled");
+                _showTransientNotice(L.Get("Error.ImportCancelled"), InfoBarSeverity.Informational);
                 return;
             }
 
@@ -269,11 +270,18 @@ internal sealed partial class ScenarioBoard
 
             if (imported > 0 || resultUnknown) await LoadAsync(preserveFolder: true);
             UpdateScanStatus();
-            _importStatus.Text = imported > 0
+            if (cancellation.IsCancellationRequested) return;
+            string result = imported > 0
                 ? _folder is null ? L.Format("Error.ImportReload", imported)
                     : $"{imported}作品を取り込みました。"
                 : resultUnknown ? L.Get("Error.ImportUnknown") : L.Get("Error.ImportNone");
-            if (failures.Count > 0) await ShowImportResultAsync(root, _importStatus.Text, failures);
+            if (imported > 0 && failures.Count == 0 && !resultUnknown && _folder is not null)
+                _showTransientNotice(result, InfoBarSeverity.Success);
+            else
+            {
+                _importStatus.Text = result;
+                if (failures.Count > 0) await ShowImportResultAsync(root, result, failures);
+            }
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
     }
