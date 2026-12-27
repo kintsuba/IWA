@@ -345,7 +345,9 @@ internal sealed class GameAudio : IDisposable
                 _externalMusic = null;
                 if (failed)
                 {
-                    status?.Invoke("Windows MIDI出力を使用できないため、アプリ内音源で曲の最初から再生します。");
+                    status?.Invoke(SoundFont.IsAvailable
+                        ? "Windows MIDI出力を使用できないため、アプリ内音源で曲の最初から再生します。"
+                        : "Windows MIDI出力を使用できません。音源を設定してください。");
                     PlayFile(path, _music, 0, playback.Level, loops, status: status, allowExternal: false);
                 }
             })) playback.Cancellation.Dispose();

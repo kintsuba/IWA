@@ -14,12 +14,34 @@ public sealed partial class App : Application
 
     protected override void OnLaunched(LaunchActivatedEventArgs args)
     {
+        // The release launcher obtains explicit consent. A direct App/IWA.exe
+        // start cannot silently bypass it, even with an incomplete ZIP.
+#if REIWA_DISTRIBUTION
+        {
+#else
+        if (File.Exists(DistributionTerms.TermsPath(AppContext.BaseDirectory)))
+        {
+#endif
+            bool accepted = false;
+            try { accepted = DistributionTerms.IsAccepted(AppContext.BaseDirectory, DistributionTerms.DefaultReceiptDirectory); }
+            catch (Exception error) { Trace.TraceWarning("Could not check distribution terms: {0}", error); }
+            if (!accepted)
+            {
+                MessageBox(0, "配布版の利用条件を確認するため、CardWirth REIWA.exe から起動してください。",
+                    "CardWirth REIWA - 利用条件", 0x40);
+                Exit();
+                return;
+            }
+        }
         EngineConnection.PinExecutable();
         LedgerTheme.InstallPopupResources(Resources);
         window = new MainWindow();
         window.Closed += (_, _) => UnregisterNotifications();
         window.Activate();
     }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll", EntryPoint = "MessageBoxW", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+    private static extern int MessageBox(nint window, string text, string caption, uint type);
 
     internal bool NotifyScreenshotSaved(string path)
     {

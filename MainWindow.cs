@@ -139,7 +139,7 @@ internal sealed partial class MainWindow : WindowEx
                 }
                 finally { _busy = false; UpdateControls(); }
             }
-            if (_screenHost.Child is TitleScreen title) title.SetMidiNotice(_audio.SoundFont.FallbackNotice);
+            if (_screenHost.Child is TitleScreen title) title.SetMidiNotice(_audio.MidiDestination.Id is null ? _audio.SoundFont.FallbackNotice : null);
             _discord.SetEnabled(_settings.ShareDiscordActivity);
         }
         finally { _settingsOpen = false; }
@@ -975,7 +975,7 @@ internal sealed partial class MainWindow : WindowEx
             _audio.SelectSystemSkin(null);
             _audio.PlaySystemMusic("DefOpen");
             Title = "CardWirth REIWA";
-            ShowScreen(new TitleScreen(WithCardSound(OpenPicker), Close, _statusHost, _audio.SoundFont.FallbackNotice));
+            ShowScreen(new TitleScreen(WithCardSound(OpenPicker), Close, _statusHost, _audio.MidiDestination.Id is null ? _audio.SoundFont.FallbackNotice : null));
         }
 
         async void ApplyStartupSettings()

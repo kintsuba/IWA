@@ -1,8 +1,9 @@
-﻿param(
+param(
     [Parameter(Mandatory)][string]$EngineRoot,
     [string]$ClassicSkinRoot,
     [string]$TestScenarioRoot,
-    [switch]$WithoutReferenceAssets
+    [switch]$WithoutReferenceAssets,
+    [switch]$DistributionBuild
 )
 $ErrorActionPreference = 'Stop'
 $engine = (Resolve-Path -LiteralPath $EngineRoot).Path
@@ -46,7 +47,10 @@ $engineVersion = Get-SourceVersion $engine
 
 cargo build --locked --release --manifest-path (Join-Path $engine 'Cargo.toml') --target-dir $target | Out-Host
 if ($LASTEXITCODE) { throw 'CardWirthRE のビルドに失敗しました。' }
-dotnet publish (Join-Path $PSScriptRoot 'IWA.csproj') -c Release -r win-x64 --self-contained true -o $output | Out-Host
+$publishArgs = @('publish', (Join-Path $PSScriptRoot 'IWA.csproj'), '-c', 'Release', '-r', 'win-x64', '--self-contained', 'true', '-o', $output)
+if ($DistributionBuild) { $publishArgs += '-p:ReiwaDistributionBuild=true' }
+else { $publishArgs += '-p:ReiwaDistributionBuild=false' }
+dotnet @publishArgs | Out-Host
 if ($LASTEXITCODE) { throw 'IWA のビルドに失敗しました。' }
 Copy-Item -LiteralPath (Join-Path $target 'release/cardwirth-engine.exe') -Destination $output
 # Older engine checkouts predate the project license. Do not invent a license

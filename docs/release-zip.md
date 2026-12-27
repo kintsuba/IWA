@@ -1,6 +1,6 @@
 # Windows配布ZIPの作成
 
-Windows x64で、Rust/Cargo、.NET 10 SDK、Windows SDK、Gitを用意します。
+Windows x64で、Rust/Cargo、.NET 10 SDK、Windows SDK（10.0.19041.0のライセンス・第三者通知を含む）、Python 3.10以降、Gitを用意します。
 IWAとCardWirthREの必要なコミットをそれぞれチェックアウトし、両方の作業ツリーをクリーンにしてください。
 IWAのルートで次を実行します。
 
@@ -17,14 +17,58 @@ ZIP全体を読み返して元ファイルとの一致を確認してから出�
 
 ## α版に承認済み素材を加える場合
 
-- `-LauncherIcon` にREIWA用の `.ico` を指定すると、起動用EXEと本体ウィンドウの両方に適用します。
+- `-LauncherIcon` にREIWA用の `.ico`、`-LauncherIconRights` に出典・権利者の再配布許諾と対象ICOのSHA-256を記載した文書を指定すると、起動用EXEと本体ウィンドウの両方に適用します。A4は原作EXEから抽出した絵の色替えであり、原作Data素材の配布条件とは別です。許諾確認まで同梱しません。
 - `-ApprovedClassicAssets` には、同梱を許可された画像とその出典・利用条件を置いたフォルダーを指定します。
   配布ZIPを展開した場合は `App` を指定し、隣の「著作権・利用条件.txt」も残してください。旧版では `app` 内の `CLASSIC-ASSET-NOTICES.txt` を読み込みます。
   指定したフォルダーからは、一覧にある画像と原文のReadMeだけをコピーします。
   この指定はα版で確認済みの素材に限り、後続の配布に流用する場合は利用条件を再確認してください。
 
-- BGM・効果音・背景を加える場合は `-ApprovedClassicAssets` と `-IncludeClassicMedia` を併用します。エンジン側の `references/CardWirthPy/Data/Skin/Classic` 内で [同梱リスト](../tools/ClassicMedia.txt) にある素材 と IWA の `Audio/Aspirin.sf2` を同梱します。
+- BGM・効果音・背景を加える場合は `-ApprovedClassicAssets` と `-IncludeClassicMedia` を併用します。エンジン側の `references/CardWirthPy/Data/Skin/Classic` 内で [同梱リスト](../tools/ClassicMedia.txt) にある素材を同梱します。SoundFontは同梱しません。
 
 初期設定では外部素材を使用しません。GitHub Actionsで実行する場合はWindowsランナーで
 両リポジトリのコミットを固定してチェックアウトし、同じコマンドで生成したZIPを成果物にできます。
 このスクリプトはGitHub ReleaseやBowlRollへの公開は行いません。
+
+## 同梱ライブラリと利用条件
+
+公開前に、配布元・再配布者は適用される各ライセンス原文と配布条件を確認してください。
+Windows App SDK/Windows MLのNuGet同梱ライセンス§3とWindows SDKの再配布規約には、
+配布者・外部利用者に所定の保護条件への同意を求める条項があります。
+また、一定の補償義務など、利用者の同意では代替できない配布者自身の義務もあります。
+利用者向けの画面があることだけで、法的にすべての配布条件を満たすとは判断しません。
+初回配布・公開先変更時には、ダウンロード前にも
+`App/DistributionLicenses/DistributionTerms.txt` の内容と原文を確認できるよう案内します。
+他の配布者・ミラーについても原文を保持し、適用条件に同意して再配布する必要があります。
+IWA/REの自作コードのMITとは、Microsoftのコンポーネントの条件を区別します。
+
+生成時は `tools/collect-distribution-notices.py` が publish 出力を復元済みNuGetの原本と
+SHA-256で照合します。.deps.jsonに直接現れないDWriteCoreなどのネイティブファイルも対象です。
+未知の依存バージョン、出典不明のファイル、原文の欠落を検出した場合はZIPを作成しません。
+`App/DistributionLicenses/inventory.json` に各ファイルのハッシュ、出典、原文の場所を記録します。
+.NET Runtime 10.0.15、Windows App SDK 2.7.0、Windows ML 2.5.96、
+WebView2 1.0.3719.77、Windows SDK.NET.Ref 10.0.19041.87、WinUIEx 2.9.3、
+Newtonsoft.Json 13.0.1、System.Numerics.Tensors 9.0.0などを含みます。
+Windows SDK.NET.Refの2 DLLは下記公式REDISTの対象として記載されており、ZIPのDLLはNuGetの
+lib/net9.0版と一致します。公式REDISTの例示パスはnet6.0/net8.0である点に注意します。
+
+- [Windows SDK REDIST](https://learn.microsoft.com/en-us/legal/windows-sdk/redist#microsoftwindowssdknetref)
+- [Windows SDK公式ライセンス原文](https://download.microsoft.com/download/0/F/F/0FF2B061-47DD-4F55-89B6-FD1D8C44F14D/sdk_license.rtf)
+- [WinUIEx 2.9.3 のライセンス原文](https://github.com/dotMorten/WinUIEx/blob/72f2975d2a237c0d7ad1113fe617d5894e66feb6/LICENSE)
+- [Windows App SDKの配布方式](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/deploy-overview)
+
+セット版の起動用EXEは、利用条件の版ごとに初回だけ同意を求めます。拒否した場合は起動しません。
+同意の記録はローカルの利用者プロファイルに保存し、外部送信は行いません。
+App/IWA.exeを直接起動した場合も、未同意なら起動用EXEから確認するよう案内します。
+開発用ビルドは配布用の条件ファイルを持たず、従来どおり動作します。
+
+Aspirin.sf2はNEXT 1.60のDefault.sf2とSHA-256が一致し、埋め込み著作権欄にPublic Domainと
+ありますが、作者欄・サンプルの出典は確認できません。IWAの開発用素材として現在の出典を記録し、
+追加の根拠が確認できるまで配布ZIPから除外します。MIDIは設定で手持ちのSoundFontまたは
+Windows MIDI Servicesを選択できます。
+
+```powershell
+python -X utf8 tests/Test-DistributionNotices.py
+python -X utf8 tests/Test-DistributionNotices.py <作成したZIP>
+```
+
+後者ではZIPのCRC、ファイル・原文のハッシュ、配布対象外データの混入を再確認します。

@@ -10,6 +10,7 @@
     <DefaultItemExcludes>$(DefaultItemExcludes);out/**</DefaultItemExcludes>
     <EnableMsixTooling>true</EnableMsixTooling>
     <UseWinUI>true</UseWinUI>
+    <DefineConstants Condition="'$(ReiwaDistributionBuild)' == 'true'">$(DefineConstants);REIWA_DISTRIBUTION</DefineConstants>
     <NeutralLanguage>ja</NeutralLanguage>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>

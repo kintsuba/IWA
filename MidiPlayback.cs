@@ -13,6 +13,7 @@ internal static class MidiPlayback
 
     internal static MediaSource? Open(Stream input, int loopCount, MidiSoundFont soundFont)
     {
+        if (!soundFont.IsAvailable) return null;
         // MCI also accepted RIFF-wrapped standard MIDI files.
         var midi = ReadMidi(input);
         if (midi.Length <= TimeSpan.Zero) return null;

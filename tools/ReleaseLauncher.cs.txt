@@ -11,6 +11,21 @@ internal static class ReiWaLauncher
         try
         {
             string app = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "App");
+            // Development builds are not launched through this release-only wrapper.
+            // A missing terms file is a packaging error, not implicit agreement.
+            if (!DistributionTerms.IsAccepted(app, DistributionTerms.DefaultReceiptDirectory))
+            {
+                string fingerprint = DistributionTerms.Fingerprint(app);
+                var result = MessageBox.Show(
+                    "同梱のMicrosoftコンポーネントの利用条件をご確認ください。\n\n" +
+                    "App\\DistributionLicenses\\DistributionTerms.txt と、そこに記載されたライセンス原文を開いてお読みください。\n\n" +
+                    "確認し、適用される利用条件に同意しますか？\n" +
+                    "まだ確認していない場合や同意しない場合は「いいえ」を選んでください。",
+                    "CardWirth REIWA - 利用条件", MessageBoxButtons.YesNo,
+                    MessageBoxIcon.Information, MessageBoxDefaultButton.Button2);
+                if (result != DialogResult.Yes) return 0;
+                DistributionTerms.Accept(app, DistributionTerms.DefaultReceiptDirectory, fingerprint);
+            }
             var start = new ProcessStartInfo(Path.Combine(app, "IWA.exe"))
             {
                 UseShellExecute = false,

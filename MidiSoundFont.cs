@@ -7,13 +7,18 @@ internal sealed record MidiSoundFont(string? Path, SoundFont? Bank, string? Erro
 {
     internal const int SampleRate = 44100;
     private const long MaxSoundFontSize = 256L * 1024 * 1024;
-    private static readonly Lazy<SoundFont> Bundled = new(() =>
-        new SoundFont(System.IO.Path.Combine(AppContext.BaseDirectory, "Audio", "Aspirin.sf2")));
+    private static readonly string BundledPath = System.IO.Path.Combine(AppContext.BaseDirectory, "Audio", "Aspirin.sf2");
+    private static readonly Lazy<SoundFont> Bundled = new(() => new SoundFont(BundledPath));
 
     internal static MidiSoundFont Default { get; } = new(null, null, null);
     internal SoundFont ResolvedBank => Bank ?? Bundled.Value;
-    internal string Name => Bank is null ? "同梱音源（Aspirin）" : System.IO.Path.GetFileName(Path!);
-    internal string? FallbackNotice => Error is null ? null : $"{Error} 同梱音源を使用します。";
+    internal static bool HasBundledBank => File.Exists(BundledPath);
+    internal bool IsAvailable => Bank is not null || HasBundledBank;
+    internal string Name => Bank is not null ? System.IO.Path.GetFileName(Path!) :
+        HasBundledBank ? "同梱音源（Aspirin）" : "音源未設定";
+    internal string? FallbackNotice => !IsAvailable
+        ? (Error is null ? "" : Error + " ") + "SoundFontまたはMIDI出力先を指定してください。"
+        : Error is null ? null : $"{Error} 同梱音源を使用します。";
 
     internal static MidiSoundFont Load(string? path)
     {

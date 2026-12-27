@@ -3,6 +3,7 @@ param(
     [Parameter(Mandatory)][string]$EngineRoot,
     [Parameter(Mandatory)][string]$OutputZip,
     [string]$LauncherIcon,
+    [string]$LauncherIconRights,
     [switch]$IncludeClassicMedia,
     [string]$ApprovedClassicAssets
 )
@@ -24,8 +25,15 @@ if (Test-Path -LiteralPath $destination) { throw "Output already exists: $destin
 $icon = if ($LauncherIcon) {
     $item = Get-Item -LiteralPath $LauncherIcon
     if ($item.PSIsContainer -or $item.Extension -ne '.ico') { throw 'LauncherIcon must be an .ico file.' }
+    if (!$LauncherIconRights) { throw 'LauncherIcon requires LauncherIconRights (source and redistribution permission).'}
+    $rightsFile = Get-Item -LiteralPath $LauncherIconRights
+    if ($rightsFile.PSIsContainer -or !$rightsFile.Length) { throw 'LauncherIconRights must be a nonempty file.' }
+    $iconDigest = (Get-FileHash -LiteralPath $item.FullName -Algorithm SHA256).Hash
+    if ((Get-Content -LiteralPath $rightsFile.FullName -Encoding UTF8 -Raw) -notmatch [regex]::Escape($iconDigest)) {
+        throw 'LauncherIconRights must identify the exact icon by SHA-256.'
+    }
     $item.FullName
-}
+} elseif ($LauncherIconRights) { throw 'LauncherIconRights requires LauncherIcon.' }
 $compiler = Join-Path $env:WINDIR 'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
 if (!(Test-Path -LiteralPath $compiler -PathType Leaf)) { throw 'The Windows .NET Framework C# compiler is required.' }
 $iwaRevision = Get-CleanRevision $PSScriptRoot
@@ -73,7 +81,7 @@ if ($ApprovedClassicAssets) {
     if (!$imageCount) { throw "No approved images were listed in $manifest" }
 }
 
-$iwaExe = & (Join-Path $PSScriptRoot 'Build-REIWA.ps1') -EngineRoot $engine -WithoutReferenceAssets
+$iwaExe = & (Join-Path $PSScriptRoot 'Build-REIWA.ps1') -EngineRoot $engine -WithoutReferenceAssets -DistributionBuild
 $build = Split-Path -Parent $iwaExe
 $versionFile = Join-Path $build 'versions.json'
 $version = Get-Content -LiteralPath $versionFile -Raw | ConvertFrom-Json
@@ -91,15 +99,20 @@ $musicNote = if ($IncludeClassicMedia) {
         $folder = if ($Matches[1] -eq 'Table') { 'ClassicTable' } else { 'ClassicAudio' }
         Add-ReleaseFile (Join-Path $skin $relative) "App/$folder/$($Matches[2])"
     }
-    Add-ReleaseFile (Join-Path $build 'Audio/Aspirin.sf2') 'App/Audio/Aspirin.sf2'
     'BGM・効果音・追加背景は CardWirthPy Classic に収録された素材です。
 著作権は groupAsk と赤塚晋也氏にあります。ループ情報などはハルキゲニア氏が変更しています。
 一部の効果音は含まれません。
 素材の利用条件は App\CardWirthPy-Classic-Skin-ReadMe.txt に記載されています。
-音源の出典は App\Audio\SoundFont.txt をご覧ください。'
+SoundFontは同梱していません。MIDI再生には設定で手持ちのSoundFontまたはWindows MIDI Servicesの出力先を指定してください。'
 } else {
     '起動曲とSoundFontは同梱していません。MIDIの再生には設定でSoundFontまたはWindows MIDI Servicesの出力先を指定してください。'
 }
+
+# Audit the actual clean publish, including native files missing from .deps.json.
+$distributionLicenses = Join-Path $build 'DistributionLicenses'
+python -X utf8 (Join-Path $PSScriptRoot 'tools/collect-distribution-notices.py') `
+    --build $build --assets (Join-Path $PSScriptRoot 'obj/project.assets.json') --output $distributionLicenses | Out-Host
+if ($LASTEXITCODE) { throw 'Review the published dependencies and redistribution notices before packaging.' }
 
 foreach ($item in Get-ChildItem -LiteralPath $build -Recurse -File -Force) {
     $name = $item.FullName.Substring($build.Length + 1).Replace('\', '/')
@@ -112,7 +125,8 @@ foreach ($item in Get-ChildItem -LiteralPath $build -Recurse -File -Force) {
     Add-ReleaseFile $item.FullName "App/$name"
 }
 foreach ($required in @('IWA.exe', 'cardwirth-engine.exe', 'LICENSE-IWA.txt', 'LICENSE-CardWirthRE.txt',
-    'THIRD-PARTY-NOTICES-RE.txt', 'TOOLKIT-LICENSES.txt', 'versions.json')) {
+    'THIRD-PARTY-NOTICES-RE.txt', 'THIRD-PARTY-SOURCE-RE.txt', 'TOOLKIT-LICENSES.txt', 'versions.json',
+    'DistributionLicenses/inventory.json', 'DistributionLicenses/DistributionTerms.txt')) {
     if (!$files.ContainsKey("App/$required")) { throw "Missing required package file: $required" }
 }
 
@@ -145,6 +159,7 @@ $launcher = Join-Path $scratch 'CardWirth REIWA.exe'
 $readmeName = 'はじめに.txt'
 $notice = Join-Path $scratch $noticeName
 $readme = Join-Path $scratch $readmeName
+$releaseInventory = Join-Path $scratch 'release-inventory.json'
 $temporaryZip = Join-Path $outputDir ".$id.tmp"
 try {
     $compilerArgs = @('/nologo', '/target:winexe', '/platform:x64', '/optimize+', '/codepage:65001',
@@ -152,8 +167,9 @@ try {
     if ($icon) {
         $compilerArgs += "/win32icon:$icon"
         Add-ReleaseFile $icon 'App/REIWA.ico'
+        Add-ReleaseFile $LauncherIconRights 'App/REIWA-ICON-RIGHTS.txt'
     }
-    & $compiler @compilerArgs (Join-Path $PSScriptRoot 'tools/ReleaseLauncher.cs.txt') | Out-Host
+    & $compiler @compilerArgs (Join-Path $PSScriptRoot 'tools/ReleaseLauncher.cs.txt') (Join-Path $PSScriptRoot 'DistributionTerms.cs') | Out-Host
     if ($LASTEXITCODE) { throw 'Launcher build failed.' }
     $assetNote = if ($ApprovedClassicAssets) {
         '原作画像（CardWirth 1.28）の著作権は groupAsk にあります。
@@ -170,6 +186,7 @@ IWA と CardWirthRE は MIT ライセンスで公開しています。
 
 IWA　App\LICENSE-IWA.txt
 https://github.com/kintsuba/IWA
+同梱ライブラリとMicrosoftランタイムの利用条件　App\DistributionLicenses\inventory.json
 画面表示の依存ライブラリ　App\TOOLKIT-LICENSES.txt
 CardWirthRE　App\LICENSE-CardWirthRE.txt
 https://github.com/kintsuba/CardWirthRE
@@ -193,10 +210,11 @@ $date
 1. ZIPを右クリックし、「すべて展開」を選びます。
 2. 展開先の「CardWirth REIWA」フォルダーで「CardWirth REIWA.exe」を開きます。
    App フォルダーは起動ファイルと同じ場所に置いたままにしてください。
-3. 「スタート」から試遊用の新しい宿を作ります。作品はゲーム内の取り込みで追加してください。
+3. 初回起動時は App\DistributionLicenses\DistributionTerms.txt と記載のライセンス原文を確認し、同意する場合のみ起動してください。
+4. 「スタート」から試遊用の新しい宿を作ります。作品はゲーム内の取り込みで追加してください。
 
 ■ このα版について
-シナリオ、宿データ、原作の起動アイコンは同梱していません。
+シナリオ、宿データ、SoundFontは同梱していません。起動アイコンは別途出典・利用条件を確認できた素材に限り同梱します。
 宿は通常 %LOCALAPPDATA%\CardWirth REIWA\Inns に保存されます。
 $(if (!$IncludeClassicMedia) { $musicNote } else { "一部の効果音は含まれません。" })
 起動ファイルは未署名です。Windowsが実行を止めた場合は、保護機能を変更せず配布元までお知らせください。
@@ -207,6 +225,13 @@ CardWirthRE: $engineRevision
     [IO.File]::WriteAllText($readme, $contents + [Environment]::NewLine, [Text.UTF8Encoding]::new($true))
     Add-ReleaseFile $launcher 'CardWirth REIWA.exe'
     Add-ReleaseFile $readme $readmeName
+    # Seal the full release entry set, including the approved optional assets.
+    $releaseRows = foreach ($name in ($files.Keys | Sort-Object)) {
+        [ordered]@{ file = $name; sha256 = (Get-FileHash -LiteralPath $files[$name] -Algorithm SHA256).Hash.ToLowerInvariant() }
+    }
+    [IO.File]::WriteAllText($releaseInventory, (ConvertTo-Json -InputObject @($releaseRows) -Depth 3),
+        [Text.UTF8Encoding]::new($false))
+    Add-ReleaseFile $releaseInventory 'App/DistributionLicenses/release-inventory.json'
 
     Add-Type -AssemblyName System.IO.Compression
     Add-Type -AssemblyName System.IO.Compression.FileSystem
@@ -239,7 +264,7 @@ CardWirthRE: $engineRevision
     [pscustomobject]@{ Path = $destination; SHA256 = (Get-FileHash -LiteralPath $destination).Hash;
         IWA = $iwaRevision; CardWirthRE = $engineRevision }
 } finally {
-    foreach ($file in @($temporaryZip, $launcher, $readme, $notice)) {
+    foreach ($file in @($temporaryZip, $launcher, $readme, $notice, $releaseInventory)) {
         if (Test-Path -LiteralPath $file -PathType Leaf) { [IO.File]::Delete($file) }
     }
     [IO.Directory]::Delete($scratch)

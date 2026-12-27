@@ -116,7 +116,7 @@ internal static class SettingsDialog
         var soundFontStatus = Text("", NoteSize, Muted, role: FontRole.Status);
         AutomationProperties.SetLiveSetting(soundFontStatus, AutomationLiveSetting.Polite);
         var chooseSoundFont = Button("ファイルを選ぶ…", ButtonRole.Standard, accessibleName: "SoundFontファイルを選ぶ");
-        var resetSoundFont = Button("同梱音源に戻す", ButtonRole.Subtle);
+        var resetSoundFont = Button(MidiSoundFont.HasBundledBank ? "同梱音源に戻す" : "選択を解除", ButtonRole.Subtle);
         var soundFontSettings = Stack(6, Text("アプリ内音源（SoundFont）", BodySize, role: FontRole.FieldLabel), soundFontName,
             SettingsRow(chooseSoundFont, resetSoundFont), soundFontStatus,
             Text("保存後、次に開始するMIDIから変わります。再生中の曲はそのままです。", NoteSize, Muted, role: FontRole.Status));

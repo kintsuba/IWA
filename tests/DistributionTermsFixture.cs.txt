@@ -1,0 +1,33 @@
+using System;
+using System.IO;
+
+internal static class DistributionTermsTest
+{
+    private static void Check(bool value, string scenario)
+    {
+        if (!value) throw new Exception("Failed: " + scenario);
+    }
+
+    private static void Main()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "reiwa-terms-test-" + Guid.NewGuid().ToString("N"));
+        string app = Path.Combine(root, "App");
+        string receipt = Path.Combine(root, "Receipts");
+        Directory.CreateDirectory(Path.Combine(app, "DistributionLicenses"));
+        string terms = DistributionTerms.TermsPath(app);
+        File.WriteAllText(terms, "Synthetic terms A");
+        Check(!DistributionTerms.IsAccepted(app, receipt), "unaccepted");
+        string before = DistributionTerms.Fingerprint(app);
+        // This is an isolated synthetic receipt, not agreement to real terms.
+        DistributionTerms.Accept(app, receipt, before);
+        Check(DistributionTerms.IsAccepted(app, receipt), "accepted");
+        File.WriteAllText(terms, "Synthetic terms B");
+        Check(!DistributionTerms.IsAccepted(app, receipt), "changed");
+        bool rejected = false;
+        try { DistributionTerms.Accept(app, receipt, before); }
+        catch (IOException) { rejected = true; }
+        Check(rejected, "race rejected");
+        Check(!DistributionTerms.IsAccepted(app, receipt), "no stale acceptance");
+        Console.WriteLine("Five synthetic consent checks passed: " + root);
+    }
+}
