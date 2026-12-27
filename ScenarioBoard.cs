@@ -445,15 +445,7 @@ internal sealed partial class ScenarioBoard : Grid
             }
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
-        catch (Exception error)
-        {
-            if (!cancellation.IsCancellationRequested)
-            {
-                _scanning = false;
-                _scanWarning = L.Format("Error.BoardLoad", ErrorMessages.Describe(error));
-                UpdateScanStatus();
-            }
-        }
+        catch (Exception error) { ReportScanFailure(error, cancellation); }
         finally
         {
             if (!handedOff)
@@ -463,6 +455,14 @@ internal sealed partial class ScenarioBoard : Grid
                 request.Dispose();
             }
         }
+    }
+
+    private void ReportScanFailure(Exception error, CancellationToken cancellation)
+    {
+        if (cancellation.IsCancellationRequested) return;
+        _scanning = false;
+        _scanWarning = L.Format("Error.BoardLoad", ErrorMessages.Describe(error));
+        UpdateScanStatus();
     }
 
     private async Task PollCatalogAsync(EngineConnection connection, CancellationTokenSource request, ulong id, bool force, string[]? changedPaths)
@@ -484,7 +484,7 @@ internal sealed partial class ScenarioBoard : Grid
                 foreach (var item in removed)
                 {
                     string path = item!["path"]!.GetValue<string>();
-                    string key = item["archive_member"]?.GetValue<string>() is { } member ? path + "\0" + member : path;
+                    string key = ScenarioView.IdentityFor(path, item["archive_member"]?.GetValue<string>());
                     changed |= _knownWorks.Remove(key);
                     _missingWorks.Add(key);
                 }
@@ -513,15 +513,7 @@ internal sealed partial class ScenarioBoard : Grid
             }
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
-        catch (Exception error)
-        {
-            if (!cancellation.IsCancellationRequested)
-            {
-                _scanning = false;
-                _scanWarning = L.Format("Error.BoardLoad", ErrorMessages.Describe(error));
-                UpdateScanStatus();
-            }
-        }
+        catch (Exception error) { ReportScanFailure(error, cancellation); }
         finally
         {
             try { await connection.RequestAsync(new() { ["command"] = "scenario_scan_cancel", ["scan_id"] = id }, CancellationToken.None); }
@@ -940,8 +932,7 @@ internal sealed partial class ScenarioBoard : Grid
     {
         try
         {
-            var (bytes, variants) = work.IsArchiveFile || work.IsPackedWsn
-                ? await _archiveDetails.ImageAsync(work, cancellation) : await EngineClient.GetScenarioImageAsync(work, cancellation);
+            var (bytes, variants) = await EngineClient.GetScenarioImageAsync(work, cancellation, work.IsPacked ? _archiveDetails : null);
             cancellation.ThrowIfCancellationRequested();
             var bitmap = await ScenarioDensityArt.NoticeAsync(bytes, variants);
             if (cancellation.IsCancellationRequested) return;

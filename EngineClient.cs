@@ -273,18 +273,6 @@ internal static class EngineClient
         return result["scenarios"]!.AsArray().Count;
     }
 
-    public static async Task<ScenarioView[]> ListScenariosAsync(string? directory, string innPath, string? editId,
-        IEnumerable<string> additionalPaths, CancellationToken cancellation)
-    {
-        var request = new JsonObject { ["command"] = "list", ["inn_path"] = innPath,
-            ["additional_paths"] = JsonSerializer.SerializeToNode(additionalPaths) };
-        if (directory is not null) request["directory"] = directory;
-        if (editId is not null) request["edit_id"] = editId;
-        var result = await RequestAsync(request, cancellation)
-            .ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
-        return ReadScenarioRows(result["scenarios"]);
-    }
-
     internal static ScenarioView[] ReadScenarioRows(JsonNode? list)
     {
         var rows = list?.AsArray() ?? throw new LocalizedException("シナリオ一覧の応答が正しくありません。");
@@ -310,31 +298,41 @@ internal static class EngineClient
         return request;
     }
 
-    internal static Task<(byte[] Primary, ScenarioImageLayers.Variant[] Variants)> GetScenarioImageAsync(string path, CancellationToken cancellation) =>
-        GetScenarioImageAsync(new ScenarioView(path, null, null, null, null, null, null, false, false), cancellation);
-
-    internal static async Task<(byte[] Primary, ScenarioImageLayers.Variant[] Variants)> GetScenarioImageAsync(ScenarioView work, CancellationToken cancellation)
+    internal static async Task<(byte[] Primary, ScenarioImageLayers.Variant[] Variants)> GetScenarioImageAsync(
+        ScenarioView work, CancellationToken cancellation, ScenarioArchiveDetails? session)
     {
-        var result = await RequestAsync(WithScenario(new() { ["command"] = "scenario_image" }, work), cancellation,
-            work.IsArchive ? ScenarioImportTimeout : null)
-            .ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
+        var request = WithScenario(new() { ["command"] = "scenario_image" }, work);
+        var result = session is null
+            ? await RequestAsync(request, cancellation, work.IsArchive ? ScenarioImportTimeout : null)
+                .ConfigureAwait(ConfigureAwaitOptions.ForceYielding)
+            : await session.RequestAsync(request, cancellation);
         var image = result["image"]!.AsArray();
         int total = image.Count;
         return (ScenarioImageLayers.ReadBytes(image),
             ScenarioImageLayers.ReadVariants(result["image_variants"], ref total));
     }
 
-    internal static async Task<string[]> GetScenarioDocumentsAsync(ScenarioView work, CancellationToken cancellation)
+    private static Task<JsonNode> RequestScenarioDocumentAsync(JsonObject request, ScenarioView work,
+        CancellationToken cancellation, ScenarioArchiveDetails? session)
     {
-        var result = await RequestAsync(WithScenario(new() { ["command"] = "scenario_documents" }, work), cancellation,
-            ScenarioImportTimeout).ConfigureAwait(false);
+        WithScenario(request, work);
+        return session is null ? RequestAsync(request, cancellation, ScenarioImportTimeout)
+            : session.RequestAsync(request, cancellation);
+    }
+
+    internal static async Task<string[]> GetScenarioDocumentsAsync(ScenarioView work, CancellationToken cancellation,
+        ScenarioArchiveDetails? session)
+    {
+        var result = await RequestScenarioDocumentAsync(new() { ["command"] = "scenario_documents" },
+            work, cancellation, session).ConfigureAwait(false);
         return result["documents"]!.AsArray().Select(item => item!.GetValue<string>()).ToArray();
     }
 
-    internal static async Task<string> GetScenarioDocumentAsync(ScenarioView work, string document, CancellationToken cancellation)
+    internal static async Task<string> GetScenarioDocumentAsync(ScenarioView work, string document,
+        CancellationToken cancellation, ScenarioArchiveDetails? session)
     {
-        var result = await RequestAsync(WithScenario(new() { ["command"] = "scenario_document", ["document"] = document }, work),
-            cancellation, ScenarioImportTimeout).ConfigureAwait(false);
+        var result = await RequestScenarioDocumentAsync(new() { ["command"] = "scenario_document", ["document"] = document },
+            work, cancellation, session).ConfigureAwait(false);
         return result["text"]!.GetValue<string>();
     }
 

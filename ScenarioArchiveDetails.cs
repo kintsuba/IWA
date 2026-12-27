@@ -12,7 +12,7 @@ internal sealed class ScenarioArchiveDetails : IAsyncDisposable
     private EngineConnection? _connection;
     private bool _closed;
 
-    private async Task<JsonNode> RequestAsync(JsonObject request, CancellationToken cancellation)
+    internal async Task<JsonNode> RequestAsync(JsonObject request, CancellationToken cancellation)
     {
         await _gate.WaitAsync(cancellation).ConfigureAwait(false);
         try
@@ -30,22 +30,6 @@ internal sealed class ScenarioArchiveDetails : IAsyncDisposable
         finally { _gate.Release(); }
     }
 
-    internal async Task<(byte[] Primary, ScenarioImageLayers.Variant[] Variants)> ImageAsync(ScenarioView work, CancellationToken cancellation)
-    {
-        var result = await RequestAsync(EngineClient.WithScenario(new() { ["command"] = "scenario_image" }, work), cancellation);
-        var image = result["image"]!.AsArray(); int total = image.Count;
-        return (ScenarioImageLayers.ReadBytes(image), ScenarioImageLayers.ReadVariants(result["image_variants"], ref total));
-    }
-    internal async Task<string[]> DocumentsAsync(ScenarioView work, CancellationToken cancellation)
-    {
-        var result = await RequestAsync(EngineClient.WithScenario(new() { ["command"] = "scenario_documents" }, work), cancellation);
-        return result["documents"]!.AsArray().Select(item => item!.GetValue<string>()).ToArray();
-    }
-    internal async Task<string> DocumentAsync(ScenarioView work, string document, CancellationToken cancellation)
-    {
-        var result = await RequestAsync(EngineClient.WithScenario(new() { ["command"] = "scenario_document", ["document"] = document }, work), cancellation);
-        return result["text"]!.GetValue<string>();
-    }
     private async Task ResetAsync()
     {
         if (_connection is { } connection)
