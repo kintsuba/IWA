@@ -141,7 +141,7 @@ public static class IwaWindowCapture
         } };
     }
 
-    public static void PointInput(IntPtr window, int x, int y, int wheelDelta, bool left, int holdMilliseconds)
+    public static void PointInput(IntPtr window, int x, int y, int wheelDelta, bool left, int holdMilliseconds, bool hover = false, int endX = -1, int endY = -1)
     {
         if (IsIconic(window)) throw new InvalidOperationException("Restore IWA before clicking it.");
         const uint KeepSizePositionAndFocus = 0x13;
@@ -174,7 +174,36 @@ public static class IwaWindowCapture
                 throw new InvalidOperationException("The point is outside the visible area of IWA or is covered by another window.");
             if (!SetCursorPos(screen.X, screen.Y))
                 throw new InvalidOperationException("Windows did not allow moving the mouse pointer.", new Win32Exception());
+            if (hover) return;
             const uint LeftDown = 2, LeftUp = 4, RightDown = 8, RightUp = 16, Wheel = 0x0800;
+            if (endX >= 0 && endY >= 0)
+            {
+                var destination = new Point(rect.Left + endX, rect.Top + endY);
+                var target = destination;
+                if (!ScreenToClient(window, ref target) || target.X < 0 || target.Y < 0 ||
+                    target.X >= client.Right || target.Y >= client.Bottom ||
+                    GetAncestor(WindowFromPoint(destination), Root) != window)
+                    throw new InvalidOperationException("Drag destination must be inside the visible IWA client.");
+                if (SendInput(1, new[] { Pointer(LeftDown) }, Marshal.SizeOf(typeof(Input))) != 1)
+                    throw new Win32Exception();
+                try
+                {
+                    for (int step = 1; step <= 16; step++)
+                    {
+                        var next = new Point(screen.X + (destination.X - screen.X) * step / 16,
+                                             screen.Y + (destination.Y - screen.Y) * step / 16);
+                        if (GetAncestor(WindowFromPoint(next), Root) != window || !SetCursorPos(next.X, next.Y))
+                            throw new InvalidOperationException("The drag crossed outside IWA.");
+                        System.Threading.Thread.Sleep(35);
+                    }
+                }
+                finally
+                {
+                    if (SendInput(1, new[] { Pointer(LeftUp) }, Marshal.SizeOf(typeof(Input))) != 1)
+                        throw new Win32Exception();
+                }
+                return;
+            }
             if (holdMilliseconds > 0)
             {
                 if (!left || wheelDelta != 0 || holdMilliseconds > 2000)
@@ -416,7 +445,7 @@ try {
                     if ($null -ne $request.shift -and $request.shift -isnot [bool]) { throw 'shift must be boolean.' }
                     [IwaWindowCapture]::Press($windowHandle, $keys[$request.key], [bool]$request.shift)
                 }
-                { $_ -cin 'left-click', 'right-click', 'wheel', 'hold-click' } {
+                { $_ -cin 'left-click', 'right-click', 'wheel', 'hold-click', 'hover', 'drag' } {
                     foreach ($axis in 'x', 'y') {
                         if (($request.$axis -isnot [int] -and $request.$axis -isnot [long]) -or
                             $request.$axis -lt 0 -or $request.$axis -gt [int]::MaxValue) {
@@ -435,7 +464,15 @@ try {
                             throw 'hold-click milliseconds must be an integer between 100 and 2000.'
                         }
                     }
-                    [IwaWindowCapture]::PointInput($windowHandle, $request.x, $request.y, $delta, ($request.command -cin 'left-click','hold-click'), $hold)
+                    $endX = -1; $endY = -1
+                    if ($request.command -ceq 'drag') {
+                        foreach ($axis in 'endX', 'endY') {
+                            if (($request.$axis -isnot [int] -and $request.$axis -isnot [long]) -or
+                                $request.$axis -lt 0 -or $request.$axis -gt [int]::MaxValue) { throw "Specify a non-negative integer $axis in pixels." }
+                        }
+                        $endX = $request.endX; $endY = $request.endY
+                    }
+                    [IwaWindowCapture]::PointInput($windowHandle, $request.x, $request.y, $delta, ($request.command -cin 'left-click','hold-click'), $hold, ($request.command -ceq 'hover'), $endX, $endY)
                     @{ x = $request.x; y = $request.y }
                 }
                 { $_ -cin 'activate', 'set', 'set-range', 'wait', 'focus', 'scroll' } {

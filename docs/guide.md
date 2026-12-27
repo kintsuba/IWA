@@ -293,6 +293,8 @@ $OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 | `key` | 前面の IWA に `key` で指定した `Tab`、`Space`、`Enter`、`Escape` を送る。`"shift":true` で Shift を併用する |
 | `left-click` | 右クリックと同じ座標指定で左クリックする |
 | `right-click` | ウィンドウ左上を原点とする `x`、`y` をピクセルで指定して右クリックする |
+| `hover` | 同じ座標にポインターを移動する（クリックしない） |
+| `drag` | 同じ座標から `endX`、`endY` まで左ボタンを押したまま移動する。指定点はIWAの表示領域内に限る |
 | `hold-click` | 同じ座標を左ボタンで長押しする。 `milliseconds` は100〜2000の整数（省略時650） |
 | `wheel` | 同じ座標にポインターを置き、`direction` に `up` または `down` を指定してホイールを一目盛り回す |
 | `screenshot` | IWAのウィンドウを `path` にPNGで保存し、絶対パス・ピクセル寸法・画像内のクライアント領域の左端と上下端・DPIを返す |
@@ -324,6 +326,10 @@ Windowsのデスクトップセッションで実行し、撮影時は IWA を�
 ### ページの配置
 
 下部バーのあるページでは `PageViewport` が外枠の上下位置を調整します。高さが足りないときは、外枠を下部バーより上に収め、スクロールするページでは表示領域を確保します。スクロールする画面の外枠は `LedgerTheme.ScrollPage` 内の全幅の `Grid` に置くと、最大幅に達した後も左右中央に並びます。
+
+### 共通カード表示の回帰テスト
+
+画面横断の検証は [共通カード表示の回帰テスト](card-display-regression.md) を参照してください。
 
 ### パーティ編成の画面テスト
 
