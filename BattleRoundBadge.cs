@@ -1,3 +1,4 @@
+using CommunityToolkit.WinUI.Animations;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Automation.Peers;
@@ -131,15 +132,10 @@ internal sealed class BattleRoundBadge : Grid
         _slide.X = to;
         if (!animate || !CardMotion.Enabled || Math.Abs(from - to) < 0.1) return;
 
-        var movement = new DoubleAnimation
-        {
-            From = from, To = to, Duration = TimeSpan.FromMilliseconds(175), FillBehavior = FillBehavior.Stop,
-            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
-        };
-        Storyboard.SetTarget(movement, _slide);
-        Storyboard.SetTargetProperty(movement, nameof(TranslateTransform.X));
         _animation = new Storyboard();
-        _animation.Children.Add(movement);
+        _animation.Children.Add(_slide.CreateDoubleAnimation(nameof(TranslateTransform.X), to, from, delay: null,
+            duration: TimeSpan.FromMilliseconds(175), fillBehavior: FillBehavior.Stop,
+            easing: new CubicEase { EasingMode = EasingMode.EaseOut }));
         _animation.Begin();
     }
 }

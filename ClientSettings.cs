@@ -1,3 +1,4 @@
+using CommunityToolkit.WinUI.Controls;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.UI.Xaml;
@@ -238,18 +239,9 @@ internal static class SettingsDialog
         }
         midiMode.SelectionChanged += (_, _) => ShowMidiMode();
         ShowMidiMode();
-        var midiSettings = new Expander
-        {
-            Header = Text("MIDIの詳細設定", BodySize, role: FontRole.FieldLabel),
-            IsExpanded = false,
-            HorizontalAlignment = HorizontalAlignment.Stretch,
-            HorizontalContentAlignment = HorizontalAlignment.Stretch,
-            Margin = new Thickness(0, 12, 0, 0),
-            Content = Stack(9, Text("MIDIの再生方法", NoteSize, Muted, role: FontRole.FieldLabel),
-                midiMode, soundFontSettings, midiOutputSettings)
-        };
-        AutomationProperties.SetName(midiSettings, "MIDIの詳細設定");
-        StyleExpander(midiSettings);
+        var midiSettings = SettingsGroup("MIDIの詳細設定",
+            Setting("MIDIの再生方法", Stack(9, midiMode, soundFontSettings, midiOutputSettings)));
+        midiSettings.Margin = new Thickness(0, 12, 0, 0);
         // Discover ports only when the user asks, not when opening the dialog or this section.
         var soundSettings = Stack(10, musicRow, effectsRow, midiSettings);
         var fullScreen = Check("起動時に全画面表示にする", original.StartFullScreen);
@@ -383,33 +375,20 @@ internal static class SettingsDialog
             ? "CardWirth本体またはPyのフォルダーを指定すると、シナリオにない画像・BGM・効果音を探します。元のファイルは変更しません。"
             : "冒険を中断するか、宿に戻ると素材フォルダーを変更できます。",
             NoteSize, Muted, role: FontRole.Status);
-        var details = new Expander
-        {
-            Header = Text("保存先を個別に設定する", BodySize, role: FontRole.FieldLabel),
-            HorizontalAlignment = HorizontalAlignment.Stretch,
-            HorizontalContentAlignment = HorizontalAlignment.Stretch,
-            Content = new StackPanel
-            {
-                Children =
-                {
-                    FolderControl("宿データの保存先", () => DataFolders.Resolve(folders).Inns,
-                        () => folders.InnFolder, path => folders = folders with { InnFolder = path },
-                        canSwitch && EngineClient.InnOverride is null),
-                    FolderControl("シナリオの保存先", () => DataFolders.Resolve(folders).Scenarios,
-                        () => folders.ScenarioFolder, path => folders = folders with { ScenarioFolder = path },
-                        canSwitch && ScenarioFiles.Override is null),
-                    FolderControl("顔画像の保存先", () => DataFolders.Resolve(folders).Portraits,
-                        () => folders.PortraitFolder, path => folders = folders with { PortraitFolder = path }, canSwitch),
-                    FolderControl("移行した顔画像の保存先", () => DataFolders.Resolve(folders).ImportedPortraits,
-                        () => folders.ImportedPortraitFolder, path => folders = folders with { ImportedPortraitFolder = path }, canSwitch),
-                    FolderControl("スクリーンショットの保存先", () => folders.ScreenshotDirectory,
-                        () => folders.ScreenshotFolder, path => folders = folders with { ScreenshotFolder = path },
-                        true, screenshots: true)
-                }
-            }
-        };
-        StyleExpander(details);
-        AutomationProperties.SetName(details, "保存先を個別に設定する");
+        var details = SettingsGroup("保存先を個別に設定する",
+            FolderControl("宿データの保存先", () => DataFolders.Resolve(folders).Inns,
+                () => folders.InnFolder, path => folders = folders with { InnFolder = path },
+                canSwitch && EngineClient.InnOverride is null),
+            FolderControl("シナリオの保存先", () => DataFolders.Resolve(folders).Scenarios,
+                () => folders.ScenarioFolder, path => folders = folders with { ScenarioFolder = path },
+                canSwitch && ScenarioFiles.Override is null),
+            FolderControl("顔画像の保存先", () => DataFolders.Resolve(folders).Portraits,
+                () => folders.PortraitFolder, path => folders = folders with { PortraitFolder = path }, canSwitch),
+            FolderControl("移行した顔画像の保存先", () => DataFolders.Resolve(folders).ImportedPortraits,
+                () => folders.ImportedPortraitFolder, path => folders = folders with { ImportedPortraitFolder = path }, canSwitch),
+            FolderControl("スクリーンショットの保存先", () => folders.ScreenshotDirectory,
+                () => folders.ScreenshotFolder, path => folders = folders with { ScreenshotFolder = path },
+                true, screenshots: true));
         var folderHint = Text(canSwitch
             ? "個別に指定した場所を優先します。コピーする場合は、保存前に各フォルダーを確認してください。"
             : "宿を閉じると、スクリーンショット以外の保存先も変更できます。",
@@ -593,7 +572,7 @@ internal static class SettingsDialog
             }
         };
 
-        Border FolderControl(string folderLabel, Func<string> currentPath, Func<string?> selected,
+        SettingsCard FolderControl(string folderLabel, Func<string> currentPath, Func<string?> selected,
             Action<string?> changed, bool enabled, bool screenshots = false)
         {
             string chooseName = screenshots ? "保存先のフォルダーを選択" : folderLabel + "を選択";
@@ -610,24 +589,7 @@ internal static class SettingsDialog
             var resetFolder = Button("既定に戻す", ButtonRole.Subtle, accessibleName: resetName);
             chooseFolder.IsEnabled = enabled;
             resetFolder.IsEnabled = enabled && selected() is not null;
-            var folderSettings = new Border
-            {
-                Margin = new Thickness(0, 6, 0, 0),
-                Padding = new Thickness(10, 8, 10, 8),
-                BorderBrush = Edge,
-                BorderThickness = new Thickness(1),
-                CornerRadius = new CornerRadius(2),
-                Child = new StackPanel
-                {
-                    Spacing = 4,
-                    Children =
-                    {
-                        Text(folderLabel, BodySize, role: FontRole.FieldLabel),
-                        folderPath,
-                        SettingsRow(chooseFolder, resetFolder)
-                    }
-                }
-            };
+            var folderSettings = Setting(folderLabel, Stack(4, folderPath, SettingsRow(chooseFolder, resetFolder)));
             refreshPaths.Add(() =>
             {
                 folderPath.Text = currentPath();
@@ -712,6 +674,26 @@ internal static class SettingsDialog
         StylePaperComboBox(picker, standardSize: true);
         AutomationProperties.SetName(picker, label);
         return picker;
+    }
+
+    private static SettingsCard Setting(string label, UIElement content) => new()
+    {
+        Header = Text(label, BodySize, role: FontRole.FieldLabel),
+        Content = content, ContentAlignment = ContentAlignment.Vertical,
+        HorizontalContentAlignment = HorizontalAlignment.Stretch,
+        Padding = new Thickness(10, 8, 10, 8), Background = PopupPaper, BorderBrush = Edge
+    };
+
+    private static SettingsExpander SettingsGroup(string label, params SettingsCard[] cards)
+    {
+        var group = new SettingsExpander
+        {
+            Header = Text(label, BodySize, role: FontRole.FieldLabel),
+            HorizontalAlignment = HorizontalAlignment.Stretch
+        };
+        AutomationProperties.SetName(group, label);
+        foreach (var card in cards) group.Items.Add(card);
+        return group;
     }
 
     private static void StyleExpander(Expander expander)

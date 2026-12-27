@@ -123,7 +123,10 @@ $toolkitVersions = @(
     'CommunityToolkit.WinUI.Animations/8.2.251219',
     'CommunityToolkit.WinUI.Behaviors/8.2.251219',
     'CommunityToolkit.WinUI.Controls.Primitives/8.2.251219',
+    'CommunityToolkit.WinUI.Controls.SettingsControls/8.2.251219',
     'CommunityToolkit.WinUI.Extensions/8.2.251219',
+    'CommunityToolkit.WinUI.Helpers/8.2.251219',
+    'CommunityToolkit.WinUI.Triggers/8.2.251219',
     'Microsoft.Xaml.Behaviors.WinUI.Managed/3.0.0'
 )
 $actualToolkitVersions = @($deps.libraries.PSObject.Properties.Name | Where-Object {

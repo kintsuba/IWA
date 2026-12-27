@@ -1,3 +1,4 @@
+using CommunityToolkit.WinUI.Animations;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Animation;
@@ -65,14 +66,9 @@ internal sealed partial class DetailInspector
 
         void Add(DependencyObject target, string property, double from, double to, bool ease)
         {
-            var animation = new DoubleAnimation
-            {
-                From = from, To = to, Duration = new Duration(TimeSpan.FromMilliseconds(ms)),
-                EasingFunction = ease ? new CubicEase { EasingMode = opening ? EasingMode.EaseOut : EasingMode.EaseIn } : null
-            };
-            Storyboard.SetTarget(animation, target);
-            Storyboard.SetTargetProperty(animation, property);
-            motion.Children.Add(animation);
+            motion.Children.Add(target.CreateDoubleAnimation(property, to, from, delay: null,
+                duration: TimeSpan.FromMilliseconds(ms),
+                easing: ease ? new CubicEase { EasingMode = opening ? EasingMode.EaseOut : EasingMode.EaseIn } : null));
         }
     }
 }

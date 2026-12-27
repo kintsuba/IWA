@@ -1,3 +1,4 @@
+using CommunityToolkit.WinUI;
 using Microsoft.UI.Dispatching;
 
 namespace IWA;
@@ -30,9 +31,6 @@ internal sealed partial class ScenarioBoard
             watcher.Renamed += (_, e) => { QueueCatalogChange(e.OldFullPath); QueueCatalogChange(e.FullPath); };
             watcher.Error += (_, _) => QueueCatalogChange(null);
             _catalogWatchTimer = DispatcherQueue.CreateTimer();
-            _catalogWatchTimer.IsRepeating = false;
-            _catalogWatchTimer.Interval = TimeSpan.FromMilliseconds(400);
-            _catalogWatchTimer.Tick += async (_, _) => await RecheckCatalogChangesAsync();
             watcher.EnableRaisingEvents = true;
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException)
@@ -55,16 +53,18 @@ internal sealed partial class ScenarioBoard
         {
             lock (_catalogWatchLock) _watchQueued = false;
             if (_lifetime.IsCancellationRequested) return;
-            _catalogWatchTimer?.Stop();
-            _catalogWatchTimer?.Start();
+            ScheduleCatalogRecheck();
         });
     }
+
+    private void ScheduleCatalogRecheck() =>
+        _catalogWatchTimer?.Debounce(async () => await RecheckCatalogChangesAsync(), TimeSpan.FromMilliseconds(400));
 
     private async Task RecheckCatalogChangesAsync()
     {
         if (_lifetime.IsCancellationRequested || !_catalogSupported) return;
         if (_starting || _importing || _loading || _scanning)
-        { _catalogWatchTimer?.Start(); return; }
+        { ScheduleCatalogRecheck(); return; }
         string[] paths; bool force;
         lock (_catalogWatchLock)
         {

@@ -1,9 +1,12 @@
 Third-party notices for IWA UI components
 Package versions resolved by NuGet for Windows:
 CommunityToolkit.WinUI.Controls.Primitives 8.2.251219
+CommunityToolkit.WinUI.Controls.SettingsControls 8.2.251219
 CommunityToolkit.WinUI.Behaviors 8.2.251219
 CommunityToolkit.WinUI.Animations 8.2.251219
 CommunityToolkit.WinUI.Extensions 8.2.251219
+CommunityToolkit.WinUI.Helpers 8.2.251219
+CommunityToolkit.WinUI.Triggers 8.2.251219
 https://github.com/CommunityToolkit/Windows/tree/rel/8.2.251219
 
 # Windows Community Toolkit

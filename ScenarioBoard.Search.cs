@@ -69,12 +69,6 @@ internal sealed partial class ScenarioBoard
     {
         _entries.ItemsSource = _visibleRows;
         _searchTimer = DispatcherQueue.CreateTimer();
-        _searchTimer.Interval = TimeSpan.FromMilliseconds(100);
-        _searchTimer.IsRepeating = false;
-        _searchTimer.Tick += (_, _) =>
-        {
-            if (!_composingSearch && _searchPending) RefreshRows();
-        };
         _search.TextCompositionStarted += (_, _) =>
         {
             _composingSearch = true;
@@ -92,8 +86,11 @@ internal sealed partial class ScenarioBoard
     {
         _searchPending = true;
         _entryAction.IsEnabled = false;
-        _searchTimer?.Stop();
-        if (!_composingSearch) _searchTimer?.Start();
+        if (_composingSearch) return;
+        _searchTimer?.Debounce(() =>
+        {
+            if (!_lifetime.IsCancellationRequested && !_composingSearch && _searchPending) RefreshRows();
+        }, TimeSpan.FromMilliseconds(100));
     }
 
     private string CurrentQuery()
