@@ -77,6 +77,48 @@ class DistributionAuditTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Missing required notice"):
             self.collect()
 
+    def excluded_fixture(self, package="Microsoft.Windows.AI.MachineLearning/2.5.96", **assets):
+        # The restore graph can still contain an excluded dependency from Toolkit.
+        folder = self.cache / package.lower()
+        folder.mkdir(parents=True)
+        (folder / "native.dll").write_bytes(b"excluded binary")
+        target = {"type": "package", "runtime": {"lib/_._": {}}, **assets}
+        self.assets.write_text(json.dumps({"packageFolders": {str(self.cache): {}},
+            "targets": {"test/win-x64": {package: target}}, "libraries": {}}))
+        return package
+
+    def test_excluded_restore_placeholder_has_no_distribution_notice(self):
+        package = self.excluded_fixture()
+        self.collect()
+        manifest = json.loads((self.output / "inventory.json").read_text())
+        self.assertEqual(manifest["excluded_packages"], [package])
+        self.assertNotIn(package, manifest["packages"])
+        terms = (self.output / "DistributionTerms.txt").read_text(encoding="utf-8-sig")
+        self.assertNotIn("Windows ML", terms)
+
+    def test_excluded_restore_asset_rejected(self):
+        self.excluded_fixture(native={"native.dll": {}})
+        with self.assertRaisesRegex(ValueError, "active restore assets"):
+            self.collect()
+
+    def test_excluded_package_new_version_rejected(self):
+        self.excluded_fixture("Microsoft.Windows.AI.MachineLearning/9.9.9")
+        with self.assertRaisesRegex(ValueError, "excluded package version"):
+            self.collect()
+
+    def test_excluded_publish_dependency_rejected(self):
+        package = self.excluded_fixture()
+        self.deps["libraries"][package] = {"type": "package"}
+        self.write_deps()
+        with self.assertRaisesRegex(ValueError, "Excluded package appears in publish dependencies"):
+            self.collect()
+
+    def test_excluded_native_copy_rejected(self):
+        self.excluded_fixture()
+        (self.build / "native.dll").write_bytes(b"excluded binary")
+        with self.assertRaisesRegex(ValueError, "Excluded package file in publish output"):
+            self.collect()
+
     def test_final_zip_rejects_unregistered_file(self):
         probe = self.root / "unregistered.zip"
         with zipfile.ZipFile(probe, "w") as archive:
@@ -101,6 +143,12 @@ def verify_zip(path):
         for entry in full_inventory:
             assert hashlib.sha256(archive.read("CardWirth REIWA/" + entry["file"])).hexdigest() == entry["sha256"], entry["file"]
         inventory = json.loads(archive.read(license_root + "inventory.json"))
+        assert not any(AUDIT.is_excluded_package(p) for p in inventory["packages"])
+        assert not any(AUDIT.is_excluded_package(p) for p in
+                       json.loads(archive.read(root + "IWA.deps.json"))["libraries"])
+        assert all(p in AUDIT.EXCLUDED_PACKAGES for p in inventory["excluded_packages"])
+        for entry in inventory["files"]:
+            assert not any(AUDIT.is_excluded_package(s["package"]) for s in entry.get("sources", []))
         for entry in inventory["files"]:
             binary = archive.read(root + entry["file"])
             assert hashlib.sha256(binary).hexdigest() == entry["sha256"], entry["file"]

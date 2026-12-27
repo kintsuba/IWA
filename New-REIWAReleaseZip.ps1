@@ -181,6 +181,7 @@ CardWirth REIWA　著作権・利用条件
 $assetNote
 
 ■ プログラム
+Copyright (c) 2026 kintsuba
 IWA と CardWirthRE は MIT ライセンスで公開しています。
 このライセンスは、原作画像や音楽などの素材には適用されません。
 

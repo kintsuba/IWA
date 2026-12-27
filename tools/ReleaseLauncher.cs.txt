@@ -3,6 +3,8 @@ using System.Diagnostics;
 using System.IO;
 using System.Windows.Forms;
 
+[assembly: System.Reflection.AssemblyCopyright("Copyright (c) 2026 kintsuba")]
+
 internal static class ReiWaLauncher
 {
     [STAThread]
@@ -20,7 +22,8 @@ internal static class ReiWaLauncher
                     "同梱のMicrosoftコンポーネントの利用条件をご確認ください。\n\n" +
                     "App\\DistributionLicenses\\DistributionTerms.txt と、そこに記載されたライセンス原文を開いてお読みください。\n\n" +
                     "確認し、適用される利用条件に同意しますか？\n" +
-                    "まだ確認していない場合や同意しない場合は「いいえ」を選んでください。",
+                    "まだ確認していない場合や同意しない場合は「いいえ」を選んでください。\n\n" +
+                    "Copyright (c) 2026 kintsuba",
                     "CardWirth REIWA - 利用条件", MessageBoxButtons.YesNo,
                     MessageBoxIcon.Information, MessageBoxDefaultButton.Button2);
                 if (result != DialogResult.Yes) return 0;

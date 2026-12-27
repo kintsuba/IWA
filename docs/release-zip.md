@@ -32,7 +32,7 @@ ZIP全体を読み返して元ファイルとの一致を確認してから出�
 ## 同梱ライブラリと利用条件
 
 公開前に、配布元・再配布者は適用される各ライセンス原文と配布条件を確認してください。
-Windows App SDK/Windows MLのNuGet同梱ライセンス§3とWindows SDKの再配布規約には、
+Windows App SDKのNuGet同梱ライセンス§3とWindows SDKの再配布規約には、
 配布者・外部利用者に所定の保護条件への同意を求める条項があります。
 また、一定の補償義務など、利用者の同意では代替できない配布者自身の義務もあります。
 利用者向けの画面があることだけで、法的にすべての配布条件を満たすとは判断しません。
@@ -45,9 +45,15 @@ IWA/REの自作コードのMITとは、Microsoftのコンポーネントの条�
 SHA-256で照合します。.deps.jsonに直接現れないDWriteCoreなどのネイティブファイルも対象です。
 未知の依存バージョン、出典不明のファイル、原文の欠落を検出した場合はZIPを作成しません。
 `App/DistributionLicenses/inventory.json` に各ファイルのハッシュ、出典、原文の場所を記録します。
-.NET Runtime 10.0.15、Windows App SDK 2.7.0、Windows ML 2.5.96、
-WebView2 1.0.3719.77、Windows SDK.NET.Ref 10.0.19041.87、WinUIEx 2.9.3、
-Newtonsoft.Json 13.0.1、System.Numerics.Tensors 9.0.0などを含みます。
+.NET Runtime 10.0.15、Windows App SDK 2.7.0、WebView2 1.0.3719.77、
+Windows SDK.NET.Ref 10.0.19041.87、WinUIEx 2.9.3、Newtonsoft.Json 13.0.1などを含みます。
+IWAで使わないWindows App SDKのAI・ML・Search・Widgetsと、MLの依存先である
+Microsoft.Windows.AI.MachineLearning・System.Numerics.Tensorsは配布しません。
+Community Toolkitがメタパッケージに依存するためNuGetの復元情報には残りますが、
+`ExcludeAssets="all"` で無効化し、復元時の有効なアセット、publishの依存情報やコピーされたファイルに
+混入した場合は配布を中止します。除外したバージョンもinventory.jsonに記載します。
+参考：[DeskBoxのプロジェクト設定](https://github.com/Tianyu199509/DeskBox/blob/v1.6.5/src/DeskBox/DeskBox.csproj)、
+[FluentCleanerの設定](https://github.com/builtbybel/FluentCleaner/blob/26.12.27/FluentCleaner/FluentCleaner.csproj)。
 Windows SDK.NET.Refの2 DLLは下記公式REDISTの対象として記載されており、ZIPのDLLはNuGetの
 lib/net9.0版と一致します。公式REDISTの例示パスはnet6.0/net8.0である点に注意します。
 
@@ -60,6 +66,7 @@ lib/net9.0版と一致します。公式REDISTの例示パスはnet6.0/net8.0で
 同意の記録はローカルの利用者プロファイルに保存し、外部送信は行いません。
 App/IWA.exeを直接起動した場合も、未同意なら起動用EXEから確認するよう案内します。
 開発用ビルドは配布用の条件ファイルを持たず、従来どおり動作します。
+著作権表示は起動用EXEの同意画面・実行ファイルの詳細情報・「著作権・利用条件.txt」に記載します。
 
 Aspirin.sf2はNEXT 1.60のDefault.sf2とSHA-256が一致し、埋め込み著作権欄にPublic Domainと
 ありますが、作者欄・サンプルの出典は確認できません。IWAの開発用素材として現在の出典を記録し、

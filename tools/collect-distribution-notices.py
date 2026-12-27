@@ -28,15 +28,27 @@ TOOLKIT = {
     "Microsoft.Xaml.Behaviors.WinUI.Managed/3.0.0",
 }
 WINSDK = {f"Microsoft.WindowsAppSDK{suffix}/2.7.0" for suffix in (
-    "", ".AI", ".Base", ".DWrite", ".Foundation", ".InteractiveExperiences",
-    ".ML", ".Runtime", ".Search", ".Widgets", ".WinUI",
+    "", ".Base", ".DWrite", ".Foundation", ".InteractiveExperiences",
+    ".Runtime", ".WinUI",
 )}
+# Toolkit still restores these dependencies via the meta-package. They have
+# ExcludeAssets=all and must not contribute any compile/build/runtime assets.
+EXCLUDED_PACKAGES = {
+    *(f"Microsoft.WindowsAppSDK.{name}/2.7.0" for name in ("AI", "ML", "Search", "Widgets")),
+    "Microsoft.Windows.AI.MachineLearning/2.5.96",
+    "System.Numerics.Tensors/9.0.0",
+}
+EXCLUDED_PACKAGE_IDS = {name.split("/")[0].casefold() for name in EXCLUDED_PACKAGES}
+
+
+def is_excluded_package(name):
+    return name.split("/")[0].casefold() in EXCLUDED_PACKAGE_IDS
+
+
 PACKAGE_FILES = {
     DOTNET: ["LICENSE.TXT", "THIRD-PARTY-NOTICES.TXT"],
     WEBVIEW: ["LICENSE.txt", "NOTICE.txt"],
-    "Microsoft.Windows.AI.MachineLearning/2.5.96": ["license.txt", "ThirdPartyNotices.txt"],
     "Newtonsoft.Json/13.0.1": ["LICENSE.md"],
-    "System.Numerics.Tensors/9.0.0": ["LICENSE.TXT", "THIRD-PARTY-NOTICES.TXT"],
     **{p: ["license.txt"] for p in WINSDK},
 }
 for name in ("", ".Base", ".Runtime", ".WinUI"):
@@ -105,6 +117,17 @@ def collect(build, assets_file, sdk_licenses, output):
     if len(target) != 1:
         raise ValueError("Expected exactly one Windows x64 restore target")
     target = target[0]
+    for name, info in target.items():
+        if not is_excluded_package(name):
+            continue
+        if name not in EXCLUDED_PACKAGES:
+            raise ValueError(f"Review excluded package version: {name}")
+        for kind, entries in info.items():
+            if kind in {"type", "dependencies"}:
+                continue
+            # NuGet represents disabled asset groups with a placeholder (_._).
+            if not isinstance(entries, dict) or any(Path(p).name != "_._" for p in entries):
+                raise ValueError(f"Excluded package has active restore assets: {name} ({kind})")
     used = set()
     for name, info in deps["libraries"].items():
         if info["type"] == "project":
@@ -116,6 +139,8 @@ def collect(build, assets_file, sdk_licenses, output):
             if package not in ALIASES:
                 raise ValueError(f"Review unrecognized reference: {package}")
             package = ALIASES[package]
+        if is_excluded_package(package):
+            raise ValueError(f"Excluded package appears in publish dependencies: {package}")
         if package not in KNOWN:
             raise ValueError(f"Review unrecognized package/version: {package}")
         if info["type"] == "package" and package not in target:
@@ -155,6 +180,8 @@ def collect(build, assets_file, sdk_licenses, output):
                 matches.append((p, candidate))
         if not matches:
             raise ValueError(f"Unrecognized publish file: {rel}")
+        if any(is_excluded_package(p) for p, _ in matches) and not any(p in KNOWN for p, _ in matches):
+            raise ValueError(f"Excluded package file in publish output: {rel}")
         unknown = {p for p, _ in matches} - KNOWN
         if unknown and not any(p in KNOWN for p, _ in matches):
             raise ValueError(f"Review publish file {rel}: {sorted(unknown)}")
@@ -199,6 +226,7 @@ def collect(build, assets_file, sdk_licenses, output):
     manifest = {
         "target": "win-x64",
         "packages": notices,
+        "excluded_packages": sorted(EXCLUDED_PACKAGES & target.keys()),
         "files": inventory,
         "sources": {
             SDK: "https://learn.microsoft.com/en-us/legal/windows-sdk/redist#microsoftwindowssdknetref",
@@ -216,7 +244,7 @@ def collect(build, assets_file, sdk_licenses, output):
         "同梱するMicrosoftの再配布対象コンポーネントに適用され、自作コード",
         "のライセンスを変更するものではありません。",
         "",
-        "Microsoft Windows App SDK、Windows ML、Windows SDKの原文を確認し、",
+        "Microsoft Windows App SDK、Windows SDKの原文を確認し、",
         "適用される条件に同意した場合にのみ配布版を利用してください。",
         "同意しない場合は起動せず、配布版の利用を中止してください。",
         "再配布する場合は原文を添え、配布者・利用者にも条件への同意を求める",
@@ -225,7 +253,7 @@ def collect(build, assets_file, sdk_licenses, output):
         "",
         "該当するライセンス原文（Appからの相対パス）",
     ]
-    for name in sorted(WINSDK | {SDK, "Microsoft.Windows.AI.MachineLearning/2.5.96"}):
+    for name in sorted(WINSDK | {SDK}):
         for entry in notices.get(name, []):
             if "license" in Path(entry["file"]).name.lower():
                 terms.extend((f"DistributionLicenses/{entry['file']}", f"SHA-256: {entry['sha256']}"))
