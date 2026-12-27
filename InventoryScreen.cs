@@ -382,7 +382,10 @@ internal sealed class InventoryScreen : Grid
         _funds.Children.Clear();
         _funds.Visibility = _setMoney is not null && _inn.MaxMoney is not null ? Visibility.Visible : Visibility.Collapsed;
         if (_funds.Visibility == Visibility.Collapsed) return;
-        var balances = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12 };
+        var balances = new CommunityToolkit.WinUI.Controls.WrapPanel
+        {
+            Orientation = Orientation.Horizontal, HorizontalSpacing = 12, VerticalSpacing = 4
+        };
         balances.Children.Add(Text($"共有資金 {StatusBar.FormatMoney(_inn.SharedMoney)}", 15, Ink));
         if (_inn.Members.Length > 0)
             balances.Children.Add(Text($"所持金 {StatusBar.FormatMoney(_inn.PartyMoney)}", 15, Ink));

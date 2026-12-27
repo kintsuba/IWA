@@ -737,7 +737,7 @@ internal sealed partial class BattlePanel : Grid
         else if (hand.Length == 0)
             SetHandHeader($"{actor}は行動できません。");
         else
-            SetHandHeader($"▼ {actor}の手札", DescribeOrder(_member, members.ElementAtOrDefault(_member), pending));
+            SetHandHeader($"▼ {actor}の手札", DescribeOrder(_member, members.ElementAtOrDefault(_member), pending), targeting: pending is not null);
         SetTargetingLayout(pending is not null);
     }
 
@@ -765,16 +765,23 @@ internal sealed partial class BattlePanel : Grid
         return target == "none" ? new(action, "対象の指定なし") : new(action, "対象未選択");
     }
 
-    private void SetHandHeader(string title, OrderReadout? order = null)
+    private void SetHandHeader(string title, OrderReadout? order = null, bool targeting = false)
     {
         _handLabel.FontWeight = Microsoft.UI.Text.FontWeights.SemiBold;
         _handLabel.Inlines.Clear();
+        // The instruction must remain visible even if a long card or actor name
+        // fills the two-line header at narrow widths and enlarged text sizes.
+        if (targeting && order?.Target is string instruction)
+        {
+            _handLabel.Inlines.Add(new Run { Text = instruction });
+            _handLabel.Inlines.Add(new Run { Text = "  │  ", Foreground = SelectionOutline });
+        }
         _handLabel.Inlines.Add(new Run { Text = title });
         if (order is not null)
         {
             _handLabel.Inlines.Add(new Run { Text = "  │  ", Foreground = SelectionOutline });
             _handLabel.Inlines.Add(new Run { Text = order.Action });
-            if (order.Target is string target)
+            if (!targeting && order.Target is string target)
             {
                 _handLabel.Inlines.Add(new Run { Text = order.Directed ? " → " : "　·　", Foreground = SelectionOutline });
                 _handLabel.Inlines.Add(new Run { Text = target, FontWeight = Microsoft.UI.Text.FontWeights.Normal });
