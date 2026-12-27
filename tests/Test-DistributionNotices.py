@@ -77,6 +77,14 @@ class DistributionAuditTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Missing required notice"):
             self.collect()
 
+    def test_final_zip_rejects_unregistered_file(self):
+        probe = self.root / "unregistered.zip"
+        with zipfile.ZipFile(probe, "w") as archive:
+            archive.writestr("CardWirth REIWA/App/DistributionLicenses/release-inventory.json", "[]")
+            archive.writestr("CardWirth REIWA/App/private-note.txt", "synthetic test")
+        with self.assertRaisesRegex(AssertionError, "entry set"):
+            verify_zip(probe)
+
 
 def verify_zip(path):
     root = "CardWirth REIWA/App/"
