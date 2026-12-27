@@ -46,4 +46,4 @@ CardWirth を作り、遊び続けられるように手を入れてきた皆さ�
 IWA の自作コードとドキュメントは [MIT License](LICENSE) です。アプリ内通知の Community Toolkit とその依存ライブラリの利用条件は [TOOLKIT-LICENSES.txt](TOOLKIT-LICENSES.txt) に記載しています。
 依存ライブラリ、同梱の [SoundFont](Audio/SoundFont.txt)、原作の画像・音声、フォント、第三者のシナリオには、それぞれの利用条件が適用されます。IWA の MIT License は、それらの再配布を許諾するものではありません。
 
-配布には[Windows配布ZIPの作成手順](docs/release-zip.md)を参照してください。既定では参照用素材とテストシナリオを除外します。配布ZIPの依存ライブラリとライセンス原文は実ファイルと照合し、自動同梱します。Microsoftのコンポーネントの利用条件は自作コードのMITとは別です。SoundFontは出典の追加確認が済むまで配布ZIPから除外します。
+配布には[Windows配布ZIPの作成手順](docs/release-zip.md)を参照してください。既定では参照用素材とテストシナリオを除外します。配布ZIPの依存ライブラリとライセンス原文は実ファイルと照合し、自動同梱します。Microsoftのコンポーネントの利用条件は自作コードのMITとは別です。配布ZIPの作成時には公式のAspirin DX Fairytale Edition（CC0 1.0）最新版を取得し、出典・ハッシュを記録します。従来のAspirin音源は同梱しません。

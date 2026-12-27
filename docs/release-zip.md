@@ -23,9 +23,9 @@ ZIP全体を読み返して元ファイルとの一致を確認してから出�
   指定したフォルダーからは、一覧にある画像と原文のReadMeだけをコピーします。
   この指定はα版で確認済みの素材に限り、後続の配布に流用する場合は利用条件を再確認してください。
 
-- BGM・効果音・背景を加える場合は `-ApprovedClassicAssets` と `-IncludeClassicMedia` を併用します。エンジン側の `references/CardWirthPy/Data/Skin/Classic` 内で [同梱リスト](../tools/ClassicMedia.txt) にある素材を同梱します。SoundFontは同梱しません。
+- BGM・効果音・背景を加える場合は `-ApprovedClassicAssets` と `-IncludeClassicMedia` を併用します。エンジン側の `references/CardWirthPy/Data/Skin/Classic` 内で [同梱リスト](../tools/ClassicMedia.txt) にある素材を同梱します。SoundFontは下記の手順で取得します。
 
-初期設定では外部素材を使用しません。GitHub Actionsで実行する場合はWindowsランナーで
+初期設定ではSoundFont以外の外部素材を使用しません。GitHub Actionsで実行する場合はWindowsランナーで
 両リポジトリのコミットを固定してチェックアウトし、同じコマンドで生成したZIPを成果物にできます。
 このスクリプトはGitHub ReleaseやBowlRollへの公開は行いません。
 
@@ -68,10 +68,13 @@ App/IWA.exeを直接起動した場合も、未同意なら起動用EXEから確
 開発用ビルドは配布用の条件ファイルを持たず、従来どおり動作します。
 著作権表示は起動用EXEの同意画面・実行ファイルの詳細情報・「著作権・利用条件.txt」に記載します。
 
-Aspirin.sf2はNEXT 1.60のDefault.sf2とSHA-256が一致し、埋め込み著作権欄にPublic Domainと
-ありますが、作者欄・サンプルの出典は確認できません。IWAの開発用素材として現在の出典を記録し、
-追加の根拠が確認できるまで配布ZIPから除外します。MIDIは設定で手持ちのSoundFontまたは
-Windows MIDI Servicesを選択できます。
+## SoundFont
+
+配布ZIPを作成するたびに、[Aspirin DX Soundbank - Fairytale Edition](https://github.com/NeoSoundFonts/Aspirin-DX-Soundbank/releases) の公式最新安定版をダウンロードします。ネット接続が必要です。キャッシュや旧版への自動切り替えはありません。
+
+公式リリースに掲載されたSHA-256・ファイルサイズ、SF2形式、音源名とCC0表記、GMの128音色および標準ドラムセットを照合します。LICENSE、Credits.md、Readme.md の内容が変わった場合は、差分を確認して `tools/fetch-fairytale-soundfont.py` の確認済みハッシュを更新してください。変更や取得失敗時はZIP作成を中止します。素材の出典とライセンス原文、取得した版・ハッシュは `App/Audio/Fairytale-*` に残します。
+
+開発用のNEXT由来の旧Aspirinは出典不明のため配布ZIPに含めません。配布版の同梱音源は従来の `App/Audio/Aspirin.sf2` の位置に配置することで、既存のMIDI設定との互換性を保ちます。手持ちのSoundFontやWindows MIDI Servicesも引き続き選べます。
 
 ```powershell
 python -X utf8 tests/Test-DistributionNotices.py

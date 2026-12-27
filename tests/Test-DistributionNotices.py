@@ -14,6 +14,9 @@ SPEC = importlib.util.spec_from_file_location("collect_notices", ROOT / "tools/c
 AUDIT = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(AUDIT)
 PACKAGE = AUDIT.DOTNET
+FAIRYTALE_SPEC = importlib.util.spec_from_file_location("fairytale", ROOT / "tools/fetch-fairytale-soundfont.py")
+FAIRYTALE = importlib.util.module_from_spec(FAIRYTALE_SPEC)
+FAIRYTALE_SPEC.loader.exec_module(FAIRYTALE)
 
 
 class DistributionAuditTests(unittest.TestCase):
@@ -158,10 +161,22 @@ def verify_zip(path):
                 name = root + rel[3:] if rel.startswith("../") else license_root + rel
                 assert hashlib.sha256(archive.read(name)).hexdigest() == entry["sha256"], name
         assert license_root + "DistributionTerms.txt" in names
+        audio_root = root + "Audio/"
+        assert {name for name in names if name.lower().endswith(".sf2")} == {audio_root + "Aspirin.sf2"}
+        receipt = json.loads(archive.read(audio_root + "Fairytale-Release.json"))
+        assert receipt["name"] == FAIRYTALE.NAME and receipt["license"] == "CC0-1.0"
+        bank = archive.read(audio_root + "Aspirin.sf2")
+        assert len(bank) == receipt["size"] and hashlib.sha256(bank).hexdigest() == receipt["sha256"]
+        assert FAIRYTALE.validate_bank(bank) == receipt["presets"]
+        assert receipt["sha256"] != "b5ef69e50583f059b1e7a65aadb8ebc0acfe3b8d7c62a01a901bc2e598ccb90e"
+        assert receipt["documents"] == {local: digest for local, digest in FAIRYTALE.DOCUMENTS.values()}
+        for name, digest in receipt["documents"].items():
+            assert hashlib.sha256(archive.read(audio_root + name)).hexdigest() == digest
+        assert receipt["sha256"] in archive.read(audio_root + "SoundFont.txt").decode("utf-8")
         for name in names:
             p = PurePosixPath(name)
             assert ".." not in p.parts and not p.is_absolute()
-            assert p.suffix.lower() not in {".wsm", ".wid", ".wsn", ".wpt", ".wyd", ".wch", ".sf2", ".pdb", ".log"}
+            assert p.suffix.lower() not in {".wsm", ".wid", ".wsn", ".wpt", ".wyd", ".wch", ".pdb", ".log"}
             assert not set(p.parts[2:]) & {"Scenario", "Inns", "Yado", "references", "settings.json", "fonts.json"}
         print(f"Verified {len(names)} ZIP files, {len(inventory['files'])} audited publish files, "
               f"{len(inventory['packages'])} package notices")

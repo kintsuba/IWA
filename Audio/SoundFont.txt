@@ -5,4 +5,4 @@ This is the Default.sf2 distributed with CardWirthNext 1.60 (cwnext160_15.zip).
 Source: https://lyna.space/cardwirth/files/cwnext/cwnext160_15.zip
 
 SHA-256 (Default.sf2 and Aspirin.sf2): b5ef69e50583f059b1e7a65aadb8ebc0acfe3b8d7c62a01a901bc2e598ccb90e
-The embedded author and comment fields are empty. The metadata is not independent evidence of the sample origins. For that reason the Windows release ZIP excludes this optional bank pending further verification.
+The embedded author and comment fields are empty. The metadata is not independent evidence of the sample origins. For that reason the Windows release ZIP excludes this legacy bank and fetches Aspirin DX Fairytale Edition separately.

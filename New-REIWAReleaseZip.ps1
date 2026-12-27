@@ -103,9 +103,9 @@ $musicNote = if ($IncludeClassicMedia) {
 著作権は groupAsk と赤塚晋也氏にあります。ループ情報などはハルキゲニア氏が変更しています。
 一部の効果音は含まれません。
 素材の利用条件は App\CardWirthPy-Classic-Skin-ReadMe.txt に記載されています。
-SoundFontは同梱していません。MIDI再生には設定で手持ちのSoundFontまたはWindows MIDI Servicesの出力先を指定してください。'
+MIDI音源については下記のSoundFontの項をご覧ください。'
 } else {
-    '起動曲とSoundFontは同梱していません。MIDIの再生には設定でSoundFontまたはWindows MIDI Servicesの出力先を指定してください。'
+    '起動曲は同梱していません。'
 }
 
 # Audit the actual clean publish, including native files missing from .deps.json.
@@ -116,7 +116,8 @@ if ($LASTEXITCODE) { throw 'Review the published dependencies and redistribution
 
 foreach ($item in Get-ChildItem -LiteralPath $build -Recurse -File -Force) {
     $name = $item.FullName.Substring($build.Length + 1).Replace('\', '/')
-    if ($item.Extension -in '.pdb', '.sf2') { continue }
+    if ($item.Extension -eq '.pdb') { continue }
+    if ($item.Extension -eq '.sf2' -or $name -eq 'Audio/SoundFont.txt') { throw "Unexpected legacy SoundFont in distribution build: $name" }
     if ($name -match '^(?:Inns?|Yado|Saves?|Scenario|ClassicTable|ClassicTitle|ClassicAudio)(?:/|$)' -or
         $item.Extension -in '.wsm', '.wid', '.wyd', '.wpt', '.wch', '.wsn', '.log', '.zip' -or
         $name -in 'settings.json', 'fonts.json') {
@@ -160,8 +161,14 @@ $readmeName = 'はじめに.txt'
 $notice = Join-Path $scratch $noticeName
 $readme = Join-Path $scratch $readmeName
 $releaseInventory = Join-Path $scratch 'release-inventory.json'
+$soundFontFiles = @('Aspirin.sf2', 'SoundFont.txt', 'Fairytale-LICENSE.txt', 'Fairytale-Credits.md', 'Fairytale-Readme.md', 'Fairytale-Release.json')
 $temporaryZip = Join-Path $outputDir ".$id.tmp"
 try {
+    # Resolve the current official release on every packaging run. Never use an old cached bank.
+    python -X utf8 (Join-Path $PSScriptRoot 'tools/fetch-fairytale-soundfont.py') --output $scratch | Out-Host
+    if ($LASTEXITCODE) { throw 'Could not verify the latest Fairytale SoundFont; no ZIP was created.' }
+    foreach ($name in $soundFontFiles) { Add-ReleaseFile (Join-Path $scratch $name) "App/Audio/$name" }
+    $bank = Get-Content -LiteralPath (Join-Path $scratch 'Fairytale-Release.json') -Raw -Encoding UTF8 | ConvertFrom-Json
     $compilerArgs = @('/nologo', '/target:winexe', '/platform:x64', '/optimize+', '/codepage:65001',
         '/reference:System.Windows.Forms.dll', "/out:$launcher")
     if ($icon) {
@@ -195,6 +202,15 @@ https://github.com/kintsuba/CardWirthRE
     if ($IncludeClassicMedia) {
         $rights += "`r`n`r`n■ 音楽・効果音・追加背景`r`n$musicNote"
     }
+    $rights += @"
+
+■ SoundFont
+Aspirin DX Soundbank - Fairytale Edition ($($bank.tag)) / CC0 1.0
+$($bank.release)
+SHA-256: $($bank.sha256)
+ライセンス原文・素材の出典・取得情報は App\Audio\Fairytale-LICENSE.txt、Fairytale-Credits.md、Fairytale-Release.json に記載しています。
+従来のNEXT由来のAspirin音源は同梱していません。
+"@
     if ($ApprovedClassicAssets) {
         $rights += "`r`n`r`n$assetHeading`r`n$($assetText.TrimEnd())"
     }
@@ -215,7 +231,7 @@ $date
 4. 「スタート」から試遊用の新しい宿を作ります。作品はゲーム内の取り込みで追加してください。
 
 ■ このα版について
-シナリオ、宿データ、SoundFontは同梱していません。起動アイコンは別途出典・利用条件を確認できた素材に限り同梱します。
+シナリオ、宿データは同梱していません。MIDI音源はAspirin DX Soundbank - Fairytale Editionです。起動アイコンは別途出典・利用条件を確認できた素材に限り同梱します。
 宿は通常 %LOCALAPPDATA%\CardWirth REIWA\Inns に保存されます。
 $(if (!$IncludeClassicMedia) { $musicNote } else { "一部の効果音は含まれません。" })
 起動ファイルは未署名です。Windowsが実行を止めた場合は、保護機能を変更せず配布元までお知らせください。
@@ -265,7 +281,7 @@ CardWirthRE: $engineRevision
     [pscustomobject]@{ Path = $destination; SHA256 = (Get-FileHash -LiteralPath $destination).Hash;
         IWA = $iwaRevision; CardWirthRE = $engineRevision }
 } finally {
-    foreach ($file in @($temporaryZip, $launcher, $readme, $notice, $releaseInventory)) {
+    foreach ($file in @($temporaryZip, $launcher, $readme, $notice, $releaseInventory) + @($soundFontFiles | ForEach-Object { Join-Path $scratch $_ })) {
         if (Test-Path -LiteralPath $file -PathType Leaf) { [IO.File]::Delete($file) }
     }
     [IO.Directory]::Delete($scratch)
