@@ -20,6 +20,13 @@ internal sealed partial class ScenarioBoard : Grid
     };
     private readonly ComboBox _sort = PaperSelector("並び順");
     private readonly ListView _entries = new();
+    private readonly LoadingIndicator _catalogLoading = new()
+    {
+        HorizontalAlignment = HorizontalAlignment.Center,
+        VerticalAlignment = VerticalAlignment.Center,
+        Margin = new Thickness(8)
+    };
+    private readonly TextBlock _loadingProgress = Text("0件確認済み", 15, Muted, role: FontRole.Status);
     private readonly TextBlock _count = Text("", 16, Muted, role: FontRole.Status);
     private readonly TextBlock _status = Text("", 17, Muted, role: FontRole.Status);
     private readonly ContentControl _startDetails = new() { Visibility = Visibility.Collapsed };
@@ -131,7 +138,13 @@ internal sealed partial class ScenarioBoard : Grid
         index.RowDefinitions.Add(new RowDefinition());
         index.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         Put(index, Stack(4, toolbar, location), 0);
-        Put(index, _entries, 1);
+        _loadingProgress.TextAlignment = TextAlignment.Center;
+        AutomationProperties.SetAutomationId(_loadingProgress, "ScenarioLoadProgress");
+        _catalogLoading.Children.Add(_loadingProgress);
+        var listing = new Grid();
+        listing.Children.Add(_entries);
+        listing.Children.Add(_catalogLoading);
+        Put(index, listing, 1);
         Put(index, _status, 2);
         _status.Visibility = Visibility.Collapsed;
         _status.RegisterPropertyChangedCallback(TextBlock.TextProperty, (_, _) =>
@@ -211,7 +224,7 @@ internal sealed partial class ScenarioBoard : Grid
         }), handledEventsToo: true);
         _entryAction.Click += async (_, _) =>
         {
-            if (_starting || _importing || _searchPending) return;
+            if (_starting || _importing || _loading || _searchPending) return;
             if (_shownEntry is not ScenarioView work || (_compact && !_readingCompact))
             {
                 OpenEntry(_shownEntry);
@@ -294,6 +307,8 @@ internal sealed partial class ScenarioBoard : Grid
         };
         KeyboardAcceleratorPlacementMode = KeyboardAcceleratorPlacementMode.Hidden;
         KeyboardAccelerators.Add(escape);
+        SetCatalogLoading(true);
+        UpdateImportControls();
         Loaded += async (_, _) => await LoadAsync();
         Unloaded += (_, _) =>
         {
@@ -383,12 +398,13 @@ internal sealed partial class ScenarioBoard : Grid
         EngineConnection? connection = null;
         bool handedOff = false;
         // Do not disable a populated board while refreshing its cached listing.
-        _loading = !preserveFolder || _folder is null;
+        SetCatalogLoading(!preserveFolder || _folder is null);
         _scanning = true;
         _scanProcessed = 0;
         _scanWarning = null;
         UpdateImportControls();
         if (!preserveFolder) { _folder = null; _knownWorks.Clear(); RefreshRows(); }
+        if (_loading) _count.Text = "";
         UpdateScanStatus();
         try
         {
@@ -433,15 +449,26 @@ internal sealed partial class ScenarioBoard : Grid
             _knownWorks = rows.DistinctBy(w => w.Identity, StringComparer.OrdinalIgnoreCase).ToDictionary(w => w.Identity, StringComparer.OrdinalIgnoreCase);
             _scanning = incremental;
             if (!exists) _scanWarning = "設定画面でシナリオの保存先を確認してください。";
-            ApplyCatalogRows(initial: !preserveFolder, complete: !incremental, allowFirst: true);
-            _loading = false;
-            UpdateImportControls();
+            // The first response contains cached candidates, not the first
+            // scan batch. Without any usable cached rows in this folder tree,
+            // accumulate the scan privately and publish the list only once.
+            // Cached rows from additional bookmark paths do not make this
+            // directory's listing usable.
+            if (!incremental || !_loading || HasCachedDirectoryRows())
+            {
+                ApplyCatalogRows(initial: _folder is null, complete: !incremental, allowFirst: true);
+                FinishCatalogLoading();
+            }
+            else UpdateScanStatus();
             if (incremental && exists) StartCatalogWatcher(directory);
             if (incremental)
             {
                 ulong id = reply["scan_id"]!.GetValue<ulong>();
                 handedOff = true;
-                _ = PollCatalogAsync(connection, request, id, force, changedPaths);
+                var poll = PollCatalogAsync(connection, request, id, force, changedPaths);
+                // A cold load is not finished until the first complete listing
+                // is available, including when an import triggered the load.
+                if (_loading) await poll;
             }
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
@@ -451,7 +478,7 @@ internal sealed partial class ScenarioBoard : Grid
             if (!handedOff)
             {
                 if (connection is not null) await connection.DisposeAsync();
-                if (ReferenceEquals(_scanRequest, request)) { _scanRequest = null; _loading = false; UpdateImportControls(); }
+                if (ReferenceEquals(_scanRequest, request)) _scanRequest = null;
                 request.Dispose();
             }
         }
@@ -462,7 +489,8 @@ internal sealed partial class ScenarioBoard : Grid
         if (cancellation.IsCancellationRequested) return;
         _scanning = false;
         _scanWarning = L.Format("Error.BoardLoad", ErrorMessages.Describe(error));
-        UpdateScanStatus();
+        if (_loading) FinishCatalogLoading();
+        else UpdateScanStatus();
     }
 
     private async Task PollCatalogAsync(EngineConnection connection, CancellationTokenSource request, ulong id, bool force, string[]? changedPaths)
@@ -501,11 +529,19 @@ internal sealed partial class ScenarioBoard : Grid
                 }
                 bool complete = reply["complete"]!.GetValue<bool>();
                 _scanning = !complete;
+                if (_loading && !complete)
+                {
+                    // Do not repeatedly reset/recycle a visible ListView or
+                    // rebuild the details for partial cold-scan results.
+                    UpdateScanStatus();
+                    continue;
+                }
                 if (changed || complete)
                 {
                     bool redraw = complete && (_entries.SelectedItem as BoardEntry)?.Value is ScenarioView selected &&
                         (force || changedPaths?.Contains(selected.Path, StringComparer.OrdinalIgnoreCase) == true);
-                    ApplyCatalogRows(initial: false, complete: complete, allowFirst: initialEmpty, redraw: redraw);
+                    ApplyCatalogRows(initial: _folder is null, complete: complete, allowFirst: initialEmpty, redraw: redraw);
+                    if (_loading) FinishCatalogLoading();
                     if (_entries.SelectedItem is not null) initialEmpty = false;
                 }
                 else UpdateScanStatus();
@@ -544,8 +580,37 @@ internal sealed partial class ScenarioBoard : Grid
 
     private void UpdateScanStatus()
     {
+        if (_loading)
+        {
+            _loadingProgress.Text = $"{_scanProcessed}件確認済み";
+            _status.Visibility = Visibility.Collapsed;
+            return;
+        }
         if (_scanning) _status.Text = _scanProcessed == 0 ? "シナリオを確認しています…" : $"シナリオを確認中… {_scanProcessed}件";
         else if (_scanWarning is { } warning) _status.Text = warning;
+        _status.Visibility = _status.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    private bool HasCachedDirectoryRows() => _knownWorks.Values.Any(work =>
+    {
+        if (work.RequirementsMet != true && !work.Unreadable) return false;
+        string relative = Path.GetRelativePath(_directory, work.Path);
+        return !Path.IsPathRooted(relative) && relative != ".." &&
+            !relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal);
+    });
+
+    private void SetCatalogLoading(bool loading)
+    {
+        _loading = loading;
+        _entries.Visibility = loading ? Visibility.Collapsed : Visibility.Visible;
+        _catalogLoading.SetMessage(loading ? "シナリオを読み込んでいます…" : null);
+    }
+
+    private void FinishCatalogLoading()
+    {
+        SetCatalogLoading(false);
+        UpdateImportControls();
+        UpdateScanStatus();
     }
 
     private static ScenarioFolder? FindFolder(ScenarioFolder folder, string? path)
@@ -613,7 +678,7 @@ internal sealed partial class ScenarioBoard : Grid
         ShowSelectedEntry(redraw);
         // A no-op result still ends the pending query and reenables the action.
         // Avoid restyling the unchanged footer just to update its enabled state.
-        _entryAction.IsEnabled = !_starting && !_importing && !_searchPending &&
+        _entryAction.IsEnabled = !_starting && !_importing && !_loading && !_searchPending &&
             (_shownEntry is not ScenarioView work || (_compact && !_readingCompact) || StartProblem(work) is null);
         UpdateScanStatus();
         if (changed && preserveViewport) RestoreViewport(anchor, next, generation);
@@ -703,7 +768,7 @@ internal sealed partial class ScenarioBoard : Grid
         _entryAction.Content = isFolder ? "開く" : isStart ? "依頼を受ける" : "詳細";
         StyleButton(_entryAction, isStart ? ButtonRole.Primary : ButtonRole.Standard);
         _entryAction.Visibility = isFolder || work is not null ? Visibility.Visible : Visibility.Collapsed;
-        _entryAction.IsEnabled = !_starting && !_importing && !_searchPending && problem is null;
+        _entryAction.IsEnabled = !_starting && !_importing && !_loading && !_searchPending && problem is null;
         // Showing the detail button resizes the panes. Keep this entry's error across that layout pass.
         if (!_starting && isStart && problem is null && _startDetails.Content is not null) return;
         _startStatus.Text = _starting ? "依頼を受けています…" : problem ?? "";
