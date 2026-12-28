@@ -127,8 +127,22 @@ foreach ($item in Get-ChildItem -LiteralPath $build -Recurse -File -Force) {
 }
 foreach ($required in @('IWA.exe', 'cardwirth-engine.exe', 'LICENSE-IWA.txt', 'LICENSE-CardWirthRE.txt',
     'THIRD-PARTY-NOTICES-RE.txt', 'THIRD-PARTY-SOURCE-RE.txt', 'TOOLKIT-LICENSES.txt', 'versions.json',
-    'DistributionLicenses/inventory.json', 'DistributionLicenses/DistributionTerms.txt')) {
+    'DistributionLicenses/inventory.json', 'DistributionLicenses/DistributionTerms.txt',
+    'Assets/PadPrompts/LICENSE-Kenney.txt', 'Assets/PadPrompts/source.json')) {
     if (!$files.ContainsKey("App/$required")) { throw "Missing required package file: $required" }
+}
+
+# The vendored controller artwork is redistributed under the original CC0 notice.
+$padRoot = Join-Path $build 'Assets/PadPrompts'
+$padManifest = Get-Content -LiteralPath (Join-Path $padRoot 'source.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+if ($padManifest.license -ne 'CC0-1.0' -or $padManifest.author -ne 'Kenney') { throw 'Unexpected gamepad artwork notice.' }
+foreach ($entry in $padManifest.files) {
+    if ($entry.file -notmatch '^[A-Za-z0-9_-]+\.(png|txt)$') { throw "Invalid gamepad artwork name: $($entry.file)" }
+    $source = Join-Path $padRoot $entry.file
+    if (!$files.ContainsKey("App/Assets/PadPrompts/$($entry.file)") -or
+        (Get-FileHash -LiteralPath $source -Algorithm SHA256).Hash -ne $entry.sha256) {
+        throw "Missing or changed gamepad artwork: $($entry.file)"
+    }
 }
 
 # The UI dependencies and their licenses must describe the actual runtime build.
@@ -205,6 +219,11 @@ https://github.com/kintsuba/IWA
 画面表示の依存ライブラリ　App\TOOLKIT-LICENSES.txt
 CardWirthRE　App\LICENSE-CardWirthRE.txt
 https://github.com/kintsuba/CardWirthRE
+
+■ ゲームパッドの操作アイコン
+Kenney Input Prompts 1.5A / CC0 1.0
+https://kenney.nl/assets/input-prompts
+ライセンス原文・取得情報　App\Assets\PadPrompts\LICENSE-Kenney.txt、source.json
 "@
     if ($IncludeClassicMedia) {
         $rights += "`r`n`r`n■ 音楽・効果音・追加背景`r`n$musicNote"

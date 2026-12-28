@@ -231,8 +231,11 @@ Xbox 配列のパッドで、登録済みの宿に入り、編成済みのパー
 - [Gamepad.GetButtonLabel](https://learn.microsoft.com/en-us/uwp/api/windows.gaming.input.gamepad.getbuttonlabel) の物理ラベルを使う。Circle/Cross または LetterA/LetterB が逆の位置に報告された場合は、表示だけでなく実際の決定・取消の割り当ても一致させる。知らない機器や仮想Xboxコントローラーは標準表示。Sony・Nintendoの実機認識は未確認で、ラベルと操作の対応は模擬テストで確認する。
 - 「宿の作成」「宿の取り込み」の空の名前・パス欄では B で取消できる。入力済みの文字はゲームパッドの B で破棄しない。OS のフォルダー選択は既存操作を使う。
 - 宿名を縦方向に光学補正（文字サイズに応じた描画位置の調整）する。[Test-GamepadPicker.py](../tests/Test-GamepadPicker.py) で直接入宿、各割り当て、ラベル切替、通常幅と狭幅の画面を確認する。
-- ボタン文字用の上下補正は記号に適用せず、行全体を中央に置いて日本語の字面だけを補正する。○・×・□・△は図形で描画し、フォントによる大きさや位置の違いを避ける。
+- ボタン文字用の上下補正は記号に適用せず、行全体を中央に置いて日本語の字面だけを補正する。ゲームパッドの記号は Kenney の画像を使い、フォントによる大きさや位置の違いを避ける。
 - [GamepadPickerAlignment.py](../tests/GamepadPickerAlignment.py) は UI Automation の領域と実際の PNG の字面を照合する。各宿名、6 個の操作ボタン、戻る矢印と見出しを全体・隣接要素の中心で比較する。中心差 2px 超または外枠中心から 2.5px 超を不合格にする。1600×900・955×730 ライト標準文字、500×600 ダーク文字150%で Xbox・Sony・Nintendo・マウス表示を確認する。従来版では同テストが上下ズレを検出する。
+
+- [Kenney Input Prompts 1.5A](https://kenney.nl/assets/input-prompts) の128pxアウトラインPNGだけを [Assets/PadPrompts](../Assets/PadPrompts/source.json) に未加工で同梱する。元の CC0 ライセンスと元ファイルパス・SHA-256 を保存し、配布ZIPでも照合する。WinUI の BitmapIcon によってテーマに合う単色で表示する。ロゴやコントローラー全体の画像は同梱しない。CC0 は第三者の商標権まで許諾するものではない。
+- 機種が識別できない場合は既存どおりXbox系の記号を使う。PlayStation の Share/Options は WGI の報告名に対応するPS4系素材を使う（世代の識別は未確認）。物理ボタン割り当ては従来と変えない。
 
 ## 参考資料
 

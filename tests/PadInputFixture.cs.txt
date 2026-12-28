@@ -114,5 +114,13 @@ var nintendo = PadButtonProfile.FromLabels("LetterB","LetterA","LetterY","Letter
 Assert(nintendo.Accept=="A" && nintendo.Back=="B" && nintendo.Inspect=="Y" && nintendo.Toggle=="X","Nintendo labels");
 Assert(nintendo.Map(PadButtons.B)==PadButtons.A,"Nintendo A confirms");
 Assert(PadButtonProfile.FromLabels("None","None","None","None","None","None")==PadButtonProfile.Standard,"unknown uses standard");
+Assert(xbox.IconName(PadAction.Accept)=="xbox_button_a_outline.png" && xbox.IconName(PadAction.Log)=="xbox_button_view_outline.png", "Xbox Kenney icons");
+Assert(sony.IconName(PadAction.Accept)=="playstation_button_circle_outline.png" && sony.IconName(PadAction.Back)=="playstation_button_cross_outline.png" && sony.IconName(PadAction.Log)=="playstation4_button_share_outline.png", "PS Kenney icons");
+Assert(nintendo.IconName(PadAction.Accept)=="switch_button_a_outline.png" && nintendo.IconName(PadAction.ToggleCamp)=="switch_button_x_outline.png" && nintendo.IconName(PadAction.Menu)=="switch_button_plus_outline.png", "Nintendo Kenney icons");
+Assert(xbox.IconName(PadAction.Up) is null,"no unspecified shortcut icon");
+var oldXbox = PadButtonProfile.FromLabels("XboxA","XboxB","XboxX","XboxY","XboxBack","XboxStart");
+Assert(oldXbox.IconName(PadAction.Log)=="xbox_button_back_outline.png" && oldXbox.IconName(PadAction.Menu)=="xbox_button_start_outline.png", "legacy Xbox icons");
+var oldSony = PadButtonProfile.FromLabels("Cross","Circle","Square","Triangle","Select","Start");
+Assert(oldSony.IconName(PadAction.Log)=="playstation3_button_select_outline.png" && oldSony.IconName(PadAction.Menu)=="playstation3_button_start_outline.png", "legacy PS icons");
 Console.WriteLine($"PASS: {checks} input/ownership/navigation/label assertions.");
 
