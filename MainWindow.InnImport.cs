@@ -178,6 +178,7 @@ internal sealed partial class MainWindow
         }
         FitSelectBody();
         var select = Dialog("宿の取り込み", selectBody, "内容を確認");
+        select.PadCancelFromEmptyText = true;
         select.Resources["ContentDialogMaxWidth"] = 664d;
         select.DefaultButton = ContentDialogButton.Primary;
         select.IsPrimaryButtonEnabled = false;

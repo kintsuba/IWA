@@ -7,7 +7,7 @@ using Windows.Gaming.Input;
 namespace IWA;
 
 internal sealed record PadFrame(bool Active, int Connected, int OwnerIndex,
-    IReadOnlyList<PadSample> Samples, PadAction? Action, bool Suspended);
+    IReadOnlyList<PadSample> Samples, PadAction? Action, bool Suspended, PadButtonProfile? Profile = null);
 
 // Owned by one window. The stage-1 diagnostic window uses the same source
 // that MainWindow will own when the screen router is connected.
@@ -19,6 +19,7 @@ internal sealed class GamepadSource : IDisposable
     private readonly DispatcherQueueTimer? _diagnosticMonitor;
     private readonly nint _windowHandle;
     private readonly PadDeviceSelector<Gamepad> _selector = new();
+    private readonly Dictionary<Gamepad, PadButtonProfile> _profiles = [];
     private readonly Action<PadFrame> _observe;
     private readonly Action<string> _diagnostic;
     private readonly Stopwatch _clock = Stopwatch.StartNew();
@@ -127,6 +128,14 @@ internal sealed class GamepadSource : IDisposable
         var before = _selector.Devices.ToArray();
         _selector.SetDevices(Gamepad.Gamepads);
         bool changed = !before.SequenceEqual(_selector.Devices);
+        foreach (var removed in _profiles.Keys.Where(device => !_selector.Devices.Contains(device)).ToArray())
+            _profiles.Remove(removed);
+        foreach (var device in _selector.Devices.Where(device => !_profiles.ContainsKey(device)))
+        {
+            var profile = ReadProfile(device);
+            _profiles.Add(device, profile);
+            _diagnostic($"Pad labels: {profile.Accept}/{profile.Back}/{profile.Inspect}/{profile.Toggle}");
+        }
         if (changed)
             _diagnostic($"Connected gamepads: {_selector.Devices.Count}");
         if (_active && !_suspended && _selector.Devices.Count > 0)
@@ -149,7 +158,7 @@ internal sealed class GamepadSource : IDisposable
         {
             var samples = new Dictionary<Gamepad, PadSample>();
             foreach (var device in _selector.Devices)
-                samples.Add(device, Convert(device.GetCurrentReading()));
+                samples.Add(device, Convert(device.GetCurrentReading(), _profiles.GetValueOrDefault(device) ?? PadButtonProfile.Standard));
             _failures = 0;
             var action = _selector.Read(samples, _clock.ElapsedMilliseconds);
             Publish(_selector.Devices.Select(device => samples[device]).ToArray(), action);
@@ -169,7 +178,8 @@ internal sealed class GamepadSource : IDisposable
     private void Publish(IReadOnlyList<PadSample> samples, PadAction? action)
     {
         int owner = _selector.Owner is { } selected ? Array.IndexOf(_selector.Devices.ToArray(), selected) + 1 : 0;
-        _observe(new(_active, _selector.Devices.Count, owner, samples, action, _suspended));
+        var profile = _selector.Owner is { } gamepad ? _profiles.GetValueOrDefault(gamepad) : null;
+        _observe(new(_active, _selector.Devices.Count, owner, samples, action, _suspended, profile));
     }
 
     private void Suspend(Exception error)
@@ -181,7 +191,18 @@ internal sealed class GamepadSource : IDisposable
         Publish([], null);
     }
 
-    private static PadSample Convert(GamepadReading reading)
+    private static PadButtonProfile ReadProfile(Gamepad device)
+    {
+        string Label(GamepadButtons button)
+        {
+            try { return device.GetButtonLabel(button).ToString(); }
+            catch (Exception error) { Trace.TraceWarning("Gamepad label: {0}", error.Message); return "None"; }
+        }
+        return PadButtonProfile.FromLabels(Label(GamepadButtons.A), Label(GamepadButtons.B),
+            Label(GamepadButtons.X), Label(GamepadButtons.Y), Label(GamepadButtons.View), Label(GamepadButtons.Menu));
+    }
+
+    private static PadSample Convert(GamepadReading reading, PadButtonProfile profile)
     {
         var b = reading.Buttons;
         PadButtons mapped = PadButtons.None;
@@ -193,7 +214,7 @@ internal sealed class GamepadSource : IDisposable
         Add(GamepadButtons.View, PadButtons.View); Add(GamepadButtons.Menu, PadButtons.Menu);
         Add(GamepadButtons.DPadUp, PadButtons.Up); Add(GamepadButtons.DPadDown, PadButtons.Down);
         Add(GamepadButtons.DPadLeft, PadButtons.Left); Add(GamepadButtons.DPadRight, PadButtons.Right);
-        return new(mapped, reading.LeftThumbstickX, reading.LeftThumbstickY, reading.LeftTrigger, reading.RightTrigger);
+        return new(profile.Map(mapped), reading.LeftThumbstickX, reading.LeftThumbstickY, reading.LeftTrigger, reading.RightTrigger);
     }
 
     private void Closed(object sender, WindowEventArgs args) => Dispose();

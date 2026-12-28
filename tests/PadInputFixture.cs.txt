@@ -104,5 +104,15 @@ Assert(PadSpatial.Score(origin,diagonal,PadAction.Right)?.Band==1,"diagonal fall
 Assert(PadSpatial.Score(origin,near,PadAction.Right)!.Value.Distance < PadSpatial.Score(origin,far,PadAction.Right)!.Value.Distance,"nearest center");
 Assert(PadSpatial.Score(origin,new(100,220,80,110),PadAction.Down)?.Band==0,"next row");
 Assert(PadSpatial.Score(origin,new(100,220,80,110),PadAction.Up) is null,"no wrap up");
-Console.WriteLine($"PASS: {checks} input/ownership/navigation assertions.");
+var xbox = PadButtonProfile.FromLabels("XboxA","XboxB","XboxX","XboxY","XboxView","XboxMenu");
+Assert(xbox.Accept=="A" && xbox.Toggle=="Y" && xbox.Map(PadButtons.A)==PadButtons.A,"Xbox labels and mapping");
+var sony = PadButtonProfile.FromLabels("Cross","Circle","Square","Triangle","Share","Options");
+Assert(sony.Accept=="○" && sony.Back=="×" && sony.Inspect=="□" && sony.Toggle=="△","PS labels");
+Assert(sony.Map(PadButtons.B|PadButtons.Up)==(PadButtons.A|PadButtons.Up),"PS circle confirms");
+Assert(sony.Map(PadButtons.A)==PadButtons.B,"PS cross cancels");
+var nintendo = PadButtonProfile.FromLabels("LetterB","LetterA","LetterY","LetterX","Minus","Plus");
+Assert(nintendo.Accept=="A" && nintendo.Back=="B" && nintendo.Inspect=="Y" && nintendo.Toggle=="X","Nintendo labels");
+Assert(nintendo.Map(PadButtons.B)==PadButtons.A,"Nintendo A confirms");
+Assert(PadButtonProfile.FromLabels("None","None","None","None","None","None")==PadButtonProfile.Standard,"unknown uses standard");
+Console.WriteLine($"PASS: {checks} input/ownership/navigation/label assertions.");
 

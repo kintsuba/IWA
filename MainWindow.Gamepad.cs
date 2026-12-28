@@ -10,6 +10,36 @@ internal sealed partial class MainWindow
     private Action? _padPickerBack;
     private Button? _padPickerEnter;
     private bool _padUsed;
+    private PadButtonProfile _padProfile = PadButtonProfile.Standard;
+    private Func<bool>? _padPickerSelecting;
+    private Dictionary<PadAction, Button> _padPickerShortcuts = [];
+    private PadPrompt[] _padPickerPrompts = [];
+    private PadPrompt? _padPickerSettings;
+    private PadFlyoutMenu? _padInnMenu;
+
+    private void UpdatePickerPrompts()
+    {
+        var profile = _padUsed && _screenHost.Child == _pickerScreen &&
+            _padPickerSelecting?.Invoke() == true ? _padProfile : null;
+        foreach (var prompt in _padPickerPrompts) prompt.SetProfile(profile);
+        _padPickerSettings?.SetProfile(profile);
+    }
+
+    private void SetPadMode(PadButtonProfile? profile = null)
+    {
+        profile ??= _padProfile;
+        if (_padUsed && _padProfile == profile) return;
+        _padUsed = true;
+        _padProfile = profile;
+        UpdatePickerPrompts();
+    }
+
+    private void ClearPadMode()
+    {
+        if (!_padUsed) return;
+        _padUsed = false;
+        UpdatePickerPrompts();
+    }
     private object? _lastPadScope;
     private bool _lastPadBlocked;
     private bool _lastPadCamp;
@@ -56,6 +86,7 @@ internal sealed partial class MainWindow
 
     private void ObserveGamepad(PadFrame frame)
     {
+        if (frame.Connected == 0) ClearPadMode();
         var screen = _screenHost.Child as FrameworkElement;
         var scope = _inspector.PadScope ?? (screen as ScenarioBoard)?.PadScope ?? (screen as AdventureScreen)?.PadScope ?? (screen as InventoryScreen)?.PadScope ?? (screen as PartyFormationScreen)?.PadScope ?? screen;
         bool blocked = _busy || _openingFormation || !_screenHost.IsHitTestVisible || _settingsOpen ||
@@ -72,6 +103,7 @@ internal sealed partial class MainWindow
             if (frame.Action is not null) return;
         }
         if (!frame.Active || frame.Action is not { } action) return;
+        SetPadMode(frame.Profile ?? PadButtonProfile.Standard);
 #if !REIWA_DISTRIBUTION
         PadDiagnostic($"Action {action} before: {Title} / {PadFocusedName()}");
 #endif
@@ -84,8 +116,9 @@ internal sealed partial class MainWindow
     private void RouteGamepad(PadAction action)
     {
         if (_layout.XamlRoot is not { } root || _screenHost.Child is not FrameworkElement screen) return;
-        _padUsed = true;
+        SetPadMode();
         if (PadModalScope.Dispatch(root, action)) return;
+        if (screen == _pickerScreen && _padInnMenu?.Handle(action) == true) return;
         if (screen is InventoryScreen { PadDetailOpen: true } detailInventory)
         { detailInventory.HandlePad(action); return; }
         if (screen is AdventureScreen { PadInventory: { PadDetailOpen: true } adventureInventory })
@@ -99,7 +132,13 @@ internal sealed partial class MainWindow
             return;
         }
         if (_inspector.HandlePad(action)) return;
-        if (_busy || _openingFormation || !_screenHost.IsHitTestVisible || _settingsOpen || PadNavigation.Editing(root)) return;
+        if (_busy || _openingFormation || !_screenHost.IsHitTestVisible || _settingsOpen) return;
+        if (PadNavigation.Editing(root))
+        {
+            if (screen == _pickerScreen && _padPickerSelecting?.Invoke() == false && action == PadAction.Back && string.IsNullOrEmpty(_innName.Text))
+            { _padPickerBack?.Invoke(); _gamepad.BlockHeld(); }
+            return;
+        }
         if (screen is TitleScreen { LastInnLoading.Visibility: Visibility.Visible }) return;
         if (screen is AdventureScreen adventure)
         {
@@ -142,6 +181,10 @@ internal sealed partial class MainWindow
         if (screen == _pickerScreen)
         {
             if (action == PadAction.Back) { _padPickerBack?.Invoke(); _gamepad.BlockHeld(); return; }
+            if (_padPickerSelecting?.Invoke() == true && action == PadAction.Accept && focused is null && _padPickerEnter is { } directEnter)
+            { if (PadNavigation.Activate(directEnter)) return; }
+            if (_padPickerSelecting?.Invoke() == true && _padPickerShortcuts.TryGetValue(action, out var shortcut))
+            { PadNavigation.Activate(shortcut); _gamepad.BlockHeld(); return; }
             if (focused == _innList && action == PadAction.Right && _padPickerEnter is { } enter)
             { PadNavigation.Focus(enter); return; }
             if (focused == _padPickerEnter && action == PadAction.Left)
@@ -177,7 +220,11 @@ internal sealed partial class MainWindow
                 var lines = File.ReadAllLines(path);
                 if (processed >= lines.Length) return;
                 var line = lines[processed++].Trim();
-                if (Enum.TryParse<PadAction>(line, out var action) && Enum.IsDefined(action)) RouteGamepad(action);
+                if (line == "profile:sony") SetPadMode(PadButtonProfile.FromLabels("Cross","Circle","Square","Triangle","Share","Options"));
+                else if (line == "profile:xbox") SetPadMode(PadButtonProfile.Standard);
+                else if (line == "profile:nintendo") SetPadMode(PadButtonProfile.FromLabels("LetterB","LetterA","LetterY","LetterX","Minus","Plus"));
+                else if (line == "profile:mouse") ClearPadMode();
+                else if (Enum.TryParse<PadAction>(line, out var action) && Enum.IsDefined(action)) RouteGamepad(action);
             }
             catch (IOException) { }
         };

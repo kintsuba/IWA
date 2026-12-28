@@ -10,6 +10,7 @@ internal sealed class CenteredActionDialog : ContentDialog
     private bool _opened, _submitting;
     private ContentDialogResult? _padResult;
     internal Func<Task<bool>>? BeforePrimaryAsync { get; set; }
+    internal bool PadCancelFromEmptyText { get; set; }
 
     internal CenteredActionDialog()
     {
@@ -98,8 +99,11 @@ internal sealed class CenteredActionDialog : ContentDialog
         // A pad action must not close a dialog behind an open selector.
         for (var parent = focus as DependencyObject; parent is not null;
              parent = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetParent(parent))
+        {
+            if (PadCancelFromEmptyText && action == PadAction.Back && parent is TextBox { Text.Length: 0 }) break;
             if (parent is TextBox or RichEditBox or PasswordBox or ComboBoxItem ||
                 parent is ComboBox { IsDropDownOpen: true }) return;
+        }
         var candidates = AvailableActions();
         if (candidates.Length == 0) return;
         int index = Array.FindIndex(candidates, entry => ReferenceEquals(entry.Button, focus));

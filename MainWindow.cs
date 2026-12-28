@@ -74,10 +74,12 @@ internal sealed partial class MainWindow : WindowEx
         }
         _screenHost.Child = screen;
         if (screen is ScenarioBoard board) board.PadInitialFocus = _padUsed;
+        var settingsButton = showStatusBar && bottomBar is null ? StatusBar.SettingsButton(ShowSettingsAsync) : null;
+        _padPickerSettings = screen == _pickerScreen && settingsButton is not null ? new PadPrompt(settingsButton, PadAction.Menu) : null;
         _statusHost.Child = showStatusBar
-            ? bottomBar ?? StatusBar.Create(null, inn is null ? null : StatusBar.InnBalances(inn),
-                StatusBar.SettingsButton(ShowSettingsAsync))
+            ? bottomBar ?? StatusBar.Create(null, inn is null ? null : StatusBar.InnBalances(inn), settingsButton!)
             : null;
+        UpdatePickerPrompts();
     }
 
     private FrameworkElement? _pickerScreen;
@@ -228,10 +230,20 @@ internal sealed partial class MainWindow : WindowEx
         PadModalScope.Changed += ModalScopeChanged;
         _inspector.AddHandler(UIElement.PreviewKeyDownEvent, new KeyEventHandler(PadModalScope.SuppressNativePadKey), true);
         _inspector.AddHandler(UIElement.PreviewKeyUpEvent, new KeyEventHandler(PadModalScope.SuppressNativePadKey), true);
-        _inspector.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((_, _) => { _padUsed = false; if (_screenHost.Child is ScenarioBoard board) board.PadInitialFocus = false; }), true);
+        Windows.Foundation.Point? lastPointer = null;
+        _inspector.AddHandler(UIElement.PointerMovedEvent, new PointerEventHandler((_, args) =>
+        {
+            var point = args.GetCurrentPoint(_inspector);
+            if (point.PointerDeviceType != Microsoft.UI.Input.PointerDeviceType.Mouse) return;
+            var previous = lastPointer;
+            lastPointer = point.Position;
+            if (previous is { } old && (Math.Abs(old.X - point.Position.X) > 1 || Math.Abs(old.Y - point.Position.Y) > 1))
+                ClearPadMode();
+        }), true);
+        _inspector.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((_, _) => { ClearPadMode(); if (_screenHost.Child is ScenarioBoard board) board.PadInitialFocus = false; }), true);
         _inspector.AddHandler(UIElement.PreviewKeyDownEvent, new KeyEventHandler((_, args) =>
         {
-            if (!args.Handled) { _padUsed = false; if (_screenHost.Child is ScenarioBoard board) board.PadInitialFocus = false; }
+            if (!args.Handled) { ClearPadMode(); if (_screenHost.Child is ScenarioBoard board) board.PadInitialFocus = false; }
         }), true);
 #if !REIWA_DISTRIBUTION
         StartPadTestDriver();
@@ -266,6 +278,10 @@ internal sealed partial class MainWindow : WindowEx
             label.Text = entry.View.Name;
             label.FontFamily = _innList.FontFamily;
             label.FontSize = _innList.FontSize;
+            label.VerticalAlignment = VerticalAlignment.Center;
+            // Match the visible Japanese glyphs to the vertical center of the row.
+            label.RenderTransform = new Microsoft.UI.Xaml.Media.TranslateTransform
+                { Y = Math.Round(label.FontSize * .15) };
             AutomationProperties.SetName(args.ItemContainer, entry.View.Name);
         };
         StyleList(_partyList);
@@ -321,11 +337,12 @@ internal sealed partial class MainWindow : WindowEx
         var delete = new MenuFlyoutItem { Text = "削除…", FontFamily = UiFonts.For(FontRole.MenuItem),
             FontSize = UiFonts.Size(FontRole.MenuItem, 17) };
         var menu = new MenuFlyout();
+        var padMenu = _padInnMenu = new PadFlyoutMenu(menu, manage, () => _gamepad.BlockHeld());
         menu.Items.Add(duplicate);
         var changeSkin = new MenuFlyoutItem { Text = "スキンを変更…", FontFamily = UiFonts.For(FontRole.MenuItem),
             FontSize = UiFonts.Size(FontRole.MenuItem, 17) };
         menu.Items.Add(changeSkin);
-        changeSkin.Click += async (_, _) => await RunAsync(async () =>
+        padMenu.Bind(changeSkin, async () => await RunAsync(async () =>
         {
             if (SelectedInn is not { } source || source.View.HasCheckpoint) return;
             var catalog = await EngineClient.GetSkinsAsync();
@@ -344,15 +361,15 @@ internal sealed partial class MainWindow : WindowEx
             var changed = await UpdateInnAsync(source.Path, current =>
                 EngineClient.SetSkinAsync(current.Path, chosen.Id, current.View.Revision, EditIdFor(current.Path)));
             ReplaceInn(source, changed, -1);
-        });
+        }));
         MenuFlyoutItem ExportInnItem(string caption, bool forNext)
         {
             var item = new MenuFlyoutItem { Text = caption, FontFamily = UiFonts.For(FontRole.MenuItem),
                 FontSize = UiFonts.Size(FontRole.MenuItem, 17) };
-            item.Click += async (_, _) => await RunAsync(async () =>
+            padMenu.Bind(item, async () => await RunAsync(async () =>
             {
                 if (SelectedInn is { } source) await ExportInnAsync(manage.XamlRoot, source, forNext);
-            });
+            }));
             return item;
         }
         menu.Items.Add(ExportInnItem("Py形式で書き出す…", forNext: false));
@@ -360,7 +377,8 @@ internal sealed partial class MainWindow : WindowEx
         menu.Items.Add(new MenuFlyoutSeparator());
         menu.Items.Add(delete);
         manage.Flyout = menu;
-        duplicate.Click += async (_, _) =>
+        PadNavigation.Register(manage, padMenu.Show);
+        padMenu.Bind(duplicate, async () =>
         {
             if (SelectedInn is not { } source) return;
             await RunAsync(async () =>
@@ -373,8 +391,8 @@ internal sealed partial class MainWindow : WindowEx
                     _ => EngineClient.DuplicateAsync(source.Path, path, name, source.View.Revision));
                 SetInns(_inns.Append(new InnEntry(path, copy)), path);
             });
-        };
-        delete.Click += async (_, _) => await RunAsync(async () =>
+        });
+        padMenu.Bind(delete, async () => await RunAsync(async () =>
         {
             if (SelectedInn is not { } target) return;
             if (target.View.SupportsInnSnapshots && !target.View.SupportsSnapshotDelete)
@@ -396,7 +414,7 @@ internal sealed partial class MainWindow : WindowEx
             if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
             await UpdateInnAsync(target.Path, _ => EngineClient.DeleteAsync(target.Path, target.View.Revision, slots));
             SetInns(_inns.Where(entry => entry.Path != target.Path), null);
-        });
+        }));
         var header = NavigationHeader(pickBack, Heading("宿の選択", 26), spacing: 10);
         var createRow = new Grid { ColumnSpacing = 8 };
         createRow.ColumnDefinitions.Add(new ColumnDefinition());
@@ -1043,6 +1061,7 @@ internal sealed partial class MainWindow : WindowEx
             _audio.PlaySystemMusic("DefOpen");
             Title = "CardWirth REIWA · 宿の選択";
             pageContent.Child = selection;
+            UpdatePickerPrompts();
             scroll.Visibility = Visibility.Collapsed;
             picker.Visibility = Visibility.Visible;
             _pickerScreen = root;
@@ -1053,6 +1072,7 @@ internal sealed partial class MainWindow : WindowEx
         {
             Title = "CardWirth REIWA · 宿の選択";
             pageContent.Child = selection;
+            UpdatePickerPrompts();
             _gamepad.BlockHeld();
             if (SelectedInn is null) newInn.Focus(FocusState.Programmatic);
             else if (_padUsed)
@@ -1078,6 +1098,7 @@ internal sealed partial class MainWindow : WindowEx
             skinManagement.IsExpanded = false;
             Title = "CardWirth REIWA · 宿の作成";
             pageContent.Child = creation;
+            UpdatePickerPrompts();
             _gamepad.BlockHeld();
             _innName.Focus(FocusState.Programmatic);
             await RunAsync(LoadSkinChoicesAsync);
@@ -1100,8 +1121,19 @@ internal sealed partial class MainWindow : WindowEx
             if (pageContent.Child == creation) ShowSelection(); else OpenTitle();
         };
         _padPickerEnter = enter;
+        _padPickerSelecting = () => pageContent.Child == selection && picker.Visibility == Visibility.Visible;
+        _padPickerShortcuts = new()
+        {
+            [PadAction.ToggleCamp] = newInn, [PadAction.Inspect] = importInn, [PadAction.Log] = manage
+        };
+        _padPickerPrompts =
+        [
+            new(enter, PadAction.Accept), new(newInn, PadAction.ToggleCamp),
+            new(importInn, PadAction.Inspect), new(manage, PadAction.Log),
+            new(pickBack, PadAction.Back)
+        ];
         _innList.IsTabStop = true;
-        PadNavigation.Register(_innList, () => PadNavigation.Focus(enter), "inn-list");
+        PadNavigation.Register(_innList, () => PadNavigation.Activate(enter), "inn-list");
         picker.KeyboardAcceleratorPlacementMode = KeyboardAcceleratorPlacementMode.Hidden;
         picker.KeyboardAccelerators.Add(escape);
         PadNavigation.Bind(enter, async () =>

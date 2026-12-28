@@ -123,7 +123,6 @@ try:
         wait("入る"); time.sleep(.5)
         if not focused(name="検証の宿"): pad("Down")
         assert focused(name="検証の宿"), focus()
-        pad("Right"); assert focused(name="入る")
         pad("Accept"); wait("貼紙を見る"); time.sleep(.6)
         if not focused(name="パーティ編成"): pad("Accept")
         assert focused(name="パーティ編成")
