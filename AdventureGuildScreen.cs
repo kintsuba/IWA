@@ -202,9 +202,9 @@ internal sealed class AdventureGuildScreen : Grid
         if (url?.Scheme is not ("https" or "http")) return;
         try
         {
-            if (!await Launcher.LaunchUriAsync(url)) _status.Text = "ブラウザーを開けませんでした。";
+            if (!await Launcher.LaunchUriAsync(url)) NotificationHost.Report(this, "ブラウザーを開けませんでした。", InfoBarSeverity.Error);
         }
-        catch (Exception) { _status.Text = "ブラウザーを開けませんでした。"; }
+        catch (Exception) { NotificationHost.Report(this, "ブラウザーを開けませんでした。", InfoBarSeverity.Error); }
     }
 
     private readonly CenteredEntry _title = new() { PlaceholderText = "作品名", MaxLength = 120 };

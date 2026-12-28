@@ -457,7 +457,7 @@ internal sealed class RegistrationScreen : Grid
         }
         catch (Exception exception)
         {
-            _error.Text = L.Format("Error.Register", ErrorMessages.Describe(exception));
+            NotificationHost.Report(this, L.Format("Error.Register", ErrorMessages.Describe(exception)), InfoBarSeverity.Error, error: exception);
         }
         finally
         {

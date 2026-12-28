@@ -27,7 +27,7 @@ internal sealed class GameAudio : IDisposable
     internal void SelectSystemSkin(InnSkin? skin) => _systemSkin = skin?.Available == true ? skin.Definition : null;
 
     internal async Task ApplyScenarioResponseAsync(JsonNode result, Func<string?, string?> assetPath,
-        Action<string> status, string scenarioPath, bool archive,
+        Action<string, string> status, string scenarioPath, bool archive,
         Func<JsonObject, CancellationToken, Task<JsonNode>> request, CancellationToken cancellation)
     {
         if (!string.Equals(_materialScenario, scenarioPath, StringComparison.OrdinalIgnoreCase))
@@ -141,7 +141,7 @@ internal sealed class GameAudio : IDisposable
         _externalMusic?.SetUserVolume(_volumes.Music / 100.0);
     }
 
-    private void ApplyResponse(JsonNode result, Action<string> status, IReadOnlyDictionary<JsonNode, string?> retained)
+    private void ApplyResponse(JsonNode result, Action<string, string> status, IReadOnlyDictionary<JsonNode, string?> retained)
     {
         if (result["audio"] is JsonArray audio)
         {
@@ -185,12 +185,12 @@ internal sealed class GameAudio : IDisposable
         }
     }
 
-    private void ApplyMusic(string? name, Action<string> status, string? path,
+    private void ApplyMusic(string? name, Action<string, string> status, string? path,
         int channel = 0, double level = 1, int loops = 0, int fade = 0)
     {
         if (_volumes.Music > 0 && path is null && !string.IsNullOrWhiteSpace(name) && !OriginalAudioFiles.IsReset(name))
-            status("BGMのファイルが見つかりません。");
-        PlayFile(path, _music, channel, level, loops, fade, status);
+            status("BGMのファイルが見つかりません。", "bgm:" + name);
+        PlayFile(path, _music, channel, level, loops, fade, message => status(message, "bgm:" + name));
     }
 
     internal void PlaySystemMusic(string track)

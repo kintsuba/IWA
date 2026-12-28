@@ -13,7 +13,6 @@ internal sealed class InnSnapshotScreen : Grid
     private readonly Button _load = Button("ロード", ButtonRole.Standard);
     private readonly Button _execute = Button("セーブする", ButtonRole.Primary);
     private readonly TextBlock _selection = Text("", 15, Muted, role: FontRole.Status);
-    private readonly TextBlock _notice = Text("", 15, Muted, role: FontRole.Status);
     private readonly Button _autosave = Button("", ButtonRole.Standard);
     private InnSnapshot _automatic;
     private bool _automaticSelected;
@@ -39,8 +38,6 @@ internal sealed class InnSnapshotScreen : Grid
         _list.ItemContainerStyle.Setters.Add(new Setter(FrameworkElement.MinHeightProperty, 41d));
         AutomationProperties.SetAutomationId(_list, "InnSnapshotSlotList");
         AutomationProperties.SetName(_list, "セーブデータの一覧");
-        AutomationProperties.SetAutomationId(_notice, "InnSnapshotNotice");
-        AutomationProperties.SetLiveSetting(_notice, Microsoft.UI.Xaml.Automation.Peers.AutomationLiveSetting.Polite);
 
         var top = NavigationHeader(_back, Heading(name, 23));
         var tabs = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 7, Children = { _save, _load } };
@@ -57,7 +54,7 @@ internal sealed class InnSnapshotScreen : Grid
         var footer = new Grid { ColumnSpacing = 8 };
         footer.ColumnDefinitions.Add(new ColumnDefinition());
         footer.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        var status = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center, Children = { _selection, _notice } };
+        var status = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center, Children = { _selection } };
         footer.Children.Add(status);
         footer.Children.Add(_execute);
         Grid.SetColumn(_execute, 1);
@@ -120,9 +117,7 @@ internal sealed class InnSnapshotScreen : Grid
 
     internal void Feedback(string message, bool failed)
     {
-        _notice.Foreground = failed ? LedgerTheme.ErrorText : AccentText;
-        _notice.Text = message;
-        _notice.Visibility = message.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+        NotificationHost.Report(this, message, failed ? InfoBarSeverity.Error : InfoBarSeverity.Success);
     }
 
     private void Switch(bool loading)

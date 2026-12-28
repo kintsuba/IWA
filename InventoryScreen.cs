@@ -86,13 +86,13 @@ internal sealed class InventoryScreen : Grid
     private CardPress? _press;
     private readonly List<DropTarget> _dropTargets = [];
 
-    private string Status
+    private void Feedback(string message, InfoBarSeverity severity, Exception? error = null) =>
+        NotificationHost.Report(this, message, severity, error: error);
+
+    private void Availability(string value)
     {
-        set
-        {
-            _status.Text = value;
-            _status.Visibility = value.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
-        }
+        _status.Text = value;
+        _status.Visibility = value.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
     public InventoryScreen(string path, InnView inn, Func<Task> leave, bool startStorage = false, string? editId = null, Action<string>? updateTitle = null, int? startMember = null)
@@ -233,7 +233,7 @@ internal sealed class InventoryScreen : Grid
         _status.TextWrapping = TextWrapping.Wrap;
         _status.Margin = new Thickness(0, 6, 0, 0);
         AutomationProperties.SetLiveSetting(_status, AutomationLiveSetting.Polite);
-        Status = "";
+        Availability("");
         SetRow(_batchBar, 4);
         body.Children.Add(_batchBar);
         SetRow(_status, 5);
@@ -325,7 +325,7 @@ internal sealed class InventoryScreen : Grid
     {
         try
         {
-            Status = "荷物袋を読み込んでいます…";
+            Availability("荷物袋を読み込んでいます…");
             var (inn, inventory) = await _read();
             if (inventory.Pockets.Length != inn.Members.Length)
                 throw new LocalizedException(L.Get("Error.InventoryChanged"));
@@ -339,13 +339,15 @@ internal sealed class InventoryScreen : Grid
                 : inventory.HasCheckpoint ? "冒険を中断している間はカードや資金を移せません。"
                 : inventory.Storage is not null && inn.Members.Length == 0 ? "パーティがいないため、カード置場は閲覧のみです。"
                 : null;
-            Status = string.Join(" ", new[] { notice, availability }.OfType<string>());
+            Availability(availability ?? "");
+            if (notice is not null) Feedback(notice, InfoBarSeverity.Warning);
         }
-        catch (InnConflictException error) { Status = ErrorMessages.Describe(error); }
+        catch (InnConflictException error) { Availability(""); Feedback(ErrorMessages.Describe(error), InfoBarSeverity.Error, error); }
         catch (Exception error)
         {
             System.Diagnostics.Trace.TraceWarning("Inventory load failed: {0}", error.Message);
-            Status = L.Get("Error.InventoryLoad");
+            Availability("");
+            Feedback(L.Get("Error.InventoryLoad"), InfoBarSeverity.Error, error);
         }
     }
 
@@ -414,7 +416,7 @@ internal sealed class InventoryScreen : Grid
         {
             await ReloadAsync("他の操作で宿が更新されたため、資金を読み直しました。金額を選び直してください。", resetMember: false);
         }
-        catch (Exception error) { Status = L.Format("Error.MoveFunds", ErrorMessages.Describe(error)); }
+        catch (Exception error) { Feedback(L.Format("Error.MoveFunds", ErrorMessages.Describe(error)), InfoBarSeverity.Error, error); }
         finally { _busy = false; _back.IsEnabled = true; }
     }
 
@@ -657,12 +659,12 @@ internal sealed class InventoryScreen : Grid
                 var data = new DataPackage();
                 data.SetText(source.Card.Name);
                 Clipboard.SetContent(data);
-                Status = $"「{source.Card.Name}」をコピーしました。";
+                Feedback($"「{source.Card.Name}」をコピーしました。", InfoBarSeverity.Success);
             }
             catch (Exception error)
             {
                 System.Diagnostics.Trace.TraceWarning("Could not copy card name: {0}", error);
-                Status = "カード名をコピーできませんでした。";
+                Feedback("カード名をコピーできませんでした。", InfoBarSeverity.Error);
             }
         };
         menu.Items.Add(detail);
@@ -883,22 +885,21 @@ internal sealed class InventoryScreen : Grid
             if (_batch.Count == 0) RefreshBatchMarks();
             else UpdateBatchCard(previous, source);
             UpdateBatchBar();
-            Status = "";
             return;
         }
         if (!CanChooseForBatch(source))
         {
-            Status = MoveUnavailableReason(source);
+            Feedback(MoveUnavailableReason(source), InfoBarSeverity.Warning);
             return;
         }
         if (_batch.Count > 0 && !SameSource(_batch.Keys.First(), source))
         {
-            Status = "同じ移動元のカードを選択してください。移動元を変える場合は選択を解除してください。";
+            Feedback("同じ移動元のカードを選択してください。移動元を変える場合は選択を解除してください。", InfoBarSeverity.Warning);
             return;
         }
         if (_batch.Count >= MaxBatchRows)
         {
-            Status = "一度に選択できるカードは128件までです。";
+            Feedback("一度に選択できるカードは128件までです。", InfoBarSeverity.Warning);
             return;
         }
         bool entering = _batch.Count == 0;
@@ -906,7 +907,6 @@ internal sealed class InventoryScreen : Grid
         if (entering) RefreshBatchMarks();
         else UpdateBatchCard(button, source);
         UpdateBatchBar();
-        Status = "";
     }
 
     private void ClearBatchSelection()
@@ -915,7 +915,6 @@ internal sealed class InventoryScreen : Grid
         _batch.Clear();
         RefreshBatchMarks();
         UpdateBatchBar();
-        if (!_busy) Status = "";
     }
 
     private void UpdateBatchBar()
@@ -970,7 +969,7 @@ internal sealed class InventoryScreen : Grid
         long count = sources.Sum(Quantity);
         if (!storage && count > MaxMemberBatchQuantity)
         {
-            Status = "一度に移せるカードは1024枚までです。選択を減らしてください。";
+            Feedback("一度に移せるカードは1024枚までです。選択を減らしてください。", InfoBarSeverity.Warning);
             return;
         }
         string destination = storage ? first.FromStorage ? "荷物袋" : "カード置場"
@@ -985,7 +984,7 @@ internal sealed class InventoryScreen : Grid
             // No per-card loop and no partial writes: one revision-checked engine request.
             var inventory = storage ? await _moveStorageMany!(sources) : await _moveMany!(sources, target!.Value);
             Apply(inventory);
-            Status = $"{count}枚のカードを{destination}へ移しました。";
+            Feedback($"{count}枚のカードを{destination}へ移しました。", InfoBarSeverity.Success);
         }
         catch (InnConflictException)
         {
@@ -1000,7 +999,7 @@ internal sealed class InventoryScreen : Grid
                     "召喚獣カードの所持欄がいっぱいです。" }.FirstOrDefault(message =>
                         failure.Message.EndsWith(message, StringComparison.Ordinal)) is { } full
                 ? full : ErrorMessages.Describe(error);
-            Status = L.Format("Error.MoveCard", reason);
+            Feedback(L.Format("Error.MoveCard", reason), InfoBarSeverity.Error);
         }
         finally
         {
@@ -1136,8 +1135,8 @@ internal sealed class InventoryScreen : Grid
         try
         {
             Apply(await _moveStorage(source));
-            Status = source.FromStorage ? $"「{source.Card.Name}」を荷物袋へ引き出しました。"
-                : $"「{source.Card.Name}」をカード置場に預けました。";
+            Feedback(source.FromStorage ? $"「{source.Card.Name}」を荷物袋へ引き出しました。"
+                : $"「{source.Card.Name}」をカード置場に預けました。", InfoBarSeverity.Success);
         }
         catch (InnConflictException)
         {
@@ -1145,7 +1144,7 @@ internal sealed class InventoryScreen : Grid
         }
         catch (Exception error)
         {
-            Status = L.Format("Error.MoveCard", ErrorMessages.Describe(error));
+            Feedback(L.Format("Error.MoveCard", ErrorMessages.Describe(error)), InfoBarSeverity.Error, error);
         }
         finally { _busy = false; _back.IsEnabled = true; }
     }
@@ -1184,7 +1183,7 @@ internal sealed class InventoryScreen : Grid
         if (_move is null || source.FromStorage) return false;
         if (!source.Card.Movable || _inventory.HasCheckpoint)
         {
-            Status = "このカードは移せません。";
+            Feedback("このカードは移せません。", InfoBarSeverity.Warning);
             return false;
         }
         int? slot = source.Owner ?? target;
@@ -1194,8 +1193,8 @@ internal sealed class InventoryScreen : Grid
         try
         {
             Apply(await _move(source, slot.Value));
-            Status = target is int destination ? $"{source.Card.Name}を{_inn.Members[destination]}に渡しました。"
-                : $"{source.Card.Name}を荷物袋に戻しました。";
+            Feedback(target is int destination ? $"{source.Card.Name}を{_inn.Members[destination]}に渡しました。"
+                : $"{source.Card.Name}を荷物袋に戻しました。", InfoBarSeverity.Success);
             return true;
         }
         catch (InnConflictException)
@@ -1216,7 +1215,7 @@ internal sealed class InventoryScreen : Grid
         }
         catch (Exception error)
         {
-            Status = L.Format("Error.MoveCard", ErrorMessages.Describe(error));
+            Feedback(L.Format("Error.MoveCard", ErrorMessages.Describe(error)), InfoBarSeverity.Error, error);
             return false;
         }
         finally { _busy = false; _back.IsEnabled = true; }

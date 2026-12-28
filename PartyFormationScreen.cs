@@ -23,7 +23,7 @@ internal sealed class PartyFormationScreen : Grid
     private double _minimumTraitHeight;
     private bool _busy;
 
-    public PartyFormationScreen(InnView inn, long? selectedId, int selectedSlot, string? confirmation,
+    public PartyFormationScreen(InnView inn, long? selectedId, int selectedSlot,
         Action back, Action<long?, int> create, Func<AdventurerView, Task> enlist,
         Func<int, int, Task<bool>> move, Func<int, Task> dismiss, Func<Task> dissolve, Func<int?, Task> switchParty,
         Func<Task<(InnView Inn, InventoryView Inventory)>>? loadInventory = null,
@@ -265,7 +265,7 @@ internal sealed class PartyFormationScreen : Grid
         string? status = !inn.SupportsRoster ? "冒険者を登録するには CardWirthRE の更新が必要です。" :
             inn.HasCheckpoint ? "中断中の冒険があります。帰宿後にパーティを編成できます。" :
             !inn.SupportsDismissAdventurer && inn.Members.Length > 0 ? "仲間を外すには CardWirthRE の更新が必要です。" : null;
-        _message.Text = string.Join("　", new[] { confirmation, status }.Where(x => !string.IsNullOrEmpty(x)));
+        _message.Text = status ?? "";
         AutomationProperties.SetLiveSetting(_message, AutomationLiveSetting.Polite);
         _message.Visibility = _message.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
         if (!hasEntries)
@@ -506,8 +506,7 @@ internal sealed class PartyFormationScreen : Grid
         }
         catch (Exception error)
         {
-            _message.Text = L.Format(errorKey, ErrorMessages.Describe(error));
-            _message.Visibility = Visibility.Visible;
+            NotificationHost.Report(this, L.Format(errorKey, ErrorMessages.Describe(error)), InfoBarSeverity.Error, error: error);
         }
         finally
         {

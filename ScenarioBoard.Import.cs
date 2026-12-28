@@ -12,16 +12,11 @@ namespace IWA;
 internal sealed partial class ScenarioBoard
 {
     private readonly Button _importButton = Button("シナリオを追加", ButtonRole.Standard, accessibleName: "シナリオを追加");
-    private readonly TextBlock _importStatus = Text("", 16, Muted, role: FontRole.Status);
     private bool _importing;
     private bool CanImport => !_starting && !_importing && !_loading && !_lifetime.IsCancellationRequested && XamlRoot is not null;
 
     private void ConfigureImport()
     {
-        _importStatus.Visibility = Visibility.Collapsed;
-        AutomationProperties.SetLiveSetting(_importStatus, Microsoft.UI.Xaml.Automation.Peers.AutomationLiveSetting.Polite);
-        _importStatus.RegisterPropertyChangedCallback(TextBlock.TextProperty, (_, _) =>
-            _importStatus.Visibility = _importStatus.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible);
         AllowDrop = true;
         Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Transparent);
         const string help = "ZIPなどの書庫や、展開済みのシナリオの Summary.wsm / Summary.xml を選択します。\n"
@@ -81,10 +76,9 @@ internal sealed partial class ScenarioBoard
 
     private void ShowDropRejection(string key)
     {
-        // Rejected drag payloads may never raise Drop. Keep the reason visible
-        // in the footer after the pointer leaves, without accepting the drop.
+        // Rejected drag payloads may never raise Drop; announce once per page.
         string explanation = L.Get(key);
-        if (_importStatus.Text != explanation) _importStatus.Text = explanation;
+        NotificationHost.Report(this, explanation, InfoBarSeverity.Warning, onceKey: "drop:" + key);
     }
 
     private async Task ChooseImportAsync()
@@ -107,20 +101,19 @@ internal sealed partial class ScenarioBoard
         _importing = true;
         try
         {
-            _importStatus.Text = "";
             UpdateImportControls();
             IReadOnlyList<IStorageItem> items;
             try { items = await receive(); }
             catch (Exception error)
             {
-                if (!_lifetime.IsCancellationRequested) _importStatus.Text = L.Format(receiveError, ErrorMessages.Describe(error));
+                if (!_lifetime.IsCancellationRequested) NotificationHost.Report(this, L.Format(receiveError, ErrorMessages.Describe(error)), InfoBarSeverity.Error, error: error);
                 return;
             }
             if (_lifetime.IsCancellationRequested) return;
             if (items.Count == 0)
             {
-                if (fromPicker) _showTransientNotice(L.Get("Error.ImportCancelled"), InfoBarSeverity.Informational);
-                else _importStatus.Text = L.Get("Error.ImportDropUnsupported");
+                if (fromPicker) NotificationHost.Report(this, L.Get("Error.ImportCancelled"), InfoBarSeverity.Informational);
+                else NotificationHost.Report(this, L.Get("Error.ImportDropUnsupported"), InfoBarSeverity.Warning);
                 return;
             }
             await ImportItemsAsync(items);
@@ -131,7 +124,7 @@ internal sealed partial class ScenarioBoard
             if (!_lifetime.IsCancellationRequested)
             {
                 _status.Text = "";
-                _importStatus.Text = L.Format("Error.ImportFailed", ErrorMessages.Import(error));
+                NotificationHost.Report(this, L.Format("Error.ImportFailed", ErrorMessages.Import(error)), InfoBarSeverity.Error, error: error);
             }
         }
         finally
@@ -159,12 +152,12 @@ internal sealed partial class ScenarioBoard
         string? destination = _scope == 0 ? _folder?.DirectoryPath : _directory;
         if (destination is null || !IsLocalImport(destination) || !Directory.Exists(destination))
         {
-            _status.Text = L.Get("Error.ImportDestination");
+            NotificationHost.Report(this, L.Get("Error.ImportDestination"), InfoBarSeverity.Warning);
             return;
         }
         if (items.Count > ScenarioImportPolicy.BatchLimit)
         {
-            _status.Text = L.Format("Error.ImportLimit", ScenarioImportPolicy.BatchLimit);
+            NotificationHost.Report(this, L.Format("Error.ImportLimit", ScenarioImportPolicy.BatchLimit), InfoBarSeverity.Warning);
             return;
         }
 
@@ -202,8 +195,8 @@ internal sealed partial class ScenarioBoard
             }
             if (candidates.Count == 0)
             {
-                _status.Text = L.Get("Error.ImportEmpty");
-                await ShowImportResultAsync(root, _status.Text, failures);
+                _status.Text = "";
+                await ShowImportResultAsync(root, L.Get("Error.ImportEmpty"), failures);
                 return;
             }
             int total = candidates.Sum(candidate => candidate.Inspection.Titles.Length);
@@ -245,7 +238,7 @@ internal sealed partial class ScenarioBoard
             if (await confirmation.ShowAsync() != ContentDialogResult.Primary)
             {
                 _status.Text = "";
-                _showTransientNotice(L.Get("Error.ImportCancelled"), InfoBarSeverity.Informational);
+                NotificationHost.Report(this, L.Get("Error.ImportCancelled"), InfoBarSeverity.Informational);
                 return;
             }
 
@@ -276,11 +269,11 @@ internal sealed partial class ScenarioBoard
                     : $"{imported}作品を取り込みました。"
                 : resultUnknown ? L.Get("Error.ImportUnknown") : L.Get("Error.ImportNone");
             if (imported > 0 && failures.Count == 0 && !resultUnknown && _folder is not null)
-                _showTransientNotice(result, InfoBarSeverity.Success);
+                NotificationHost.Report(this, result, InfoBarSeverity.Success);
             else
             {
-                _importStatus.Text = result;
                 if (failures.Count > 0) await ShowImportResultAsync(root, result, failures);
+                else NotificationHost.Report(this, result, imported > 0 ? InfoBarSeverity.Warning : InfoBarSeverity.Error);
             }
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }

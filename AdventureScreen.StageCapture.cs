@@ -26,7 +26,7 @@ internal sealed partial class AdventureScreen
                 !IsKnownStageCapture(result))
                 return result; // Fail closed; display the current scene so the player can still abort.
 
-            await _audio.ApplyScenarioResponseAsync(result, AssetPath, SetStatus, _skinDeparture ? _scenarioMaterialIdentity + "#skin-departure" : _scenarioMaterialIdentity,
+            await _audio.ApplyScenarioResponseAsync(result, AssetPath, ReportAudio, _skinDeparture ? _scenarioMaterialIdentity + "#skin-departure" : _scenarioMaterialIdentity,
                 _packedScenario,
                 (request, token) => _engine.RequestAsync(request, token), cancellation);
             await PlayVisualTimelineAsync(result, cancellation);

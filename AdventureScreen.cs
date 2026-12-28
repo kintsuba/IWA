@@ -43,6 +43,7 @@ internal sealed partial class AdventureScreen : Grid
     private readonly Func<ClientSettings> _settings;
     private readonly Border _footer;
     private readonly AdventureLog _log = new();
+    private readonly HashSet<string> _reportedBackground = new(StringComparer.OrdinalIgnoreCase);
     private readonly Canvas _background = new() { Width = SceneWidth, Height = SceneHeight };
     private readonly Canvas _foreground = new() { Width = SceneWidth, Height = SceneHeight, IsHitTestVisible = false };
     private readonly PartyRow _party;
@@ -116,8 +117,6 @@ internal sealed partial class AdventureScreen : Grid
     private readonly ToggleButton _table = StatusBar.ModeButton("テーブル");
     private readonly StackPanel _areaModes = new() { Orientation = Orientation.Horizontal, Spacing = 8,
         Visibility = Visibility.Collapsed };
-    private readonly ContentControl _errorDetails = new() { Visibility = Visibility.Collapsed };
-    private readonly TextBlock _status = Text("", 16, Ivory, role: FontRole.Status);
     private readonly TextBlock _money = StatusBar.BalanceValue("AdventurePartyMoney");
     private readonly Border _sharedBalance;
     private readonly Button _leave = Button("宿へ戻る", ButtonRole.Subtle);
@@ -553,21 +552,6 @@ internal sealed partial class AdventureScreen : Grid
         var right = StatusBar.AdventureActions(_leave, reading, settings);
         var balances = StatusBar.Balances(inn.SharedMoney, "AdventureSharedMoney", _money, out _sharedBalance);
         _footer = StatusBar.Create(_areaModes, balances, right);
-        // Status messages overlay the stage instead of changing its viewport during play.
-        var notice = new Border
-        {
-            Child = new StackPanel { Children = { _status, _errorDetails } }, Background = Brush(0x141615), Padding = new Thickness(12, 4, 12, 4),
-            VerticalAlignment = VerticalAlignment.Bottom, IsHitTestVisible = false,
-            Visibility = Visibility.Collapsed
-        };
-        void UpdateNotice() => notice.Visibility =
-            _footer.Visibility == Visibility.Visible && _status.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
-        _status.RegisterPropertyChangedCallback(TextBlock.TextProperty, (_, _) => UpdateNotice());
-        _footer.RegisterPropertyChangedCallback(VisibilityProperty, (_, _) => UpdateNotice());
-        _errorDetails.RegisterPropertyChangedCallback(VisibilityProperty, (_, _) =>
-            notice.IsHitTestVisible = _errorDetails.Visibility == Visibility.Visible);
-        AutomationProperties.SetLiveSetting(_status, AutomationLiveSetting.Polite);
-        Children.Add(notice);
         Grid.SetRow(_footer, 1);
         Children.Add(_footer);
         SetRowSpan(_numericEffectLayer, 2);
@@ -622,7 +606,7 @@ internal sealed partial class AdventureScreen : Grid
                 await CloseAsync();
                 await _returnToInn(false);
             }
-            catch (Exception error) { SetStatus(ErrorMessages.Describe(error)); }
+            catch (Exception error) { Report(ErrorMessages.Describe(error), InfoBarSeverity.Error, error); }
             finally { _busy = false; if (_closing is null) RefreshCamp(); }
             return;
         }
@@ -699,12 +683,12 @@ internal sealed partial class AdventureScreen : Grid
             }
             _audio.PlaySystemEffect("Screenshot");
             if (!((App)Application.Current).NotifyScreenshotSaved(path))
-                SetStatus($"保存しました。{path}");
+                Report($"スクリーンショットを保存しました。{path}", InfoBarSeverity.Success);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException
             or NotSupportedException or System.Runtime.InteropServices.COMException)
         {
-            SetStatus(L.Format("Error.Screenshot", ErrorMessages.Describe(error)));
+            Report(L.Format("Error.Screenshot", ErrorMessages.Describe(error)), InfoBarSeverity.Error, error);
         }
     }
 
@@ -752,7 +736,7 @@ internal sealed partial class AdventureScreen : Grid
         {
             cancellation.ThrowIfCancellationRequested();
             result = await ResolveStageCapturesAsync(result, cancellation);
-            await _audio.ApplyScenarioResponseAsync(result, AssetPath, SetStatus, _skinDeparture ? _scenarioMaterialIdentity + "#skin-departure" : _scenarioMaterialIdentity,
+            await _audio.ApplyScenarioResponseAsync(result, AssetPath, ReportAudio, _skinDeparture ? _scenarioMaterialIdentity + "#skin-departure" : _scenarioMaterialIdentity,
                 _packedScenario,
                 (request, token) => _engine.RequestAsync(request, token), cancellation);
             var message = new AdventureMessage(result);
@@ -765,7 +749,7 @@ internal sealed partial class AdventureScreen : Grid
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
         catch (EngineDisconnectedException error) { HandleDisconnect(error); }
-        catch (Exception error) { SetStatus(L.Format("Error.AdventureDisplay", ErrorMessages.Describe(error))); }
+        catch (Exception error) { Report(L.Format("Error.AdventureDisplay", ErrorMessages.Describe(error)), InfoBarSeverity.Error, error); }
         finally
         {
             EndNextMenuPlayback();
@@ -815,13 +799,12 @@ internal sealed partial class AdventureScreen : Grid
 
     private async Task<bool> AdvanceAsync(JsonObject input, string? choice, bool selectingOrder, CancellationToken cancellation)
     {
-        if (!selectingOrder && !_waitingForScenario) SetStatus("");
         try
         {
             var result = await _engine.RequestAsync(input, cancellation);
             cancellation.ThrowIfCancellationRequested();
             result = await ResolveStageCapturesAsync(result, cancellation);
-            await _audio.ApplyScenarioResponseAsync(result, AssetPath, SetStatus, _skinDeparture ? _scenarioMaterialIdentity + "#skin-departure" : _scenarioMaterialIdentity,
+            await _audio.ApplyScenarioResponseAsync(result, AssetPath, ReportAudio, _skinDeparture ? _scenarioMaterialIdentity + "#skin-departure" : _scenarioMaterialIdentity,
                 _packedScenario,
                 (request, token) => _engine.RequestAsync(request, token), cancellation);
             if (selectingOrder && _battle.ApplyOrders(result))
@@ -847,9 +830,7 @@ internal sealed partial class AdventureScreen : Grid
         catch (EngineDisconnectedException error) { HandleDisconnect(error); }
         catch (Exception error)
         {
-            SetStatus(L.Format("Error.AdventureChoice", ErrorMessages.Describe(error)));
-            _errorDetails.Content = ErrorMessages.Details(error);
-            _errorDetails.Visibility = Visibility.Visible;
+            Report(L.Format("Error.AdventureChoice", ErrorMessages.Describe(error)), InfoBarSeverity.Error, error);
         }
         finally { EndNextMenuPlayback(); }
         return false;
@@ -899,14 +880,13 @@ internal sealed partial class AdventureScreen : Grid
     {
         if (_busy || (_waitingForScenario && !allowPresentation) || _disconnected || _closing is not null) return;
         _busy = true;
-        SetStatus("");
         RefreshCamp();
         async Task PerformAsync()
         {
             try { await action(_lifetime.Token); }
             catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
             catch (EngineDisconnectedException error) { HandleDisconnect(error); }
-            catch (Exception error) { SetStatus(ErrorMessages.Describe(error)); }
+            catch (Exception error) { Report(ErrorMessages.Describe(error), InfoBarSeverity.Error, error); }
         }
         _pending = PerformAsync();
         await _pending;
@@ -929,7 +909,7 @@ internal sealed partial class AdventureScreen : Grid
         _battle.SetInputEnabled(false);
         _leaveLabel = "宿へ戻る";
         RefreshCamp();
-        _status.Text = L.Format("Error.AdventureDisconnect", ErrorMessages.Describe(error));
+        Report(L.Format("Error.AdventureDisconnect", ErrorMessages.Describe(error)), InfoBarSeverity.Error, error);
     }
 
     private void ResizeScene()
@@ -1178,7 +1158,7 @@ internal sealed partial class AdventureScreen : Grid
 
         await _engine.RequestAsync(new() { ["command"] = "save_adventure" }, cancellation);
         _hasSavedAdventure = true;
-        SetStatus("冒険を保存しました。");
+        Report("冒険を保存しました。", InfoBarSeverity.Success);
     });
 
     private async void Suspend()
@@ -1203,7 +1183,7 @@ internal sealed partial class AdventureScreen : Grid
             if (await confirmation.ShowAsync() != ContentDialogResult.Primary) return;
             var result = await _engine.RequestAsync(new() { ["command"] = "suspend" }, cancellation);
             suspended = result["adventure_saved"]?.GetValue<bool>() == true;
-            if (!suspended) SetStatus("中断データを確認できませんでした。冒険は続けられます。");
+            if (!suspended) Report("中断データを確認できませんでした。冒険は続けられます。", InfoBarSeverity.Error);
         }, allowPresentation: true);
         if (!suspended || _closing is not null) return;
         await CloseAsync();
@@ -1230,7 +1210,7 @@ internal sealed partial class AdventureScreen : Grid
             if (await confirmation.ShowAsync() != ContentDialogResult.Primary) return;
             var result = await _engine.RequestAsync(new() { ["command"] = "accept_defeat" }, cancellation);
             accepted = result["inn_saved"]?.GetValue<bool>() == true;
-            if (!accepted) SetStatus("全滅の結果を保存できませんでした。");
+            if (!accepted) Report("全滅の結果を保存できませんでした。", InfoBarSeverity.Error);
         });
         if (!accepted || _closing is not null) return;
         await CloseAsync();
@@ -1421,12 +1401,9 @@ internal sealed partial class AdventureScreen : Grid
         if (_autoAdvanceMessage is null) _holdCtrl.Stop();
         if (phase == "wait") StartScenarioWait(result);
         else if (phase == EffectBoosterPlaybackPhase) StartEffectBoosterPlayback(result, effectBoosterFrameReady);
-        else if (phase == "capture_stage") SetStatus("演出用の画面を取り込めませんでした。冒険を中止できます。");
-        else if (finished) SetStatus("冒険が終了しました。");
-        else if (result["battle_result"]?.GetValue<string>() == "victory") SetStatus("戦闘に勝利しました。");
-        else if (result["battle_escape"]?.GetValue<string>() == "success") SetStatus("戦闘から逃れました。");
-        else if (!_inArea && phase is not ("battle" or "message" or "member_selection" or "skill_learning"))
-            SetStatus("この場面の操作は準備中です。");
+        else if (phase == "capture_stage") Report("演出用の画面を取り込めませんでした。冒険を中止できます。", InfoBarSeverity.Warning);
+        else if (!finished && !_inArea && phase is not ("battle" or "message" or "member_selection" or "skill_learning"))
+            Report("この場面の操作は準備中です。", InfoBarSeverity.Warning, onceKey: "phase:" + phase);
         if (!_busy) FocusCurrentAction();
     }
 
@@ -1864,6 +1841,8 @@ internal sealed partial class AdventureScreen : Grid
     {
         var elements = new List<(FrameworkElement Element, bool Foreground, int? Layer)>();
         bool hasAuthoredBackgroundContent = false;
+        var missing = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var invalid = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         for (int index = 0; index < layers.Length; index++)
         {
             var layer = layers[index];
@@ -1946,7 +1925,7 @@ internal sealed partial class AdventureScreen : Grid
                 using Stream? file = EmbeddedImage(embedded) ?? await OpenScenarioMaterialAsync(asset, cancellation);
                 if (file is null)
                 {
-                    if (reportErrors) SetStatus("背景画像のファイルが見つかりません。");
+                    if (reportErrors) missing.Add(asset);
                     continue;
                 }
                 var source = await ScenarioImages.ReadBackgroundAsync(file, layer["mask"]?.GetValue<bool>() == true);
@@ -1958,10 +1937,18 @@ internal sealed partial class AdventureScreen : Grid
                      or ArgumentException or InvalidOperationException or FormatException))
             {
                 System.Diagnostics.Trace.TraceWarning("Could not load adventure background: {0}", error.Message);
-                if (reportErrors) SetStatus("背景画像を表示できませんでした。");
+                if (reportErrors) invalid.Add(asset);
             }
         }
         cancellation.ThrowIfCancellationRequested();
+        int missingCount = missing.Count(name => _reportedBackground.Add("missing:" + name));
+        int invalidCount = invalid.Count(name => _reportedBackground.Add("invalid:" + name));
+        if (missingCount > 0)
+            Report(missingCount == 1 ? "背景画像のファイルが見つかりません。" : $"背景画像のファイルが{missingCount}件見つかりません。",
+                InfoBarSeverity.Warning);
+        if (invalidCount > 0)
+            Report(invalidCount == 1 ? "背景画像を表示できませんでした。" : $"背景画像を{invalidCount}件表示できませんでした。",
+                InfoBarSeverity.Warning);
         return (elements, hasAuthoredBackgroundContent);
 
         void AddLayer(FrameworkElement element, JsonNode layer)
@@ -1998,11 +1985,30 @@ internal sealed partial class AdventureScreen : Grid
         }
     }
 
-    private void SetStatus(string text)
+    // Prefer the clear band above the party / footer. If authored dialogue
+    // or battle controls occupy it, use the upper edge without resizing them.
+    internal double NotificationTop(FrameworkElement host, double height)
     {
-        if (_disconnected) return;
-        _errorDetails.Visibility = Visibility.Collapsed;
-        _errorDetails.Content = null;
-        _status.Text = text;
+        const double gap = 6;
+        double Top(FrameworkElement element) => element.TransformToVisual(host)
+            .TransformBounds(new Windows.Foundation.Rect(0, 0, element.ActualWidth, element.ActualHeight)).Top;
+        double Bottom(FrameworkElement element) => element.TransformToVisual(host)
+            .TransformBounds(new Windows.Foundation.Rect(0, 0, element.ActualWidth, element.ActualHeight)).Bottom;
+        if (_panel.Visibility == Visibility.Visible || _battle.Visibility == Visibility.Visible)
+            return gap;
+        double bottom = _footer.Visibility == Visibility.Visible ? Top(_footer) : host.ActualHeight;
+        if (_party.Visibility == Visibility.Visible && _party.ActualHeight > 0) bottom = Math.Min(bottom, Top(_party));
+        double candidate = bottom - height - gap;
+        if (_dialog.Visibility == Visibility.Visible && candidate < Bottom(_dialog) + gap)
+            return gap;
+        return Math.Max(gap, candidate);
     }
+
+    private void Report(string message, InfoBarSeverity severity, Exception? error = null, string? onceKey = null)
+    {
+        if (_closing is null) NotificationHost.Report(this, message, severity, error: error, onceKey: onceKey);
+    }
+
+    private void ReportAudio(string message, string key) =>
+        Report(message, InfoBarSeverity.Warning, onceKey: key);
 }

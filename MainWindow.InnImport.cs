@@ -231,7 +231,7 @@ internal sealed partial class MainWindow
         string destination = Path.Combine(EngineClient.InnDirectory, $"{Guid.NewGuid():N}.json");
         var view = await EngineClient.ImportInnAsync(source, destination, preview["revision"]!.GetValue<string>(), needsConsent);
         SetInns(_inns.Append(new InnEntry(destination, view)), destination);
-        _creationResult.Text = "取込完了";
+        ShowNotice("宿を取り込みました。", InfoBarSeverity.Success);
         return true;
     }
 }

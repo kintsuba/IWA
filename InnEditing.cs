@@ -164,18 +164,6 @@ internal sealed class InnEditing(string path, string id, FileStream lease) : IDi
         public void Dispose() => _active?.Dispose();
     }
 
-    internal static async Task NotifyAsync(XamlRoot root, string title, string message)
-    {
-        var dialog = new CenteredActionDialog
-        {
-            XamlRoot = root, RequestedTheme = DisplayTheme, Background = FooterPaper, BorderBrush = Edge,
-            Title = Text(title, 22, AccentText, role: FontRole.Heading),
-            Content = Text(message, 16, Ink, role: FontRole.Dialog), CloseButtonText = "OK",
-            DefaultButton = ContentDialogButton.Close
-        };
-        await dialog.ShowAsync();
-    }
-
     internal static async Task<ContentDialogResult> AskToCloseAsync(XamlRoot root)
     {
         var dialog = new CenteredActionDialog

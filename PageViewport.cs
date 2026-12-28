@@ -9,32 +9,28 @@ internal sealed class PageViewport : Panel
     private readonly Border _cover;
     private readonly FrameworkElement _content;
     private readonly FrameworkElement? _footer;
-    private readonly FrameworkElement? _notice;
     private readonly bool _scroll;
 
-    internal PageViewport(Border cover, FrameworkElement? footer, bool scroll = false, FrameworkElement? notice = null)
-        : this(cover, footer, scroll ? LedgerTheme.ScrollPage(cover) : null, notice)
+    internal PageViewport(Border cover, FrameworkElement? footer, bool scroll = false)
+        : this(cover, footer, scroll ? LedgerTheme.ScrollPage(cover) : null)
     {
     }
 
-    internal PageViewport(Border cover, FrameworkElement? footer, ScrollViewer? scrollViewer, FrameworkElement? notice)
+    internal PageViewport(Border cover, FrameworkElement? footer, ScrollViewer? scrollViewer)
     {
         _cover = cover;
         _footer = footer;
-        _notice = notice;
         _scroll = scrollViewer is not null;
         _content = (FrameworkElement?)scrollViewer ?? cover;
         Children.Add(_content);
         Loaded += (_, _) =>
         {
             if (_footer is not null) _footer.SizeChanged += FooterSizeChanged;
-            if (_notice is not null) _notice.SizeChanged += FooterSizeChanged;
             InvalidateArrange();
         };
         Unloaded += (_, _) =>
         {
             if (_footer is not null) _footer.SizeChanged -= FooterSizeChanged;
-            if (_notice is not null) _notice.SizeChanged -= FooterSizeChanged;
         };
     }
 
@@ -52,7 +48,7 @@ internal sealed class PageViewport : Panel
         // A full or scrolling page keeps its entire viewport.
         double coverHeight = _scroll ? _cover.DesiredSize.Height : _cover.MaxHeight + VerticalMargin(_cover);
         double spareHeight = Math.Max(0, finalSize.Height - coverHeight);
-        double inset = Math.Min(spareHeight, ReservedHeight(_footer) + ReservedHeight(_notice));
+        double inset = Math.Min(spareHeight, ReservedHeight(_footer));
         _content.Arrange(new Rect(0, inset, finalSize.Width, finalSize.Height - inset));
         return finalSize;
     }

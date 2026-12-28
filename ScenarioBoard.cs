@@ -29,7 +29,6 @@ internal sealed partial class ScenarioBoard : Grid
     private readonly TextBlock _loadingProgress = Text("0件確認済み", 15, Muted, role: FontRole.Status);
     private readonly TextBlock _count = Text("", 16, Muted, role: FontRole.Status);
     private readonly TextBlock _status = Text("", 17, Muted, role: FontRole.Status);
-    private readonly ContentControl _startDetails = new() { Visibility = Visibility.Collapsed };
     private readonly TextBlock _startStatus = Text("", 16, Muted, role: FontRole.Status);
     private readonly Button _up;
     private readonly Button _refreshCatalog = Button("シナリオを再確認", ButtonRole.Standard, accessibleName: "シナリオを再確認");
@@ -60,13 +59,10 @@ internal sealed partial class ScenarioBoard : Grid
     private readonly string? _startProblem;
     private readonly string _innPath;
     private readonly string? _editId;
-    private readonly Action<string, InfoBarSeverity> _showTransientNotice;
 
 
-    internal ScenarioBoard(Action back, Func<ScenarioView, CancellationToken, Task> start, string? startProblem, FrameworkElement statusBar, string innPath, string? editId, InnView inn,
-        Action<string, InfoBarSeverity> showTransientNotice)
+    internal ScenarioBoard(Action back, Func<ScenarioView, CancellationToken, Task> start, string? startProblem, FrameworkElement statusBar, string innPath, string? editId, InnView inn)
     {
-        _showTransientNotice = showTransientNotice;
         _innPath = innPath;
         _editId = editId;
         _startProblem = startProblem;
@@ -250,9 +246,8 @@ internal sealed partial class ScenarioBoard : Grid
             catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
             catch (Exception error)
             {
-                _startStatus.Text = L.Format("Error.Start", ErrorMessages.Describe(error));
-                _startDetails.Content = ErrorMessages.Details(error);
-                _startDetails.Visibility = Visibility.Visible;
+                if (!cancellation.IsCancellationRequested)
+                    NotificationHost.Report(this, L.Format("Error.Start", ErrorMessages.Describe(error)), InfoBarSeverity.Error, error: error);
             }
             finally
             {
@@ -277,11 +272,9 @@ internal sealed partial class ScenarioBoard : Grid
         _entryAction.HorizontalAlignment = HorizontalAlignment.Right;
         _startStatus.RegisterPropertyChangedCallback(TextBlock.TextProperty, (_, _) =>
         {
-            _startDetails.Visibility = Visibility.Collapsed;
-            _startDetails.Content = null;
             _startStatus.Visibility = _startStatus.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
         });
-        var footer = Footer(Stack(5, _startStatus, _startDetails, _importStatus,
+        var footer = Footer(Stack(5, _startStatus,
             Row(_partyCheckButton, new Grid(), _entryAction)));
         footer.Background = FooterPaper;
         var board = new Grid();
@@ -596,7 +589,11 @@ internal sealed partial class ScenarioBoard : Grid
             return;
         }
         if (_scanning) _status.Text = _scanProcessed == 0 ? "シナリオを確認しています…" : $"シナリオを確認中… {_scanProcessed}件";
-        else if (_scanWarning is { } warning) _status.Text = warning;
+        else if (_scanWarning is { } warning)
+        {
+            _status.Text = "";
+            NotificationHost.Report(this, warning, InfoBarSeverity.Warning, onceKey: "catalog:" + warning);
+        }
         _status.Visibility = _status.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
     }
 
@@ -778,8 +775,6 @@ internal sealed partial class ScenarioBoard : Grid
         StyleButton(_entryAction, isStart ? ButtonRole.Primary : ButtonRole.Standard);
         _entryAction.Visibility = isFolder || work is not null ? Visibility.Visible : Visibility.Collapsed;
         _entryAction.IsEnabled = !_starting && !_importing && !_loading && !_searchPending && problem is null;
-        // Showing the detail button resizes the panes. Keep this entry's error across that layout pass.
-        if (!_starting && isStart && problem is null && _startDetails.Content is not null) return;
         _startStatus.Text = _starting ? "依頼を受けています…" : problem ?? "";
         _startStatus.Visibility = _startStatus.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
     }

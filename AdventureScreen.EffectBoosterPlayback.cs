@@ -250,7 +250,7 @@ internal sealed partial class AdventureScreen
             (view["effect_booster_wait_ms"] is { } wait &&
              (wait is not JsonValue waitMs || !waitMs.TryGetValue(out duration))))
         {
-            SetStatus("演出を表示できませんでした。冒険を中止できます。");
+            Report("演出を表示できませんでした。冒険を中止できます。", InfoBarSeverity.Warning);
             return;
         }
         _effectBoosterFrameId = id;

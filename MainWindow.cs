@@ -32,9 +32,6 @@ internal sealed partial class MainWindow : WindowEx
     private readonly Button _up = PartyMoveButton("上に移動");
     private readonly Button _down = PartyMoveButton("下に移動", down: true);
     private readonly ProgressBar _progress = new() { Height = 3, IsIndeterminate = true };
-    private readonly TextBlock _creationResult = Text("", 17, Muted, role: FontRole.Status);
-    private readonly InfoBar _notice = new() { IsClosable = true, FontFamily = UiFonts.For(FontRole.Status),
-        FontSize = UiFonts.Size(FontRole.Status, 17) };
     private readonly TextBlock _innEmpty = Text("宿はまだありません。", 18, Muted, role: FontRole.Status);
     private readonly TextBlock _partyHint = Text("", 18, Muted, role: FontRole.Status);
     private readonly TextBlock _partyHeading = Heading("パーティ", 29);
@@ -49,7 +46,7 @@ internal sealed partial class MainWindow : WindowEx
     private readonly DetailInspector _inspector;
     private readonly Border _screenHost = new();
     private readonly Border _statusHost = new();
-    private readonly TransientNotices _toasts = new();
+    private readonly NotificationHost _notifications = new();
     private readonly GameAudio _audio;
     private readonly DiscordActivity _discord = new();
     private ClientSettings _settings = ClientSettings.Load();
@@ -61,8 +58,7 @@ internal sealed partial class MainWindow : WindowEx
     {
         _inspector.Close(restoreFocus: false);
         _layout.CardNames.Clear();
-        _toasts.Clear();
-        _toasts.SetBottomInset(screen is PartyFormationScreen ? 4 : 88);
+        _notifications.SetScreen(screen);
         _viewport.SetMinimumHeight(screen is PartyFormationScreen ? PartyFormationScreen.MinimumLayoutHeight : MinimumLayoutHeight);
         _screenHost.Child = screen;
         _statusHost.Child = showStatusBar
@@ -96,13 +92,13 @@ internal sealed partial class MainWindow : WindowEx
                 if (_screenHost.Child == _pickerScreen) await RunAsync(LoadInnsAsync);
             }
             if (!previousAutoSave && _settings.InnAutoSave && _innEditing.IsActive)
-                await InnEditing.NotifyAsync(root, "宿のオートセーブをオンにしました",
-                    "今の作業は保存しません。次に保存するか、宿を閉じた後から有効になります。");
+                ShowNotice("宿のオートセーブをオンにしました",
+                    "今の作業は保存しません。次に保存するか、宿を閉じた後から有効になります。", InfoBarSeverity.Informational);
             if (previousAutoSave && !_settings.InnAutoSave && SelectedInn is { } current)
             {
                 if (_screenHost.Child is AdventureScreen || current.View.HasCheckpoint)
-                    await InnEditing.NotifyAsync(root, "宿のオートセーブをオフにしました",
-                        "現在の冒険は元の保存方式で続きます。オフになるのは帰宿後です。");
+                    ShowNotice("宿のオートセーブをオフにしました",
+                        "現在の冒険は元の保存方式で続きます。オフになるのは帰宿後です。", InfoBarSeverity.Informational);
                 else if (_screenHost.Child is InnScreen)
                 {
                     // Do not allow the open inn to continue using committed storage while OFF is being prepared.
@@ -117,7 +113,7 @@ internal sealed partial class MainWindow : WindowEx
                         {
                             System.Diagnostics.Trace.TraceWarning("Could not restore previous autosave preference: {0}", saveError);
                         }
-                        await InnEditing.NotifyAsync(root, L.Get("Error.AutoSaveTitle"), ErrorMessages.Describe(error));
+                        ShowNotice(L.Get("Error.AutoSaveTitle"), ErrorMessages.Describe(error), InfoBarSeverity.Error, error);
                     }
                     finally { _screenHost.Visibility = Visibility.Visible; _busy = false; UpdateControls(); }
                 }
@@ -139,7 +135,8 @@ internal sealed partial class MainWindow : WindowEx
                 }
                 finally { _busy = false; UpdateControls(); }
             }
-            if (_screenHost.Child is TitleScreen title) title.SetMidiNotice(_audio.MidiDestination.Id is null ? _audio.SoundFont.FallbackNotice : null);
+            if (_screenHost.Child is TitleScreen && _audio.MidiDestination.Id is null && _audio.SoundFont.FallbackNotice is { } midiNotice)
+                ShowNotice(midiNotice, InfoBarSeverity.Warning);
             _discord.SetEnabled(_settings.ShareDiscordActivity);
         }
         finally { _settingsOpen = false; }
@@ -195,11 +192,10 @@ internal sealed partial class MainWindow : WindowEx
         _layout.Children.Add(_screenHost);
         _layout.Children.Add(_statusHost);
         _layout.Children.Add(_layout.CardNames);
-        _layout.Children.Add(_toasts);
+        _layout.Children.Add(_notifications);
         AppWindow.Changed += (_, _) =>
         {
-            if (!AppWindow.IsVisible || AppWindow.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Minimized })
-                _toasts.Clear();
+            _notifications.SetMinimized(AppWindow.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Minimized });
         };
         _layout.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((_, _) => _layout.CardNames.Clear()), true);
         Grid.SetRow(_statusHost, 1);
@@ -219,7 +215,7 @@ internal sealed partial class MainWindow : WindowEx
         AutomationProperties.SetName(_progress, "宿を読み書きしています");
         _innList.SelectionChanged += (_, _) => ShowParty();
         _partyList.SelectionChanged += (_, _) => UpdateControls();
-        _innName.TextChanged += (_, _) => { _creationResult.Text = ""; UpdateControls(); };
+        _innName.TextChanged += (_, _) => UpdateControls();
         _up.Click += async (_, _) => await MoveAndKeepFocusAsync(_up, _down, -1);
         _down.Click += async (_, _) => await MoveAndKeepFocusAsync(_down, _up, 1);
 
@@ -254,16 +250,10 @@ internal sealed partial class MainWindow : WindowEx
         var partyBody = Stack(partyHeader, _partyHint, _partyList);
         var partyPage = new StackPanel();
         partyPage.Children.Add(Page(partyBody));
-        var status = Stack(_progress, _notice);
-        status.Margin = new Thickness(24, 0, 24, 12);
-        status.MaxWidth = 1120;
-        void UpdateStatusVisibility() => status.Visibility = (_busy && _progress.Visibility == Visibility.Visible) || _notice.IsOpen
-            ? Visibility.Visible : Visibility.Collapsed;
-        _notice.RegisterPropertyChangedCallback(InfoBar.IsOpenProperty, (_, _) => UpdateStatusVisibility());
-        _progress.RegisterPropertyChangedCallback(UIElement.OpacityProperty, (_, _) => UpdateStatusVisibility());
-        UpdateStatusVisibility();
+        _progress.VerticalAlignment = VerticalAlignment.Top;
+        _progress.IsHitTestVisible = false;
         var scroll = new PageViewport(Cover(partyPage, width: 750, height: double.PositiveInfinity),
-            _statusHost, scroll: true, notice: status);
+            _statusHost, scroll: true);
         var root = new Grid();
         root.RowDefinitions.Add(new RowDefinition());
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
@@ -385,9 +375,7 @@ internal sealed partial class MainWindow : WindowEx
         Grid.SetColumn(_create, 1);
 
         _create.VerticalAlignment = VerticalAlignment.Center;
-        _creationResult.VerticalAlignment = VerticalAlignment.Center;
 
-        AutomationProperties.SetLiveSetting(_creationResult, Microsoft.UI.Xaml.Automation.Peers.AutomationLiveSetting.Polite);
         var newInn = Button("新規", ButtonRole.Standard, accessibleName: "宿を新規作成");
         newInn.MinHeight = ButtonHeight(ButtonRole.Primary);
         newInn.HorizontalAlignment = HorizontalAlignment.Left;
@@ -401,9 +389,7 @@ internal sealed partial class MainWindow : WindowEx
         var importInn = Button("取込", ButtonRole.Standard, accessibleName: "宿をインポート");
         importInn.MinHeight = newInn.MinHeight;
         actions.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { newInn, importInn } });
-        actions.Children.Add(_creationResult);
         actions.Children.Add(selectedActions);
-        Grid.SetColumn(_creationResult, 1);
         Grid.SetColumn(selectedActions, 2);
         var choices = Stack(_innEmpty, _innList, details, actions);
         choices.Spacing = 8;
@@ -460,7 +446,7 @@ internal sealed partial class MainWindow : WindowEx
         var pageContent = new Border { Child = selection };
         var paper = Cover(Page(pageContent), width: 620, height: double.PositiveInfinity);
         var pickerScroll = ScrollPage(paper);
-        picker.Children.Add(new PageViewport(paper, _statusHost, pickerScroll, status));
+        picker.Children.Add(new PageViewport(paper, _statusHost, pickerScroll));
         void Preview()
         {
             var inn = SelectedInn?.View;
@@ -488,8 +474,7 @@ internal sealed partial class MainWindow : WindowEx
         _innList.SelectionChanged += (_, _) => Preview();
         root.Children.Add(scroll);
         root.Children.Add(picker);
-        root.Children.Add(status);
-        Grid.SetRow(status, 1);
+        root.Children.Add(_progress);
         Title = "CardWirth REIWA";
         bool innCamp = false;
         bool closing = false;
@@ -500,7 +485,7 @@ internal sealed partial class MainWindow : WindowEx
             _audio.PlaySystemEffect("Click");
             action();
         };
-        void OpenFormation(long? selectedId = null, int selectedSlot = -1, string? confirmation = null)
+        void OpenFormation(long? selectedId = null, int selectedSlot = -1, string? confirmation = null, InfoBarSeverity severity = InfoBarSeverity.Success)
         {
             if (SelectedInn is not { } inn) return;
             Title = "CardWirth REIWA · パーティ編成";
@@ -515,7 +500,7 @@ internal sealed partial class MainWindow : WindowEx
                 }
                 catch (InnConflictException error)
                 {
-                    OpenFormation(selectedId, slotOnConflict ?? selectedSlot, ErrorMessages.Describe(error));
+                    OpenFormation(selectedId, slotOnConflict ?? selectedSlot, ErrorMessages.Describe(error), InfoBarSeverity.Error);
                     return;
                 }
                 int slot = Math.Min(slotAfter, view.Members.Length - 1);
@@ -534,16 +519,16 @@ internal sealed partial class MainWindow : WindowEx
                 }
                 catch (InnConflictException error)
                 {
-                    OpenFormation(selectedId, slot, ErrorMessages.Describe(error));
+                    OpenFormation(selectedId, slot, ErrorMessages.Describe(error), InfoBarSeverity.Error);
                     return false;
                 }
                 ReplaceInn(inn, view, target);
                 inn = new InnEntry(inn.Path, view);
-                ShowTransientNotice("パーティの順番を変更しました。", InfoBarSeverity.Success);
+                ShowNotice("パーティの順番を変更しました。", InfoBarSeverity.Success);
                 return true;
             }
 
-            ShowScreen(new PartyFormationScreen(inn.View, selectedId, selectedSlot, confirmation,
+            ShowScreen(new PartyFormationScreen(inn.View, selectedId, selectedSlot,
                 OpenInn, OpenRegistration,
                 adventurer => UpdateFormation(
                     () => EngineClient.EnlistAsync(inn.Path, adventurer.Id, inn.View.Revision, EditIdFor(inn.Path)),
@@ -567,6 +552,7 @@ internal sealed partial class MainWindow : WindowEx
                     selectedSlot, _ => adventurer.Age!.Retiring ? null : adventurer.Id,
                     adventurer.Age!.Retiring ? $"「{adventurer.Name}」は永眠しました。" : $"「{adventurer.Name}」の年代を変更しました。")),
                 inn.View);
+            if (confirmation is not null) ShowNotice(confirmation, severity);
         }
         void OpenRegistration(long? selectedId, int selectedSlot)
         {
@@ -605,7 +591,7 @@ internal sealed partial class MainWindow : WindowEx
             {
                 _openingFormation = false;
             }
-            if (_screenHost.Child == previousScreen) OpenFormation(confirmation: errorMessage);
+            if (_screenHost.Child == previousScreen) OpenFormation(confirmation: errorMessage, severity: InfoBarSeverity.Error);
         }
         void OpenScenarioBoard()
         {
@@ -614,7 +600,7 @@ internal sealed partial class MainWindow : WindowEx
             string? startProblem = inn.View.HasCheckpoint ? "この宿には中断中の冒険があります。"
                 : inn.View.Members.Length == 0 ? "「パーティ編成」で冒険者を編入してください。" : null;
             ShowScreen(new ScenarioBoard(OpenInn, (work, cancellation) => OpenAdventureAsync(inn, work, cancellation),
-                startProblem, _statusHost, inn.Path, EditIdFor(inn.Path), inn.View, ShowTransientNotice), inn.View);
+                startProblem, _statusHost, inn.Path, EditIdFor(inn.Path), inn.View), inn.View);
         }
 
         void OpenGuild()
@@ -750,7 +736,7 @@ internal sealed partial class MainWindow : WindowEx
             }
             catch (Exception error)
             {
-                await InnEditing.NotifyAsync(root, L.Get("Error.DiscardTitle"), ErrorMessages.Describe(error));
+                ShowNotice(L.Get("Error.DiscardTitle"), ErrorMessages.Describe(error), InfoBarSeverity.Error, error);
             }
             finally { _busy = false; UpdateControls(); }
         }
@@ -777,11 +763,11 @@ internal sealed partial class MainWindow : WindowEx
             catch (InnConflictException error)
             {
                 OpenInn();
-                ShowNotice(L.Get("Error.FundsTitle"), ErrorMessages.Describe(error), InfoBarSeverity.Warning);
+                ShowNotice(L.Get("Error.FundsTitle"), ErrorMessages.Describe(error), InfoBarSeverity.Error, error);
             }
             catch (Exception error)
             {
-                ShowNotice(L.Get("Error.FundsTitle"), ErrorMessages.Describe(error), InfoBarSeverity.Warning);
+                ShowNotice(L.Get("Error.FundsTitle"), ErrorMessages.Describe(error), InfoBarSeverity.Error, error);
             }
         }
 
@@ -826,7 +812,7 @@ internal sealed partial class MainWindow : WindowEx
             catch (Exception error)
             {
                 if (!closing && _screenHost.Child == from && _layout.XamlRoot is { } root)
-                    await InnEditing.NotifyAsync(root, L.Get("Error.AlbumTitle"), ErrorMessages.Describe(error));
+                    ShowNotice(L.Get("Error.AlbumTitle"), ErrorMessages.Describe(error), InfoBarSeverity.Error, error);
             }
             finally { _busy = false; UpdateControls(); }
         }
@@ -889,14 +875,14 @@ internal sealed partial class MainWindow : WindowEx
                     default:
                         OpenInn();
                         if (_layout.XamlRoot is { } root)
-                            await InnEditing.NotifyAsync(root, "スキンの操作", $"この操作はまだREIWAに対応していません。{name} {arg}".Trim());
+                            ShowNotice("スキンの操作", $"この操作はまだREIWAに対応していません。{name} {arg}".Trim(), InfoBarSeverity.Warning);
                         return;
                 }
             }
             catch (Exception error)
             {
                 OpenInn();
-                if (_layout.XamlRoot is { } root) await InnEditing.NotifyAsync(root, "スキンの操作", ErrorMessages.Describe(error));
+                if (_layout.XamlRoot is { } root) ShowNotice("スキンの操作", ErrorMessages.Describe(error), InfoBarSeverity.Error, error);
             }
         }
 
@@ -935,7 +921,7 @@ internal sealed partial class MainWindow : WindowEx
             catch (Exception error)
             {
                 if (!closing && _screenHost.Child == previous && _layout.XamlRoot is { } root)
-                    await InnEditing.NotifyAsync(root, "スキンの宿画面", ErrorMessages.Describe(error));
+                    ShowNotice("スキンの宿画面", ErrorMessages.Describe(error), InfoBarSeverity.Error, error);
             }
             finally { if (engine is not null) await engine.DisposeAsync(); _busy = false; UpdateControls(); }
         }
@@ -952,7 +938,7 @@ internal sealed partial class MainWindow : WindowEx
             catch (Exception error)
             {
                 OpenTitle();
-                if (_layout.XamlRoot is { } root) await InnEditing.NotifyAsync(root, L.Get("Error.EditTitle"), ErrorMessages.Describe(error));
+                if (_layout.XamlRoot is { } root) ShowNotice(L.Get("Error.EditTitle"), ErrorMessages.Describe(error), InfoBarSeverity.Error, error);
                 return;
             }
             finally { openingInn = false; _screenHost.IsHitTestVisible = true; }
@@ -975,7 +961,9 @@ internal sealed partial class MainWindow : WindowEx
             _audio.SelectSystemSkin(null);
             _audio.PlaySystemMusic("DefOpen");
             Title = "CardWirth REIWA";
-            ShowScreen(new TitleScreen(WithCardSound(OpenPicker), Close, _statusHost, _audio.MidiDestination.Id is null ? _audio.SoundFont.FallbackNotice : null));
+            ShowScreen(new TitleScreen(WithCardSound(OpenPicker), Close, _statusHost));
+            if (_audio.MidiDestination.Id is null && _audio.SoundFont.FallbackNotice is { } midiNotice)
+                ShowNotice(midiNotice, InfoBarSeverity.Warning);
         }
 
         async void ApplyStartupSettings()
@@ -1049,7 +1037,6 @@ internal sealed partial class MainWindow : WindowEx
         {
             if (_busy) return;
             _innName.Text = "";
-            _creationResult.Text = "";
             skinManagement.IsExpanded = false;
             Title = "CardWirth REIWA · 宿の作成";
             pageContent.Child = creation;
@@ -1115,7 +1102,7 @@ internal sealed partial class MainWindow : WindowEx
         Closed += async (_, _) =>
         {
             closing = true;
-            _toasts.Clear();
+            _notifications.Clear();
             _innEditing.Dispose();
             _discord.Dispose();
             _audio.Dispose();
@@ -1334,7 +1321,7 @@ internal sealed partial class MainWindow : WindowEx
             if (index >= 0) _skinPicker.SelectedIndex = index;
             else _skinNotice.Text += "\n登録用の定義が不足しているため、このスキンでは新しい宿を作成できません。";
         }
-        _creationResult.Text = "スキンを取り込みました";
+        ShowNotice("スキンを取り込みました。", InfoBarSeverity.Success);
     }
 
     private async Task CreateInnAsync()
@@ -1345,7 +1332,7 @@ internal sealed partial class MainWindow : WindowEx
         InnView view = await EngineClient.CreateAsync(path, _innName.Text.Trim(), (_skinPicker.SelectedItem as SkinChoice)?.Id);
         SetInns(_inns.Append(new InnEntry(path, view)), path);
         _innName.Text = string.Empty;
-        _creationResult.Text = "作成完了";
+        ShowNotice("宿を作成しました。", InfoBarSeverity.Success);
     }
 
     private async Task<InnView> UpdateInnAsync(string path, Func<InnEntry, Task<InnView>> update)
@@ -1414,7 +1401,7 @@ internal sealed partial class MainWindow : WindowEx
         InnView view = await UpdateInnAsync(inn.Path,
             current => EngineClient.ReorderAsync(current.Path, order, current.View.Revision, EditIdFor(current.Path)));
         ReplaceInn(inn, view, target);
-        ShowTransientNotice("パーティの順番を変更しました。", InfoBarSeverity.Success);
+        ShowNotice("パーティの順番を変更しました。", InfoBarSeverity.Success);
     }
 
     private static int[] MoveOrder(int count, int current, int target)
@@ -1484,9 +1471,7 @@ internal sealed partial class MainWindow : WindowEx
             return;
         }
 
-        _creationResult.Text = "";
         _busy = true;
-        _notice.IsOpen = false;
         UpdateControls();
         try
         {
@@ -1503,20 +1488,10 @@ internal sealed partial class MainWindow : WindowEx
         }
     }
 
-    private void ShowTransientNotice(string message, InfoBarSeverity severity)
-    {
-        if (AppWindow.IsVisible && AppWindow.Presenter is not OverlappedPresenter { State: OverlappedPresenterState.Minimized })
-            _toasts.Show(message, severity);
-    }
+    private void ShowNotice(string message, InfoBarSeverity severity) => _notifications.Show(message, severity);
 
-    private void ShowNotice(string title, string message, InfoBarSeverity severity, Exception? error = null)
-    {
-        _notice.ActionButton = error is null ? null : ErrorMessages.Details(error);
-        _notice.Title = title;
-        _notice.Message = message;
-        _notice.Severity = severity;
-        _notice.IsOpen = true;
-    }
+    private void ShowNotice(string title, string message, InfoBarSeverity severity, Exception? error = null) =>
+        _notifications.Show(message, severity, title, error);
 
     private static StackPanel Stack(params UIElement[] children)
     {

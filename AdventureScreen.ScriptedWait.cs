@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Text.Json.Nodes;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
 
 namespace IWA;
 
@@ -18,7 +19,7 @@ internal sealed partial class AdventureScreen
             view["wait_ms"] is not JsonValue duration || !duration.TryGetValue<ulong>(out var milliseconds) ||
             milliseconds == 0)
         {
-            SetStatus("演出の待機情報を読み取れませんでした。");
+            Report("演出の待機情報を読み取れませんでした。", InfoBarSeverity.Warning);
             return;
         }
         _scenarioWaitId = token;
