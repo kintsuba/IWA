@@ -169,7 +169,7 @@ internal sealed partial class BattlePanel : Grid
         _recentBattleLog.Content = _recentBattleLines;
         AutomationProperties.SetAutomationId(_recentBattleLog, "CompactBattleLog");
         AutomationProperties.SetName(_recentBattleLog, "戦闘ログを開く");
-        _recentBattleLog.Click += async (_, _) => { if (OpenBattleLog is not null) await OpenBattleLog(); };
+        PadNavigation.Bind(_recentBattleLog, async () => { if (OpenBattleLog is not null) await OpenBattleLog(); });
         SizeChanged += (_, _) => RefreshRecentResults();
         LayoutUpdated += (_, _) =>
         {
@@ -953,7 +953,7 @@ internal sealed partial class BattlePanel : Grid
         }
         _confirmEscape = false;
         RefreshSelection();
-        if (_handCards.GetValueOrDefault(0)?.Element is Button card) card.Focus(FocusState.Programmatic);
+        if (_handCards.GetValueOrDefault(0)?.Element is Button card) card.Focus(ActionFocus);
         else FocusCurrentAction();
     }
 
@@ -974,7 +974,7 @@ internal sealed partial class BattlePanel : Grid
     private void FocusTarget()
     {
         var first = Buttons(_enemyCards).Concat(AllyButtons()).FirstOrDefault(button => button.IsEnabled);
-        (first ?? _cancel).Focus(FocusState.Programmatic);
+        (first ?? _cancel).Focus(ActionFocus);
     }
 
     private void CancelTarget()
@@ -985,8 +985,8 @@ internal sealed partial class BattlePanel : Grid
         _confirmEscape = false;
         RefreshSelection();
         if (previous is int index && _handCards.GetValueOrDefault(index)?.Element is Button card)
-            card.Focus(FocusState.Programmatic);
-        else _escape.Focus(FocusState.Programmatic);
+            card.Focus(ActionFocus);
+        else _escape.Focus(ActionFocus);
     }
 
     private void ChooseTarget(string key, int id)
@@ -1014,7 +1014,7 @@ internal sealed partial class BattlePanel : Grid
         }
         _confirmEscape = true;
         RefreshSelection();
-        _cancel.Focus(FocusState.Programmatic);
+        _cancel.Focus(ActionFocus);
     }
 
     private string MemberName(int slot, JsonNode? member) => member?["name"]?.GetValue<string>() ??
@@ -1194,7 +1194,7 @@ internal sealed partial class BattlePanel : Grid
         if (click is not null)
         {
             button = face.CreateButton();
-            button.Click += (_, _) => click();
+            PadNavigation.Bind(button, click, id);
         }
         var host = face.Frame(button, width);
         FrameworkElement element = button is null ? face : button;

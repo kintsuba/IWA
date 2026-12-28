@@ -7,7 +7,7 @@ using static IWA.LedgerTheme;
 
 namespace IWA;
 
-internal sealed class PartyFormationScreen : Grid
+internal sealed partial class PartyFormationScreen : Grid
 {
     internal const double MinimumLayoutHeight = 480;
     private readonly ListView _roster = new();
@@ -31,6 +31,8 @@ internal sealed class PartyFormationScreen : Grid
         Func<AdventurerView, Task>? grow = null)
     {
         StyleList(_roster);
+        _roster.IsTabStop = true;
+        PadNavigation.Register(_roster, () => { if (SelectedEnlistButton() is { } enlistAction) PadNavigation.Focus(enlistAction); }, "formation-roster");
 
         bool hasEntries = inn.SupportsRoster && inn.Adventurers.Length > 0;
         _new = Button("新規", ButtonRole.Primary, accessibleName: "新規登録");
@@ -202,14 +204,14 @@ internal sealed class PartyFormationScreen : Grid
             }
             partyActions.Flyout = menu;
         }
-        else partyActions.Click += async (_, _) => await ConfirmDissolve();
+        else PadNavigation.Bind(partyActions, async () => await ConfirmDissolve());
 
         if (inn.Members.Length > 0)
         {
             party.Children.Add(row);
-            up.Click += async (_, _) => await Move(slot, slot - 1);
-            down.Click += async (_, _) => await Move(slot, slot + 1);
-            remove.Click += async (_, _) => await Dismiss(slot);
+            PadNavigation.Bind(up, async () => await Move(slot, slot - 1));
+            PadNavigation.Bind(down, async () => await Move(slot, slot + 1));
+            PadNavigation.Bind(remove, async () => await Dismiss(slot));
         }
         party.Children.Add(_message);
         var partyPage = Page(party, compact: true);
@@ -259,8 +261,8 @@ internal sealed class PartyFormationScreen : Grid
         rosterPage.SizeChanged += (_, _) => LimitTraits();
         _detail.SizeChanged += (_, _) => LimitTraits();
 
-        _back.Click += (_, _) => back();
-        _new.Click += (_, _) => create(Selected?.Id, slot);
+        PadNavigation.Bind(_back, back);
+        PadNavigation.Bind(_new, () => create(Selected?.Id, slot));
 
         string? status = !inn.SupportsRoster ? "冒険者を登録するには CardWirthRE の更新が必要です。" :
             inn.HasCheckpoint ? "中断中の冒険があります。帰宿後にパーティを編成できます。" :
@@ -337,7 +339,7 @@ internal sealed class PartyFormationScreen : Grid
                 var enlistButton = Button("編入", ButtonRole.Standard, accessibleName: $"{adventurer.Name}を編入");
                 enlistButton.VerticalAlignment = VerticalAlignment.Center;
                 AutomationProperties.SetAutomationId(enlistButton, $"roster-enlist-{adventurer.Id}");
-                enlistButton.Click += async (_, _) => await Enlist(adventurer);
+                PadNavigation.Bind(enlistButton, async () => await Enlist(adventurer));
                 enlistButtons.Add(enlistButton);
                 row.Children.Add(enlistButton);
                 Grid.SetColumn(enlistButton, 3);

@@ -980,7 +980,7 @@ internal static class LedgerTheme
             VerticalContentAlignment = VerticalAlignment.Center
         };
         if (accessibleName is not null) AutomationProperties.SetName(button, accessibleName);
-        if (action is not null) button.Click += (_, _) => action();
+        if (action is not null) PadNavigation.Bind(button, action);
         return button;
     }
 }

@@ -162,6 +162,41 @@ internal sealed partial class DetailInspector : Grid
         };
     }
 
+    internal static bool TryInspect(DependencyObject? focused)
+    {
+        for (var node = focused; node is not null; node = VisualTreeHelper.GetParent(node))
+            if (node is FrameworkElement element && _inspectionActions.TryGetValue(element, out var open))
+                return open();
+        return false;
+    }
+
+    internal object? PadScope => _tooltipCards is not null ? _tooltipOverlay :
+        EnemyOwnedOpen ? this : _overlay.Visibility == Visibility.Visible ? _overlay : null;
+
+    internal bool HandlePad(PadAction action)
+    {
+        if (_tooltipCards is not null)
+        {
+            if (action is PadAction.Back or PadAction.Inspect) DismissCardTooltip();
+            else if (action is PadAction.ScrollUp or PadAction.ScrollDown)
+                PadNavigation.Scroll(_tooltipScroll, action == PadAction.ScrollUp ? -1 : 1);
+            return true;
+        }
+        if (EnemyOwnedOpen)
+        {
+            if (action == PadAction.Back) DismissEnemyOwnedCards();
+            return true;
+        }
+        if (_overlay.Visibility != Visibility.Visible) return false;
+        if (_closingPerson || XamlRoot is not { } root) return true;
+        if (action == PadAction.Back) Close();
+        else if (action is PadAction.ScrollUp or PadAction.ScrollDown)
+            PadNavigation.Scroll(_scroll, action == PadAction.ScrollUp ? -1 : 1);
+        else if (action == PadAction.Inspect)
+            TryInspect(FocusManager.GetFocusedElement(root) as DependencyObject);
+        else PadNavigation.Route(action, root, _pane, PadNavigation.Candidates(_pane), preferred: _close);
+        return true;
+    }
     internal static bool ShowPeople(FrameworkElement anchor, IReadOnlyList<InspectorPerson> people, int selected, bool numericTab = false, Action<bool>? inspectionHighlight = null)
     {
         if (Find(anchor) is not { } host || selected < 0 || selected >= people.Count) return false;
@@ -413,7 +448,7 @@ internal sealed partial class DetailInspector : Grid
                 OpenCardTooltip(button, cards, selected, index => anchors[index]);
                 return true;
             }
-            button.Click += (_, _) => Inspect();
+            PadNavigation.Bind(button, () => Inspect());
             Bind(button, Inspect);
             AutomationProperties.SetAutomationId(button, $"InspectorOwnedCard{selected}");
             AutomationProperties.SetItemType(button, card.Kind);

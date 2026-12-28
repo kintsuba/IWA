@@ -1,0 +1,188 @@
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
+
+namespace IWA;
+
+internal sealed partial class MainWindow
+{
+    private Action? _padPickerBack;
+    private Button? _padPickerEnter;
+    private bool _padUsed;
+    private object? _lastPadScope;
+    private bool _lastPadBlocked;
+    private bool _lastPadCamp;
+    private readonly Dictionary<Type, string> _padFocus = [];
+
+    private void PadDiagnostic(string message)
+    {
+        System.Diagnostics.Trace.WriteLine(message);
+#if !REIWA_DISTRIBUTION
+        if (Environment.GetEnvironmentVariable("IWA_PAD_RUNTIME_LOG") is { Length: > 0 } path &&
+            Environment.GetEnvironmentVariable("IWA_INN_DIRECTORY") is { Length: > 0 })
+        {
+            try { File.AppendAllText(path, $"[{DateTimeOffset.Now:HH:mm:ss.fff}] {message}{Environment.NewLine}"); }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
+#endif
+    }
+
+#if !REIWA_DISTRIBUTION
+    private string PadFocusedName()
+    {
+        if (_layout.XamlRoot is not { } root || FocusManager.GetFocusedElement(root) is not DependencyObject element) return "(none)";
+        string name = Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(element);
+        if (string.IsNullOrEmpty(name) && element is ContentControl { Content: string label }) name = label;
+        return $"{name} [{Microsoft.UI.Xaml.Automation.AutomationProperties.GetAutomationId(element)}]";
+    }
+#endif
+
+    private void RestoreInnPadFocus(InnScreen inn)
+    {
+        if (!_padUsed || !ReferenceEquals(_screenHost.Child, inn)) return;
+        PadNavigation.Restore(PadNavigation.Candidates(inn, inn.BottomBar), RememberedPadFocus(inn), inn.FirstMenuButton);
+    }
+    private string? RememberedPadFocus(FrameworkElement screen) =>
+        _padFocus.GetValueOrDefault(screen.GetType());
+
+    private void RememberPadFocus()
+    {
+        if (!_padUsed || _screenHost.Child is not FrameworkElement screen) return;
+        if (PadNavigation.FocusedKey(_layout.XamlRoot, screen, _statusHost.Child as FrameworkElement) is { Length: > 0 } key)
+            _padFocus[screen.GetType()] = key;
+    }
+
+    private void ObserveGamepad(PadFrame frame)
+    {
+        var screen = _screenHost.Child as FrameworkElement;
+        var scope = _inspector.PadScope ?? (screen as ScenarioBoard)?.PadScope ?? (screen as AdventureScreen)?.PadScope ?? (screen as InventoryScreen)?.PadScope ?? (screen as PartyFormationScreen)?.PadScope ?? screen;
+        bool blocked = _busy || _openingFormation || !_screenHost.IsHitTestVisible || _settingsOpen ||
+            screen is TitleScreen { LastInnLoading.Visibility: Visibility.Visible } || screen is ScenarioBoard { PadBusy: true };
+        if (frame.Active && _layout.XamlRoot is { } root)
+            blocked |= PadNavigation.Editing(root) ||
+                VisualTreeHelper.GetOpenPopupsForXamlRoot(root).Any(popup => popup.IsOpen);
+        bool camping = screen is InnScreen { IsCamping: true };
+        if (!Equals(scope, _lastPadScope) || blocked != _lastPadBlocked || camping != _lastPadCamp)
+        {
+            _lastPadScope = scope; _lastPadBlocked = blocked; _lastPadCamp = camping;
+            _gamepad?.BlockHeld();
+            // A sample received during the transition is not a new decision.
+            if (frame.Action is not null) return;
+        }
+        if (!frame.Active || frame.Action is not { } action) return;
+#if !REIWA_DISTRIBUTION
+        PadDiagnostic($"Action {action} before: {Title} / {PadFocusedName()}");
+#endif
+        RouteGamepad(action);
+#if !REIWA_DISTRIBUTION
+        DispatcherQueue.TryEnqueue(() => PadDiagnostic($"Action {action} after: {Title} / {PadFocusedName()}"));
+#endif
+    }
+
+    private void RouteGamepad(PadAction action)
+    {
+        if (_layout.XamlRoot is not { } root || _screenHost.Child is not FrameworkElement screen) return;
+        _padUsed = true;
+        if (PadModalScope.Dispatch(root, action)) return;
+        if (screen is InventoryScreen { PadDetailOpen: true } detailInventory)
+        { detailInventory.HandlePad(action); return; }
+        if (screen is AdventureScreen { PadInventory: { PadDetailOpen: true } adventureInventory })
+        { adventureInventory.HandlePad(action); return; }
+        // Native dropdowns, other flyouts and file pickers are not yet pad scopes.
+        // Never execute an action on the screen behind a popup.
+        if (VisualTreeHelper.GetOpenPopupsForXamlRoot(root).Any(popup => popup.IsOpen))
+        {
+            if (screen is ScenarioBoard { PadPopupOpen: true } boardPopup && action == PadAction.Back)
+                boardPopup.HandlePad(action);
+            return;
+        }
+        if (_inspector.HandlePad(action)) return;
+        if (_busy || _openingFormation || !_screenHost.IsHitTestVisible || _settingsOpen || PadNavigation.Editing(root)) return;
+        if (screen is TitleScreen { LastInnLoading.Visibility: Visibility.Visible }) return;
+        if (screen is AdventureScreen adventure)
+        {
+            adventure.HandlePad(action);
+            return;
+        }
+        if (screen is ScenarioBoard board)
+        {
+            if (action == PadAction.Menu && !board.PadBusy) _ = ShowSettingsAsync();
+            else board.HandlePad(action);
+            return;
+        }
+        if (screen is InventoryScreen inventory) { inventory.HandlePad(action); return; }
+        if (screen is PartyFormationScreen formation) { formation.HandlePad(action); return; }
+        // Screens requiring text editing or OS dialogs retain their existing controls.
+        if (screen is not (TitleScreen or InnScreen) && screen != _pickerScreen) return;
+        var candidates = PadNavigation.Candidates(screen, _statusHost.Child as FrameworkElement);
+        var focused = PadNavigation.Focused(root, candidates);
+        if (screen is InnScreen inn)
+        {
+            if (action == PadAction.ToggleCamp || action == PadAction.Back && inn.IsCamping)
+            {
+                inn.ToggleCamp(action == PadAction.Back ? false : null);
+                _gamepad.BlockHeld();
+                if (focused is null || !PadNavigation.Available(focused))
+                    DispatcherQueue.TryEnqueue(() =>
+                    {
+                        if (_screenHost.Child == inn)
+                            PadNavigation.Restore(PadNavigation.Candidates(inn, inn.BottomBar), null, inn.FirstMenuButton);
+                    });
+                return;
+            }
+            if (action == PadAction.Inspect)
+            {
+                if (focused is not null && DetailInspector.TryInspect(focused))
+                    _gamepad.BlockHeld();
+                return;
+            }
+        }
+        if (screen == _pickerScreen)
+        {
+            if (action == PadAction.Back) { _padPickerBack?.Invoke(); _gamepad.BlockHeld(); return; }
+            if (focused == _innList && action == PadAction.Right && _padPickerEnter is { } enter)
+            { PadNavigation.Focus(enter); return; }
+            if (focused == _padPickerEnter && action == PadAction.Left)
+            { PadNavigation.Focus(_innList); return; }
+        }
+        if (action == PadAction.Menu)
+        {
+            _ = ShowSettingsAsync();
+            return;
+        }
+        PadNavigation.Route(action, root, _layout, candidates, RememberedPadFocus(screen),
+            screen == _pickerScreen && _innList.Items.Count > 0 ? _innList : (screen as InnScreen)?.FirstMenuButton);
+        RememberPadFocus();
+    }
+
+#if !REIWA_DISTRIBUTION
+    // Opt-in, local development fixture only. Requires an explicitly isolated
+    // inn directory and accepts only enumerated pad actions, never commands.
+    private void StartPadTestDriver()
+    {
+        if (Environment.GetEnvironmentVariable("IWA_PAD_TEST_INPUT") is not { Length: > 0 } path ||
+            Environment.GetEnvironmentVariable("IWA_INN_DIRECTORY") is not { Length: > 0 }) return;
+        path = Path.GetFullPath(path);
+        int processed = 0;
+        var timer = DispatcherQueue.CreateTimer();
+        timer.Interval = TimeSpan.FromMilliseconds(100);
+        timer.IsRepeating = true;
+        timer.Tick += (_, _) =>
+        {
+            try
+            {
+                if (!File.Exists(path)) return;
+                var lines = File.ReadAllLines(path);
+                if (processed >= lines.Length) return;
+                var line = lines[processed++].Trim();
+                if (Enum.TryParse<PadAction>(line, out var action) && Enum.IsDefined(action)) RouteGamepad(action);
+            }
+            catch (IOException) { }
+        };
+        timer.Start();
+        Closed += (_, _) => timer.Stop();
+    }
+#endif
+}

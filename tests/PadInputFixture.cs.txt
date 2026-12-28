@@ -94,5 +94,15 @@ Expect(mux.Read(new Dictionary<string,PadSample>{{"second",Sample(B)}},165),Back
 Assert(mux.Owner=="second","second owns");
 mux.SetDevices([]);
 Assert(mux.Owner is null && mux.Devices.Count==0,"zero devices");
-Console.WriteLine($"PASS: {checks} input/ownership assertions.");
+var origin = new PadRect(100,100,80,110);
+var near = new PadRect(190,100,80,110);
+var far = new PadRect(300,100,80,110);
+var diagonal = new PadRect(181,220,80,110);
+Assert(PadSpatial.Score(origin,near,PadAction.Left) is null,"do not wrap left");
+Assert(PadSpatial.Score(origin,near,PadAction.Right)?.Band==0,"overlapping row");
+Assert(PadSpatial.Score(origin,diagonal,PadAction.Right)?.Band==1,"diagonal fallback");
+Assert(PadSpatial.Score(origin,near,PadAction.Right)!.Value.Distance < PadSpatial.Score(origin,far,PadAction.Right)!.Value.Distance,"nearest center");
+Assert(PadSpatial.Score(origin,new(100,220,80,110),PadAction.Down)?.Band==0,"next row");
+Assert(PadSpatial.Score(origin,new(100,220,80,110),PadAction.Up) is null,"no wrap up");
+Console.WriteLine($"PASS: {checks} input/ownership/navigation assertions.");
 

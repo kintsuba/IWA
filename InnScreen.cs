@@ -13,6 +13,7 @@ internal sealed class InnScreen : Grid
     private const double ArtWidth = 248;
     private const double ArtGap = 24;
     private const double PageInset = CoverMargin + CoverContentInset + PageContentInset;
+    private readonly MenuCards _commands, _campCommands;
 
     public InnScreen(InnView? inn, bool camping, Action<bool> changeMode,
         Action openFormation, Action<int> openMemberCards, Action openBoard, Action openGuild, Action openInventory, Action openStorage,
@@ -31,8 +32,8 @@ internal sealed class InnScreen : Grid
         }
 
         bool canResume = inn?.HasCheckpoint == true;
-        var commands = new MenuCards();
-        var campCommands = new MenuCards();
+        var commands = _commands = new MenuCards();
+        var campCommands = _campCommands = new MenuCards();
         commands.Add("パーティ編成", "COMMAND2", openFormation,
             "冒険者を登録し、パーティに加えたり、待機に戻したりします。並べ替えや解散もできます。");
         if (inn is not null)
@@ -149,10 +150,12 @@ internal sealed class InnScreen : Grid
             campCommands.Visibility = showCamp ? Visibility.Visible : Visibility.Collapsed;
         }
         ShowMode(camping);
+        IsCamping = camping;
         if (inn is not null)
         {
             BottomBar = StatusBar.ForInn(inn, camping, showCamp =>
             {
+                IsCamping = showCamp;
                 ShowMode(showCamp);
                 changeMode(showCamp);
             }, showSettings, editFunds);
@@ -164,6 +167,18 @@ internal sealed class InnScreen : Grid
     }
 
     internal Border? BottomBar { get; }
+    internal bool IsCamping { get; private set; }
+    internal Control? FirstMenuButton => PadNavigation.Candidates(IsCamping ? _campCommands : _commands).FirstOrDefault();
+
+    internal void ToggleCamp(bool? value = null)
+    {
+        if (BottomBar is null) return;
+        var target = value ?? !IsCamping;
+        var candidates = PadNavigation.Candidates(BottomBar);
+        var button = candidates.FirstOrDefault(c =>
+            Microsoft.UI.Xaml.Automation.AutomationProperties.GetAutomationId(c) == (target ? "InnCamp" : "InnTable"));
+        if (button is not null) PadNavigation.Activate(button);
+    }
 
     private sealed class RoomLayout(Action<double> arrangeCards) : Grid
     {

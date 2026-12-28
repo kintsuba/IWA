@@ -260,9 +260,9 @@ internal sealed partial class ScenarioBoard
             tab.BorderThickness = new Thickness(0, 0, 0, 2);
             tab.VerticalAlignment = VerticalAlignment.Center;
         }
-        _folderTab.Click += (_, _) => SwitchScope(0);
-        _favoriteTab.Click += (_, _) => SwitchScope(1);
-        _historyTab.Click += (_, _) => SwitchScope(2);
+        PadNavigation.Bind(_folderTab, () => SwitchScope(0));
+        PadNavigation.Bind(_favoriteTab, () => SwitchScope(1));
+        PadNavigation.Bind(_historyTab, () => SwitchScope(2));
         _scopeTabs.HorizontalAlignment = HorizontalAlignment.Left;
         _scopeTabs.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
         _scopeTabs.ColumnDefinitions.Add(new() { Width = GridLength.Auto });

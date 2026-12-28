@@ -15,6 +15,17 @@ internal sealed class AdventureLog
     private enum Kind { Dialogue, Reply, Battle }
     private readonly List<(string Text, Kind Kind, AdventureMessage? Message)> _entries = [];
     private static readonly SolidColorBrush Gold = Brush(0xE6C48E);
+    private Action? _padClose;
+    private ScrollViewer? _padScroll;
+    internal bool PadOpen => _padClose is not null;
+    internal bool HandlePad(PadAction action)
+    {
+        if (_padClose is null) return false;
+        if (action is PadAction.Back or PadAction.Accept or PadAction.Log) _padClose();
+        else if (_padScroll is { } scroll && action is PadAction.Up or PadAction.Down or PadAction.ScrollUp or PadAction.ScrollDown)
+            PadNavigation.Scroll(scroll, action is PadAction.Up or PadAction.ScrollUp ? -1 : 1);
+        return true;
+    }
 
     internal void Add(string? message, string? choice = null)
     {
@@ -159,11 +170,13 @@ internal sealed class AdventureLog
         };
 
         double dialogueOpacity = dialogue.Opacity;
+        _padClose = Close; _padScroll = scroll;
         host.Children.Add(overlay);
         dialogue.Opacity = 0;
         try { await finished.Task; }
         finally
         {
+            _padClose = null; _padScroll = null;
             scroll.LayoutUpdated -= ShowLatest;
             host.Children.Remove(overlay);
             dialogue.Opacity = dialogueOpacity;

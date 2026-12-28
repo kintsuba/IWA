@@ -378,7 +378,7 @@ internal sealed partial class CardFace : Grid
         button = face.CreateButton();
         button.IsEnabled = action is not null;
         face.SetState(unavailable: action is null);
-        if (action is not null) button.Click += (_, _) => action();
+        if (action is not null) PadNavigation.Bind(button, action);
         return face.Frame(button);
     }
 

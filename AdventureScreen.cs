@@ -312,7 +312,7 @@ internal sealed partial class AdventureScreen : Grid
         _scenarioWaitTimer.Tick += PollScenarioWait;
         _effectBoosterWaitTimer.Tick += PollEffectBoosterPlayback;
         _effectBoosterContinue.Visibility = Visibility.Collapsed;
-        _effectBoosterContinue.Click += (_, _) => AcknowledgeEffectBoosterFrame(userClick: true);
+        PadNavigation.Bind(_effectBoosterContinue, () => AcknowledgeEffectBoosterFrame(userClick: true));
         void ActiveChanged(object sender, WindowActivatedEventArgs args)
         {
             _active = args.WindowActivationState != WindowActivationState.Deactivated;
@@ -498,7 +498,9 @@ internal sealed partial class AdventureScreen : Grid
         _areaModes.Children.Add(_camp);
         _areaModes.Children.Add(_table);
         _camp.Click += (_, _) => RunCamp(true);
+        PadNavigation.Register(_camp, () => RunCamp(true));
         _table.Click += (_, _) => RunCamp(false);
+        PadNavigation.Register(_table, () => RunCamp(false));
         var documents = new MenuFlyout();
         var attachments = new MenuFlyoutItem { Text = "添付文書" };
         attachments.Click += async (_, _) => await WithOverlayAsync(() => ReadAttachmentsAsync(work));
@@ -563,13 +565,13 @@ internal sealed partial class AdventureScreen : Grid
             Clip = new RectangleGeometry { Rect = new Windows.Foundation.Rect(0, 0, width, height) };
         };
 
-        _leave.Click += async (_, _) =>
+        PadNavigation.Bind(_leave, async () =>
         {
             if (_canSave && !_disconnected && !_camping)
                 Suspend();
             else
                 await LeaveAdventureAsync(confirmAbort: !_disconnected && _leaveLabel == "冒険を中止");
-        };
+        });
         Loaded += (_, _) => _pending = DisplayArrivalAsync(arrival, resumed, _lifetime.Token);
         Unloaded += async (_, _) =>
         {

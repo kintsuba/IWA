@@ -33,6 +33,8 @@ internal static class StatusBar
             Select(showCamp);
             changeMode(showCamp);
         }
+        PadNavigation.Register(camp, () => ChangeMode(true));
+        PadNavigation.Register(table, () => ChangeMode(false));
         camp.Checked += (_, _) => ChangeMode(true);
         table.Checked += (_, _) => ChangeMode(false);
         camp.Unchecked += (_, _) => { if (selectedCamp) camp.IsChecked = true; };
@@ -55,12 +57,12 @@ internal static class StatusBar
             allocation.FocusVisualPrimaryBrush = Ivory;
             allocation.FocusVisualSecondaryBrush = StatusBackground;
             allocation.Margin = new Thickness(12, 0, 0, 0);
-            allocation.Click += async (_, _) =>
+            PadNavigation.Bind(allocation, async () =>
             {
                 allocation.IsEnabled = false;
                 try { await editFunds(); }
                 finally { allocation.IsEnabled = true; }
-            };
+            });
             balances.Children.Add(allocation);
         }
         return Create(modes, balances, SettingsButton(showSettings));
@@ -69,7 +71,7 @@ internal static class StatusBar
     internal static Button SettingsButton(Func<Task> showSettings)
     {
         var settings = BarIconButton(Symbol.Setting, "設定");
-        settings.Click += async (_, _) => await showSettings();
+        PadNavigation.Bind(settings, async () => await showSettings());
         return settings;
     }
 

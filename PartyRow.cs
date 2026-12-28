@@ -55,7 +55,7 @@ internal sealed class PartyRow : Grid
                     if (selectMember) SelectSlot(currentSlot);
                     openMember(currentSlot);
                 }
-                button.Click += (_, _) => Open();
+                PadNavigation.Bind(button, Open, $"party-member-{slot}");
                 if (selectMember)
                     button.GotFocus += (_, _) =>
                     {

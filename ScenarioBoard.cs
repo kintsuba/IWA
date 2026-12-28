@@ -64,6 +64,7 @@ internal sealed partial class ScenarioBoard : Grid
     private bool _compact;
     private bool _readingCompact;
     private bool _starting;
+    private Action? _padBack;
     private readonly string? _startProblem;
     private readonly string _innPath;
     private readonly string? _editId;
@@ -78,7 +79,7 @@ internal sealed partial class ScenarioBoard : Grid
         _partyCheckButton.HorizontalAlignment = HorizontalAlignment.Left;
         AutomationProperties.SetAutomationId(_partyCheckButton, "ScenarioPartyCheckToggle");
         AutomationProperties.SetName(_partyCheckButton, "パーティー確認");
-        _partyCheckButton.Click += (_, _) => TogglePartyCheck(!_partyCheck.IsOpen);
+        PadNavigation.Bind(_partyCheckButton, () => TogglePartyCheck(!_partyCheck.IsOpen));
         UpdatePartyCheckButton();
         ConfigureImport();
         StyleEntry(_search, 19);
@@ -240,7 +241,7 @@ internal sealed partial class ScenarioBoard : Grid
             args.Handled = true;
             OpenEntry(entry.Value);
         }), handledEventsToo: true);
-        _entryAction.Click += async (_, _) =>
+        PadNavigation.Bind(_entryAction, async () =>
         {
             if (_starting || _importing || _loading || _searchPending) return;
             if (_shownEntry is not ScenarioView work || (_compact && !_readingCompact))
@@ -270,18 +271,40 @@ internal sealed partial class ScenarioBoard : Grid
                 _entryAction.IsEnabled = StartProblem(work) is null;
                 _partyCheckButton.IsEnabled = _partyCheck.HasMembers && !_importing;
             }
-        };
+        });
         void ReturnToList()
         {
             _readingCompact = false;
             ArrangePanes();
             _entries.Focus(FocusState.Programmatic);
         }
-        backToList.Click += (_, _) => ReturnToList();
+        PadNavigation.Bind(backToList, ReturnToList);
+        _entries.IsTabStop = true;
+        PadNavigation.Register(_entries, () =>
+        {
+            if (_starting || _importing || _loading || _searchPending ||
+                _entries.SelectedItem is not BoardEntry entry) return;
+            if (entry.Value is ScenarioFolder || _compact)
+            {
+                OpenEntry(entry.Value);
+                return;
+            }
+            if (!PadNavigation.Focus(_entryAction))
+                PadNavigation.Restore(PadNavigation.Candidates(_detail, _partyCheckButton), null);
+        }, "scenario-list");
+        _padBack = () =>
+        {
+            if (_starting || _importing) return;
+            if (_filterOpen) { _levelFlyout.Hide(); return; }
+            if (_markFlyout is { } mark) { mark.Hide(); return; }
+            if (_partyCheck.IsOpen) { TogglePartyCheck(false); return; }
+            if (_compact && _readingCompact) ReturnToList();
+            else back();
+        };
         spread.SizeChanged += (_, _) => ArrangePanes();
         _partyCheck.SizeChanged += (_, _) => _partyCheck.RevealSelection();
         var title = Text("貼紙", 23, Ink, role: FontRole.Heading);
-        var backButton = CompactIconButton(Symbol.Back, "宿へ戻る", () => { if (!_importing) back(); });
+        var backButton = CompactIconButton(Symbol.Back, "宿へ戻る", () => { if (!_starting && !_importing) back(); });
         _entryAction.HorizontalAlignment = HorizontalAlignment.Right;
         _startStatus.RegisterPropertyChangedCallback(TextBlock.TextProperty, (_, _) =>
         {
@@ -295,7 +318,7 @@ internal sealed partial class ScenarioBoard : Grid
         board.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         board.RowDefinitions.Add(new RowDefinition());
         board.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        _refreshCatalog.Click += async (_, _) => await LoadAsync(preserveFolder: true, force: true);
+        PadNavigation.Bind(_refreshCatalog, async () => await LoadAsync(preserveFolder: true, force: true));
         var headerActions = Stack(6, _refreshCatalog, _importButton);
         headerActions.Orientation = Orientation.Horizontal;
         var refreshLabel = SetHeaderActionContent(_refreshCatalog, Symbol.Refresh, "シナリオを再確認");
@@ -914,8 +937,8 @@ internal sealed partial class ScenarioBoard : Grid
             reader.Visibility = show ? Visibility.Collapsed : Visibility.Visible;
             document.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
         }
-        summaryTab.Click += (_, _) => ShowDocument(false);
-        documentTab.Click += (_, _) => ShowDocument(true);
+        PadNavigation.Bind(summaryTab, () => ShowDocument(false));
+        PadNavigation.Bind(documentTab, () => ShowDocument(true));
         ShowDocument(false);
         // Tabs stay at the left edge of the detail pane; favorite and tag actions
         // remain on the right, with the flexible middle column between them.
@@ -994,7 +1017,7 @@ internal sealed partial class ScenarioBoard : Grid
                 notice.Visibility = Visibility.Visible;
             }
         }
-        favorite.Click += (_, _) => Save(_library.Get(work) with { Favorite = !entry.Favorite });
+        PadNavigation.Bind(favorite, () => Save(_library.Get(work) with { Favorite = !entry.Favorite }));
         saveTags.Click += (_, _) => Save(_library.Get(work) with
         {
             Tags = tags.Text.Split(['、', ',', '，'], StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)

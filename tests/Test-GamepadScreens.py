@@ -1,0 +1,222 @@
+"""Drive the gamepad router with abstract button presses in isolated test inns.
+
+The development-only fixture uses the same screen dispatch as WGI. UIA is
+used only for setup, assertions and captures, never to emulate a pad action.
+"""
+import argparse
+import base64
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import time
+import uuid
+
+parser = argparse.ArgumentParser()
+parser.add_argument("app", type=Path)
+parser.add_argument("--case", choices=("flow", "battle", "inventory", "formation"), default="flow")
+parser.add_argument("--narrow", action="store_true")
+args = parser.parse_args()
+root = Path(__file__).resolve().parents[1]
+run = root / "out" / ("gamepad-screen-" + args.case + "-" + uuid.uuid4().hex[:8])
+inns = run / "Inns"
+inns.mkdir(parents=True)
+scenarios = run / "Scenario"
+scenarios.mkdir()
+script = run / "pad.txt"
+script.touch()
+members = [dict(name=f"冒険者{i}", level=6, coupons={}) for i in (1, 2)]
+waiting = [dict(name="待機者", level=2, coupons={}, registration=dict(
+    id=1, profile=dict(sex="女性", age="老人", aptitude="豪傑型", traits=["誠実"], portrait=None)))]
+inn = dict(format="reiwa-cardwirth-inn", version=8, name="検証の宿",
+    party=dict(money=0, backpack=[], members=members), adventurers=waiting,
+    gossips=[], completion_stamps=[], last_adventurer_id=2)
+if args.case == "inventory":
+    data = base64.b64decode("AwAAAAAHAAAAlduKx5byAEKcAAABAAAAAAAAAAABAAAAAAACBAIAAAAAAAEAAAAACAQAAAAAAAIAAAAAAAAAAAAAAAAAAAAACQAAAIFpgsiCtYFqAAkAAACBaYLIgrWBagABAAAAAAEAAAAAAQAAAAABAAAAAAEAAAAAAAEAAAAAAQAAAAAAAAAAAAEAAAABAAAAAAAAAAAAAAAAAAAAAAAAAA==")
+    # Same generated Classic item used by the storage regression test.
+    inn["storage"] = [dict(kind="classic_item", id=2, name="保管薬", quantity=1, origin=str(run), classic_wid=list(data))]
+(inns / "test.json").write_text(json.dumps(inn, ensure_ascii=False), encoding="utf8")
+(run / "settings.json").write_text(json.dumps(dict(PlayMusic=False, PlayEffects=False,
+    OpenLastInn=False, ShareDiscordActivity=False, InnAutoSave=True, HasFolderSettings=True,
+    DarkMode=args.narrow)), encoding="utf8")
+fonts = run / "fonts.json"
+fonts.write_text(json.dumps({role: dict(scale=1.5) for role in
+    ("dialog", "choice", "body", "button", "heading", "cardCaption", "status", "input", "listItem", "listDetail")} if args.narrow else {}), encoding="utf8")
+if args.case == "battle":
+    sys.path.insert(0, str(root.parent / "CardWirthRE" / "tests"))
+    from enemy_owned_cards import next_fixture
+    next_fixture(scenarios / "戦闘")
+else:
+    scenario = scenarios / "選択肢"
+    (scenario / "Area").mkdir(parents=True)
+    (scenario / "Summary.xml").write_text(
+        '<Summary dataVersion="4"><Property><Name>選択肢試験</Name><Author>検証</Author>'
+        '<Description>模擬ゲームパッドの動作確認</Description><Level min="1" max="8"/><StartAreaId>1</StartAreaId></Property></Summary>',
+        encoding="utf8")
+    (scenario / "Area" / "01.xml").write_text(
+        '<Area dataVersion="4"><Property><Id>1</Id><Name>テスト</Name></Property><Events><Event>'
+        '<Ignitions><Number>1</Number></Ignitions><Contents><Talk type="Message"><Text>選択してください</Text><Contents>'
+        '<Talk type="Message" name="一"><Text>一を選択</Text><Contents><End complete="True"/></Contents></Talk>'
+        '<Talk type="Message" name="二"><Text>二を選択</Text><Contents><End complete="True"/></Contents></Talk>'
+        '</Contents></Talk></Contents></Event></Events></Area>', encoding="utf8")
+
+p = subprocess.Popen(["powershell.exe", "-NoProfile", "-File", str(root / "Inspect-IWA.ps1"),
+    "-Executable", str(args.app.resolve()), "-InnDirectory", str(inns), "-ScenarioDirectory", str(scenarios),
+    "-FontSettings", str(fonts)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, encoding="utf8",
+    env=dict(os.environ, IWA_PAD_TEST_INPUT=str(script)), cwd=root)
+
+def req(command, **kw):
+    p.stdin.write(json.dumps(dict(command=command, **kw)) + "\n")
+    p.stdin.flush()
+    reply = json.loads(p.stdout.readline())
+    assert reply.get("ok"), (command, kw, reply)
+    return reply.get("result")
+
+def state():
+    return req("state", text=True)
+
+def focus():
+    return [(c["name"], c["id"]) for c in state()["controls"] if c.get("hasFocus")]
+
+def pad(action, delay=.45):
+    for attempt in range(30):
+        try:
+            with script.open("a", encoding="utf8") as f:
+                f.write(action + "\n")
+            break
+        except PermissionError:
+            if attempt == 29: raise
+            time.sleep(.03)
+    time.sleep(delay)
+    print(action, focus(), flush=True)
+
+def wait(name=None, id=None, kind="Button", until="enabled"):
+    req("wait", **{k: v for k, v in dict(name=name, id=id, type=kind, until=until).items() if v is not None})
+
+def act(name=None, id=None, kind="Button"):
+    wait(name, id, kind)
+    req("activate", **{k:v for k,v in dict(name=name, id=id, type=kind).items() if v is not None})
+    time.sleep(.5)
+
+def shot(name):
+    req("screenshot", path=str(run / (name + ".png")))
+
+def focused(name=None, id=None):
+    return any((name is None or n == name) and (id is None or i == id) for n, i in focus())
+
+def move_to(name, direction, attempts=8):
+    for _ in range(attempts):
+        if focused(name=name): return
+        pad(direction)
+    assert focused(name=name), (name, direction, focus())
+
+try:
+    assert json.loads(p.stdout.readline())["ready"]
+    print("artifacts:", run, flush=True)
+    req("resize", width=550 if args.narrow else 1600, height=600 if args.narrow else 900)
+    time.sleep(.5)
+    if args.case == "flow":
+        # Title, picker, then inn navigation without invoking mouse actions.
+        pad("Accept")
+        if focused(name="スタート"): pad("Accept")
+        wait("入る"); time.sleep(.5)
+        if not focused(name="検証の宿"): pad("Down")
+        assert focused(name="検証の宿"), focus()
+        pad("Right"); assert focused(name="入る")
+        pad("Accept"); wait("貼紙を見る"); time.sleep(.6)
+        if not focused(name="パーティ編成"): pad("Accept")
+        assert focused(name="パーティ編成")
+        move_to("貼紙を見る", "Right"); shot("inn")
+        pad("Accept"); wait("選択肢試験", kind="ListItem"); time.sleep(.6)
+        if not focused(name="選択肢試験"): pad("Down")
+        assert focused(name="選択肢試験"), focus()
+        pad("Accept")
+        if args.narrow and not focused(name="依頼を受ける"):
+            wait("依頼を受ける"); shot("compact-detail")
+            pad("Back"); wait("選択肢試験", kind="ListItem"); time.sleep(.5)
+            if not focused(name="選択肢試験"): pad("Down")
+            pad("Accept"); wait("依頼を受ける"); time.sleep(.4)
+            for direction in ("Down", "Right", "Down", "Right"):
+                if focused(name="依頼を受ける"): break
+                pad(direction)
+        assert focused(name="依頼を受ける"), focus()
+        shot("board-ready"); pad("Accept"); wait("一"); time.sleep(.5)
+        assert not focused(name="一") and not focused(name="二"), focus()
+        pad("Accept"); assert focused(name="一")
+        pad("Down"); assert focused(name="二")
+        shot("choice"); pad("Accept"); wait("OK")
+        assert "二を選択" in json.dumps(state(), ensure_ascii=False)
+        pad("Log"); wait(id="AdventureLogDialog", kind=None); shot("log")
+        pad("Back"); wait(id="AdventureLogDialog", kind=None, until="absent")
+        pad("Accept"); time.sleep(.5); shot("after-message")
+        # The explicit return button is never replaced by B or a held accept.
+        if not state()["title"].endswith("検証の宿"):
+            wait("宿へ戻る")
+            if not focused(name="宿へ戻る"): pad("Accept")
+            if focused(name="宿へ戻る"): pad("Accept",1.0)
+        wait("貼紙を見る")
+    elif args.case == "battle":
+        act("スタート"); act("検証の宿", kind="ListItem"); act("入る")
+        act("貼紙を見る")
+        if args.narrow: act("詳細")
+        act("依頼を受ける"); wait("番兵と戦う")
+        if not focused(name="番兵と戦う"): pad("Accept")
+        pad("Accept",1.3); wait(id="BattleMember0"); time.sleep(.6)
+        for _ in range(3):
+            if focused(id="BattleCard0"): break
+            pad("Accept")
+        assert focused(id="BattleCard0"), focus()
+        pad("Next"); assert focused(id="BattleCard0")
+        assert any("冒険者2の手札" in c.get("name","") for c in state()["controls"] if c.get("id")=="BattlePrompt")
+        pad("Previous"); assert focused(id="BattleCard0")
+        assert any("冒険者1の手札" in c.get("name","") for c in state()["controls"] if c.get("id")=="BattlePrompt")
+        # Find an attacking card and enter legal-target selection.
+        for _ in range(7):
+            n, i = focus()[0]
+            if n in ("攻撃", "渾身の一撃", "会心の一撃"): break
+            pad("Right")
+        assert focus()[0][0] in ("攻撃", "渾身の一撃", "会心の一撃")
+        card = focus()[0][1]
+        pad("Accept"); wait(id="BattleCancelTarget"); shot("target")
+        pad("Back"); wait(id="BattleCancelTarget", until="absent"); assert focused(id=card), focus()
+        pad("Accept"); wait(id="BattleCancelTarget"); pad("Accept",.8)
+        wait(id="BattleCancelTarget", until="absent"); shot("order")
+        pad("Back"); assert state()["title"].endswith("戦闘")
+        # Move to the round action via the right edge of the hand, then A.
+        if not focused(id="BattleCard0"): pad("Accept")
+        for _ in range(7): pad("Right",.25)
+        pad("Up")
+        if not focused(id="BattleStartRound"): pad("Right")
+        assert focused(id="BattleStartRound"), focus()
+        shot("round-ready"); pad("Accept",1.2)
+        shot("round-running")
+    elif args.case == "formation":
+        act("スタート"); act("検証の宿", kind="ListItem"); act("入る"); act("パーティ編成")
+        wait("待機者",kind="ListItem")
+        # Establish only the list focus via UIA, then A moves to the explicit enlist button.
+        req("focus", name="待機者", type="ListItem");time.sleep(.4)
+        pad("Accept");assert focused(name="待機者を編入"),focus()
+        shot("enlist-ready");pad("Accept",1.2)
+        wait("待機者",kind="Button");shot("enlisted")
+        pad("Back");wait("貼紙を見る")
+    else:
+        act("スタート"); act("検証の宿",kind="ListItem"); act("入る"); act("カード置場")
+        wait("保管薬", kind="Button")
+        req("focus", name="保管薬", type="Button");time.sleep(.4)
+        pad("Accept");time.sleep(.4);shot("card-detail")
+        # The detail opens without a transfer; B dismisses it without changing ownership.
+        pad("Back");wait("保管薬",kind="Button")
+        pad("Accept");wait("荷物袋へ引き出す")
+        if not focused(name="荷物袋へ引き出す"): pad("Accept")
+        pad("Accept",.9)
+        if not args.narrow: wait("保管薬",kind="Button")
+        shot("transferred")
+        pad("Back");wait("貼紙を見る")
+        saved = json.loads((inns / "test.json").read_text(encoding="utf-8-sig"))
+        assert not saved.get("storage"), saved.get("storage")
+        assert saved["party"]["backpack"], saved["party"]
+    print("PASS", args.case, "narrow" if args.narrow else "wide", flush=True)
+finally:
+    print(req("force-quit"), flush=True)
+    p.wait()

@@ -25,7 +25,7 @@ internal sealed record InventoryCard(int Index, string Kind, string Name, string
 internal sealed record InventoryView(string Revision, bool HasCheckpoint, InventoryCard[] Backpack, InventoryCard[][] Pockets,
     InventoryCard[]? Storage = null);
 
-internal sealed class InventoryScreen : Grid
+internal sealed partial class InventoryScreen : Grid
 {
     private const double Gap = 8;
     private const int MemberColumns = 6;
@@ -146,11 +146,11 @@ internal sealed class InventoryScreen : Grid
         SetColumn(_batchClear, 2); _batchBar.Children.Add(_batchClear);
         AutomationProperties.SetName(_batchBar, "カードの複数選択");
         _back = CompactIconButton(Symbol.Back, backLabel);
-        _back.Click += async (_, _) =>
+        PadNavigation.Bind(_back, async () =>
         {
             _back.IsEnabled = false;
             await leave();
-        };
+        });
 
         var bagTitle = new Grid { ColumnSpacing = 8 };
         bagTitle.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
@@ -394,7 +394,7 @@ internal sealed class InventoryScreen : Grid
         if (PartyFundsDialog.IsAvailable(_inn))
         {
             var button = Button("振り分け", ButtonRole.Standard, accessibleName: "資金の振り分け");
-            button.Click += async (_, _) => await EditFundsAsync();
+            PadNavigation.Bind(button, async () => await EditFundsAsync());
             balances.Children.Add(button);
         }
         _funds.Children.Add(balances);
@@ -629,12 +629,19 @@ internal sealed class InventoryScreen : Grid
             };
             if (!_press.SelectOnRelease && CanChooseForBatch(source)) _ = WaitForHoldAsync(_press);
         }), true);
-        button.Click += (_, _) =>
+        void ActivateCard()
         {
-            if (pointerClick || _busy) return;
+            if (_busy || _inventory?.Revision != source.Revision) return;
             if (_batch.Count > 0) ToggleBatchSelection(button, source);
             else ShowDetail(button, source);
-        };
+        }
+        button.Click += (_, _) => { if (!pointerClick) ActivateCard(); };
+        PadNavigation.Register(button, () =>
+        {
+            if (_press is not null) return;
+            CancelClick();
+            ActivateCard();
+        });
         button.PointerCaptureLost += (_, args) =>
         {
             if (_press is not { } press || press.PointerId != args.Pointer.PointerId) return;
@@ -781,14 +788,14 @@ internal sealed class InventoryScreen : Grid
         var move = Button(source.Owner is not null ? "荷物袋に戻す"
             : _inn.Members.ElementAtOrDefault(_member) is { } member ? $"{member}に渡す" : "仲間に渡す", primary: true);
         move.IsEnabled = CanMove(source);
-        move.Click += async (_, _) => await MoveAsync(source, target);
+        PadNavigation.Bind(move, async () => await MoveAsync(source, target));
         var stack = new StackPanel { Width = Math.Min(250, Math.Max(125, ActualWidth - 55)), Spacing = 7,
             Children = { name, caption, textScroll } };
         if (OffersStorageMove(source))
         {
             var storageMove = Button(StorageMoveLabel(source), primary: source.FromStorage || _showStorage);
             storageMove.IsEnabled = CanMoveStorage(source);
-            storageMove.Click += async (_, _) => await MoveStorageAsync(source);
+            PadNavigation.Bind(storageMove, async () => await MoveStorageAsync(source));
             stack.Children.Add(storageMove);
             if (!storageMove.IsEnabled)
             {

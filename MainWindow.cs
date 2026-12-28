@@ -57,11 +57,23 @@ internal sealed partial class MainWindow : WindowEx
 
     private void ShowScreen(FrameworkElement screen, InnView? inn = null, bool showStatusBar = true, Border? bottomBar = null)
     {
+        RememberPadFocus();
+        _gamepad?.BlockHeld();
         _inspector.Close(restoreFocus: false);
         _layout.CardNames.Clear();
         _notifications.SetScreen(screen);
         _viewport.SetMinimumHeight(screen is PartyFormationScreen ? PartyFormationScreen.MinimumLayoutHeight : MinimumLayoutHeight);
+        if (_padUsed && screen is InnScreen innScreen)
+        {
+            void Restore(object sender, RoutedEventArgs args)
+            {
+                innScreen.Loaded -= Restore;
+                DispatcherQueue.TryEnqueue(() => RestoreInnPadFocus(innScreen));
+            }
+            innScreen.Loaded += Restore;
+        }
         _screenHost.Child = screen;
+        if (screen is ScenarioBoard board) board.PadInitialFocus = _padUsed;
         _statusHost.Child = showStatusBar
             ? bottomBar ?? StatusBar.Create(null, inn is null ? null : StatusBar.InnBalances(inn),
                 StatusBar.SettingsButton(ShowSettingsAsync))
@@ -208,16 +220,22 @@ internal sealed partial class MainWindow : WindowEx
         _viewport = new HeightFitViewport(_layout, minimumHeight: MinimumLayoutHeight);
         _inspector = new DetailInspector(_viewport);
         Content = _inspector;
-        _gamepad = new GamepadSource(this, frame =>
-        {
-            if (frame.Active && frame.Action is { } action)
-                PadModalScope.Dispatch(_layout.XamlRoot, action);
-        }, message => System.Diagnostics.Trace.WriteLine(message), diagnosticMonitor: true);
+        _gamepad = new GamepadSource(this, ObserveGamepad, PadDiagnostic, diagnosticMonitor: true);
         void ModalScopeChanged(XamlRoot root)
         {
             if (ReferenceEquals(root, _layout.XamlRoot)) _gamepad.BlockHeld();
         }
         PadModalScope.Changed += ModalScopeChanged;
+        _inspector.AddHandler(UIElement.PreviewKeyDownEvent, new KeyEventHandler(PadModalScope.SuppressNativePadKey), true);
+        _inspector.AddHandler(UIElement.PreviewKeyUpEvent, new KeyEventHandler(PadModalScope.SuppressNativePadKey), true);
+        _inspector.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((_, _) => { _padUsed = false; if (_screenHost.Child is ScenarioBoard board) board.PadInitialFocus = false; }), true);
+        _inspector.AddHandler(UIElement.PreviewKeyDownEvent, new KeyEventHandler((_, args) =>
+        {
+            if (!args.Handled) { _padUsed = false; if (_screenHost.Child is ScenarioBoard board) board.PadInitialFocus = false; }
+        }), true);
+#if !REIWA_DISTRIBUTION
+        StartPadTestDriver();
+#endif
         Closed += (_, _) => PadModalScope.Changed -= ModalScopeChanged;
         SystemBackdrop = new Microsoft.UI.Xaml.Media.MicaBackdrop();
 
@@ -227,9 +245,11 @@ internal sealed partial class MainWindow : WindowEx
         AutomationProperties.SetName(_progress, "宿を読み書きしています");
         _innList.SelectionChanged += (_, _) => ShowParty();
         _partyList.SelectionChanged += (_, _) => UpdateControls();
+        _partyList.IsTabStop = true;
+        PadNavigation.Register(_partyList, () => PadNavigation.Focus(_up.IsEnabled ? _up : _down), "party-list");
         _innName.TextChanged += (_, _) => UpdateControls();
-        _up.Click += async (_, _) => await MoveAndKeepFocusAsync(_up, _down, -1);
-        _down.Click += async (_, _) => await MoveAndKeepFocusAsync(_down, _up, 1);
+        PadNavigation.Bind(_up, async () => await MoveAndKeepFocusAsync(_up, _down, -1));
+        PadNavigation.Bind(_down, async () => await MoveAndKeepFocusAsync(_down, _up, 1));
 
         StyleList(_innList);
         _innList.ItemContainerStyle.Setters.Add(new Setter(Control.HorizontalContentAlignmentProperty, HorizontalAlignment.Stretch));
@@ -1033,42 +1053,58 @@ internal sealed partial class MainWindow : WindowEx
         {
             Title = "CardWirth REIWA · 宿の選択";
             pageContent.Child = selection;
+            _gamepad.BlockHeld();
             if (SelectedInn is null) newInn.Focus(FocusState.Programmatic);
+            else if (_padUsed)
+                DispatcherQueue.TryEnqueue(() =>
+                {
+                    if (_padUsed && _screenHost.Child == root && pageContent.Child == selection && !_busy)
+                        PadNavigation.Focus(_innList);
+                });
             else enter.Focus(FocusState.Programmatic);
         }
-        importInn.Click += async (_, _) => await RunAsync(async () =>
+        PadNavigation.Bind(importInn, async () => await RunAsync(async () =>
         {
             if (await ImportInnAsync(picker.XamlRoot))
             {
                 Preview();
                 ShowSelection();
             }
-        });
-        newInn.Click += async (_, _) =>
+        }));
+        PadNavigation.Bind(newInn, async () =>
         {
             if (_busy) return;
             _innName.Text = "";
             skinManagement.IsExpanded = false;
             Title = "CardWirth REIWA · 宿の作成";
             pageContent.Child = creation;
+            _gamepad.BlockHeld();
             _innName.Focus(FocusState.Programmatic);
             await RunAsync(LoadSkinChoicesAsync);
-        };
-        createBack.Click += (_, _) => { if (!_busy) ShowSelection(); };
-        _create.Click += async (_, _) =>
+        });
+        PadNavigation.Bind(createBack, () => { if (!_busy) ShowSelection(); });
+        PadNavigation.Bind(_create, async () =>
         {
             await RunAsync(async () =>
             {
                 await CreateInnAsync();
                 ShowSelection();
             });
-        };
-        pickBack.Click += (_, _) => { if (!_busy) OpenTitle(); };
+        });
+        PadNavigation.Bind(pickBack, () => { if (!_busy) OpenTitle(); });
         var escape = new Microsoft.UI.Xaml.Input.KeyboardAccelerator { Key = Windows.System.VirtualKey.Escape };
         escape.Invoked += (_, args) => { args.Handled = true; if (_busy) return; if (pageContent.Child == creation) ShowSelection(); else OpenTitle(); };
+        _padPickerBack = () =>
+        {
+            if (_busy) return;
+            if (pageContent.Child == creation) ShowSelection(); else OpenTitle();
+        };
+        _padPickerEnter = enter;
+        _innList.IsTabStop = true;
+        PadNavigation.Register(_innList, () => PadNavigation.Focus(enter), "inn-list");
         picker.KeyboardAcceleratorPlacementMode = KeyboardAcceleratorPlacementMode.Hidden;
         picker.KeyboardAccelerators.Add(escape);
-        enter.Click += async (_, _) =>
+        PadNavigation.Bind(enter, async () =>
         {
             if (_busy || SelectedInn is not { } inn) return;
             _audio.PlaySystemEffect("Click");
@@ -1078,8 +1114,8 @@ internal sealed partial class MainWindow : WindowEx
                 await RememberInnAsync(inn.Path);
                 if (!closing) OpenInn();
             });
-        };
-        returnToInn.Click += (_, _) => { if (!_busy) OpenInn(); };
+        });
+        PadNavigation.Bind(returnToInn, () => { if (!_busy) OpenInn(); });
 
         AppWindow.Closing += async (_, args) =>
         {
