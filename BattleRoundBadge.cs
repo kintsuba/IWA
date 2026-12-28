@@ -120,7 +120,6 @@ internal sealed class BattleRoundBadge : Grid
         var view = _collapsed ? AccessibilityView.Raw : AccessibilityView.Content;
         AutomationProperties.SetAccessibilityView(_label, view);
         AutomationProperties.SetAccessibilityView(_battleName, view);
-        ToolTipService.SetToolTip(_toggle, $"{caption} · {action}");
     }
 
     private void Position(bool animate)

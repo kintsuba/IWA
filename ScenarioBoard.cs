@@ -103,7 +103,7 @@ internal sealed partial class ScenarioBoard : Grid
             AutomationProperties.SetName(args.ItemContainer, entry.Name);
         };
         AutomationProperties.SetName(_search, "シナリオを検索");
-        ToolTipService.SetToolTip(_search, "作品名・作者・タグで検索");
+        AutomationProperties.SetHelpText(_search, "作品名・作者・タグで検索");
         AutomationProperties.SetName(_entries, "フォルダーとシナリオ");
         AutomationProperties.SetLiveSetting(_status, AutomationLiveSetting.Polite);
         AutomationProperties.SetLiveSetting(_startStatus, AutomationLiveSetting.Polite);
@@ -402,7 +402,6 @@ internal sealed partial class ScenarioBoard : Grid
         _partyCheckButton.Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8,
             Opacity = _partyCheck.HasMembers ? 1 : .50, Children = { label, arrow } };
         AutomationProperties.SetItemStatus(_partyCheckButton, _partyCheck.IsOpen ? "表示中" : "非表示");
-        ToolTipService.SetToolTip(_partyCheckButton, _partyCheck.HasMembers ? "パーティー確認" : "パーティーに冒険者がいません");
     }
 
     private async Task LoadAsync(bool preserveFolder = false, bool force = false, string[]? changedPaths = null)
@@ -737,8 +736,6 @@ internal sealed partial class ScenarioBoard : Grid
         title.Margin = new Thickness(0, 2, 0, 2);
         CenterScenarioRowLabel(title);
         var row = Row(icon, title, detail);
-        if (entry.Value is ScenarioView archived && archived.ArchiveLocation is { } location)
-            ToolTipService.SetToolTip(row, archived.Name + "\n" + location);
         return row;
     }
 
@@ -845,7 +842,7 @@ internal sealed partial class ScenarioBoard : Grid
             origin.TextAlignment = TextAlignment.Center;
             origin.TextTrimming = TextTrimming.CharacterEllipsis;
             origin.MaxLines = 2;
-            ToolTipService.SetToolTip(origin, work.Path + (work.IsArchive ? " / " + work.ArchiveMember : ""));
+            AutomationProperties.SetHelpText(origin, work.Path + (work.IsArchive ? " / " + work.ArchiveMember : ""));
             overview.Children.Add(origin);
         }
         overview.Children.Add(rule);
@@ -938,7 +935,6 @@ internal sealed partial class ScenarioBoard : Grid
         edit.Content = Icon(Symbol.Tag);
         edit.Width = 44;
         edit.Height = 40;
-        ToolTipService.SetToolTip(edit, "マーク・タグを編集");
         AutomationProperties.SetAutomationId(edit, "ScenarioOrganizeMenu");
         var buttons = Stack(0, favorite, edit);
         buttons.Orientation = Orientation.Horizontal;

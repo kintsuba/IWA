@@ -193,7 +193,6 @@ internal sealed class InnScreen : Grid
             if (!button.IsEnabled)
             {
                 Microsoft.UI.Xaml.Automation.AutomationProperties.SetHelpText(frame, description);
-                ToolTipService.SetToolTip(frame, description);
             }
             int index = _details.Count;
             _details.Add(new InspectorCard(name, "メニューカード", description));

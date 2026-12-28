@@ -25,7 +25,7 @@ internal sealed partial class ScenarioBoard
             MinWidth = 20 };
         AutomationProperties.SetAutomationId(host, "ScenarioRowMark");
         AutomationProperties.SetName(host, work.Name + "のマーク");
-        ToolTipService.SetToolTip(host, "右クリックでマークを編集");
+        AutomationProperties.SetHelpText(host, "右クリックでマークを編集");
         host.AddHandler(RightTappedEvent, new RightTappedEventHandler((_, args) =>
         {
             if (!BoardControlsEnabled || _libraryProblem is not null) return;
@@ -114,7 +114,6 @@ internal sealed partial class ScenarioBoard
         customContent.Orientation = Orientation.Horizontal;
         custom.Content = customContent;
         custom.VerticalAlignment = VerticalAlignment.Center;
-        ToolTipService.SetToolTip(custom, "任意の色を指定");
         AutomationProperties.SetAutomationId(custom, "ScenarioMarkCustomColor");
 
         void UpdateDraft()
@@ -163,7 +162,6 @@ internal sealed partial class ScenarioBoard
             button.Content = tile;
             button.HorizontalContentAlignment = HorizontalAlignment.Stretch;
             button.VerticalContentAlignment = VerticalAlignment.Stretch;
-            ToolTipService.SetToolTip(button, option.Name);
             button.Click += (_, _) => { shape = option.Id; UpdateDraft(); };
             shapeButtons.Add((button, check, option.Id));
             shapes.Children.Add(button);
@@ -189,7 +187,6 @@ internal sealed partial class ScenarioBoard
             check.Foreground = Brush(((rgb >> 16 & 255) * 299 + (rgb >> 8 & 255) * 587 + (rgb & 255) * 114) / 1000 > 145
                 ? 0x231E1Bu : 0xFFFFFFu);
             button.Content = new Grid { Children = { swatch, check } };
-            ToolTipService.SetToolTip(button, option.Name);
             button.Click += (_, _) => { color = option.Id; UpdateDraft(); };
             toneButtons.Add((button, check, option.Id));
             Put(palette, button, 0, i);

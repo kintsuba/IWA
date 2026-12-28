@@ -607,7 +607,6 @@ internal sealed partial class CardFace : Grid
         };
         AutomationProperties.SetName(_inspectButton, "詳細を開く");
         AutomationProperties.SetAutomationId(_inspectButton, id);
-        ToolTipService.SetToolTip(_inspectButton, "詳細を開く（右クリックでも開けます）");
         _inspectButton.Click += (_, _) => action();
         frame.Children.Add(_inspectButton);
     }

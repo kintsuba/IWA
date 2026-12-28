@@ -233,7 +233,6 @@ internal sealed partial class ScenarioBoard
         }
         else _filterButton.Content = ActionGlyph(Symbol.Filter);
         AutomationProperties.SetItemStatus(_filterButton, applied ? _appliedLevel.Label : "指定なし");
-        ToolTipService.SetToolTip(_filterButton, "対象レベルで絞り込み：" + (applied ? _appliedLevel.Label : "指定なし"));
     }
 
     private Grid SetupScopeToolbar()
@@ -316,14 +315,9 @@ internal sealed partial class ScenarioBoard
 
     private void UpdateScopeIndicator()
     {
-        string path = _folder is null ? "シナリオ一覧" : Path.GetRelativePath(_directory, _folder.DirectoryPath);
         string label = _folder?.Name ?? "シナリオ一覧";
         if (_folder is not null && _folder.Parent is null) label = new DirectoryInfo(_directory).Name;
         _folderChoice.Content = _folderLabel.Text = label;
-        string full = _folder is null ? label : new DirectoryInfo(_directory).Name +
-            (path == "." ? "" : " / " + path.Replace("\\", " / "));
-        ToolTipService.SetToolTip(_folderTab, full);
-        ToolTipService.SetToolTip(_collection, _scope == 0 ? full : (string)_collection.Items[_scope]);
         AutomationProperties.SetName(_folderTab, "シナリオ一覧：" + label);
         AutomationProperties.SetAutomationId(_folderTab, "ScenarioFolderTab");
         AutomationProperties.SetAutomationId(_favoriteTab, "ScenarioFavoritesTab");
@@ -344,7 +338,6 @@ internal sealed partial class ScenarioBoard
     {
         if (_sort.SelectedIndex < 0) return;
         string name = (string)_sort.SelectedItem;
-        ToolTipService.SetToolTip(_compactSort, "並び順：" + name);
         AutomationProperties.SetItemStatus(_compactSort, name);
         for (int i = 0; i < _sortMenu.Items.Count; i++)
             ((RadioMenuFlyoutItem)_sortMenu.Items[i]).IsChecked = i == _sort.SelectedIndex;

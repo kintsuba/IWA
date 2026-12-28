@@ -615,7 +615,6 @@ internal static class SettingsDialog
                 IsReadOnly = true, Text = currentPath(), TextWrapping = TextWrapping.Wrap
             };
             StyleEntry(folderPath, NoteSize, FieldHeight);
-            ToolTipService.SetToolTip(folderPath, folderPath.Text);
             AutomationProperties.SetName(folderPath, folderLabel);
             var chooseFolder = Button("変更…", ButtonRole.Standard, accessibleName: chooseName);
             var resetFolder = Button("既定に戻す", ButtonRole.Subtle, accessibleName: resetName);
@@ -625,7 +624,6 @@ internal static class SettingsDialog
             refreshPaths.Add(() =>
             {
                 folderPath.Text = currentPath();
-                ToolTipService.SetToolTip(folderPath, folderPath.Text);
                 resetFolder.IsEnabled = enabled && selected() is not null;
             });
             void SetFolder(string? folder)

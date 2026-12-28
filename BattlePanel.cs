@@ -65,14 +65,6 @@ internal sealed partial class BattlePanel : Grid
     private readonly ScrollViewer _handScroll;
     private readonly ScrollViewer _tableScroll;
     private readonly BattleTargetLines _targetLines = new();
-    private readonly DispatcherTimer _tipDelay = new() { Interval = TimeSpan.FromMilliseconds(550) };
-    private readonly Canvas _tipLayer = new() { IsHitTestVisible = false };
-    private readonly TextBlock _tipText = Text("", 14, Ink);
-    private readonly Border _tip = new()
-    {
-        Background = PopupPaper, BorderBrush = Edge, BorderThickness = new Thickness(1),
-        Padding = new Thickness(12, 8, 12, 8), Visibility = Visibility.Collapsed
-    };
     private FrameworkElement? _hoveredFighter;
     private FrameworkElement? _focusedFighter;
     private double _allyRouteGap;
@@ -104,7 +96,6 @@ internal sealed partial class BattlePanel : Grid
 
         _cancel = BattleButton("取消", "BattleCancelTarget", CancelTarget);
         _round = BattleButton("行動開始", "BattleStartRound", StartRound, primary: true);
-        ToolTipService.SetToolTip(_round, "行動開始（Space / R）");
         _escape = BattleButton("逃げる", "BattleEscape", Escape);
         _handScroll = ScrollCards(_hand, "手札");
         Button HandArrow(string label, int direction)
@@ -220,22 +211,7 @@ internal sealed partial class BattlePanel : Grid
         Children.Add(_content);
         Canvas.SetZIndex(_recentBattleLog, 9);
         Children.Add(_recentBattleLog);
-        _tipText.TextTrimming = TextTrimming.CharacterEllipsis;
-        AutomationProperties.SetAutomationId(_tipText, "BattleFighterTip");
-        _tip.Child = _tipText;
-        _tipLayer.Children.Add(_tip);
-        SetRowSpan(_tipLayer, 2);
-        Canvas.SetZIndex(_tipLayer, 10);
-        Children.Add(_tipLayer);
-        _tipDelay.Tick += (_, _) => ShowFighterTip();
-        _tableScroll.ViewChanged += (_, _) => HideFighterTip();
-        SizeChanged += (_, _) => HideFighterTip();
-        Unloaded += (_, _) =>
-        {
-            HideFighterTip();
-            EndEntryCue();
-        };
-        AddHandler(PointerPressedEvent, new PointerEventHandler((_, _) => HideFighterTip()), true);
+        Unloaded += (_, _) => EndEntryCue();
 
         KeyDown += (_, args) =>
         {
@@ -511,7 +487,6 @@ internal sealed partial class BattlePanel : Grid
 
     private void RebuildFighters(bool animateNew)
     {
-        HideFighterTip();
         _hoveredFighter = _focusedFighter = null;
         UpdateRouteHighlight();
         _targetLines.SetRoutes([]);
@@ -731,7 +706,6 @@ internal sealed partial class BattlePanel : Grid
         if (_confirmEscape) _cancel.Visibility = Visibility.Visible;
         string cancelLabel = _confirmEscape ? "逃走確認を取り消す" : "対象選択を取り消す";
         AutomationProperties.SetName(_cancel, cancelLabel);
-        ToolTipService.SetToolTip(_cancel, cancelLabel);
         string actor = BattleMemberName(_member);
         if (_confirmEscape)
             SetHandHeader("戦闘からの逃走を試みますか？");
@@ -790,9 +764,6 @@ internal sealed partial class BattlePanel : Grid
         }
         string description = order is null ? title : $"{title}  │  {order.Description}";
         AutomationProperties.SetName(_handLabel, description);
-        // The line may wrap or be clipped on a very narrow window; retain the
-        // complete readable action and target in a tooltip and accessibility name.
-        ToolTipService.SetToolTip(_handLabel, description);
     }
 
     private void SetTargetingLayout(bool targeting)
@@ -830,54 +801,20 @@ internal sealed partial class BattlePanel : Grid
         _targetLines.SetRoutes(routes);
     }
 
-    private void HideFighterTip()
-    {
-        _tipDelay.Stop();
-        _tip.Visibility = Visibility.Collapsed;
-    }
-
-    private void ShowFighterTip()
-    {
-        _tipDelay.Stop();
-        if (_hoveredFighter is not { IsLoaded: true } card || !_content.IsEnabled) return;
-        var origin = card.CoordinatesFrom(_tipLayer);
-        double width = _tipLayer.ActualWidth, height = _tipLayer.ActualHeight;
-        double below = origin.Y + card.ActualHeight + 5;
-        double above = origin.Y - 5;
-        _tip.MaxWidth = Math.Min(340, Math.Max(0, width - 8));
-        _tip.MaxHeight = Math.Max(0, Math.Max(above, height - below));
-        _tip.Visibility = Visibility.Visible;
-        _tip.Measure(new Windows.Foundation.Size(width, height));
-        double left = origin.X + (card.ActualWidth - _tip.DesiredSize.Width) / 2;
-        double top = below + _tip.DesiredSize.Height <= height ? below : above - _tip.DesiredSize.Height;
-        Canvas.SetLeft(_tip, Math.Clamp(left, 0, Math.Max(0, width - _tip.DesiredSize.Width)));
-        Canvas.SetTop(_tip, Math.Max(0, top));
-    }
-
     private void WatchFighter(CardView view)
     {
         var card = view.Element;
         void Enter(object sender, PointerRoutedEventArgs args)
         {
             if (_hoveredFighter == card || args.GetCurrentPoint(view.Host).IsInContact) return;
-            HideFighterTip();
             _hoveredFighter = card;
-            if (view.HasTip)
-            {
-                _tipText.Text = view.Description;
-                _tipDelay.Start();
-            }
             UpdateRouteHighlight();
         }
         view.Host.PointerEntered += Enter;
         view.Host.AddHandler(PointerMovedEvent, new PointerEventHandler(Enter), true);
         view.Host.PointerExited += (_, _) =>
         {
-            if (_hoveredFighter == card)
-            {
-                _hoveredFighter = null;
-                HideFighterTip();
-            }
+            if (_hoveredFighter == card) _hoveredFighter = null;
             UpdateRouteHighlight();
         };
         card.GotFocus += (_, _) =>
@@ -1152,7 +1089,6 @@ internal sealed partial class BattlePanel : Grid
         var person = new InspectorPerson(BattleEnemyName(id), NumericDisplay.ShowNumbers ? level : null, "",
             exposed ? "看破済み" : "", null, [], conditions.ToArray(), [], Numeric: numeric,
             EnemyArt: Art, EnemyHealth: health, EnemyDetails: true);
-        HideFighterTip();
         return DetailInspector.ShowPeople(anchor, new[] { person }, 0, inspectionHighlight: InspectionHighlight(id));
     }
 
@@ -1162,7 +1098,6 @@ internal sealed partial class BattlePanel : Grid
             Enemies.FirstOrDefault(enemy => enemy?["id"]?.GetValue<int>() == id) is not JsonObject fighter ||
             VisibleOwnedCards(fighter) is not JsonArray owned) return false;
 
-        HideFighterTip();
         string enemyName = BattleEnemyName(id);
         Action inspectStats = () => ShowEnemyStats(anchor, fighter, id);
         FrameworkElement? statusArt = fighter["portrait_slot"] is null &&
@@ -1241,8 +1176,7 @@ internal sealed partial class BattlePanel : Grid
         string summary = string.Join("　", new[] { category, injury, condition }.Where(line => line.Length > 0));
         if (allowNumeric && NumericDisplay.ShowNumbers && hp.HasValue && max is > 0) summary += $"　HP {hp}/{max}";
         var view = BattleCard(name, summary, art, id, click, _fighterWidth, portrait: true, effects: effects,
-            legacyDetails: enemy ? fighter["reversed"]?.GetValue<bool>() == true : InspectMember is null,
-            hasTip: effects.Count > 0 || injury.Length > 0 || condition.Length > 0);
+            legacyDetails: enemy ? fighter["reversed"]?.GetValue<bool>() == true : InspectMember is null);
         bool reversed = fighter["reversed"]?.GetValue<bool>() == true;
         bool exposed = enemy && fighter["hp"] is not null && fighter["max_hp"] is not null && !reversed;
         bool hidden = enemy && !exposed && fighter["injury"] is not null && !reversed;
@@ -1253,7 +1187,7 @@ internal sealed partial class BattlePanel : Grid
 
     private static CardView BattleCard(string name, string details, FrameworkElement art, string id, Action? click,
         double width, bool portrait = false, string status = "", CardUses uses = default,
-        IReadOnlyList<BattleEffect>? effects = null, bool hasTip = false, bool legacyDetails = true)
+        IReadOnlyList<BattleEffect>? effects = null, bool legacyDetails = true)
     {
         var face = new CardFace(name, art, portrait, status, uses: uses);
         Button? button = null;
@@ -1268,7 +1202,7 @@ internal sealed partial class BattlePanel : Grid
         if (legacyDetails) AttachCardDetails(host, name, details, effects);
         if (effects is { Count: > 0 })
             details = string.Join("\n", effects.Select(effect => effect.Detail).Prepend(details));
-        var view = new CardView(host, element, face, details, hasTip);
+        var view = new CardView(host, element, face, details);
         view.Update(click is not null, false, false);
         return view;
     }
@@ -1302,7 +1236,7 @@ internal sealed partial class BattlePanel : Grid
         }), true);
     }
 
-    private sealed record CardView(Grid Host, FrameworkElement Element, CardFace Face, string Description, bool HasTip)
+    private sealed record CardView(Grid Host, FrameworkElement Element, CardFace Face, string Description)
     {
         internal void Update(bool enabled, bool candidate, bool selected)
         {

@@ -73,7 +73,6 @@ internal sealed class ScenarioPartyCheck : Grid
             var tile = new StackPanel { Width = _cardWidth, Spacing = 1, Children = { frame, caption } };
             AutomationProperties.SetAutomationId(button, $"ScenarioPartyMember{slot}");
             AutomationProperties.SetName(button, $"{person.Name}　{level}");
-            ToolTipService.SetToolTip(button, $"{person.Name}　{level}");
             button.Click += (_, _) => Select(slot);
             button.GotFocus += (_, _) => { if (button.FocusState == FocusState.Keyboard) Select(slot); };
             _strip.Children.Add(tile);

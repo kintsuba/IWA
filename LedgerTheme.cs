@@ -267,7 +267,6 @@ internal static class LedgerTheme
         button.Content = icon;
         button.MinWidth = 44;
         button.Padding = new Thickness(8);
-        ToolTipService.SetToolTip(button, label);
         return button;
     }
 
@@ -288,7 +287,6 @@ internal static class LedgerTheme
     {
         button.Content = ActionGlyph(Symbol.Cancel);
         AutomationProperties.SetName(button, label);
-        ToolTipService.SetToolTip(button, label);
     }
 
     internal static Button StepIconButton(bool forward, string label, Action action, ButtonRole role = ButtonRole.Subtle)
@@ -302,7 +300,6 @@ internal static class LedgerTheme
             HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
             IsHitTestVisible = false
         };
-        ToolTipService.SetToolTip(button, label);
         return button;
     }
 
@@ -329,7 +326,6 @@ internal static class LedgerTheme
         ApplySelectionPalette(button, selected, tab: true);
         AutomationProperties.SetName(button, label);
         AutomationProperties.SetItemStatus(button, status);
-        ToolTipService.SetToolTip(button, label);
     }
 
     internal static void StyleList(ListView list)
@@ -983,11 +979,7 @@ internal static class LedgerTheme
             HorizontalContentAlignment = HorizontalAlignment.Center,
             VerticalContentAlignment = VerticalAlignment.Center
         };
-        if (accessibleName is not null)
-        {
-            AutomationProperties.SetName(button, accessibleName);
-            ToolTipService.SetToolTip(button, accessibleName);
-        }
+        if (accessibleName is not null) AutomationProperties.SetName(button, accessibleName);
         if (action is not null) button.Click += (_, _) => action();
         return button;
     }

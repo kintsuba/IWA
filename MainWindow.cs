@@ -463,7 +463,6 @@ internal sealed partial class MainWindow : WindowEx
 
             string manageName = $"「{inn.Name}」の管理";
             AutomationProperties.SetName(manage, manageName);
-            ToolTipService.SetToolTip(manage, manageName);
             AutomationProperties.SetHelpText(enter, $"「{inn.Name}」に入る");
             if (inn.Members.Length == 0)
                 members.Children.Add(Text("パーティは空です", 17, Muted, role: FontRole.Status));

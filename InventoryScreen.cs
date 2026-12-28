@@ -1268,7 +1268,6 @@ internal sealed class InventoryScreen : Grid
             Visibility = Visibility.Collapsed, IsHitTestVisible = false
         };
         private readonly Button _clearFilters;
-        private readonly string _filterLabel;
 
         internal Pane(string name, bool shared, double cardSize, Action redraw)
         {
@@ -1293,8 +1292,7 @@ internal sealed class InventoryScreen : Grid
             basic.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
             basic.Children.Add(Search);
             AddOption(basic, Sort, 1);
-            _filterLabel = $"{name}の絞り込み";
-            _toggleDetails = CompactIconButton(Symbol.Filter, _filterLabel, () =>
+            _toggleDetails = CompactIconButton(Symbol.Filter, $"{name}の絞り込み", () =>
             {
                 _details.Visibility = _details.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
                 UpdateFilterControls();
@@ -1363,8 +1361,6 @@ internal sealed class InventoryScreen : Grid
             _appliedMark.Visibility = applied ? Visibility.Visible : Visibility.Collapsed;
             string state = expanded ? "展開" : "折り畳み";
             AutomationProperties.SetItemStatus(_toggleDetails, applied ? $"{state}、詳細条件あり" : state);
-            string action = expanded ? "を閉じる" : "を開く";
-            ToolTipService.SetToolTip(_toggleDetails, _filterLabel + action + (applied ? "（詳細条件を適用中）" : ""));
             _clearFilters.IsEnabled = HasFilters;
         }
 

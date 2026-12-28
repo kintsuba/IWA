@@ -193,7 +193,7 @@ internal sealed class PartyFormationScreen : Grid
                 var label = $"{partyIndex + 1}. {name}に切替（{waiting.Members.Length}人・{waiting.Money:N0} SP）";
                 AddAction(label, $"SwitchParty{partyIndex}", () =>
                     ChangeAsync("Error.SwitchParty", () => switchParty(partyIndex), UpdateControls));
-                ToolTipService.SetToolTip(menu.Items.Last(), string.Join("、", waiting.Members));
+                AutomationProperties.SetHelpText(menu.Items.Last(), string.Join("、", waiting.Members));
             }
             if (hasParty && inn.SupportsDissolveParty)
             {

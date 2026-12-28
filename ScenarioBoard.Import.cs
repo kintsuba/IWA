@@ -22,7 +22,6 @@ internal sealed partial class ScenarioBoard
         const string help = "ZIPなどの書庫や、展開済みのシナリオの Summary.wsm / Summary.xml を選択します。\n"
             + "フォルダーや書庫を貼紙にドラッグしても追加できます。Webのリンクは、先にブラウザーでファイルを入手してください。";
         AutomationProperties.SetHelpText(_importButton, help);
-        ToolTipService.SetToolTip(_importButton, help);
         _importButton.Click += async (_, _) => await ChooseImportAsync();
         DragOver += (_, args) =>
         {
