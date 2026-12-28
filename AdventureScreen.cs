@@ -592,7 +592,7 @@ internal sealed partial class AdventureScreen : Grid
         if (_busy || _closing is not null || XamlRoot is not { } root) return;
         var includeTitle = new PointerCheckBox { Content = "作品名を画像に入れる", IsChecked = true };
         if (await new CenteredActionDialog { XamlRoot = root, Title = "スクリーンショット", Content = includeTitle,
-            PrimaryButtonText = "画像を保存", CloseButtonText = "閉じる" }.ShowAsync() != ContentDialogResult.Primary) return;
+            PrimaryButtonText = "画像を保存", CloseButtonText = "キャンセル" }.ShowAsync() != ContentDialogResult.Primary) return;
         if (_closing is not null) return;
 
         try

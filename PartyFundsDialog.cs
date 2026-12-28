@@ -91,7 +91,7 @@ internal static class PartyFundsDialog
         AutomationProperties.SetLiveSetting(preview, AutomationLiveSetting.Polite);
         var field = new StackPanel { Spacing = 4, Children = { label, amount } };
         var content = new StackPanel { Spacing = 12, Children = { field, adjustment, preview } };
-        var dialog = new LedgerConfirmationDialog
+        var dialog = new CenteredActionDialog
         {
             XamlRoot = root, RequestedTheme = DisplayTheme, Background = FooterPaper, BorderBrush = Edge,
             Title = Text("資金の振り分け", 22, AccentText, role: FontRole.Heading), Content = content,
@@ -144,19 +144,5 @@ internal static class PartyFundsDialog
         };
         UpdatePreview();
         return await dialog.ShowAsync() == ContentDialogResult.Primary ? ReadAmount() : null;
-    }
-
-    internal sealed class LedgerConfirmationDialog : CenteredActionDialog
-    {
-        protected override void OnApplyTemplate()
-        {
-            base.OnApplyTemplate();
-            if (string.IsNullOrEmpty(PrimaryButtonText) && string.IsNullOrEmpty(SecondaryButtonText) &&
-                CloseButtonText != "閉じる" && GetTemplateChild("CloseButton") is Button close)
-            {
-                CenterOnlyAction(close);
-                close.MinWidth = 160;
-            }
-        }
     }
 }

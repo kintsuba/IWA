@@ -64,7 +64,7 @@ try:
     toggle();assert_management(False)
     toggle();assert_management(True)
     click('スキンを取り込む…');assert_experimental()
-    ask('wait',name='取り込み元のパス',type='Edit');ask('set',name='取り込み元のパス',type='Edit',value=str(archive));ask('screenshot',path=str(run/'choose-import.png'));click('確認')
+    ask('wait',name='取り込み元のパス',type='Edit');ask('set',name='取り込み元のパス',type='Edit',value=str(archive));ask('screenshot',path=str(run/'choose-import.png'));click('内容を確認')
     ask('wait',name='取り込む',type='Button');assert_experimental();ask('screenshot',path=str(run/'preview.png'));click('取り込む')
     installed=run/'Skin'/'JUDGMENT'/'Skin.xml'
     deadline=time.monotonic()+12

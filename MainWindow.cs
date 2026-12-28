@@ -313,7 +313,7 @@ internal sealed partial class MainWindow : WindowEx
             var selector = PaperSelector("変更先のスキン", compatible.Select(d => d.Label).ToArray());
             selector.SelectedIndex = Math.Max(0, Array.FindIndex(compatible, d => d.Id == (source.View.Skin?.Id ?? "Classic")));
             selector.HorizontalAlignment = HorizontalAlignment.Stretch;
-            var dialog = new ContentDialog { XamlRoot = manage.XamlRoot, Title = "スキンを変更（試験的機能）",
+            var dialog = new CenteredActionDialog { XamlRoot = manage.XamlRoot, Title = "スキンを変更（試験的機能）",
                 Content = Stack(Text("同じ世界観タイプのスキンのみ変更できます。キャラクターの能力値や資金は変更しません。", 16),
                     selector, Text("Pyスキン対応は試験的機能です。独自の宿画面やカード性能の一部に対応していますが、原作と異なる動作や未対応のイベントがあります。", 14, Muted)),
                 PrimaryButtonText = "変更", CloseButtonText = "キャンセル", DefaultButton = ContentDialogButton.Close };
@@ -706,7 +706,7 @@ internal sealed partial class MainWindow : WindowEx
             {
                 if (_screenHost.Child == screen && screen.XamlRoot is { } root)
                 {
-                    var recovery = new PartyFundsDialog.LedgerConfirmationDialog
+                    var recovery = new CenteredActionDialog
                     {
                         XamlRoot = root, RequestedTheme = DisplayTheme, Background = FooterPaper, BorderBrush = Edge,
                         Title = Text(L.Get("Error.ResumeTitle"), 22, AccentText, role: FontRole.Heading),
@@ -729,7 +729,7 @@ internal sealed partial class MainWindow : WindowEx
             _busy = true;
             try
             {
-                var confirmation = new PartyFundsDialog.LedgerConfirmationDialog
+                var confirmation = new CenteredActionDialog
                 {
                     XamlRoot = root, RequestedTheme = DisplayTheme, Background = FooterPaper, BorderBrush = Edge,
                     Title = Text("中断した冒険を破棄しますか？", 22, AccentText, role: FontRole.Heading),
@@ -800,7 +800,7 @@ internal sealed partial class MainWindow : WindowEx
             OpenInn();
             if (notice is not null && root is not null)
                 await new CenteredActionDialog { XamlRoot = root, Title = "宿の記録", Content = notice,
-                    CloseButtonText = "閉じる" }.ShowAsync();
+                    CloseButtonText = "OK", DefaultButton = ContentDialogButton.Close }.ShowAsync();
         }
 
         async void ShowInnSnapshots() => await ShowInnSnapshotsAsync(() => closing, OpenInn, () => innCamp = false);
@@ -877,7 +877,7 @@ internal sealed partial class MainWindow : WindowEx
                         OpenInn();
                         if (_layout.XamlRoot is not { } titleRoot ||
                             await new CenteredActionDialog { XamlRoot = titleRoot, Title = "タイトルに戻りますか？",
-                                PrimaryButtonText = "戻る", CloseButtonText = "キャンセル",
+                                PrimaryButtonText = "タイトルに戻る", CloseButtonText = "キャンセル",
                                 DefaultButton = ContentDialogButton.Close }.ShowAsync() != ContentDialogResult.Primary) return;
                         if (await FinishEditingForExitAsync()) OpenPicker();
                         return;
@@ -1091,7 +1091,8 @@ internal sealed partial class MainWindow : WindowEx
                 args.Cancel = true;
                 if (_layout.XamlRoot is { } skinRoot)
                     await new CenteredActionDialog { XamlRoot = skinRoot, Title = "スキンの宿画面を閉じてください",
-                        Content = "「通常の宿へ戻る」から変更を保存するか、取り消してから終了してください。", CloseButtonText = "戻る" }.ShowAsync();
+                        Content = "「通常の宿へ戻る」から変更を保存するか、取り消してから終了してください。", CloseButtonText = "OK",
+                        DefaultButton = ContentDialogButton.Close }.ShowAsync();
                 return;
             }
             if (!_innEditing.IsActive) return;
@@ -1101,7 +1102,8 @@ internal sealed partial class MainWindow : WindowEx
             {
                 if (_layout.XamlRoot is { } root)
                     await new CenteredActionDialog { XamlRoot = root, Title = "冒険中の宿は閉じられません",
-                        Content = "帰宿するか、冒険を中断してから閉じてください。", CloseButtonText = "戻る" }.ShowAsync();
+                        Content = "帰宿するか、冒険を中断してから閉じてください。", CloseButtonText = "OK",
+                        DefaultButton = ContentDialogButton.Close }.ShowAsync();
                 return;
             }
             if (await FinishEditingForExitAsync())
@@ -1310,7 +1312,7 @@ internal sealed partial class MainWindow : WindowEx
         var dialog = new CenteredActionDialog
         {
             XamlRoot = root, Title = "スキンの取り込み", Content = choices,
-            PrimaryButtonText = "確認", CloseButtonText = "キャンセル", DefaultButton = ContentDialogButton.Primary,
+            PrimaryButtonText = "内容を確認", CloseButtonText = "キャンセル", DefaultButton = ContentDialogButton.Primary,
             IsPrimaryButtonEnabled = false
         };
         entry.TextChanged += (_, _) => dialog.IsPrimaryButtonEnabled = !string.IsNullOrWhiteSpace(entry.Text);

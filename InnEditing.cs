@@ -170,20 +170,21 @@ internal sealed class InnEditing(string path, string id, FileStream lease) : IDi
         {
             XamlRoot = root, RequestedTheme = DisplayTheme, Background = FooterPaper, BorderBrush = Edge,
             Title = Text(title, 22, AccentText, role: FontRole.Heading),
-            Content = Text(message, 16, Ink, role: FontRole.Dialog), CloseButtonText = "閉じる"
+            Content = Text(message, 16, Ink, role: FontRole.Dialog), CloseButtonText = "OK",
+            DefaultButton = ContentDialogButton.Close
         };
         await dialog.ShowAsync();
     }
 
     internal static async Task<ContentDialogResult> AskToCloseAsync(XamlRoot root)
     {
-        var dialog = new PartyFundsDialog.LedgerConfirmationDialog
+        var dialog = new CenteredActionDialog
         {
             XamlRoot = root, RequestedTheme = DisplayTheme, Background = FooterPaper, BorderBrush = Edge,
             Title = Text("宿の変更を保存しますか？", 22, AccentText, role: FontRole.Heading),
             Content = Text("オートセーブがオフのため、まだ保存していない変更があります。", 16, Ink, role: FontRole.Dialog),
-            PrimaryButtonText = "保存する", SecondaryButtonText = "保存せずに閉じる",
-            CloseButtonText = "戻る", DefaultButton = ContentDialogButton.Close
+            PrimaryButtonText = "保存する", SecondaryButtonText = "保存しない",
+            CloseButtonText = "キャンセル", DefaultButton = ContentDialogButton.Close
         };
         AutomationProperties.SetName(dialog, "宿の変更を保存しますか？");
         return await dialog.ShowAsync();

@@ -335,7 +335,7 @@ internal sealed partial class ScenarioBoard
     private static ContentDialog ImportDialog(XamlRoot root, string title, UIElement content,
         string close, string primary = "")
     {
-        var dialog = new PartyFundsDialog.LedgerConfirmationDialog
+        var dialog = new CenteredActionDialog
         {
             XamlRoot = root, RequestedTheme = DisplayTheme, Background = FooterPaper, BorderBrush = Edge,
             Title = Text(title, 22, AccentText, role: FontRole.Heading), Content = content,
@@ -349,7 +349,7 @@ internal sealed partial class ScenarioBoard
     {
         await ImportDialog(root, summary,
             ImportScroll(ImportSkippedSection(lines, separate: false), root, "取り込まなかった項目"),
-            close: "閉じる").ShowAsync();
+            close: "OK").ShowAsync();
     }
 }
 

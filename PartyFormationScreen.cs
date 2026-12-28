@@ -136,7 +136,7 @@ internal sealed class PartyFormationScreen : Grid
         async Task ConfirmDissolve()
         {
             if (!partyActions.IsEnabled || XamlRoot is not { } root) return;
-            var dialog = new PartyFundsDialog.LedgerConfirmationDialog
+            var dialog = new CenteredActionDialog
             {
                 XamlRoot = root,
                 RequestedTheme = DisplayTheme, Background = FooterPaper, BorderBrush = Edge,
@@ -157,7 +157,7 @@ internal sealed class PartyFormationScreen : Grid
         growButton.Click += async (_, _) =>
         {
             if (!growButton.IsEnabled || Selected is not { Age: { } age } adventurer || grow is null || XamlRoot is not { } root) return;
-            var dialog = new PartyFundsDialog.LedgerConfirmationDialog
+            var dialog = new CenteredActionDialog
             {
                 XamlRoot = root, RequestedTheme = DisplayTheme, Background = FooterPaper, BorderBrush = Edge,
                 Title = Text(age.Retiring ? "永眠させますか？" : "年代を変更しますか？", 22, AccentText, role: FontRole.Heading),

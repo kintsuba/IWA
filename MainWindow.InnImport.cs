@@ -98,7 +98,7 @@ internal sealed partial class MainWindow
             Content = Text(forNext
                 ? $"このフォルダーをNEXTのYadoに置いて、NEXTで宿を開いてください。\n{destination}"
                 : $"冒険者 {result["adventurers"]}人、カード {result["cards"]}枚\n{destination}", 16, role: FontRole.Dialog),
-            CloseButtonText = "閉じる", DefaultButton = ContentDialogButton.Close
+            CloseButtonText = "OK", DefaultButton = ContentDialogButton.Close
         };
         await done.ShowAsync();
     }

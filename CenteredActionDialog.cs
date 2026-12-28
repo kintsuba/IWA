@@ -4,7 +4,7 @@ using static IWA.LedgerTheme;
 
 namespace IWA;
 
-internal class CenteredActionDialog : ContentDialog
+internal sealed class CenteredActionDialog : ContentDialog
 {
     internal CenteredActionDialog()
     {
@@ -46,23 +46,14 @@ internal class CenteredActionDialog : ContentDialog
         button.CornerRadius = new CornerRadius(2);
         CenterButtonContent(button, ButtonLabelPadding(12));
         button.MinHeight = ButtonHeight(ButtonRole.Primary);
-        if (part == "CloseButton" && CloseButtonText == "閉じる")
+        // WinUI reserves the right half of the footer for Close even when it is the only action.
+        if (action == ContentDialogButton.Close && string.IsNullOrEmpty(PrimaryButtonText) &&
+            string.IsNullOrEmpty(SecondaryButtonText) && button.Parent is Grid actions)
         {
-            SetDismissGlyph(button);
-            button.MinWidth = button.Width = 44;
-            button.Padding = new Thickness(0);
+            Grid.SetColumn(button, 0);
+            Grid.SetColumnSpan(button, Math.Max(1, actions.ColumnDefinitions.Count));
             button.HorizontalAlignment = HorizontalAlignment.Center;
-            CenterOnlyAction(button);
+            button.MinWidth = 160;
         }
-    }
-
-    protected void CenterOnlyAction(Button button)
-    {
-        // The WinUI close slot normally occupies only the right half of the footer.
-        if (!string.IsNullOrEmpty(PrimaryButtonText) || !string.IsNullOrEmpty(SecondaryButtonText) ||
-            button.Parent is not Grid actions) return;
-        Grid.SetColumn(button, 0);
-        Grid.SetColumnSpan(button, Math.Max(1, actions.ColumnDefinitions.Count));
-        button.HorizontalAlignment = HorizontalAlignment.Center;
     }
 }

@@ -250,7 +250,7 @@ internal sealed class InnSnapshotScreen : Grid
 
     internal static async Task ShowErrorAsync(XamlRoot root, Exception error)
     {
-        await Dialog(root, L.Get("Error.SnapshotTitle"), ErrorText(error), "", "閉じる").ShowAsync();
+        await Dialog(root, L.Get("Error.SnapshotTitle"), ErrorText(error), "", "OK").ShowAsync();
     }
 
     private static async Task<bool> ConfirmAsync(XamlRoot root, string title, string message, string primary) =>
@@ -258,7 +258,7 @@ internal sealed class InnSnapshotScreen : Grid
 
     private static ContentDialog Dialog(XamlRoot root, string title, string message, string primary, string close)
     {
-        var dialog = new PartyFundsDialog.LedgerConfirmationDialog
+        var dialog = new CenteredActionDialog
         {
             XamlRoot = root, RequestedTheme = DisplayTheme, Background = FooterPaper, BorderBrush = Edge,
             Title = Text(title, 22, AccentText, role: FontRole.Heading), Content = Text(message, 17, Ink, role: FontRole.Dialog),

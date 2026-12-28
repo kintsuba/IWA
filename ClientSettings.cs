@@ -287,7 +287,9 @@ internal static class SettingsDialog
             IsColorPreviewVisible = false,
             Orientation = Orientation.Horizontal
         };
-        var closePicker = DismissIconButton(label: "カラーピッカーを閉じる");
+        var closePicker = Button("戻る", ButtonRole.Standard, accessibleName: "カラーピッカーを閉じる");
+        closePicker.HorizontalAlignment = HorizontalAlignment.Center;
+        closePicker.MinWidth = 160;
         var pickerPage = new Grid
         {
             Visibility = Visibility.Collapsed,

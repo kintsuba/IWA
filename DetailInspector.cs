@@ -120,6 +120,9 @@ internal sealed partial class DetailInspector : Grid
             _closeFooter.Child = null;
             _closeFooter.Visibility = Visibility.Collapsed;
             _toolbar.Children.Add(_close);
+            SetDismissGlyph(_close);
+            _close.Width = IconSize;
+            _close.Padding = new Thickness(0);
             _close.MinHeight = 36;
         }
         else
@@ -127,6 +130,9 @@ internal sealed partial class DetailInspector : Grid
             _toolbar.Children.Remove(_close);
             _closeFooter.Child = _close;
             _closeFooter.Visibility = Visibility.Visible;
+            _close.Content = "閉じる";
+            _close.Width = double.NaN;
+            CenterButtonContent(_close, ButtonLabelPadding(12));
             _close.MinHeight = 48;
         }
         _close.HorizontalAlignment = HorizontalAlignment.Stretch;
@@ -327,7 +333,11 @@ internal sealed partial class DetailInspector : Grid
         for (int i = 0; i < groups.Length; i++)
         {
             int index = i;
-            tabGrid.ColumnDefinitions.Add(new ColumnDefinition());
+            // Leave room for longer captions such as 所有カード when text is enlarged.
+            tabGrid.ColumnDefinitions.Add(new ColumnDefinition
+            {
+                Width = new GridLength(groups[i].Length + 1, GridUnitType.Star)
+            });
             var button = Button(groups[i], i == _tab ? ButtonRole.Primary : ButtonRole.Subtle, () =>
             {
                 _tab = index;
@@ -337,6 +347,9 @@ internal sealed partial class DetailInspector : Grid
                 if (index == 3) FetchNumeric();
             });
             button.HorizontalAlignment = HorizontalAlignment.Stretch;
+            button.Padding = ButtonLabelPadding(3);
+            button.Content = new TextBlock { Text = groups[i], TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center };
+            AutomationProperties.SetName(button, groups[i]);
             AutomationProperties.SetAutomationId(button, "InspectorPersonTab" + i);
             SetColumn(button, i);
             tabGrid.Children.Add(button);
