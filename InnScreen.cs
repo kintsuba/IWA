@@ -9,6 +9,7 @@ namespace IWA;
 internal sealed class InnScreen : Grid
 {
     private const double CardGap = 14;
+    private const double ResumeInset = 20;
     private const double ArtWidth = 248;
     private const double ArtGap = 24;
     private const double PageInset = CoverMargin + CoverContentInset + PageContentInset;
@@ -29,6 +30,7 @@ internal sealed class InnScreen : Grid
             page.Children.Add(notice);
         }
 
+        bool canResume = inn?.HasCheckpoint == true;
         var commands = new MenuCards();
         var campCommands = new MenuCards();
         commands.Add("パーティ編成", "COMMAND2", openFormation,
@@ -40,8 +42,9 @@ internal sealed class InnScreen : Grid
                     "試験的機能：選択中のPyスキン独自の宿画面やイベントを開きます。一部は未対応です。従来の宿画面にも戻れます。");
             commands.Add("アルバム", "COMMAND3", inn.SupportsInnAlbum ? openAlbum : null,
                 "冒険の途中で亡くなった冒険者の記録を読みます。");
-            commands.Add("冒険の再開", "COMMAND4", inn.HasCheckpoint ? resume : null,
-                inn.HasCheckpoint ? "中断したところから冒険を続けます。" : "中断した冒険を再開します。今は中断中の冒険がありません。");
+            if (!canResume)
+                commands.Add("冒険の再開", "COMMAND4", null,
+                    "中断した冒険を再開します。今は中断中の冒険がありません。");
             commands.Add("冒険者のギルド", "GUILD", openGuild,
                 "インターネットで公開されているシナリオを探し、作品の紹介や配布先を確認します。");
             commands.Add("貼紙を見る", "COMMAND6", openBoard,
@@ -62,6 +65,10 @@ internal sealed class InnScreen : Grid
                     "今の宿の状態を保存枠に記録します。以前の記録を別の宿として復元することもできます。");
         }
         commands.Add("宿を出る", "COMMAND1", leave, "今の宿を出て、宿の選択画面に戻ります。");
+
+        int menuCount = commands.Children.Count;
+        if (canResume)
+            commands.Add("冒険の再開", "COMMAND4", resume, "中断したところから冒険を続けます。");
 
         var room = new Grid { RowSpacing = 18 };
         room.ColumnDefinitions.Add(new ColumnDefinition());
@@ -109,8 +116,10 @@ internal sealed class InnScreen : Grid
             Children.Add(members);
         }
 
-        int preferredColumns = Math.Max(2, (commands.Children.Count + 1) / 2);
+        int preferredColumns = Math.Max(2, (menuCount + 1) / 2);
         double commandsWidth = preferredColumns * CardFace.DefaultWidth + (preferredColumns - 1) * CardGap;
+        double resumeWidth = canResume ? CardFace.DefaultWidth + CardGap + ResumeInset : 0;
+        commandsWidth += resumeWidth;
         double roomWidth = commandsWidth + (hasIllustration ? ArtWidth + ArtGap : 0);
         double coverWidth = PartyCoverWidth;
         double compactWidth = Math.Min(roomWidth + 2 * PageInset, coverWidth + 2 * CoverMargin);
@@ -130,7 +139,7 @@ internal sealed class InnScreen : Grid
                 SetColumn(cards, beside ? 1 : 0);
                 SetRow(cards, hasIllustration && !beside ? 1 : 0);
             }
-            ArrangeCards(commands, availableWidth, preferredColumns);
+            ArrangeCards(commands, availableWidth - resumeWidth, preferredColumns, canResume);
             ArrangeCards(campCommands, availableWidth, 2);
         }
 
@@ -201,20 +210,30 @@ internal sealed class InnScreen : Grid
         }
     }
 
-    private static void ArrangeCards(Grid cards, double width, int maxColumns)
+    private static void ArrangeCards(Grid cards, double width, int maxColumns, bool separateResume = false)
     {
         int columns = Math.Clamp((int)((width + CardGap) / (CardFace.DefaultWidth + CardGap)), 1, maxColumns);
-        if (cards.ColumnDefinitions.Count == columns) return;
+        int totalColumns = columns + (separateResume ? 1 : 0);
+        if (cards.ColumnDefinitions.Count == totalColumns) return;
         cards.ColumnDefinitions.Clear();
         cards.RowDefinitions.Clear();
-        for (int column = 0; column < columns; column++)
+        for (int column = 0; column < totalColumns; column++)
             cards.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        for (int i = 0; i < cards.Children.Count; i++)
+        int count = cards.Children.Count - (separateResume ? 1 : 0);
+        for (int i = 0; i < count; i++)
         {
             if (i % columns == 0) cards.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             var card = (FrameworkElement)cards.Children[i];
             Grid.SetColumn(card, i % columns);
             Grid.SetRow(card, i / columns);
+        }
+        if (separateResume)
+        {
+            var resume = (FrameworkElement)cards.Children[count];
+            Grid.SetColumn(resume, columns);
+            Grid.SetRowSpan(resume, cards.RowDefinitions.Count);
+            resume.VerticalAlignment = VerticalAlignment.Center;
+            resume.Margin = new Thickness(ResumeInset, 0, 0, 0);
         }
     }
 }
