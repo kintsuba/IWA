@@ -33,6 +33,16 @@ public sealed partial class App : Application
                 return;
             }
         }
+#if !REIWA_DISTRIBUTION
+        // An explicitly launched diagnostic window neither opens an inn nor sends game commands.
+        if (Environment.GetEnvironmentVariable("IWA_GAMEPAD_DIAGNOSTIC_LOG") is { Length: > 0 } logPath)
+        {
+            LedgerTheme.InstallPopupResources(Resources);
+            window = new GamepadDiagnosticWindow(logPath);
+            window.Activate();
+            return;
+        }
+#endif
         EngineConnection.PinExecutable();
         LedgerTheme.InstallPopupResources(Resources);
         window = new MainWindow();

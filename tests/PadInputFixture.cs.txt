@@ -1,0 +1,98 @@
+using IWA;
+using static IWA.PadButtons;
+using static IWA.PadAction;
+
+int checks = 0;
+PadSample Sample(PadButtons buttons = None, double x = 0, double y = 0, double lt = 0, double rt = 0) =>
+    new(buttons, x, y, lt, rt);
+PadInterpreter Armed()
+{
+    var pad = new PadInterpreter();
+    Expect(pad.Read(Sample(), -1), null, "arm");
+    return pad;
+}
+void Expect(PadAction? actual, PadAction? expected, string description)
+{
+    checks++;
+    if (actual != expected) throw new Exception($"{description}: {actual} != {expected}");
+}
+void Assert(bool value, string description) { checks++; if (!value) throw new Exception(description); }
+void Steps(string name, params (long Time, PadSample Sample, PadAction? Expected)[] rows)
+{
+    var pad = Armed();
+    foreach (var (time, sample, expected) in rows)
+        Expect(pad.Read(sample, time), expected, $"{name} at {time}ms");
+}
+
+Steps("held A", (0,Sample(A),Accept),(33,Sample(A),null),(500,Sample(A),null),
+    (533,Sample(),null),(566,Sample(A),Accept));
+Steps("stick thresholds", (0,Sample(x:.54),null),(33,Sample(x:.56),PadAction.Right),
+    (66,Sample(x:.44),null),(99,Sample(x:.35),null),(132,Sample(x:.50),null),
+    (165,Sample(x:.60),PadAction.Right));
+Steps("diagonal axis hysteresis", (0,Sample(x:.7,y:.7),PadAction.Up),
+    (33,Sample(x:.74,y:.70),null),(66,Sample(x:.90,y:.60),PadAction.Right),
+    (99,Sample(x:-.80),PadAction.Left));
+Steps("D-pad priority", (0,Sample(PadButtons.Left|PadButtons.Right,y:.8),null),
+    (33,Sample(PadButtons.Left,y:.8),PadAction.Left),
+    (66,Sample(x:-.8),null),(99,Sample(),null));
+Steps("D-pad diagonal", (0,Sample(PadButtons.Right|PadButtons.Up),PadAction.Up),
+    (33,Sample(PadButtons.Right|PadButtons.Up),null),(66,Sample(PadButtons.Right),PadAction.Right),
+    (99,Sample(PadButtons.Right|PadButtons.Up),null));
+Steps("direction repeats", (0,Sample(PadButtons.Down),PadAction.Down),
+    (349,Sample(PadButtons.Down),null),(350,Sample(PadButtons.Down),PadAction.Down),
+    (459,Sample(PadButtons.Down),null),(460,Sample(PadButtons.Down),PadAction.Down),
+    (900,Sample(PadButtons.Down),PadAction.Down),(901,Sample(PadButtons.Down),null));
+Steps("simultaneous priority", (0,Sample(A|B|PadButtons.Right),Back),
+    (500,Sample(A|B|PadButtons.Right),null),(550,Sample(PadButtons.Right),null),
+    (600,Sample(),null),(650,Sample(PadButtons.Right),PadAction.Right));
+Steps("trigger hysteresis", (0,Sample(rt:.6),ScrollDown),(33,Sample(rt:.5),null),
+    (66,Sample(rt:.4),null),(99,Sample(rt:.3),null),(132,Sample(rt:.7),ScrollDown));
+Steps("button priority all", (0,Sample(A|B|X|Y|LeftShoulder|RightShoulder|PadButtons.View|PadButtons.Menu,lt:1,rt:1),Back),
+    (33,Sample(A|X|Y|LeftShoulder|RightShoulder|PadButtons.View|PadButtons.Menu,lt:1,rt:1),null),
+    (66,Sample(),null),(99,Sample(PadButtons.View),Log),(132,Sample(PadButtons.Menu),PadAction.Menu),
+    (165,Sample(LeftShoulder),Previous),(198,Sample(RightShoulder),Next),
+    (231,Sample(X),Inspect),(264,Sample(Y),ToggleCamp),(297,Sample(lt:1),ScrollUp));
+var held = new PadInterpreter();
+Expect(held.Read(Sample(A),0),null,"held before connection");
+Expect(held.Read(Sample(B),33),null,"not entirely neutral");
+Expect(held.Read(Sample(),66),null,"neutral");
+Expect(held.Read(Sample(A),99),Accept,"fresh after neutral");
+held.BlockHeld();
+Expect(held.Read(Sample(A),132),null,"held across phase");
+Expect(held.Read(Sample(A|B),165),Back,"independent new B");
+Expect(held.Read(Sample(),198),null,"release");
+Expect(held.Read(Sample(A),231),Accept,"new A");
+held.RequireNeutral();
+Expect(held.Read(Sample(A,x:.8),264),null,"held on reactivation");
+Expect(held.Read(Sample(x:.4),297),null,"stick not neutral");
+Expect(held.Read(Sample(x:.3),330),null,"neutral");
+Expect(held.Read(Sample(A),363),Accept,"new A on reactivation");
+
+var busy = Armed();
+Expect(busy.Read(Sample(A,x:.9),0,false),null,"busy");
+Expect(busy.Read(Sample(A,x:.9),500),null,"held through busy");
+Expect(busy.Read(Sample(x:.9),600),null,"direction blocked until neutral");
+Expect(busy.Read(Sample(),700),null,"release direction");
+Expect(busy.Read(Sample(x:.9),733),PadAction.Right,"fresh direction");
+busy.BlockHeld();
+Expect(busy.Read(Sample(x:.9),1500),null,"no repeat across scope");
+Expect(busy.Read(Sample(),1533),null,"release");
+Expect(busy.Read(Sample(x:.9),1566),PadAction.Right,"restart in scope");
+
+var mux = new PadDeviceSelector<string>();
+mux.SetDevices(["first","second"]);
+Dictionary<string,PadSample> Pair(PadSample one, PadSample two) => new() { ["first"]=one, ["second"]=two };
+Expect(mux.Read(Pair(Sample(),Sample()),0),null,"both arm");
+Expect(mux.Read(Pair(Sample(A),Sample(B)),33),Accept,"enumeration priority");
+Assert(mux.Owner=="first","first owns");
+Expect(mux.Read(Pair(Sample(),Sample(B)),66),null,"second ignored");
+mux.SetDevices(["second"]);
+Assert(mux.Owner is null,"owner disconnected");
+Expect(mux.Read(new Dictionary<string,PadSample>{{"second",Sample(B)}},99),null,"remaining held blocked");
+Expect(mux.Read(new Dictionary<string,PadSample>{{"second",Sample()}},132),null,"remaining neutral");
+Expect(mux.Read(new Dictionary<string,PadSample>{{"second",Sample(B)}},165),Back,"remaining owned");
+Assert(mux.Owner=="second","second owns");
+mux.SetDevices([]);
+Assert(mux.Owner is null && mux.Devices.Count==0,"zero devices");
+Console.WriteLine($"PASS: {checks} input/ownership assertions.");
+
