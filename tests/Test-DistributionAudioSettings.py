@@ -20,7 +20,7 @@ for dark,large in ((False,False),(True,True)):
         def act(name,typ):req("wait",name=name,type=typ);req("activate",name=name,type=typ);time.sleep(.35)
         try:
             req("resize",width=1100,height=760)
-            act("設定","Button");act("サウンド","TabItem")
+            act("設定","Button");act("サウンド","ListItem")
             groups=[c for c in req("state",text=True,bounds=True)["controls"] if c["name"]=="MIDIの詳細設定"]
             for g in groups:
                 try:

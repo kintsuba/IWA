@@ -65,12 +65,12 @@ internal sealed class PartyFormationScreen : Grid
         }
 
         var party = new StackPanel { Spacing = 6 };
-        var heading = Heading($"パーティ編成　{inn.Members.Length}\u00a0/\u00a06人", PageTitleSize);
+        var heading = Heading($"パーティ編成 {inn.Members.Length}\u00a0/\u00a06\u2060人", PageTitleSize);
 
         var up = MemberAction(Symbol.Back, "前へ");
         var down = MemberAction(Symbol.Forward, "後ろへ");
-        var remove = MemberAction(Symbol.Cancel, "待機に戻す", size: 28);
-        remove.Resources["ButtonForegroundPointerOver"] = Brush(0xE13B38);
+        var remove = MemberAction(Symbol.Cancel, "待機に戻す");
+        if (!UseContrastTheme) remove.Resources["ButtonForegroundPointerOver"] = Brush(0xE13B38);
         var enlistButtons = new List<Button>();
         var growButton = Button("年代変更", ButtonRole.Subtle);
         growButton.Visibility = Visibility.Collapsed;
@@ -417,15 +417,14 @@ internal sealed class PartyFormationScreen : Grid
 
     private AdventurerView? Selected => (_roster.SelectedItem as ListViewItem)?.Tag as AdventurerView;
 
-    private static Button MemberAction(Symbol symbol, string name, double size = IconSize)
+    private static Button MemberAction(Symbol symbol, string name)
     {
         var button = SquareIconButton(name, ButtonRole.Standard);
-        button.Width = button.MinWidth = button.Height = button.MinHeight = size;
-        double glyphSize = size == IconSize ? ActionGlyphSize : 16;
-        button.Content = ActionGlyph(symbol, glyphSize);
+        button.Height = IconSize;
+        button.Content = ActionGlyph(symbol);
         button.HorizontalContentAlignment = HorizontalAlignment.Center;
         button.VerticalContentAlignment = VerticalAlignment.Center;
-        button.Background = FooterPaper;
+        if (!UseContrastTheme) button.Background = FooterPaper;
         button.FocusVisualMargin = new Thickness(-2);
         return button;
     }

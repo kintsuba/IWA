@@ -9,12 +9,13 @@ internal class CenteredActionDialog : ContentDialog
     internal CenteredActionDialog()
     {
         RequestedTheme = DisplayTheme;
+        FontFamily = UiFonts.For(FontRole.Dialog);
+        if (UseContrastTheme) return;
         Background = FooterPaper;
         Foreground = Ink;
         BorderBrush = Edge;
         BorderThickness = new Thickness(1);
         CornerRadius = new CornerRadius(3);
-        FontFamily = UiFonts.For(FontRole.Dialog);
         Resources["ContentDialogTopOverlay"] = PopupPaper;
         Resources["ContentDialogSeparatorBorderBrush"] = Edge;
         Resources["ContentDialogContentForegroundBrush"] = Ink;
@@ -51,6 +52,17 @@ internal class CenteredActionDialog : ContentDialog
             button.MinWidth = button.Width = 44;
             button.Padding = new Thickness(0);
             button.HorizontalAlignment = HorizontalAlignment.Center;
+            CenterOnlyAction(button);
         }
+    }
+
+    protected void CenterOnlyAction(Button button)
+    {
+        // The WinUI close slot normally occupies only the right half of the footer.
+        if (!string.IsNullOrEmpty(PrimaryButtonText) || !string.IsNullOrEmpty(SecondaryButtonText) ||
+            button.Parent is not Grid actions) return;
+        Grid.SetColumn(button, 0);
+        Grid.SetColumnSpan(button, Math.Max(1, actions.ColumnDefinitions.Count));
+        button.HorizontalAlignment = HorizontalAlignment.Center;
     }
 }

@@ -152,12 +152,10 @@ internal static class PartyFundsDialog
         {
             base.OnApplyTemplate();
             if (string.IsNullOrEmpty(PrimaryButtonText) && string.IsNullOrEmpty(SecondaryButtonText) &&
-                GetTemplateChild("CloseButton") is Button { Parent: Grid actions } close)
+                CloseButtonText != "閉じる" && GetTemplateChild("CloseButton") is Button close)
             {
-                Grid.SetColumn(close, 0);
-                Grid.SetColumnSpan(close, Math.Max(1, actions.ColumnDefinitions.Count));
-                close.HorizontalAlignment = HorizontalAlignment.Center;
-                if (CloseButtonText != "閉じる") close.MinWidth = 160;
+                CenterOnlyAction(close);
+                close.MinWidth = 160;
             }
         }
     }

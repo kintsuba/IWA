@@ -231,7 +231,7 @@ internal sealed class PartyRow : Grid
             double nextLeft = right + ActionGap;
             double nameCenter = _cards[_selected].Face.BorderThickness.Top + _cards[_selected].Face.NameBand.Height / 2;
             actions.Remove.Margin = new Thickness(nextLeft + (ActionSize - actions.Remove.Width) / 2,
-                nameCenter - actions.Remove.Height / 2, 0, 0);
+                Math.Max(0, nameCenter - actions.Remove.Height / 2), 0, 0);
             actions.Previous.Margin = new Thickness(center - cardWidth / 2 - SideSpace, arrowTop, 0, 0);
             actions.Next.Margin = new Thickness(nextLeft, arrowTop, 0, 0);
             return;

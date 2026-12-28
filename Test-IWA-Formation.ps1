@@ -192,6 +192,22 @@ function Open-Settings {
         if ($controls.name -contains '設定') { Push-Button '設定' }
     }
     $null = Request wait @{ name = '保存'; type = 'Button' }
+    $null = Request wait @{ name = '一般'; type = 'ListItem' }
+}
+
+function Show-SettingsButton($name, $anchor, $type) {
+    $state = Request state @{ bounds = $true }
+    $minimumHeight = 36 * ($state.controls | Where-Object id -eq 'PrimaryButton').bounds.height / 40 - 1
+    if (($state.controls | Where-Object name -eq $name).bounds.height -ge $minimumHeight) { return }
+    $field = ($state.controls | Where-Object { $_.name -eq $anchor -and $_.type -eq $type }).bounds
+    if (!$field) { throw "No settings scroll anchor for $anchor." }
+    $point = @{ x = [int]($field.x - $state.window.x + 10)
+        y = [int]($field.y - $state.window.y + 10); direction = 'down' }
+    $null = Wait-For $name {
+        $button = (Request state @{ bounds = $true }).controls | Where-Object name -eq $name
+        if ($button.bounds.height -ge $minimumHeight) { return $true }
+        $null = Request wheel $point
+    }
 }
 
 function Assert-SettingsActionLabels {
@@ -462,7 +478,7 @@ function Test-Appearance($page, $beforeSelection) {
         }
         $below = $Width -in 500, 760
         $cards = ($controls | Where-Object name -In @('リサ', 'ロアン', 'ミナ')).bounds
-        $sizes = @{ '前へ' = 36; '後ろへ' = 36; '待機に戻す' = 28 }
+        $sizes = @{ '前へ' = 36; '後ろへ' = 36; '待機に戻す' = 36 }
         $arrows = @('前へ', '後ろへ' | ForEach-Object { ($controls | Where-Object name -CEQ $_).bounds })
         $remove = ($controls | Where-Object name -CEQ '待機に戻す').bounds
         $arrowCenter = $arrows[0].y + $arrows[0].height / 2
@@ -515,12 +531,13 @@ function Test-Appearance($page, $beforeSelection) {
 
 function Test-Tabs {
     Open-Settings
-    foreach ($tab in '画面', '会話', 'サウンド', '一般') {
-        $null = Request activate @{ name = $tab; type = 'TabItem' }
-        $null = Wait-For "selected tab $tab" {
-            (Request state).controls | Where-Object { $_.type -eq 'TabItem' -and $_.name -eq $tab -and $_.selected }
-        }
+    $pages = [ordered]@{ '画面' = '表示モード'; '会話' = '会話の表示方針'; 'サウンド' = 'BGMを再生する'; '一般' = '起動時に最後に開いた宿に入る' }
+    foreach ($tab in $pages.Keys) {
+        $null = Request activate @{ name = $tab; type = 'ListItem' }
+        $type = if ($tab -in '画面', '会話') { 'ComboBox' } else { 'CheckBox' }
+        $null = Request wait @{ name = $pages[$tab]; type = $type }
         if ($tab -eq '画面') {
+            Show-SettingsButton 'テーマカラーを選ぶ' '起動時に全画面表示にする' 'CheckBox'
             Push-Button 'テーマカラーを選ぶ'
             Push-Button 'カラーピッカーを閉じる'
             $null = Request wait @{ name = '保存' }
@@ -582,6 +599,9 @@ try {
             if ($Screen -ne 'Formation') {
                 Open-Settings
                 $null = Request wait @{ name = 'データの保存先'; type = 'Edit' }
+                Show-SettingsButton 'データの保存先を選択' '起動時に最後に開いた宿に入る' 'CheckBox'
+                # SelectorBar items enter the UIA tree before their entrance animation finishes.
+                Start-Sleep -Milliseconds 350
                 Test-Appearance Settings
             }
         }

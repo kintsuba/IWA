@@ -14,6 +14,10 @@ namespace IWA;
 
 internal static class LedgerTheme
 {
+    // Keep native control colors when Windows supplies a contrast theme.
+    private static readonly Windows.UI.ViewManagement.AccessibilitySettings Accessibility = new();
+    internal static bool UseContrastTheme => Accessibility.HighContrast;
+
     internal const uint DefaultThemeColor = 0xFF52614D;
     internal const uint PreviousDefaultRed = 0xFF792D3A;
     internal const uint PreviousBlue = 0xFF355578;
@@ -371,6 +375,7 @@ internal static class LedgerTheme
 
     internal static void ApplyEntryPalette(TextBox entry)
     {
+        if (UseContrastTheme) return;
         entry.Foreground = Ink;
         entry.Background = CaptionPaper;
         entry.BorderBrush = Edge;
@@ -417,6 +422,7 @@ internal static class LedgerTheme
             combo.FontSize = UiFonts.Size(FontRole.Input, 15);
             combo.UseSystemFocusVisuals = true;
         }
+        if (UseContrastTheme) return;
         combo.Background = flat ? CaptionPaper : PaperButton;
         combo.Foreground = Ink;
         combo.BorderBrush = flat ? Edge : Brass;
@@ -896,6 +902,7 @@ internal static class LedgerTheme
         CenterButtonContent(button, subtle ? new Thickness(9, 3, 9, 2) : ButtonLabelPadding(primary ? 14 : 9));
         button.FontSize = ButtonFontSize(role);
         button.FontWeight = primary ? FontWeights.SemiBold : FontWeights.Normal;
+        if (UseContrastTheme) return;
         button.Background = primary ? PrimaryFill : Clear;
         button.Foreground = primary ? Ivory : Ink;
         button.BorderBrush = primary ? PrimaryEdge : subtle ? Clear : Edge;

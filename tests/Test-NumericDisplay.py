@@ -83,7 +83,7 @@ with subprocess.Popen(["powershell.exe", "-NoProfile", "-File", str(root / "Insp
 
     def set_mode(label):
         act("設定", "Button")
-        act("画面", "TabItem")
+        act("画面", "ListItem")
         act("ゲーム内の数値表示", "ComboBox")
         act(label, "ListItem")
         act("保存", "Button")

@@ -74,7 +74,7 @@ with subprocess.Popen(["powershell.exe","-NoProfile","-File",str(root/"Inspect-I
         with Image.open(path) as im:
             return sum(n for n,rgb in im.convert("RGB").getcolors(im.width*im.height) if rgb==(255,228,184))
     def mode(label):
-        act("設定");act("画面","TabItem");act("ゲーム内の数値表示","ComboBox")
+        act("設定");act("画面","ListItem");act("ゲーム内の数値表示","ComboBox")
         act(label,"ListItem");act("保存");time.sleep(.8)
     def message():
         req("wait",name="OK",type="Button");time.sleep(.5)

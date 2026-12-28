@@ -356,7 +356,6 @@ internal static class SettingsDialog
             XamlRoot = screen.XamlRoot, Title = title, PrimaryButtonText = "保存", CloseButtonText = "キャンセル",
             DefaultButton = ContentDialogButton.Primary,
             RequestedTheme = DisplayTheme,
-            Background = PopupPaper, Foreground = Ink, BorderBrush = Binding, CornerRadius = new CornerRadius(3),
             FontFamily = UiFonts.For(FontRole.Body),
         };
         var status = Text("", NoteSize, role: FontRole.Status);
@@ -413,36 +412,61 @@ internal static class SettingsDialog
             new(null, "BIZ UD明朝（Medium・既定）"), new("BIZ UDGothic", "BIZ UDゴシック"),
             new(UiFonts.MsMincho, "MS 明朝"), new(UiFonts.MsGothic, "MS ゴシック"),
             new("UD Digi Kyokasho N", "UD デジタル 教科書体 N"));
-        var tabs = new Pivot
+        var categories = new SelectorBar();
+        AutomationProperties.SetName(categories, "設定の分類");
+        var pages = new Grid();
+        var layout = new Grid
         {
-            Items =
-            {
-                Tab("一般", lastInn, innAutoSave, rebootSettings, discordActivity, statusBar, rootSettings, folderHint, copy, copyHint, details,
-                    materialFolder, materialHint),
-                Tab("画面", fullScreen, displaySettings),
-                Tab("会話",
-                    Text("会話の表示方針", BodySize, role: FontRole.FieldLabel), dialogueMode,
-                    Text("通常フォント", BodySize, role: FontRole.FieldLabel), dialogueFont,
-                    Text("等幅フォント", BodySize, role: FontRole.FieldLabel), monospaceFont),
-                Tab("サウンド", soundSettings)
-            }
+            RowDefinitions = { new RowDefinition { Height = GridLength.Auto }, new RowDefinition() },
+            Children = { categories, pages }
         };
+        Grid.SetRow(pages, 1);
+        var tabs = new ContentControl
+        {
+            Content = layout, IsTabStop = false,
+            HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            VerticalContentAlignment = VerticalAlignment.Stretch
+        };
+
+        void AddPage(string title, params UIElement[] controls)
+        {
+            var item = new SelectorBarItem { Text = title, FontFamily = UiFonts.For(FontRole.Body),
+                FontSize = UiFonts.Size(FontRole.Body, 17) };
+            categories.Items.Add(item);
+            var panel = new StackPanel { Spacing = 4, Padding = new Thickness(0, 4, 4, 4) };
+            foreach (var control in controls) panel.Children.Add(control);
+            pages.Children.Add(new ScrollViewer { Content = panel, Visibility = Visibility.Collapsed,
+                VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
+        }
+        AddPage("一般", lastInn, innAutoSave, rebootSettings, discordActivity, statusBar, rootSettings, folderHint,
+            copy, copyHint, details, materialFolder, materialHint);
+        AddPage("画面", fullScreen, displaySettings);
+        AddPage("会話",
+            Text("会話の表示方針", BodySize, role: FontRole.FieldLabel), dialogueMode,
+            Text("通常フォント", BodySize, role: FontRole.FieldLabel), dialogueFont,
+            Text("等幅フォント", BodySize, role: FontRole.FieldLabel), monospaceFont);
+        AddPage("サウンド", soundSettings);
+        categories.SelectionChanged += (_, _) =>
+        {
+            for (int i = 0; i < categories.Items.Count; i++)
+                pages.Children[i].Visibility = categories.Items[i] == categories.SelectedItem
+                    ? Visibility.Visible : Visibility.Collapsed;
+        };
+        categories.SelectedItem = categories.Items[0];
         dialog.Content = new Grid
         {
             RowDefinitions = { new RowDefinition(), new RowDefinition { Height = GridLength.Auto } },
             Children = { tabs, pickerPage, status }
         };
         AutomationProperties.SetName(dialog, "設定");
-        dialog.Resources["AccentFillColorDefaultBrush"] = Seal;
-        dialog.Resources["AccentFillColorSecondaryBrush"] = Seal;
-        dialog.Resources["AccentFillColorTertiaryBrush"] = Seal;
-        tabs.Resources["PivotHeaderItemFontSize"] = UiFonts.Size(FontRole.Body, 17);
-        tabs.Resources["PivotHeaderItemFontFamily"] = UiFonts.For(FontRole.Body);
-        tabs.Resources["PivotHeaderItemForegroundSelected"] = SelectionOutline;
-        tabs.Resources["PivotHeaderItemForegroundSelectedPointerOver"] = SelectionOutline;
-        tabs.Resources["PivotHeaderItemForegroundSelectedPressed"] = SelectionOutline;
-        tabs.Resources["PivotHeaderItemSelectedPipeFill"] = SelectionOutline;
-        ApplyFocusPalette(tabs);
+        if (!UseContrastTheme)
+        {
+            dialog.Background = PopupPaper;
+            dialog.BorderBrush = Binding;
+            dialog.Resources["AccentFillColorDefaultBrush"] = Seal;
+            dialog.Resources["AccentFillColorSecondaryBrush"] = Seal;
+            dialog.Resources["AccentFillColorTertiaryBrush"] = Seal;
+        }
         Grid.SetRow(status, 1);
         colorButton.Click += (_, _) => ShowPicker(true);
         closePicker.Click += (_, _) => ShowPicker(false);
@@ -644,7 +668,12 @@ internal static class SettingsDialog
 
         // Reserve the dialog title and footer even when the game layout is scaled down.
         var root = dialog.XamlRoot;
-        void FitSettings() => tabs.Height = Math.Clamp(root.Size.Height - 210, 160, 420);
+        void FitSettings()
+        {
+            // Keep the selector and dialog actions stationary when the page changes.
+            tabs.Width = Math.Clamp(root.Size.Width - 96, 268, 486);
+            tabs.Height = Math.Clamp(root.Size.Height - 210, 160, 420);
+        }
         void OnRootChanged(XamlRoot sender, XamlRootChangedEventArgs args) => FitSettings();
         FitSettings();
         root.Changed += OnRootChanged;
@@ -682,13 +711,22 @@ internal static class SettingsDialog
         return picker;
     }
 
-    private static SettingsCard Setting(string label, UIElement content) => new()
+    private static SettingsCard Setting(string label, UIElement content)
     {
-        Header = Text(label, BodySize, role: FontRole.FieldLabel),
-        Content = content, ContentAlignment = ContentAlignment.Vertical,
-        HorizontalContentAlignment = HorizontalAlignment.Stretch,
-        Padding = new Thickness(10, 8, 10, 8), Background = PopupPaper, BorderBrush = Edge
-    };
+        var card = new SettingsCard
+        {
+            Header = Text(label, BodySize, role: FontRole.FieldLabel),
+            Content = content, ContentAlignment = ContentAlignment.Vertical,
+            HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            Padding = new Thickness(10, 8, 10, 8)
+        };
+        if (!UseContrastTheme)
+        {
+            card.Background = PopupPaper;
+            card.BorderBrush = Edge;
+        }
+        return card;
+    }
 
     private static SettingsExpander SettingsGroup(string label, params SettingsCard[] cards)
     {
@@ -704,6 +742,7 @@ internal static class SettingsDialog
 
     private static void StyleExpander(Expander expander)
     {
+        if (UseContrastTheme) return;
         expander.Background = PopupPaper;
         expander.BorderBrush = Edge;
         expander.Resources["ExpanderHeaderBackground"] = CaptionPaper;
@@ -712,17 +751,6 @@ internal static class SettingsDialog
         expander.Resources["ExpanderHeaderBorderPressedBrush"] = AccentText;
         expander.Resources["ToggleButtonBackgroundPointerOver"] = PaperHover;
         expander.Resources["ToggleButtonBackgroundPressed"] = PaperPressed;
-    }
-
-    private static PivotItem Tab(string title, params UIElement[] controls)
-    {
-        var panel = new StackPanel { Spacing = 4, Padding = new Thickness(0, 4, 4, 4) };
-        foreach (var control in controls) panel.Children.Add(control);
-        return new PivotItem
-        {
-            Header = title, Margin = new Thickness(0),
-            Content = new ScrollViewer { Content = panel, VerticalScrollBarVisibility = ScrollBarVisibility.Auto }
-        };
     }
 
     private static StackPanel SettingsRow(params UIElement[] controls)

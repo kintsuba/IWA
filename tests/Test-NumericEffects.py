@@ -90,7 +90,7 @@ with subprocess.Popen(["powershell.exe", "-NoProfile", "-File", str(root / "Insp
         verify("damage", "ダメージテスト", (255,194,157), True)
         verify("heal", "回復テスト", (185,255,179), True)
         act("設定")
-        act("画面", "TabItem")
+        act("画面", "ListItem")
         act("ゲーム内の数値表示", "ComboBox")
         act("標準（数値を隠す）", "ListItem")
         act("保存")
