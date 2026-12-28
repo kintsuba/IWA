@@ -37,7 +37,7 @@ internal sealed class BoardPadGlyph : Canvas
 internal sealed class BoardPadPrompt
 {
     private readonly Button _button;
-    private readonly PadAction _action;
+    private PadAction _action;
     private readonly double _width;
     private Thickness _padding;
     private object? _original;
@@ -64,6 +64,13 @@ internal sealed class BoardPadPrompt
     {
         _original = content;
         if (styleChanged) _padding = _button.Padding;
+        Render();
+    }
+
+    internal void SetAction(PadAction action)
+    {
+        if (_action == action) return;
+        _action = action;
         Render();
     }
 

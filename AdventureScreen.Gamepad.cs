@@ -6,6 +6,8 @@ namespace IWA;
 
 internal sealed partial class AdventureScreen
 {
+    internal void SetPadProfile(PadButtonProfile? profile) => _battle.SetPadProfile(profile);
+
     internal InventoryScreen? PadInventory => _panel.Visibility == Visibility.Visible ? _panel.Children.OfType<InventoryScreen>().FirstOrDefault() : null;
     internal object PadScope => (this, _inspectView, _busy, _camping, _waitingForScenario,
         _menuPlayback, _panel.Visibility, _overlayOpen, _log.PadOpen, _battle.PadState, PadInventory?.PadScope);

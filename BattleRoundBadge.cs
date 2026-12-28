@@ -17,6 +17,8 @@ internal sealed class BattleRoundBadge : Grid
     private readonly TranslateTransform _slide = new();
     private readonly RectangleGeometry _clip = new();
     private readonly Button _toggle;
+    private readonly FontIcon _toggleIcon;
+    private readonly BoardPadPrompt _padPrompt;
     private readonly Action<bool> _save;
     private Storyboard? _animation;
     private bool _collapsed;
@@ -33,6 +35,7 @@ internal sealed class BattleRoundBadge : Grid
 
         _toggle = StepIconButton(false, "ラウンド表示を折りたたむ", Toggle);
         _toggle.Foreground = Ink;
+        _toggleIcon = (FontIcon)_toggle.Content;
         _toggle.Width = _toggle.MinWidth = 32;
         _toggle.MinHeight = 48;
         _toggle.VerticalAlignment = VerticalAlignment.Stretch;
@@ -41,6 +44,7 @@ internal sealed class BattleRoundBadge : Grid
         _toggle.Resources["ButtonForegroundPointerOver"] = Ink;
         _toggle.Resources["ButtonForegroundPressed"] = Ink;
         AutomationProperties.SetAutomationId(_toggle, "BattleRoundToggle");
+        _padPrompt = new BoardPadPrompt(_toggle, PadAction.ScrollUp);
         AutomationProperties.SetAutomationId(_label, "BattleRoundLabel");
         AutomationProperties.SetAutomationId(_battleName, "BattleRoundName");
         _battleName.MaxWidth = 210;
@@ -102,6 +106,9 @@ internal sealed class BattleRoundBadge : Grid
         return false;
     }
 
+    internal void SetPadProfile(PadButtonProfile? profile) => _padPrompt.SetProfile(profile);
+    internal void ToggleFromPad() { if (Visibility == Visibility.Visible) Toggle(); }
+
     private void Toggle()
     {
         _collapsed = !_collapsed;
@@ -113,7 +120,7 @@ internal sealed class BattleRoundBadge : Grid
     private void UpdateControl()
     {
         string action = _collapsed ? "ラウンド表示を開く" : "ラウンド表示を折りたたむ";
-        ((FontIcon)_toggle.Content).Glyph = _collapsed ? "\uE76C" : "\uE76B";
+        _toggleIcon.Glyph = _collapsed ? "\uE76C" : "\uE76B";
         AutomationProperties.SetName(_toggle, action);
         string caption = _battleName.Text.Length == 0 ? _label.Text : $"{_battleName.Text} · {_label.Text}";
         AutomationProperties.SetHelpText(_toggle, caption);

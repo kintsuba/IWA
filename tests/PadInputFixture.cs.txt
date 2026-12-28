@@ -131,6 +131,9 @@ Assert(nintendo.IconName(PadAction.Accept)=="switch_button_a_outline.svg" && nin
 Assert(xbox.IconName(Search)=="xbox_stick_r_press.svg" &&
     sony.IconName(Search)=="playstation_stick_r_press.svg" &&
     nintendo.IconName(Search)=="switch_stick_r_press.svg", "Kenney search stick prompts");
+Assert(xbox.IconName(Previous)=="xbox_lb_outline.svg" && xbox.IconName(Next)=="xbox_rb_outline.svg" && xbox.IconName(ScrollUp)=="xbox_lt_outline.svg","Xbox battle shoulder prompts");
+Assert(sony.IconName(Previous)=="playstation_trigger_l1_outline.svg" && sony.IconName(Next)=="playstation_trigger_r1_outline.svg" && sony.IconName(ScrollUp)=="playstation_trigger_l2_outline.svg","PS battle shoulder prompts");
+Assert(nintendo.IconName(Previous)=="switch_button_l_outline.svg" && nintendo.IconName(Next)=="switch_button_r_outline.svg" && nintendo.IconName(ScrollUp)=="switch_button_zl_outline.svg","Nintendo battle shoulder prompts");
 Assert(xbox.IconName(PadAction.Up) is null,"no unspecified shortcut icon");
 var oldXbox = PadButtonProfile.FromLabels("XboxA","XboxB","XboxX","XboxY","XboxBack","XboxStart");
 Assert(oldXbox.IconName(PadAction.Log)=="xbox_button_back_outline.svg" && oldXbox.IconName(PadAction.Menu)=="xbox_button_start_outline.svg", "legacy Xbox icons");

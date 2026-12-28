@@ -43,7 +43,20 @@ internal sealed record PadButtonProfile(string Accept, string Back, string Inspe
 
     // Use the physical label, not the logical action name, to select Kenney artwork.
     // WGI does not identify the PlayStation generation for Share/Options.
-    internal string? IconName(PadAction action) => action == PadAction.Search
+    internal string? IconName(PadAction action) => action is PadAction.Previous or PadAction.Next or PadAction.ScrollUp
+        ? (Family, action) switch
+        {
+            (PadControllerFamily.PlayStation, PadAction.Previous) => "playstation_trigger_l1_outline.svg",
+            (PadControllerFamily.PlayStation, PadAction.Next) => "playstation_trigger_r1_outline.svg",
+            (PadControllerFamily.PlayStation, _) => "playstation_trigger_l2_outline.svg",
+            (PadControllerFamily.Nintendo, PadAction.Previous) => "switch_button_l_outline.svg",
+            (PadControllerFamily.Nintendo, PadAction.Next) => "switch_button_r_outline.svg",
+            (PadControllerFamily.Nintendo, _) => "switch_button_zl_outline.svg",
+            (_, PadAction.Previous) => "xbox_lb_outline.svg",
+            (_, PadAction.Next) => "xbox_rb_outline.svg",
+            _ => "xbox_lt_outline.svg"
+        }
+        : action == PadAction.Search
         ? (Family switch
             { PadControllerFamily.PlayStation => "playstation", PadControllerFamily.Nintendo => "switch", _ => "xbox" }) + "_stick_r_press.svg"
         : Label(action) switch

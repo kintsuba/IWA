@@ -142,6 +142,51 @@
       "file": "switch_stick_r_press.svg",
       "source": "Nintendo Switch/Vector/switch_stick_r_press.svg",
       "sha256": "1f17890ab137d84c44eacaaf56ffa861ba7107b709926427218f4c4743024c0f"
+    },
+    {
+      "file": "xbox_lb_outline.svg",
+      "source": "Xbox Series/Vector/xbox_lb_outline.svg",
+      "sha256": "8646bcb49937539bb150f5f6713448dcae0bfdedc27ffd6e16767cb16f15211a"
+    },
+    {
+      "file": "xbox_rb_outline.svg",
+      "source": "Xbox Series/Vector/xbox_rb_outline.svg",
+      "sha256": "c18817fc50574852e77826d07764f3f33a7a8f0897782f9f5020a486e8954456"
+    },
+    {
+      "file": "xbox_lt_outline.svg",
+      "source": "Xbox Series/Vector/xbox_lt_outline.svg",
+      "sha256": "fac6ac0a51b3baba208708b17a0834c63a56ee19e32a276f705a9858a9518f47"
+    },
+    {
+      "file": "playstation_trigger_l1_outline.svg",
+      "source": "PlayStation Series/Vector/playstation_trigger_l1_outline.svg",
+      "sha256": "b3cfc5d2ccaf289c7ae3c20d8348a549f8723bf7305560db35e0584468ed9188"
+    },
+    {
+      "file": "playstation_trigger_r1_outline.svg",
+      "source": "PlayStation Series/Vector/playstation_trigger_r1_outline.svg",
+      "sha256": "727219e6900ccf30c5831832e4fac2827ef71ca0e7a93d70d9601fcb76703ea9"
+    },
+    {
+      "file": "playstation_trigger_l2_outline.svg",
+      "source": "PlayStation Series/Vector/playstation_trigger_l2_outline.svg",
+      "sha256": "3480a079952a7e919e7a1c1e68b2654a9247f77bd641a1c882495c84fc73a2a3"
+    },
+    {
+      "file": "switch_button_l_outline.svg",
+      "source": "Nintendo Switch/Vector/switch_button_l_outline.svg",
+      "sha256": "a5858e363c608a8d795b492b7e321d6d4693dacb0995bc1f9fbac637e57021fc"
+    },
+    {
+      "file": "switch_button_r_outline.svg",
+      "source": "Nintendo Switch/Vector/switch_button_r_outline.svg",
+      "sha256": "c0832563c08dd4d25adaf5aa739053dc11fe5f8bc2ecb12b5fcf8ebe3aac2ef9"
+    },
+    {
+      "file": "switch_button_zl_outline.svg",
+      "source": "Nintendo Switch/Vector/switch_button_zl_outline.svg",
+      "sha256": "5a7c07b8de3fb75b5a3779c7fcf15e3514b1a910d1755f4f9bc1b372e2b52d76"
     }
   ]
 }

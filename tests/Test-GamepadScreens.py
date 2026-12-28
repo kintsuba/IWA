@@ -14,6 +14,7 @@ import time
 import uuid
 from InnBalanceAlignment import check_balance_alignment
 from GamepadBoardAlignment import check_board_prompts
+from GamepadBattleAlignment import check_battle_prompts
 
 parser = argparse.ArgumentParser()
 parser.add_argument("app", type=Path)
@@ -333,14 +334,42 @@ try:
             print("PASS prebattle",args.member_count,"narrow" if args.narrow else "wide",flush=True)
             sys.exit(0)
         pad("Accept",1.3); wait(id="BattleMember0"); time.sleep(.6)
-        for _ in range(3):
-            if focused(id="BattleCard0"): break
-            pad("Accept")
+        shot("hand-xbox")
+        (run/"hand-xbox.json").write_text(json.dumps(req("state",bounds=True,text=True),ensure_ascii=False),encoding="utf8")
         assert focused(id="BattleCard0"), focus()
+        for profile in ("sony","nintendo","mouse","xbox"):
+            pad("profile:"+profile)
+            shot("hand-"+profile)
+            (run/("hand-"+profile+".json")).write_text(json.dumps(req("state",bounds=True,text=True),ensure_ascii=False),encoding="utf8")
+        for profile in ("xbox","sony","nintendo"): check_battle_prompts(run,profile,args.narrow)
+        pad("Up"); assert focused(id="BattleCard0"), focus()
+        pad("Down"); assert focused(id="BattleCard0"), focus()
+        pad("Left"); assert focused(id="BattleCard0"), focus()
+        for _ in range(9): pad("Right",.2)
+        assert focus() and focus()[0][1].startswith("BattleCard"),focus()
+        pad("Up"); assert focus()[0][1].startswith("BattleCard"),focus()
+        pad("Down"); assert focus()[0][1].startswith("BattleCard"),focus()
+        before=focus()[0][1]
+        pad("Search"); assert focus()[0][1].startswith("BattleMember"),focus()
+        shot("field")
+        pad("Up",.8); shot("field-enemy")
+        assert focus() and focus()[0][1].startswith("BattleEnemy"),focus()
+        pad("Inspect"); wait(id="EnemyOwnedClose"); shot("enemy-inspector")
+        pad("Back"); wait(id="EnemyOwnedClose",until="absent")
+        pad("Back"); assert focused(id=before),focus()
+        pad("Inspect"); wait(id="InspectorTitle",kind="Text");shot("hand-inspector")
+        pad("Back"); wait(id="InspectorTitle",kind="Text",until="absent"); assert focused(id=before),focus()
         pad("Next"); assert focused(id="BattleCard0")
         assert any("冒険者2の手札" in c.get("name","") for c in state()["controls"] if c.get("id")=="BattlePrompt")
         pad("Previous"); assert focused(id="BattleCard0")
         assert any("冒険者1の手札" in c.get("name","") for c in state()["controls"] if c.get("id")=="BattlePrompt")
+        pad("ScrollUp"); shot("round-collapsed")
+        pad("ScrollUp"); shot("round-expanded")
+        if any(c.get("id")=="BattleEscape" for c in state()["controls"]):
+            pad("Back"); wait(id="BattleCancelTarget")
+            shot("escape-confirm")
+            pad("Back"); wait(id="BattleCancelTarget",until="absent")
+            assert focused(id="BattleCard0"), focus()
         # Find an attacking card and enter legal-target selection.
         for _ in range(7):
             n, i = focus()[0]
@@ -352,14 +381,9 @@ try:
         pad("Back"); wait(id="BattleCancelTarget", until="absent"); assert focused(id=card), focus()
         pad("Accept"); wait(id="BattleCancelTarget"); pad("Accept",.8)
         wait(id="BattleCancelTarget", until="absent"); shot("order")
-        pad("Back"); assert state()["title"].endswith("戦闘")
-        # Move to the round action via the right edge of the hand, then A.
-        if not focused(id="BattleCard0"): pad("Accept")
-        for _ in range(7): pad("Right",.25)
-        pad("Up")
-        if not focused(id="BattleStartRound"): pad("Right")
-        assert focused(id="BattleStartRound"), focus()
-        shot("round-ready"); pad("Accept",1.2)
+        assert focused(id=card), focus()
+        # A direct action button starts the round without leaving the hand.
+        shot("round-ready"); pad("ToggleCamp",1.2)
         shot("round-running")
     elif args.case == "formation":
         act("スタート"); act("検証の宿", kind="ListItem"); act("入る"); act("パーティ編成")

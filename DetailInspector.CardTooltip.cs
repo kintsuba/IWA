@@ -26,6 +26,8 @@ internal sealed partial class DetailInspector
     private InspectorCard[]? _tooltipCards;
     private Func<int, FrameworkElement?>? _tooltipAnchors;
     private FrameworkElement? _tooltipOrigin;
+    private Control? _tooltipFocus;
+    private FocusState _tooltipFocusState;
     private Rect _lastAnchor;
     private (Rect Anchor, double Width, double Height)? _lastPlacement;
     private int _tooltipSelected;
@@ -89,6 +91,13 @@ internal sealed partial class DetailInspector
     private void OpenCardTooltip(FrameworkElement anchor, IReadOnlyList<InspectorCard> cards, int selected,
         Func<int, FrameworkElement?>? anchors)
     {
+        if (anchor.XamlRoot is { } root && FocusManager.GetFocusedElement(root) is Control focused &&
+            PadNavigation.Within(focused, anchor))
+        {
+            _tooltipFocus = focused;
+            _tooltipFocusState = focused.FocusState;
+        }
+        else if (_tooltipCards is null) _tooltipFocus = null;
         _tooltipOrigin = anchor;
         _tooltipCards = cards.ToArray();
         _tooltipAnchors = anchors;
@@ -110,7 +119,11 @@ internal sealed partial class DetailInspector
         _tooltipScroll.Content = null;
         _lastPlacement = null;
         if (_overlay.Visibility != Visibility.Visible && !EnemyOwnedOpen) _game.IsHitTestVisible = true;
-        bool focused = restoreFocus && _tooltipOrigin is Control { IsLoaded: true } control && control.Focus(FocusState.Programmatic);
+        bool focused = restoreFocus && _tooltipFocus is { IsLoaded: true } source &&
+            source.Focus(_tooltipFocusState == FocusState.Keyboard ? FocusState.Keyboard : FocusState.Programmatic);
+        if (!focused && restoreFocus && _tooltipOrigin is Control { IsLoaded: true } control)
+            focused = control.Focus(FocusState.Programmatic);
+        _tooltipFocus = null;
         if (restoreFocus && !focused && EnemyOwnedOpen) _enemyOwnedClose?.Focus(FocusState.Programmatic);
         if (restoreFocus && !focused && _overlay.Visibility == Visibility.Visible)
         {

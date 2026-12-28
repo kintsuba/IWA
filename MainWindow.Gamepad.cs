@@ -29,6 +29,8 @@ internal sealed partial class MainWindow
             _padPickerSettings?.SetProfile(boardProfile);
         }
         else _padPickerSettings?.SetProfile(profile);
+        if (_screenHost.Child is AdventureScreen adventure)
+            adventure.SetPadProfile(_padUsed ? _padProfile : null);
     }
 
     private void SetPadMode(PadButtonProfile? profile = null)

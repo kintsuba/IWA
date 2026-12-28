@@ -166,7 +166,9 @@ internal sealed partial class BattlePanel : Grid
         _allyScroll.ViewChanged += (_, _) => _targetLines.Refresh();
         _authoredFighters.LayoutUpdated += (_, _) => NotifyAuthoredLayoutChanged();
         _table = new StackPanel { Children = { _board } };
+        _recentBattleLog.Foreground = Ivory;
         _recentBattleLog.Content = _recentBattleLines;
+        InitializePadPrompts();
         AutomationProperties.SetAutomationId(_recentBattleLog, "CompactBattleLog");
         AutomationProperties.SetName(_recentBattleLog, "戦闘ログを開く");
         PadNavigation.Bind(_recentBattleLog, async () => { if (OpenBattleLog is not null) await OpenBattleLog(); });
@@ -260,6 +262,7 @@ internal sealed partial class BattlePanel : Grid
     internal void SetInputEnabled(bool enabled)
     {
         _content.IsEnabled = enabled;
+        _padHints.Opacity = enabled ? 1 : .45;
         if (!enabled)
         {
             DetailInspector.CloseEnemyOwnedCards(this);
@@ -283,6 +286,9 @@ internal sealed partial class BattlePanel : Grid
         _view = result;
         _pendingCard = null;
         _confirmEscape = false;
+        _padField = false;
+        _padHandIndex = 0;
+        _padFocusPending = false;
         bool visible = result["battle"] is JsonObject;
         Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
         if (!visible)
@@ -382,6 +388,11 @@ internal sealed partial class BattlePanel : Grid
     {
         if (!Ready) return;
         if (_pendingCard is not null) FocusTarget();
+        else if (_padProfile is not null && !_confirmEscape)
+        {
+            _padFocusPending = true;
+            TryPendingPadFocus();
+        }
         else if (_memberCards.GetValueOrDefault(_member)?.Element is Button member) member.Focus(FocusState.Programmatic);
         else _round.Focus(FocusState.Programmatic);
     }
@@ -702,7 +713,15 @@ internal sealed partial class BattlePanel : Grid
         _round.Visibility = pending is null ? Visibility.Visible : Visibility.Collapsed;
         _round.IsEnabled = pending is null && !_confirmEscape;
         _escape.Visibility = _view?["can_escape"]?.GetValue<bool>() == true && pending is null ? Visibility.Visible : Visibility.Collapsed;
-        _escape.Content = _confirmEscape ? "逃走を試みる" : "逃げる";
+        string escapeLabel = _confirmEscape ? "逃走を試みる" : "逃げる";
+        if (_padEscapeLabel != escapeLabel)
+        {
+            _padEscapeLabel = escapeLabel;
+            _escapePrompt.ReplaceContent(escapeLabel);
+            AutomationProperties.SetName(_escape, escapeLabel);
+        }
+        _escapePrompt.SetAction(_confirmEscape ? PadAction.Accept : PadAction.Back);
+        UpdatePadPrompts();
         if (_confirmEscape) _cancel.Visibility = Visibility.Visible;
         string cancelLabel = _confirmEscape ? "逃走確認を取り消す" : "対象選択を取り消す";
         AutomationProperties.SetName(_cancel, cancelLabel);
@@ -898,7 +917,7 @@ internal sealed partial class BattlePanel : Grid
         double rowWidth = WidthForRow(available, _hand, Math.Min(_hand.Children.Count, fitSeven ? 7 : fitSix ? 6 : 5));
         _handWidth = CardWidth(Math.Min(rowWidth, heightLimit));
         _previousHand.Visibility = _nextHand.Visibility =
-            WidthForRow(available, _hand, _hand.Children.Count) < _handWidth ? Visibility.Visible : Visibility.Collapsed;
+            _padProfile is null && WidthForRow(available, _hand, _hand.Children.Count) < _handWidth ? Visibility.Visible : Visibility.Collapsed;
         foreach (var card in _handCards.Values) CardFace.Resize(card.Host, _handWidth);
         double scale = Math.Clamp(_handWidth / 96, 1, 1.35);
         _handLabel.FontSize = UiFonts.Size(FontRole.Status, 16 * scale);
@@ -948,11 +967,14 @@ internal sealed partial class BattlePanel : Grid
         if (SelectionLocked) return;
         if (_member != slot)
         {
+            _padHandIndex = 0;
             _member = slot;
             RebuildHand();
         }
         _confirmEscape = false;
+        _padField = false;
         RefreshSelection();
+        if (_padDispatch && FocusPadHand()) return;
         if (_handCards.GetValueOrDefault(0)?.Element is Button card) card.Focus(ActionFocus);
         else FocusCurrentAction();
     }
@@ -961,6 +983,7 @@ internal sealed partial class BattlePanel : Grid
     {
         if (SelectionLocked) return;
         _confirmEscape = false;
+        _padHandIndex = index;
         if (target == "none")
         {
             Choose(index);
@@ -984,6 +1007,7 @@ internal sealed partial class BattlePanel : Grid
         _pendingCard = null;
         _confirmEscape = false;
         RefreshSelection();
+        if (_padDispatch && FocusPadHand()) return;
         if (previous is int index && _handCards.GetValueOrDefault(index)?.Element is Button card)
             card.Focus(ActionFocus);
         else _escape.Focus(ActionFocus);
@@ -1014,7 +1038,7 @@ internal sealed partial class BattlePanel : Grid
         }
         _confirmEscape = true;
         RefreshSelection();
-        _cancel.Focus(ActionFocus);
+        (_padDispatch ? _escape : _cancel).Focus(ActionFocus);
     }
 
     private string MemberName(int slot, JsonNode? member) => member?["name"]?.GetValue<string>() ??
