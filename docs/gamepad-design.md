@@ -250,6 +250,9 @@ Xbox 配列のパッドで、登録済みの宿に入り、編成済みのパー
 - Viewでパーティー確認を開閉する。右スティック押し込みで検索欄にフォーカスを移し、もう一度押すか下で一覧に戻る。文字の入力自体はキーボードを利用する。右スティック上下で概要をスクロールする（狭幅の一覧表示中は一覧をスクロールする）。Bは宿へ戻る。絞り込み、パーティー確認、狭幅の詳細表示を開いているときだけ、その画面を閉じる。
 - 右スティックの傾き・押し込みには既存の中立待ち、保持入力の抑止、デバイス所有権を適用する。模擬入力テストでは [Test-GamepadInput.ps1](../tests/Test-GamepadInput.ps1) と [Test-GamepadScreens.py](../tests/Test-GamepadScreens.py) の `--case board` を使用する。
 
+- ゲームパッド操作中は貼紙の戻る・決定・絞り込み・パーティー確認・設定に機種別の Kenney アイコンを表示する。X は表示対象の切替欄の左、右スティック押し込みは検索欄の左に表示する。絞り込みやパーティー確認を開いている間、背面の使えない操作は薄く表示し、画面の位置を動かさない。マウス・キーボードに戻るとアイコンを外す。追加・再確認は操作の割り当てがないため表示しない。右スティック押し込みの SVG 3 点も同じアーカイブ・ライセンスを使用する。
+- `tests/GamepadBoardAlignment.py` は通常幅・狭幅で各操作アイコンと文字の描画ピクセルの上下位置を測定する。Xbox・Sony・Nintendoプロファイルとマウス表示を撮影し、ボタンの幅・フォーカス・表示切り替えも検証する。
+
 ## 参考資料
 
 - [Gamepad.GetCurrentReading](https://learn.microsoft.com/en-us/uwp/api/windows.gaming.input.gamepad.getcurrentreading) と [GamepadReading](https://learn.microsoft.com/en-us/uwp/api/windows.gaming.input.gamepadreading) で入力値を確認する。

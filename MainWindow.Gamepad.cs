@@ -22,7 +22,13 @@ internal sealed partial class MainWindow
         var profile = _padUsed && _screenHost.Child == _pickerScreen &&
             _padPickerSelecting?.Invoke() == true ? _padProfile : null;
         foreach (var prompt in _padPickerPrompts) prompt.SetProfile(profile);
-        _padPickerSettings?.SetProfile(profile);
+        if (_screenHost.Child is ScenarioBoard board)
+        {
+            var boardProfile = _padUsed ? _padProfile : null;
+            board.SetPadProfile(boardProfile);
+            _padPickerSettings?.SetProfile(boardProfile);
+        }
+        else _padPickerSettings?.SetProfile(profile);
     }
 
     private void SetPadMode(PadButtonProfile? profile = null)

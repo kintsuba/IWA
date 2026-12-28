@@ -68,7 +68,7 @@ internal sealed class PadPrompt
         button.IsEnabledChanged += (_, _) => _badge.Opacity = _badge.Visibility == Visibility.Collapsed ? 0 : button.IsEnabled ? 1 : .5;
     }
 
-    private static Geometry ReadGeometry(string name, double scale)
+    internal static Geometry ReadGeometry(string name, double scale)
     {
         if (!PathData.TryGetValue(name, out var data))
         {

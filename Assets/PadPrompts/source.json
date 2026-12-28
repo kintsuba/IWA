@@ -127,6 +127,21 @@
       "file": "LICENSE-Kenney.txt",
       "source": "License.txt",
       "sha256": "ca2f58f80f903512119da5828868199478119818cd7ecffb303d625cb74cbb5a"
+    },
+    {
+      "file": "xbox_stick_r_press.svg",
+      "source": "Xbox Series/Vector/xbox_stick_r_press.svg",
+      "sha256": "1f17890ab137d84c44eacaaf56ffa861ba7107b709926427218f4c4743024c0f"
+    },
+    {
+      "file": "playstation_stick_r_press.svg",
+      "source": "PlayStation Series/Vector/playstation_stick_r_press.svg",
+      "sha256": "1f17890ab137d84c44eacaaf56ffa861ba7107b709926427218f4c4743024c0f"
+    },
+    {
+      "file": "switch_stick_r_press.svg",
+      "source": "Nintendo Switch/Vector/switch_stick_r_press.svg",
+      "sha256": "1f17890ab137d84c44eacaaf56ffa861ba7107b709926427218f4c4743024c0f"
     }
   ]
 }

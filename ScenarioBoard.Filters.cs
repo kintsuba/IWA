@@ -113,6 +113,8 @@ internal sealed partial class ScenarioBoard
         AutomationProperties.SetLiveSetting(_levelError, AutomationLiveSetting.Polite);
         var cancel = Button("キャンセル", ButtonRole.Subtle);
         cancel.Click += (_, _) => _levelFlyout.Hide();
+        _filterCancelPrompt = new BoardPadPrompt(cancel, PadAction.Back);
+        _filterAcceptPrompt = new BoardPadPrompt(_applyLevel, PadAction.Accept);
         _applyLevel.Click += (_, _) => ApplyLevelDraft();
         var buttons = Stack(8, cancel, _applyLevel);
         buttons.Orientation = Orientation.Horizontal;
@@ -138,6 +140,7 @@ internal sealed partial class ScenarioBoard
             _maximumLevel.Text = _appliedLevel.Max?.ToString() ?? "";
             _currentLevel.Text = "現在：" + (_appliedLevel.Mode == LevelMode.Any ? "指定なし" : _appliedLevel.Label);
             _editingLevel = _filterOpen = true;
+            UpdateBoardBackPrompts();
             ValidateLevelDraft();
             UpdateFilterIndicator();
         };
@@ -151,6 +154,7 @@ internal sealed partial class ScenarioBoard
         _levelFlyout.Closed += (_, _) =>
         {
             _editingLevel = _filterOpen = false;
+            UpdateBoardBackPrompts();
             UpdateFilterIndicator();
             if (_padFilter) { _padFilter = false; QueueBoardPadFocus(); }
         };
@@ -240,6 +244,7 @@ internal sealed partial class ScenarioBoard
             _filterButton.Content = content;
         }
         else _filterButton.Content = ActionGlyph(Symbol.Filter);
+        _filterPrompt?.ReplaceContent(_filterButton.Content);
         AutomationProperties.SetItemStatus(_filterButton, applied ? _appliedLevel.Label : "指定なし");
     }
 
@@ -278,9 +283,14 @@ internal sealed partial class ScenarioBoard
         Put(_scopeTabs, _folderTab, 0);
         Put(_scopeTabs, _favoriteTab, 0, 1);
         Put(_scopeTabs, _historyTab, 0, 2);
+        var scopeOptions = new Grid();
+        scopeOptions.Children.Add(_collection);
+        scopeOptions.Children.Add(_scopeTabs);
         var scopes = new Grid();
-        scopes.Children.Add(_collection);
-        scopes.Children.Add(_scopeTabs);
+        scopes.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
+        scopes.ColumnDefinitions.Add(new());
+        Put(scopes, _scopePadHint, 0);
+        Put(scopes, scopeOptions, 0, 1);
         _sort.Background = CaptionPaper;
         for (int i = 0; i < _sort.Items.Count; i++)
         {
@@ -300,6 +310,7 @@ internal sealed partial class ScenarioBoard
         _count.VerticalAlignment = VerticalAlignment.Center;
         _upSlot.Child = _up;
         var bar = Row(_upSlot, scopes, right);
+        _scopeToolbar = bar;
         bar.SizeChanged += (_, _) => ArrangeScopeToolbar(bar.ActualWidth);
         ArrangeScopeToolbar(0);
         UpdateScopeIndicator();
@@ -311,10 +322,11 @@ internal sealed partial class ScenarioBoard
         // The left pane is the limiting dimension, not the complete window. Reserve
         // an actual current-folder label, the parent button, both shortcuts, sort and count.
         double chars = UiFonts.Size(FontRole.Button, 16);
-        double minimum = 2 * 44 + 44 + _sort.MinWidth + Math.Max(62, chars * 3.2)
+        double hintWidth = _boardPadProfile is null ? 0 : _scopePadHint.Width;
+        double minimum = hintWidth + 2 * 44 + 44 + _sort.MinWidth + Math.Max(62, chars * 3.2)
             + Math.Max(90, chars * 5.5) + 24;
         _wideToolbar = !_compact && width >= minimum;
-        _folderTab.MaxWidth = Math.Max(80, width - (_sort.MinWidth + 2 * 44 + 44 + Math.Max(62, chars * 3.2) + 24));
+        _folderTab.MaxWidth = Math.Max(80, width - (hintWidth + _sort.MinWidth + 2 * 44 + 44 + Math.Max(62, chars * 3.2) + 24));
         _scopeTabs.Visibility = _sort.Visibility = _wideToolbar ? Visibility.Visible : Visibility.Collapsed;
         _collection.Visibility = _compactSort.Visibility = _wideToolbar ? Visibility.Collapsed : Visibility.Visible;
         _upSlot.Width = _scope == 0 || _wideToolbar ? _up.Width : 0;

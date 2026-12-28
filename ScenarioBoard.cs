@@ -81,6 +81,7 @@ internal sealed partial class ScenarioBoard : Grid
         AutomationProperties.SetName(_partyCheckButton, "パーティー確認");
         PadNavigation.Bind(_partyCheckButton, () => TogglePartyCheck(!_partyCheck.IsOpen));
         UpdatePartyCheckButton();
+        _partyPrompt = new BoardPadPrompt(_partyCheckButton, PadAction.Log);
         ConfigureImport();
         StyleEntry(_search, 19);
         // Equal top and bottom insets for the Gothic input role; the left inset is for the search icon.
@@ -136,10 +137,15 @@ internal sealed partial class ScenarioBoard : Grid
         searchIcon.HorizontalAlignment = HorizontalAlignment.Left;
         searchIcon.Margin = new Thickness(8, 0, 0, 0);
         searchIcon.VerticalAlignment = VerticalAlignment.Center;
+        _searchGlyph = searchIcon;
         var searchField = new Grid();
         searchField.Children.Add(_search);
         searchField.Children.Add(searchIcon);
+        _searchPadHint.HorizontalAlignment = HorizontalAlignment.Left;
+        _searchPadHint.Margin = new Thickness(4, 0, 0, 0);
+        searchField.Children.Add(_searchPadHint);
         SetupLevelFilter();
+        _filterPrompt = new BoardPadPrompt(_filterButton, PadAction.ToggleCamp);
         AutomationProperties.SetLiveSetting(_count, AutomationLiveSetting.Polite);
         AutomationProperties.SetName(this, "貼紙");
         var location = SetupScopeToolbar();
@@ -173,6 +179,7 @@ internal sealed partial class ScenarioBoard : Grid
         var indexPage = new Border { Background = PlainSurface, Padding = new Thickness(20, 16, 20, 12), Child = index };
         var backToList = CompactIconButton(Symbol.Back, "一覧に戻る");
         backToList.HorizontalAlignment = HorizontalAlignment.Left;
+        _detailBackPrompt = new BoardPadPrompt(backToList, PadAction.Back);
         var compactDetail = new Grid { RowSpacing = 8 };
         compactDetail.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         compactDetail.RowDefinitions.Add(new RowDefinition());
@@ -206,6 +213,7 @@ internal sealed partial class ScenarioBoard : Grid
             compactDetail.RowSpacing = _compact ? 8 : 0;
             UpdateDetailLoading();
             UpdateEntryAction();
+            UpdateBoardBackPrompts();
         }
         void OpenEntry(object? entry)
         {
@@ -305,7 +313,9 @@ internal sealed partial class ScenarioBoard : Grid
         _partyCheck.SizeChanged += (_, _) => _partyCheck.RevealSelection();
         var title = Text("貼紙", 23, Ink, role: FontRole.Heading);
         var backButton = CompactIconButton(Symbol.Back, "宿へ戻る", () => { if (!_starting && !_importing) back(); });
+        _backPrompt = new BoardPadPrompt(backButton, PadAction.Back);
         _entryAction.HorizontalAlignment = HorizontalAlignment.Right;
+        _entryPrompt = new BoardPadPrompt(_entryAction, PadAction.Accept);
         _startStatus.RegisterPropertyChangedCallback(TextBlock.TextProperty, (_, _) =>
         {
             _startStatus.Visibility = _startStatus.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
@@ -392,16 +402,18 @@ internal sealed partial class ScenarioBoard : Grid
         }
         static double Chrome(Button button) =>
             18 + 6 + button.Padding.Left + button.Padding.Right + button.BorderThickness.Left + button.BorderThickness.Right;
-        double fixedWidth = back.Width + Width(title, title.Text) + 2 * header.ColumnSpacing + 6
-            + Chrome(_refreshCatalog) + Chrome(_importButton) + 8;
-        double full = fixedWidth + Width(refresh, "シナリオを再確認") + Width(import, "シナリオを追加");
-        double shortRefresh = fixedWidth + Width(refresh, "再確認") + Width(import, "シナリオを追加");
-        header.SizeChanged += (_, args) =>
+        void UpdateHeaderLabels()
         {
-            double width = args.NewSize.Width;
+            double fixedWidth = back.Width + Width(title, title.Text) + 2 * header.ColumnSpacing + 6
+                + Chrome(_refreshCatalog) + Chrome(_importButton) + 8;
+            double full = fixedWidth + Width(refresh, "シナリオを再確認") + Width(import, "シナリオを追加");
+            double shortRefresh = fixedWidth + Width(refresh, "再確認") + Width(import, "シナリオを追加");
+            double width = header.ActualWidth;
             refresh.Text = width >= full ? "シナリオを再確認" : "再確認";
             import.Text = width >= shortRefresh ? "シナリオを追加" : "追加";
-        };
+        }
+        header.SizeChanged += (_, _) => UpdateHeaderLabels();
+        back.SizeChanged += (_, _) => UpdateHeaderLabels();
     }
 
     private void TogglePartyCheck(bool open)
@@ -409,6 +421,7 @@ internal sealed partial class ScenarioBoard : Grid
         if (open && (!_partyCheck.HasMembers || _starting || _importing)) return;
         _partyCheck.SetOpen(open);
         UpdatePartyCheckButton();
+        UpdateBoardBackPrompts();
         if (!open) _partyCheckButton.Focus(FocusState.Programmatic);
     }
 
@@ -424,6 +437,7 @@ internal sealed partial class ScenarioBoard : Grid
             RenderTransform = new TranslateTransform { Y = -2 } };
         _partyCheckButton.Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8,
             Opacity = _partyCheck.HasMembers ? 1 : .50, Children = { label, arrow } };
+        _partyPrompt?.ReplaceContent(_partyCheckButton.Content);
         AutomationProperties.SetItemStatus(_partyCheckButton, _partyCheck.IsOpen ? "表示中" : "非表示");
     }
 
@@ -805,6 +819,8 @@ internal sealed partial class ScenarioBoard : Grid
         string? problem = isStart ? StartProblem(work!) : null;
         _entryAction.Content = isFolder ? "開く" : isStart ? "依頼を受ける" : "詳細";
         StyleButton(_entryAction, isStart ? ButtonRole.Primary : ButtonRole.Standard);
+        AutomationProperties.SetName(_entryAction, (string)_entryAction.Content);
+        _entryPrompt?.ReplaceContent(_entryAction.Content, styleChanged: true);
         _entryAction.Visibility = isFolder || work is not null ? Visibility.Visible : Visibility.Collapsed;
         _entryAction.IsEnabled = !_starting && !_importing && !_loading && !_searchPending && problem is null;
         _startStatus.Text = _starting ? "依頼を受けています…" : problem ?? "";

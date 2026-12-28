@@ -1,12 +1,52 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
+using static IWA.LedgerTheme;
 
 namespace IWA;
 
 internal sealed partial class ScenarioBoard
 {
     private bool _padScopeSelection, _padFilter;
+    private PadButtonProfile? _boardPadProfile;
+    private BoardPadPrompt? _backPrompt, _detailBackPrompt, _filterPrompt, _partyPrompt, _entryPrompt,
+        _filterAcceptPrompt, _filterCancelPrompt;
+    private readonly BoardPadGlyph _searchPadHint = new(PadAction.Search);
+    private readonly BoardPadGlyph _scopePadHint = new(PadAction.Inspect);
+    private FrameworkElement? _searchGlyph;
+    private Grid? _scopeToolbar;
+    private void UpdateBoardBackPrompts()
+    {
+        bool overlay = _partyCheck.IsOpen || _filterOpen;
+        _backPrompt?.SetProfile(_boardPadProfile);
+        _detailBackPrompt?.SetProfile(_boardPadProfile);
+        // Keep the layout fixed when a drawer or flyout temporarily changes the
+        // meaning of A/B; the dimmed hints behind it are not active shortcuts.
+        _backPrompt?.SetAvailable(!overlay && !(_compact && _readingCompact));
+        _detailBackPrompt?.SetAvailable(!overlay);
+        _entryPrompt?.SetAvailable(!overlay);
+        _partyPrompt?.SetAvailable(!_filterOpen);
+        _filterPrompt?.SetAvailable(!_partyCheck.IsOpen);
+        _searchPadHint.Opacity = _scopePadHint.Opacity = overlay ? .28 : 1;
+    }
+    internal void SetPadProfile(PadButtonProfile? profile)
+    {
+        if (_boardPadProfile == profile) return;
+        _boardPadProfile = profile;
+        UpdateBoardBackPrompts();
+        _filterPrompt?.SetProfile(profile);
+        _partyPrompt?.SetProfile(profile);
+        _entryPrompt?.SetProfile(profile);
+        _filterAcceptPrompt?.SetProfile(profile);
+        _filterCancelPrompt?.SetProfile(profile);
+        _partyCheck.SetPadProfile(profile);
+        _searchPadHint.Show(profile, Muted);
+        _scopePadHint.Show(profile, Ink);
+        double extra = profile is null ? 0 : _searchPadHint.Width + 4;
+        if (_searchGlyph is not null) _searchGlyph.Margin = new Thickness(8 + extra, 0, 0, 0);
+        _search.Padding = new Thickness(36 + extra, 4, 8, 4);
+        if (_scopeToolbar is not null) ArrangeScopeToolbar(_scopeToolbar.ActualWidth);
+    }
     private int _padScopeIndex;
     internal object PadScope => _filterOpen ? _levelFlyout : _partyCheck.IsOpen ? _partyCheck :
         _compact && _readingCompact ? _detail : _entries;
@@ -70,8 +110,8 @@ internal sealed partial class ScenarioBoard
 
     private void HandlePadFilter(PadAction action, XamlRoot root)
     {
-        if (action is PadAction.Back or PadAction.ToggleCamp) { _levelFlyout.Hide(); return; }
         _padFilter = true;
+        if (action is PadAction.Back or PadAction.ToggleCamp) { _levelFlyout.Hide(); return; }
         var controls = FilterControls();
         if (controls.Length == 0) return;
         var focus = FocusManager.GetFocusedElement(root) as DependencyObject;

@@ -30,6 +30,8 @@ internal sealed class ScenarioPartyCheck : Grid
     private int _selected;
     internal bool HasMembers => _people.Length > 0;
     internal bool IsOpen { get; private set; }
+    private readonly BoardPadPrompt _dismissPrompt;
+    internal void SetPadProfile(PadButtonProfile? profile) => _dismissPrompt.SetProfile(profile);
     internal void FocusSelectedForPad()
     {
         if (IsOpen && _cards.Count != 0)
@@ -48,6 +50,7 @@ internal sealed class ScenarioPartyCheck : Grid
         var title = Text($"現在のパーティー（{_people.Length}人）", 16, Ink, role: FontRole.Heading);
         var dismiss = DismissIconButton(close, label: "パーティー確認を閉じる");
         AutomationProperties.SetAutomationId(dismiss, "ScenarioPartyCheckClose");
+        _dismissPrompt = new BoardPadPrompt(dismiss, PadAction.Back);
         var header = new Grid { ColumnSpacing = 5 };
         header.ColumnDefinitions.Add(new());
         header.ColumnDefinitions.Add(new() { Width = GridLength.Auto });

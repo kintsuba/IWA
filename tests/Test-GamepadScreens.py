@@ -13,6 +13,7 @@ import sys
 import time
 import uuid
 from InnBalanceAlignment import check_balance_alignment
+from GamepadBoardAlignment import check_board_prompts
 
 parser = argparse.ArgumentParser()
 parser.add_argument("app", type=Path)
@@ -174,6 +175,18 @@ try:
         for direction in ("Up","Down","Right","Left"):
             pad(direction); assert focused(name="選択肢試験"), focus()
         shot("board-list")
+        views = {}
+        for profile in ("xbox", "sony", "nintendo", "mouse"):
+            pad("profile:"+profile); shot("prompts-"+profile)
+            views[profile] = req("state", bounds=True, text=True)
+            (run/("prompts-"+profile+".json")).write_text(json.dumps(views[profile],ensure_ascii=False),encoding="utf8")
+        def width(view, name):
+            return next(c["bounds"]["width"] for c in view["controls"] if c["type"]=="Button" and c["name"]==name)
+        for name in ("宿へ戻る","絞り込み","パーティー確認", "詳細" if args.narrow else "依頼を受ける","設定"):
+            assert width(views["xbox"],name)>width(views["mouse"],name),(name,views["xbox"],views["mouse"])
+        for profile in ("xbox","sony","nintendo"):
+            check_board_prompts(run,profile,args.narrow)
+        pad("profile:xbox")
         pad("Inspect")
         if args.narrow:
             assert focused(name="表示する作品"),focus()
@@ -187,11 +200,12 @@ try:
         wait("選択肢試験",kind="ListItem")
         assert focused(name="選択肢試験"),focus()
         pad("ToggleCamp"); wait("範囲指定",kind="RadioButton")
+        assert width(req("state",bounds=True),"宿へ戻る")==width(views["xbox"],"宿へ戻る")
         shot("filter")
         pad("Down"); pad("Down"); assert focused(name="範囲指定"),focus()
         pad("Accept"); assert focused(name="対象レベルの下限"),focus()
         pad("Right"); pad("Down"); assert focused(name="対象レベルの上限"),focus()
-        pad("Right"); pad("Down"); assert focused(name="適用"),focus()
+        pad("Right"); pad("Down"); assert focused(name="適用"),focus();shot("filter-range")
         pad("Accept");wait("範囲指定",kind="RadioButton",until="absent")
         assert focused(name="選択肢試験"),focus()
         pad("ToggleCamp"); wait("範囲指定",kind="RadioButton");pad("Back");wait("範囲指定",kind="RadioButton",until="absent")
@@ -199,6 +213,7 @@ try:
         pad("Search"); assert focused(name="選択肢試験"),focus()
         pad("Log");wait(id="ScenarioPartyMember0");assert focused(id="ScenarioPartyMember0"),focus()
         pad("Right");assert focused(id="ScenarioPartyMember1"),focus();shot("party-check")
+        assert width(req("state",bounds=True),"宿へ戻る")==width(views["xbox"],"宿へ戻る")
         pad("Log");wait(id="ScenarioPartyMember0",until="absent")
         assert focused(name="選択肢試験"),focus()
         if args.narrow:

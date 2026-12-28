@@ -75,7 +75,7 @@ internal sealed partial class MainWindow : WindowEx
         _screenHost.Child = screen;
         if (screen is ScenarioBoard board) board.PadInitialFocus = _padUsed;
         var settingsButton = showStatusBar && bottomBar is null ? StatusBar.SettingsButton(ShowSettingsAsync) : null;
-        _padPickerSettings = screen == _pickerScreen && settingsButton is not null ? new PadPrompt(settingsButton, PadAction.Menu) : null;
+        _padPickerSettings = (screen == _pickerScreen || screen is ScenarioBoard) && settingsButton is not null ? new PadPrompt(settingsButton, PadAction.Menu) : null;
         _statusHost.Child = showStatusBar
             ? bottomBar ?? StatusBar.Create(null, inn is null ? null : StatusBar.InnBalances(inn), settingsButton!)
             : null;
