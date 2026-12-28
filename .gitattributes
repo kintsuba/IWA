@@ -1,2 +1,3 @@
 tools/distribution-licenses/Windows-SDK-License.rtf -text
 Assets/PadPrompts/LICENSE-Kenney.txt -text -diff
+Assets/PadPrompts/*.svg -text

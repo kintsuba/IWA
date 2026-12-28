@@ -9,119 +9,119 @@
   "archive_sha256": "ac2fcf599080b0f3ba2d174c9474db6df1a0e96ff0662580e2da79a122ab78a1",
   "files": [
     {
-      "file": "xbox_button_a_outline.png",
-      "source": "Xbox Series/Double/xbox_button_a_outline.png",
-      "sha256": "60c063951f647e6f3511db8dec433d2bb5890628711b0bf18f264592389c8ef1"
+      "file": "xbox_button_a_outline.svg",
+      "source": "Xbox Series/Vector/xbox_button_a_outline.svg",
+      "sha256": "d4e5a26168d9ca3cc5f880befea9cc851359f410d6582ea7397e0da51a08c685"
     },
     {
-      "file": "xbox_button_b_outline.png",
-      "source": "Xbox Series/Double/xbox_button_b_outline.png",
-      "sha256": "b4139033eba502b6a521cb05afd630349fa899b8559d962ab5dd3e31dcded864"
+      "file": "xbox_button_b_outline.svg",
+      "source": "Xbox Series/Vector/xbox_button_b_outline.svg",
+      "sha256": "ff2dff9ca5f8ef0e9d7f32ce97f83db807b7a67679d914c10ef0b5aaaf845f75"
     },
     {
-      "file": "xbox_button_x_outline.png",
-      "source": "Xbox Series/Double/xbox_button_x_outline.png",
-      "sha256": "9cf584950945a6fcaed3bf12b2d432e57117c5df8319497929399016681ab3c4"
+      "file": "xbox_button_x_outline.svg",
+      "source": "Xbox Series/Vector/xbox_button_x_outline.svg",
+      "sha256": "025d0ba752f08e010ebc8eec4970f0a9b85143f971626547059bab43da75e640"
     },
     {
-      "file": "xbox_button_y_outline.png",
-      "source": "Xbox Series/Double/xbox_button_y_outline.png",
-      "sha256": "4eef130d450c491be4c3c11140610d6475e7423c6f032ad9cd3376ec1d023f20"
+      "file": "xbox_button_y_outline.svg",
+      "source": "Xbox Series/Vector/xbox_button_y_outline.svg",
+      "sha256": "86bb6b4010c8c9266d3dde3c2d6652e40af295b6a40dd2a3fc9d33fdd1f85d46"
     },
     {
-      "file": "xbox_button_view_outline.png",
-      "source": "Xbox Series/Double/xbox_button_view_outline.png",
-      "sha256": "f02e420cd758fc1d64005f5c2157a328547e1ba9244edd2a3112d99d3a7dc57d"
+      "file": "xbox_button_view_outline.svg",
+      "source": "Xbox Series/Vector/xbox_button_view_outline.svg",
+      "sha256": "bec7a4076d86f83a29c2aef6f2ec11350c3186b472a0814108ab7f80b8cc8681"
     },
     {
-      "file": "xbox_button_menu_outline.png",
-      "source": "Xbox Series/Double/xbox_button_menu_outline.png",
-      "sha256": "4a0378365985510f798d67aad3738bb6553146b3093e1ae12a966b18bd59936a"
+      "file": "xbox_button_menu_outline.svg",
+      "source": "Xbox Series/Vector/xbox_button_menu_outline.svg",
+      "sha256": "b3452fb97956b9d4621f117a4531e88d52d90595f96a12caa4e369972e733059"
     },
     {
-      "file": "xbox_button_back_outline.png",
-      "source": "Xbox Series/Double/xbox_button_back_outline.png",
-      "sha256": "dc39530560fd3efe107ac1524d8cec192d8f510e8325771e7fbae1d524f7e647"
+      "file": "xbox_button_back_outline.svg",
+      "source": "Xbox Series/Vector/xbox_button_back_outline.svg",
+      "sha256": "02b899ab04cadea673438b7feca7cd8a066abafe81e943b516fe9bcf449d9879"
     },
     {
-      "file": "xbox_button_start_outline.png",
-      "source": "Xbox Series/Double/xbox_button_start_outline.png",
-      "sha256": "893861af90aaed9498185ee37d5ae517d0322d2501c1ff1e628383b208d036a1"
+      "file": "xbox_button_start_outline.svg",
+      "source": "Xbox Series/Vector/xbox_button_start_outline.svg",
+      "sha256": "aa9765a85dcea7287813e5daeb73d5a7ad916c6ba26932a8703534fc1be6497a"
     },
     {
-      "file": "xbox_button_share_outline.png",
-      "source": "Xbox Series/Double/xbox_button_share_outline.png",
-      "sha256": "2b8690402fa9593e8dd34cdbce4cceaf18951eed608d47f4f270babe311b454d"
+      "file": "xbox_button_share_outline.svg",
+      "source": "Xbox Series/Vector/xbox_button_share_outline.svg",
+      "sha256": "ff0c3b9a2a176e559286e312ec453fb75d85f999e311359b4df1e4753b5a8246"
     },
     {
-      "file": "switch_button_a_outline.png",
-      "source": "Nintendo Switch/Double/switch_button_a_outline.png",
-      "sha256": "60c063951f647e6f3511db8dec433d2bb5890628711b0bf18f264592389c8ef1"
+      "file": "switch_button_a_outline.svg",
+      "source": "Nintendo Switch/Vector/switch_button_a_outline.svg",
+      "sha256": "d4e5a26168d9ca3cc5f880befea9cc851359f410d6582ea7397e0da51a08c685"
     },
     {
-      "file": "switch_button_b_outline.png",
-      "source": "Nintendo Switch/Double/switch_button_b_outline.png",
-      "sha256": "b4139033eba502b6a521cb05afd630349fa899b8559d962ab5dd3e31dcded864"
+      "file": "switch_button_b_outline.svg",
+      "source": "Nintendo Switch/Vector/switch_button_b_outline.svg",
+      "sha256": "ff2dff9ca5f8ef0e9d7f32ce97f83db807b7a67679d914c10ef0b5aaaf845f75"
     },
     {
-      "file": "switch_button_x_outline.png",
-      "source": "Nintendo Switch/Double/switch_button_x_outline.png",
-      "sha256": "9cf584950945a6fcaed3bf12b2d432e57117c5df8319497929399016681ab3c4"
+      "file": "switch_button_x_outline.svg",
+      "source": "Nintendo Switch/Vector/switch_button_x_outline.svg",
+      "sha256": "025d0ba752f08e010ebc8eec4970f0a9b85143f971626547059bab43da75e640"
     },
     {
-      "file": "switch_button_y_outline.png",
-      "source": "Nintendo Switch/Double/switch_button_y_outline.png",
-      "sha256": "4eef130d450c491be4c3c11140610d6475e7423c6f032ad9cd3376ec1d023f20"
+      "file": "switch_button_y_outline.svg",
+      "source": "Nintendo Switch/Vector/switch_button_y_outline.svg",
+      "sha256": "86bb6b4010c8c9266d3dde3c2d6652e40af295b6a40dd2a3fc9d33fdd1f85d46"
     },
     {
-      "file": "switch_button_minus_outline.png",
-      "source": "Nintendo Switch/Double/switch_button_minus_outline.png",
-      "sha256": "2c4bb1edc6e41e72162096cd43a0739533fd611295929ad827f95b29cbaea266"
+      "file": "switch_button_minus_outline.svg",
+      "source": "Nintendo Switch/Vector/switch_button_minus_outline.svg",
+      "sha256": "f0173bb981d54301c19769bab149c3b437d4209202c5ad80bbeb6ec469d974ca"
     },
     {
-      "file": "switch_button_plus_outline.png",
-      "source": "Nintendo Switch/Double/switch_button_plus_outline.png",
-      "sha256": "79997005596819aa4dbc895c9f586f4281e61e87fcd994859c6144d4e9c3abd9"
+      "file": "switch_button_plus_outline.svg",
+      "source": "Nintendo Switch/Vector/switch_button_plus_outline.svg",
+      "sha256": "e3bcd324fe553c2b4542d13a664fcc37dd09b91f0b7288b926429697ba04e2ff"
     },
     {
-      "file": "playstation_button_cross_outline.png",
-      "source": "PlayStation Series/Double/playstation_button_cross_outline.png",
-      "sha256": "9cd38251161d6111ae330d84141d3ffdb20c158950f0e67baff364c37b4dd965"
+      "file": "playstation_button_cross_outline.svg",
+      "source": "PlayStation Series/Vector/playstation_button_cross_outline.svg",
+      "sha256": "bd861ae29336011eca5ffddc0622ba936bd1ad721e32a8dba04450f2c22299a9"
     },
     {
-      "file": "playstation_button_circle_outline.png",
-      "source": "PlayStation Series/Double/playstation_button_circle_outline.png",
-      "sha256": "1845bdd5bc9d245bdbc0ee4b4fdd66a246256c2d00de9dfbf85e9b5861ded0bd"
+      "file": "playstation_button_circle_outline.svg",
+      "source": "PlayStation Series/Vector/playstation_button_circle_outline.svg",
+      "sha256": "ae89d8b6fcce6abf720795aa31c8000b4ba51b6f0674f33c3f415a677484b592"
     },
     {
-      "file": "playstation_button_square_outline.png",
-      "source": "PlayStation Series/Double/playstation_button_square_outline.png",
-      "sha256": "3b91c3450d19e09e0f040c92d207bae6e428809d156f07ec78206bd9a3da263c"
+      "file": "playstation_button_square_outline.svg",
+      "source": "PlayStation Series/Vector/playstation_button_square_outline.svg",
+      "sha256": "0771443cba075eb5319e2c70fe5e7a3f5d6ce254ec9496305728d71a60d21589"
     },
     {
-      "file": "playstation_button_triangle_outline.png",
-      "source": "PlayStation Series/Double/playstation_button_triangle_outline.png",
-      "sha256": "0542d727297b0bc86e6786176825ffdf45ebd70858864b984a5d9908640e41a2"
+      "file": "playstation_button_triangle_outline.svg",
+      "source": "PlayStation Series/Vector/playstation_button_triangle_outline.svg",
+      "sha256": "dc52cd4b312b6acd8f21718674d803ae6dc19aae116c7b1484e0be3f60d40afc"
     },
     {
-      "file": "playstation4_button_share_outline.png",
-      "source": "PlayStation Series/Double/playstation4_button_share_outline.png",
-      "sha256": "1db5d6844cb677436f2b8908757aace2013e031e24598279ca802926932a4b44"
+      "file": "playstation4_button_share_outline.svg",
+      "source": "PlayStation Series/Vector/playstation4_button_share_outline.svg",
+      "sha256": "c6268c3aa754e3dc789572e9f034cb0354499651e5a3263ee1ab2505e993abaf"
     },
     {
-      "file": "playstation4_button_options_outline.png",
-      "source": "PlayStation Series/Double/playstation4_button_options_outline.png",
-      "sha256": "9c1acb5b1e63ac14118bd904670a7be612fc0c13177971f1f89eb7391ad0dad8"
+      "file": "playstation4_button_options_outline.svg",
+      "source": "PlayStation Series/Vector/playstation4_button_options_outline.svg",
+      "sha256": "8cd90ace8e17fcb8d0900c8d1238d8cd873bf204dbaa2a8044cf1bebc6113dfa"
     },
     {
-      "file": "playstation3_button_select_outline.png",
-      "source": "PlayStation Series/Double/playstation3_button_select_outline.png",
-      "sha256": "0b8b4c7090c96f90e6afff56ae45953ccd98871b371d7e6b1229c828bfd03f50"
+      "file": "playstation3_button_select_outline.svg",
+      "source": "PlayStation Series/Vector/playstation3_button_select_outline.svg",
+      "sha256": "62f5da820cb71e5c80acbcd03ed6730f23f6379fbd2c9600d2a7e71bcc71a68a"
     },
     {
-      "file": "playstation3_button_start_outline.png",
-      "source": "PlayStation Series/Double/playstation3_button_start_outline.png",
-      "sha256": "c4dfa3869a2fcc28dfc2c8ff592f6ff5068d2ac65ce51059c4e99a92d126d22e"
+      "file": "playstation3_button_start_outline.svg",
+      "source": "PlayStation Series/Vector/playstation3_button_start_outline.svg",
+      "sha256": "9baa803bf173f10858d1cfe513d2c3f8608acbf6bb7d5cfc30afb6ae1730ad6c"
     },
     {
       "file": "LICENSE-Kenney.txt",

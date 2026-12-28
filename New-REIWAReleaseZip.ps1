@@ -137,7 +137,7 @@ $padRoot = Join-Path $build 'Assets/PadPrompts'
 $padManifest = Get-Content -LiteralPath (Join-Path $padRoot 'source.json') -Raw -Encoding UTF8 | ConvertFrom-Json
 if ($padManifest.license -ne 'CC0-1.0' -or $padManifest.author -ne 'Kenney') { throw 'Unexpected gamepad artwork notice.' }
 foreach ($entry in $padManifest.files) {
-    if ($entry.file -notmatch '^[A-Za-z0-9_-]+\.(png|txt)$') { throw "Invalid gamepad artwork name: $($entry.file)" }
+    if ($entry.file -notmatch '^[A-Za-z0-9_-]+\.(svg|txt)$') { throw "Invalid gamepad artwork name: $($entry.file)" }
     $source = Join-Path $padRoot $entry.file
     if (!$files.ContainsKey("App/Assets/PadPrompts/$($entry.file)") -or
         (Get-FileHash -LiteralPath $source -Algorithm SHA256).Hash -ne $entry.sha256) {

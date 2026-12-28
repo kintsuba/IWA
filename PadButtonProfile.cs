@@ -46,20 +46,20 @@ internal sealed record PadButtonProfile(string Accept, string Back, string Inspe
     internal string? IconName(PadAction action) => Label(action) switch
     {
         "A" or "B" or "X" or "Y" =>
-            (Family == PadControllerFamily.Nintendo ? "switch" : "xbox") + "_button_" + Label(action).ToLowerInvariant() + "_outline.png",
-        "×" => "playstation_button_cross_outline.png",
-        "○" => "playstation_button_circle_outline.png",
-        "□" => "playstation_button_square_outline.png",
-        "△" => "playstation_button_triangle_outline.png",
-        "View" => "xbox_button_view_outline.png",
-        "☰" => "xbox_button_menu_outline.png",
-        "Share" => Family == PadControllerFamily.PlayStation ? "playstation4_button_share_outline.png" : "xbox_button_share_outline.png",
-        "Options" => "playstation4_button_options_outline.png",
-        "Select" => "playstation3_button_select_outline.png",
-        "Back" => "xbox_button_back_outline.png",
-        "Start" => Family == PadControllerFamily.PlayStation ? "playstation3_button_start_outline.png" : "xbox_button_start_outline.png",
-        "+" => "switch_button_plus_outline.png",
-        "−" => "switch_button_minus_outline.png",
+            (Family == PadControllerFamily.Nintendo ? "switch" : "xbox") + "_button_" + Label(action).ToLowerInvariant() + "_outline.svg",
+        "×" => "playstation_button_cross_outline.svg",
+        "○" => "playstation_button_circle_outline.svg",
+        "□" => "playstation_button_square_outline.svg",
+        "△" => "playstation_button_triangle_outline.svg",
+        "View" => "xbox_button_view_outline.svg",
+        "☰" => "xbox_button_menu_outline.svg",
+        "Share" => Family == PadControllerFamily.PlayStation ? "playstation4_button_share_outline.svg" : "xbox_button_share_outline.svg",
+        "Options" => "playstation4_button_options_outline.svg",
+        "Select" => "playstation3_button_select_outline.svg",
+        "Back" => "xbox_button_back_outline.svg",
+        "Start" => Family == PadControllerFamily.PlayStation ? "playstation3_button_start_outline.svg" : "xbox_button_start_outline.svg",
+        "+" => "switch_button_plus_outline.svg",
+        "−" => "switch_button_minus_outline.svg",
         _ => null
     };
 

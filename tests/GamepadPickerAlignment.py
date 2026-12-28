@@ -4,6 +4,7 @@ UI Automation provides only layout boxes. The PNG detects font-specific optical
 misalignment that those boxes and VerticalAlignment.Center cannot detect.
 """
 import json
+from collections import Counter
 from PIL import Image
 
 
@@ -52,6 +53,23 @@ def check(directory, profile, dark):
         slots = [label]
         if profile != "mouse":
             slots.append(middle(points((x+3,y+3,split,bottom-3),light)))
+            if name == "入る":
+                # The primary button has a solid burgundy background and ivory
+                # glyph, so its circular badge exposes jagged bitmap reduction.
+                # Measure partial coverage as well as peak contrast to catch
+                # both undersampling and overly faded icons.
+                colors = Counter(pixels.crop((x+3,y+3,split,bottom-3)).getdata())
+                background = colors.most_common(1)[0][0]
+                foreground = (255,245,223)
+                contrast = sum(foreground)-sum(background)
+                coverage = [(max(0,min(1,(sum(rgb)-sum(background))/contrast)), count)
+                            for rgb,count in colors.items()]
+                total = sum(count for alpha,count in coverage if alpha > .01)
+                partial = sum(count for alpha,count in coverage if .01 < alpha < .99)
+                ratio = partial/total
+                peak = max(alpha for alpha,_ in coverage)
+                print(profile, "icon partial coverage", round(ratio,2), "peak", round(peak,2), flush=True)
+                assert ratio >= .65 and peak >= .90, (profile, "aliased or faded badge", ratio, peak)
         verify(name,(y+bottom-1)/2,*slots)
 
     for button in (c for c in controls if c["type"]=="Button" and
