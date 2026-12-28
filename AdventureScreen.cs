@@ -53,7 +53,7 @@ internal sealed partial class AdventureScreen : Grid
     private readonly BattlePanel _battle;
     // Py's 632 x 420 scene places the 470 x 180 message at (81, 50).
     private const double DialogueWidth = DialogueLines.WindowWidth, DialogueHeight = 180, DialogueTop = 50;
-    private readonly StackPanel _dialog = new() { Spacing = 8, VerticalAlignment = VerticalAlignment.Top,
+    private readonly StackPanel _dialog = new() { VerticalAlignment = VerticalAlignment.Top,
         HorizontalAlignment = HorizontalAlignment.Center };
     private readonly TextBlock _message = Text("", 20, Ivory, role: FontRole.Dialog);
     private readonly RichTextBlock _glyphMessage = new()
@@ -914,6 +914,8 @@ internal sealed partial class AdventureScreen : Grid
     {
         bool classic = ClassicLayout;
         bool unified = !classic && !UseContrastTheme;
+        // A shared outline has a divider, not a noninteractive gap between panels.
+        _dialog.Spacing = classic || unified ? 0 : 8;
         // The modern message and choice list share an outline but keep their
         // independent sizing, scroll positions and authored message contents.
         _dialog.Background = unified ? _dialogPanelBackground : null;
@@ -935,7 +937,6 @@ internal sealed partial class AdventureScreen : Grid
         _scene.Height = shared ? SceneHeight : _viewport.ActualHeight;
         _party.SetClassicLayout(shared);
         bool classicDialogue = ClassicLayout;
-        _dialog.Spacing = classicDialogue ? 0 : 8;
         UpdateDialogueFrame();
         _choices.SetClassicLayout(classicDialogue);
         Grid.SetRowSpan(_frontHost, shared ? 2 : 1);
