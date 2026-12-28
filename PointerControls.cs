@@ -14,8 +14,10 @@ internal static class ClickableCursor
 
 internal sealed class PointerButton : Button
 {
-    internal PointerButton()
+    internal PointerButton() : this(true) { }
+    internal PointerButton(bool clickable)
     {
+        if (!clickable) return;
         ProtectedCursor = ClickableCursor.For(IsEnabled);
         IsEnabledChanged += (_, _) => ProtectedCursor = ClickableCursor.For(IsEnabled);
     }

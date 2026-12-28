@@ -62,6 +62,16 @@ internal sealed class PartyRow : Grid
                         if (button.FocusState == FocusState.Keyboard) Open();
                     };
             }
+            else if (inspectMember is not null)
+            {
+                // Adventure portraits must be reachable by keyboard/pad without
+                // turning a normal left click into a new game action.
+                button = face.CreateButton(clickable: false);
+                button.AllowFocusOnInteraction = false;
+                button.Resources["ButtonBackgroundPointerOver"] = LedgerTheme.Clear;
+                button.Resources["ButtonBackgroundPressed"] = LedgerTheme.Clear;
+                PadNavigation.Register(button, () => { }, $"party-member-{slot}");
+            }
             if (selectMember)
                 face.NameBand.SizeChanged += (_, _) =>
                 {
@@ -149,13 +159,7 @@ internal sealed class PartyRow : Grid
         if (view["party_visible"]?.GetValue<bool>() == false) return;
         for (int slot = 0; slot < _cards.Count; slot++)
         {
-            var card = _cards[slot];
-            var status = FieldCardStatus.At(view, slot);
-            AutomationProperties.SetAutomationId(card.Face, $"AdventurePartyMember{slot}");
-            if (status.Concealed) _concealed.Add(slot);
-            else _concealed.Remove(slot);
-            status.Apply(card.Face);
-            card.Frame.IsHitTestVisible = !status.Concealed;
+            ApplyFieldStatus(slot, FieldCardStatus.At(view, slot));
         }
     }
 
@@ -163,6 +167,25 @@ internal sealed class PartyRow : Grid
     {
         if (slot < 0 || slot >= _cards.Count || _concealed.Contains(slot)) return;
         FieldCardStatus.Read(new JsonObject { ["card_status"] = status.DeepClone() }, null).Apply(_cards[slot].Face);
+    }
+
+    private void ApplyFieldStatus(int slot, FieldCardStatus status)
+    {
+        var card = _cards[slot];
+        if (status.Concealed) _concealed.Add(slot);
+        else _concealed.Remove(slot);
+        status.Apply(card.Face);
+        card.Frame.IsHitTestVisible = !status.Concealed;
+        if (card.Button is { } button)
+        {
+            AutomationProperties.SetAutomationId(button, $"AdventurePartyMember{slot}");
+            AutomationProperties.SetName(button, status.Concealed ? "" : card.Name);
+            AutomationProperties.SetAccessibilityView(button, status.Concealed
+                ? Microsoft.UI.Xaml.Automation.Peers.AccessibilityView.Raw
+                : Microsoft.UI.Xaml.Automation.Peers.AccessibilityView.Control);
+            button.IsTabStop = !status.Concealed;
+        }
+        else AutomationProperties.SetAutomationId(card.Face, $"AdventurePartyMember{slot}");
     }
 
     internal FrameworkElement? CardForEffect(int slot) =>

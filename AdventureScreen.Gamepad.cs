@@ -80,7 +80,63 @@ internal sealed partial class AdventureScreen
             DetailInspector.TryInspect(FocusManager.GetFocusedElement(root) as DependencyObject);
             return;
         }
-        PadNavigation.Route(action, root, this, PadNavigation.Candidates(this),
+        var candidates = PadNavigation.Candidates(this);
+        if (RoutePartyRow(action, root, candidates)) return;
+        PadNavigation.Route(action, root, this, candidates,
             preferred: _camping ? PadNavigation.Candidates(_campCards).FirstOrDefault() : null);
+    }
+
+    private bool RoutePartyRow(PadAction action, XamlRoot root, Control[] candidates)
+    {
+        if (!_partyVisible || action is not (PadAction.Up or PadAction.Down or PadAction.Left or PadAction.Right))
+            return false;
+        var members = _party.MemberButtons.Where(PadNavigation.Available).Cast<Control>().ToArray();
+        if (members.Length == 0 || PadNavigation.Focused(root, candidates) is not { } focused ||
+            PadNavigation.Bounds(focused, this) is not { } origin) return false;
+        var menus = candidates.Where(c => PadNavigation.Within(c, _areaRows) ||
+            PadNavigation.Within(c, _positionedCards) || PadNavigation.Within(c, _frontCards) ||
+            PadNavigation.Within(c, _campCards)).ToArray();
+        var footer = PadNavigation.Candidates(_footer);
+
+        Control? Nearest(IEnumerable<Control> controls) =>
+            controls.Select(c => (Control: c, Bounds: PadNavigation.Bounds(c, this)))
+                .Where(c => c.Bounds is not null)
+                .OrderBy(c => Math.Abs(c.Bounds!.Value.CenterX - origin.CenterX))
+                .FirstOrDefault().Control;
+
+        if (action == PadAction.Down && menus.Contains(focused))
+        {
+            // Respect additional menu rows first, but never skip the visible
+            // party row to reach the status bar from the last menu row.
+            var member = Nearest(members);
+            var partyBounds = member is null ? null : PadNavigation.Bounds(member, this);
+            var nextMenu = menus.Where(c => c != focused)
+                .Select(c => (Control: c, Bounds: PadNavigation.Bounds(c, this)))
+                .Where(c => c.Bounds is { } b && (partyBounds is null || b.CenterY < partyBounds.Value.CenterY))
+                .Select(c => (c.Control, Score: PadSpatial.Score(origin, c.Bounds!.Value, action)))
+                .Where(c => c.Score.HasValue).OrderBy(c => c.Score!.Value.Band)
+                .ThenBy(c => c.Score!.Value.Distance).FirstOrDefault().Control;
+            if (nextMenu is not null) return PadNavigation.Focus(nextMenu);
+            return member is not null && PadNavigation.Focus(member);
+        }
+        if (action == PadAction.Up && footer.Contains(focused))
+            return Nearest(members) is { } member && PadNavigation.Focus(member);
+        if (!members.Contains(focused)) return false;
+        if (action is PadAction.Left or PadAction.Right)
+            return PadNavigation.Route(action, root, this, members);
+        if (action == PadAction.Down)
+            return footer.Length == 0 || PadNavigation.Route(action, root, this, [focused, .. footer]);
+        if (action == PadAction.Up && menus.Length != 0)
+        {
+            // Positioned cards can sit outside the usual row. Prefer an actual
+            // upward candidate; fall back to the closest menu if none is above.
+            var target = menus.Select(c => (Control: c, Bounds: PadNavigation.Bounds(c, this)))
+                .Where(c => c.Bounds is not null)
+                .Select(c => (c.Control, Score: PadSpatial.Score(origin, c.Bounds!.Value, action)))
+                .Where(c => c.Score.HasValue).OrderBy(c => c.Score!.Value.Band)
+                .ThenBy(c => c.Score!.Value.Distance).FirstOrDefault().Control ?? Nearest(menus);
+            return target is not null && PadNavigation.Focus(target);
+        }
+        return false;
     }
 }

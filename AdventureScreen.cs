@@ -205,6 +205,15 @@ internal sealed partial class AdventureScreen : Grid
         {
             RenderTransform = _partyMotionOffset
         };
+        // The focus-only portrait buttons do not have a game action in the
+        // field. On a single-message screen, clicking a portrait still advances
+        // the message just as clicking it did before it became a focus target.
+        foreach (var portrait in _party.MemberButtons)
+            portrait.Click += (_, _) =>
+            {
+                if (_advanceMessage is { } advance && !_busy && !_disconnected && _closing is null)
+                    advance();
+            };
         Grid.SetRow(_party, 1);
         Children.Add(_campShade);
         _scene.RowDefinitions.Add(new RowDefinition());

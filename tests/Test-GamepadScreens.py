@@ -20,6 +20,8 @@ parser.add_argument("app", type=Path)
 parser.add_argument("--case", choices=("flow", "battle", "inventory", "formation", "inn", "board"), default="flow")
 parser.add_argument("--narrow", action="store_true")
 parser.add_argument("--member-count", type=int, choices=(1,2,6), default=2)
+parser.add_argument("--prebattle-only", action="store_true")
+parser.add_argument("--portrait-click-message", action="store_true")
 args = parser.parse_args()
 root = Path(__file__).resolve().parents[1]
 run = root / "out" / ("gamepad-screen-" + args.case + "-" + uuid.uuid4().hex[:8])
@@ -29,7 +31,7 @@ scenarios = run / "Scenario"
 scenarios.mkdir()
 script = run / "pad.txt"
 script.touch()
-members = [dict(name=f"冒険者{i}", level=6, coupons={}) for i in range(1,(args.member_count if args.case=="inn" else 2)+1)]
+members = [dict(name=f"冒険者{i}", level=6, coupons={}) for i in range(1,(args.member_count if args.case in ("inn","battle") else 2)+1)]
 waiting = [dict(name="待機者", level=2, coupons={}, registration=dict(
     id=1, profile=dict(sex="女性", age="老人", aptitude="豪傑型", traits=["誠実"], portrait=None)))]
 inn = dict(format="reiwa-cardwirth-inn", version=8, name="検証の宿",
@@ -165,7 +167,13 @@ try:
         assert "二を選択" in json.dumps(state(), ensure_ascii=False)
         pad("Log"); wait(id="AdventureLogDialog", kind=None); shot("log")
         pad("Back"); wait(id="AdventureLogDialog", kind=None, until="absent")
-        pad("Accept"); time.sleep(.5); shot("after-message")
+        if args.portrait_click_message:
+            # A portrait used to be part of the scene background. Its new
+            # focus-only button must still permit the existing single-message click.
+            act(id="AdventurePartyMember0",kind="Button")
+        else:
+            pad("Accept")
+        time.sleep(.5); shot("after-message")
         # The explicit return button is never replaced by B or a held accept.
         if not state()["title"].endswith("検証の宿"):
             wait("宿へ戻る")
@@ -301,7 +309,29 @@ try:
         act("貼紙を見る")
         if args.narrow: act("詳細")
         act("依頼を受ける"); wait("番兵と戦う")
-        if not focused(name="番兵と戦う"): pad("Accept")
+        if not focused(name="番兵と戦う"):
+            req("focus",name="番兵と戦う",type="Button");time.sleep(.3)
+        assert focused(name="番兵と戦う"),focus()
+        shot("prebattle-menu")
+        pad("Down")
+        member_ids={f"AdventurePartyMember{i}" for i in range(len(members))}
+        assert focus() and focus()[0][1] in member_ids,focus()
+        first=focus()[0][1]
+        shot("prebattle-member")
+        pad("Accept");assert focused(id=first),focus()  # No accidental ordinary left-click action.
+        pad("Inspect");wait(id="InspectorClose");shot("prebattle-inspector")
+        pad("Back");wait(id="InspectorClose",until="absent")
+        assert focused(id=first),focus()
+        pad("Down")
+        assert focus() and focus()[0][1] not in member_ids and not focused(name="番兵と戦う"),focus()
+        footer_focus=focus()[0]
+        assert footer_focus[0] in ("キャンプ","テーブル","設定","冒険を中断","冒険を中止","宿へ戻る"),footer_focus
+        shot("prebattle-footer")
+        pad("Up");assert focus() and focus()[0][1] in member_ids,focus()
+        pad("Up");assert focused(name="番兵と戦う"),focus()
+        if args.prebattle_only:
+            print("PASS prebattle",args.member_count,"narrow" if args.narrow else "wide",flush=True)
+            sys.exit(0)
         pad("Accept",1.3); wait(id="BattleMember0"); time.sleep(.6)
         for _ in range(3):
             if focused(id="BattleCard0"): break

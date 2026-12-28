@@ -382,7 +382,7 @@ internal sealed partial class CardFace : Grid
         return face.Frame(button);
     }
 
-    internal Button CreateButton() => new PointerButton
+    internal Button CreateButton(bool clickable = true) => new PointerButton(clickable)
     {
         Content = this,
         Padding = new Thickness(0),
