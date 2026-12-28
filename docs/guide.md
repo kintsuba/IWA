@@ -396,6 +396,8 @@ python -X utf8 tests/Test-ScenarioImportBoard.py .\REIWA\IWA.exe .\REIWA\cardwir
 
 ## 関連情報
 
+[ゲームパッド対応設計書](gamepad-design.md) に、実装予定の操作、画面ごとの処理、受け入れテストをまとめています。
+
 宿の画面には WinUI 3 を使用します。シナリオ画面では Win2D で作品の論理座標とカードの重なりを再現する予定です。
 
 [CardWirthRE](https://github.com/kintsuba/CardWirthRE) · [宿と編成の完了条件](https://github.com/kintsuba/CardWirthRE/issues/2)
