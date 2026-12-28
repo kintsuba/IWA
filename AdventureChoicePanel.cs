@@ -24,12 +24,6 @@ internal sealed class AdventureChoicePanel : Panel
     private int? _preferredColumns;
     private double _modernScale = 1;
 
-    internal static LinearGradientBrush Backdrop() =>
-        Gradient(0x002A2521, 0xF5221E1B, 0xF5221E1B, 0x002A2521, .025, .975);
-
-    internal static LinearGradientBrush Edge() =>
-        Gradient(0x00AE9466, 0x80AE9466, 0x60AE9466, 0x00AE9466, .10, .90);
-
     private static LinearGradientBrush Gradient(uint start, uint inner, uint outer, uint end,
         double innerOffset = .04, double outerOffset = .68)
     {

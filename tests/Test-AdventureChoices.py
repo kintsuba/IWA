@@ -107,7 +107,14 @@ try:
     req("resize",width=1600,height=900);toggle();classic=snapshot("classic-wide")
     vertical(classic)
     req("resize",width=650,height=540);snapshot("classic-narrow")
-    toggle();req("resize",width=1600,height=900);snapshot("normal-restored")
+    toggle();req("resize",width=1600,height=900);restored=snapshot("normal-restored")
+    # The shared outline must not change the width or reading position when
+    # returning from the independently laid out compatibility mode.
+    before=by_name(wide); after=by_name(restored)
+    for name in set(before)&set(after):
+        if before[name]["height"]>1 and after[name]["height"]>1:
+            assert abs(before[name]["x"]-after[name]["x"])<=2,(name,before[name],after[name])
+            assert abs(before[name]["width"]-after[name]["width"])<=2,(name,before[name],after[name])
     if args.scale>=2:
         # Blank is a real choices entry; choose its id, not a heuristic based on text.
         # A large scaled list can scroll; use the actual blank item rather than a fabricated caption.

@@ -74,6 +74,10 @@ internal sealed partial class AdventureScreen : Grid
         HorizontalContentAlignment = HorizontalAlignment.Stretch
     };
     private readonly SolidColorBrush _dialogueBackground = new(Windows.UI.Color.FromArgb(234, 49, 43, 39));
+    private readonly SolidColorBrush _dialogPanelBackground = new(Windows.UI.Color.FromArgb(245, 34, 30, 27));
+    private readonly SolidColorBrush _dialogPanelOutline = new(Windows.UI.Color.FromArgb(160, 174, 148, 102));
+    private readonly SolidColorBrush _dialogPanelDivider = new(Windows.UI.Color.FromArgb(110, 174, 148, 102));
+    private readonly SolidColorBrush _legacyDialogueOutline = Brush(0xB39063);
     private readonly Border _dialogueBorder = new()
     {
         BorderBrush = Brush(0xB39063), BorderThickness = new Thickness(1, 1, 1, 2),
@@ -361,15 +365,7 @@ internal sealed partial class AdventureScreen : Grid
         // The Windows overlay scrollbar may disappear until hovered. Give overflowing choice lists
         // persistent page controls without adding a row, altering the authored bars, or shrinking text.
         var choiceHost = _choiceHost;
-        var choiceBackdrop = new Border { Background = AdventureChoicePanel.Backdrop(), IsHitTestVisible = false };
-        var choiceTopEdge = new Border { Background = AdventureChoicePanel.Edge(), Height = 1.5,
-            VerticalAlignment = VerticalAlignment.Top, IsHitTestVisible = false };
-        var choiceBottomEdge = new Border { Background = AdventureChoicePanel.Edge(), Height = 1.5,
-            VerticalAlignment = VerticalAlignment.Bottom, IsHitTestVisible = false };
-        choiceHost.Children.Add(choiceBackdrop);
         choiceHost.Children.Add(_choiceScroll);
-        choiceHost.Children.Add(choiceTopEdge);
-        choiceHost.Children.Add(choiceBottomEdge);
         var choicePageUp = CompactIconButton(Symbol.Up, "上の選択肢を見る");
         var choicePageDown = CompactIconButton(Symbol.Up, "下の選択肢を見る");
         if (choicePageDown.Content is FrameworkElement downGlyph)
@@ -446,8 +442,9 @@ internal sealed partial class AdventureScreen : Grid
             double top = DialogueTop * scale;
             _dialog.Margin = new Thickness(0, top, 0, 0);
             bool classic = ClassicLayout;
-            var decoration = classic || UseContrastTheme ? Visibility.Collapsed : Visibility.Visible;
-            choiceBackdrop.Visibility = choiceTopEdge.Visibility = choiceBottomEdge.Visibility = decoration;
+            UpdateDialogueFrame();
+            double outlineWidth = _dialog.BorderThickness.Left + _dialog.BorderThickness.Right;
+            double outlineHeight = _dialog.BorderThickness.Top + _dialog.BorderThickness.Bottom;
             foreach (var button in pagingButtons)
             {
                 // On the modern layout the arrows may be over a bright portrait or HP bar.
@@ -480,11 +477,12 @@ internal sealed partial class AdventureScreen : Grid
             double choiceScale = Math.Max(1, Math.Min(_viewport.ActualWidth * shellScale / 1600,
                 _viewport.ActualHeight * shellScale / 900)) / screenZoom;
             _choices.SetModernScale(choiceScale);
-            _dialog.Width = frame.Width = DialogueWidth * bodyScale;
+            frame.Width = DialogueWidth * bodyScale;
+            _dialog.Width = frame.Width + outlineWidth;
             frame.Height = DialogueHeight * bodyScale;
             // Choice text is independent of the message scale. Allow the choice list
             // to cover the party row, and scroll only after using the available scene.
-            _choiceScroll.MaxHeight = Math.Max(0, height - top - frame.Height - _dialog.Spacing - 4 / zoom);
+            _choiceScroll.MaxHeight = Math.Max(0, height - top - frame.Height - _dialog.Spacing - outlineHeight - 4 / zoom);
             // Keep the page controls reachable even at narrow widths.
             double pageOffset = Math.Clamp((width - _dialog.Width) / 2 - 2, 0, 36);
             choicePaging.RenderTransform = new TranslateTransform { X = pageOffset };
@@ -912,6 +910,24 @@ internal sealed partial class AdventureScreen : Grid
         Report(L.Format("Error.AdventureDisconnect", ErrorMessages.Describe(error)), InfoBarSeverity.Error, error);
     }
 
+    private void UpdateDialogueFrame()
+    {
+        bool classic = ClassicLayout;
+        bool unified = !classic && !UseContrastTheme;
+        // The modern message and choice list share an outline but keep their
+        // independent sizing, scroll positions and authored message contents.
+        _dialog.Background = unified ? _dialogPanelBackground : null;
+        _dialog.BorderBrush = unified ? _dialogPanelOutline : null;
+        _dialog.BorderThickness = unified ? new Thickness(1) : new Thickness(0);
+        _dialogueBackground.Color = classic ? AdventureChoicePanel.ClassicBackground
+            : unified ? Windows.UI.Color.FromArgb(252, 42, 36, 33) : Windows.UI.Color.FromArgb(234, 49, 43, 39);
+        _dialogueBorder.BorderBrush = unified ? _dialogPanelDivider : _legacyDialogueOutline;
+        _dialogueBorder.BorderThickness = unified ? new Thickness(0, 0, 0, 1) : new Thickness(1, 1, 1, 2);
+        // Without choices the outside frame already provides a bottom line.
+        _dialogueBorder.Visibility = classic || (unified && _choiceHost.Visibility != Visibility.Visible)
+            ? Visibility.Collapsed : Visibility.Visible;
+    }
+
     private void ResizeScene()
     {
         bool shared = SharedTable;
@@ -920,8 +936,7 @@ internal sealed partial class AdventureScreen : Grid
         _party.SetClassicLayout(shared);
         bool classicDialogue = ClassicLayout;
         _dialog.Spacing = classicDialogue ? 0 : 8;
-        _dialogueBorder.Visibility = classicDialogue ? Visibility.Collapsed : Visibility.Visible;
-        _dialogueBackground.Color = classicDialogue ? AdventureChoicePanel.ClassicBackground : Windows.UI.Color.FromArgb(234, 49, 43, 39);
+        UpdateDialogueFrame();
         _choices.SetClassicLayout(classicDialogue);
         Grid.SetRowSpan(_frontHost, shared ? 2 : 1);
         Grid.SetRowSpan(_positionedHost, shared ? 2 : 1);
@@ -1389,6 +1404,7 @@ internal sealed partial class AdventureScreen : Grid
             _choices.AddChoice("結果を受け入れて宿に戻る", () => AcceptDefeat(), defeat: true);
         }
         _choiceHost.Visibility = _choices.Children.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        UpdateDialogueFrame();
         _dialog.Visibility = !_waitingForScenario &&
             (portrait is not null || (phase != "battle" && message.Text.Length > 0) || _choices.Children.Count > 0)
             ? Visibility.Visible : Visibility.Collapsed;
