@@ -1713,9 +1713,13 @@ internal sealed partial class AdventureScreen : Grid
         }
     }
 
-    private async Task LoadLayersAsync(JsonNode?[] layers, CancellationToken cancellation)
+    private async Task LoadLayersAsync(JsonNode?[] layers, CancellationToken cancellation, JsonNode? snapshot = null)
     {
         var (elements, hasAuthoredBackgroundContent) = await CreateBackgroundLayersAsync(layers, cancellation);
+        var blends = elements.Select(x => x.Element).OfType<Image>()
+            .Where(x => x.Tag is AdventureColorBlend).ToDictionary(x => ((AdventureColorBlend)x.Tag).Index);
+        if (blends.Count != 0 && (snapshot ?? _inspectView) is { } scene)
+            await CaptureLogicalStageAsync(scene, cancellation, blends, layers);
         cancellation.ThrowIfCancellationRequested();
         _uniformEffectBackground = await ReadUniformEffectBackgroundAsync(layers, cancellation);
         cancellation.ThrowIfCancellationRequested();
@@ -1727,10 +1731,15 @@ internal sealed partial class AdventureScreen : Grid
         // Classic/NEXT and legacy WSN replies keep their two-plane ordering.
         // WSN field cells above the base layer must share the authored menu
         // plane: e.g. layer 101 covers click cards at 100 but not cards at 102.
-        bool layeredField = _wsn && _inspectView?["battle"] is null;
+        var view = snapshot ?? _inspectView;
+        bool layeredField = _wsn && view?["battle"] is null;
+        bool layeredBattle = _wsn && view?["battle"]?["auto_arrange"]?.GetValue<bool>() == false;
+        var battleCells = new List<(FrameworkElement Element, int Layer)>();
         foreach (var (element, foreground, layer) in elements)
         {
-            if (layeredField && layer is int number && number != 0)
+            if (layeredBattle && layer is int battleLayer && battleLayer != 0)
+                battleCells.Add((element, battleLayer));
+            else if (layeredField && layer is int number && number != 0)
             {
                 var plane = number > PartyLayer ? _frontCards : _positionedCards;
                 element.IsHitTestVisible = false;
@@ -1740,6 +1749,7 @@ internal sealed partial class AdventureScreen : Grid
             }
             else (foreground ? _foreground : _background).Children.Add(element);
         }
+        _battle.SetAuthoredCells(battleCells);
         // RefreshCamp will settle the card visibility after the next view.
         // A timeline can load new cells without rebuilding the live table.
         if (_layeredCells.Any(x => x.Plane == _positionedCards)) _positionedHost.Visibility = Visibility.Visible;
@@ -1752,15 +1762,16 @@ internal sealed partial class AdventureScreen : Grid
     {
         var elements = new List<(FrameworkElement Element, bool Foreground, int? Layer)>();
         bool hasAuthoredBackgroundContent = false;
-        foreach (var layer in layers)
+        for (int index = 0; index < layers.Length; index++)
         {
+            var layer = layers[index];
             if (layer is null) continue;
             double width = layer["width"]?.GetValue<double>() ?? SceneWidth;
             double height = layer["height"]?.GetValue<double>() ?? SceneHeight;
             if (!double.IsFinite(width) || !double.IsFinite(height) || width <= 0 || height <= 0) continue;
             if (layer["kind"]?.GetValue<string>() == "color")
             {
-                if (CreateNormalColorLayer(layer, width, height) is { } color) AddLayer(color, layer);
+                if (CreateColorLayer(layer, index, width, height) is { } color) AddLayer(color, layer);
                 continue;
             }
             if (layer["kind"]?.GetValue<string>() == "text")

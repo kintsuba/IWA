@@ -145,7 +145,7 @@ internal sealed partial class AdventureScreen
                 var background = snapshot?["background_layers"] ?? snapshot?["background"];
                 if (background is not null && !JsonNode.DeepEquals(background, previousBackground))
                 {
-                    await LoadLayersAsync(background is JsonArray layers ? layers.ToArray() : [background], token);
+                    await LoadLayersAsync(background is JsonArray layers ? layers.ToArray() : [background], token, snapshot ?? result);
                     previousBackground = background;
                 }
                 token.ThrowIfCancellationRequested();

@@ -21,6 +21,33 @@ internal sealed partial class BattlePanel
     // The authored 632×420 surface clips scenery and characters, but not the
     // modern action captions, which live just below that surface.
     private readonly Canvas _authoredFighters = new();
+    private readonly List<(Viewbox View, double X, double Y, double Width, double Height)> _authoredCells = [];
+
+    // Cells in WSN authored battles share the same layer order as fighters. The
+    // viewboxes only scale logical pixels; they never intercept target clicks.
+    internal void SetAuthoredCells(IEnumerable<(FrameworkElement Element, int Layer)> cells)
+    {
+        foreach (var cell in _authoredCells) _authoredFighters.Children.Remove(cell.View);
+        _authoredCells.Clear();
+        foreach (var (element, layer) in cells)
+        {
+            var view = new Viewbox { Child = element, IsHitTestVisible = false, Stretch = Stretch.Fill,
+                StretchDirection = StretchDirection.Both };
+            Canvas.SetZIndex(view, AdventureScreen.SceneLayerZ(layer, card: false));
+            _authoredCells.Add((view, Canvas.GetLeft(element), Canvas.GetTop(element), element.Width, element.Height));
+        }
+        if (UsesAuthoredLayout)
+        {
+            AddAuthoredCells();
+            FitAuthoredFighters();
+        }
+    }
+
+    private void AddAuthoredCells()
+    {
+        foreach (var cell in _authoredCells)
+            if (!_authoredFighters.Children.Contains(cell.View)) _authoredFighters.Children.Add(cell.View);
+    }
     private readonly RectangleGeometry _authoredClip = new();
     private Rect _lastAuthoredBounds;
     private bool UsesAuthoredLayout => _view?["battle"]?["auto_arrange"]?.GetValue<bool>() == false;
@@ -56,6 +83,13 @@ internal sealed partial class BattlePanel
         _authoredArena.Margin = new Thickness(0, Math.Max(0, (_board.Height - _authoredArena.Height) / 2), 0, 0);
         _authoredClip.Rect = new Rect(0, 0, stageWidth, stageHeight);
         _authoredFighters.Clip = _authoredClip;
+        foreach (var (view, x, y, width, height) in _authoredCells)
+        {
+            view.Width = width * scale;
+            view.Height = height * scale;
+            Canvas.SetLeft(view, x * scale);
+            Canvas.SetTop(view, y * scale);
+        }
         foreach (var enemy in Enemies.OfType<System.Text.Json.Nodes.JsonObject>())
         {
             int id = enemy["id"]!.GetValue<int>();
@@ -111,7 +145,7 @@ internal sealed partial class BattlePanel
             CardFace.Resize(card, PartyRow.ClassicWidth * stageScale * newScale / 100, portrait: true);
             Canvas.SetLeft(card, milliseconds > 0 ? x0 : x1);
             Canvas.SetTop(card, milliseconds > 0 ? y0 : y1);
-            Canvas.SetZIndex(card, layer);
+            Canvas.SetZIndex(card, AdventureScreen.SceneLayerZ(layer, card: true));
             if (milliseconds > 0)
             {
                 CardMotion.AddAuthorMove(animation, card, x1-x0, y1-y0, true, milliseconds, oldScale/newScale);

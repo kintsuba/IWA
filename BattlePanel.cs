@@ -527,6 +527,7 @@ internal sealed partial class BattlePanel : Grid
             _authoredArena.Children.Remove(intent.Container);
         bool authored = UsesAuthoredLayout;
         SetAuthoredLayout(authored);
+        if (authored) AddAuthoredCells();
         _enemyCards.Clear();
         _memberCards.Clear();
         _intents.Clear();
@@ -556,7 +557,7 @@ internal sealed partial class BattlePanel : Grid
             _enemyCards.Add(id, card);
             if (authored)
             {
-                Canvas.SetZIndex(card.Host, enemy["layer"]?.GetValue<int>() ?? 100);
+                Canvas.SetZIndex(card.Host, AdventureScreen.SceneLayerZ(enemy["layer"]?.GetValue<int>() ?? 100, card: true));
                 _authoredFighters.Children.Add(card.Host);
             }
             else _enemies.Children.Add(card.Host);
@@ -580,7 +581,7 @@ internal sealed partial class BattlePanel : Grid
             var unit = new StackPanel { Width = _fighterWidth };
             if (authored)
             {
-                Canvas.SetZIndex(card.Host, 200);
+                Canvas.SetZIndex(card.Host, AdventureScreen.SceneLayerZ(200, card: true));
                 _authoredFighters.Children.Add(card.Host);
             }
             else unit.Children.Add(card.Host);

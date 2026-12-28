@@ -40,7 +40,7 @@ internal sealed partial class AdventureScreen
     private const int PartyLayer = 200;
     // Py uses background cells before menu/PC cards at the same layer.
     // Its layer range is below 2^20; clamp only malformed extreme values.
-    private static int SceneLayerZ(int layer, bool card) =>
+    internal static int SceneLayerZ(int layer, bool card) =>
         (int)Math.Clamp((long)layer * 2 + (card ? 1 : 0), int.MinValue, int.MaxValue);
 
     // Use one coordinate system when a scenario places labels or artwork across the party.
@@ -72,12 +72,13 @@ internal sealed partial class AdventureScreen
         };
 
     private static Viewbox CreateSnapshotCard(string label, FrameworkElement art, double width,
-        bool rawAccessibility = false, bool portrait = false, FieldCardStatus? status = null)
+        bool rawAccessibility = false, bool portrait = false, FieldCardStatus? status = null,
+        bool allowNumeric = false, bool hiddenEnemy = false, bool exposedEnemy = false)
     {
         var face = new CardFace(label, art, portrait);
         // Authored capture images use the standard display, so the optional
         // numeric/debug readouts do not become permanent parts of scenario art.
-        status?.Apply(face, allowNumeric: false);
+        status?.Apply(face, allowNumeric, hiddenEnemy, exposedEnemy);
         if (rawAccessibility) AutomationProperties.SetAccessibilityView(face, AccessibilityView.Raw);
         var view = new Viewbox
         {

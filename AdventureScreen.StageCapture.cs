@@ -84,7 +84,8 @@ internal sealed partial class AdventureScreen
         String(snapshot["capture_kind"]) == "effect_booster_backdrop";
 
     private async Task<(string Rgba, RenderTargetBitmap Image)> CaptureLogicalStageAsync(
-        JsonNode snapshot, CancellationToken cancellation)
+        JsonNode snapshot, CancellationToken cancellation,
+        Dictionary<int, Image>? liveBlends = null, JsonNode?[]? liveLayers = null)
     {
         // This stage is built only from the game view. Neither the actual window nor any of
         // its UI, dialogue, transient selection effects, or other apps are a capture source.
@@ -93,15 +94,16 @@ internal sealed partial class AdventureScreen
             Width = SceneWidth, Height = SceneHeight,
             // Blend must sample the displayed base underneath transparent authored layers.
             // Preserve the original JPDC backing color for legacy capture recipes.
-            Background = IsEffectBoosterBackdrop(snapshot) ? this.Background : Brush(0x000000),
+            Background = liveBlends is not null || IsEffectBoosterBackdrop(snapshot) ? this.Background : Brush(0x000000),
             IsHitTestVisible = false,
             Clip = new RectangleGeometry { Rect = new Rect(0, 0, SceneWidth, SceneHeight) }
         };
-        var layers = snapshot["background_layers"] is JsonArray authored
-            ? authored.ToArray() : new[] { snapshot["background"] };
+        var layers = liveLayers ?? (snapshot["background_layers"] is JsonArray authored
+            ? authored.ToArray() : new[] { snapshot["background"] });
         var (elements, _) = await CreateBackgroundLayersAsync(layers, cancellation,
-            reportErrors: false, requireEffectBooster: true);
-        bool layered = elements.Any(cell => cell.Layer is not null);
+            reportErrors: false, requireEffectBooster: liveBlends is null);
+        bool layered = elements.Any(cell => cell.Layer is not null) &&
+            (liveBlends is null || snapshot["battle"] is null || snapshot["battle"]?["auto_arrange"]?.GetValue<bool>() == false);
         foreach (var (element, foreground, layer) in elements)
         {
             if (layered)
@@ -116,12 +118,13 @@ internal sealed partial class AdventureScreen
         bool authoredBattle = snapshot["battle"]?["auto_arrange"]?.GetValue<bool>() == false;
         var front = new Canvas { Width = SceneWidth, Height = SceneHeight };
         if (inBattle && snapshot["battle"]?["enemies"] is JsonArray enemies)
-            await AddStageCardsAsync(stage, front, enemies, cancellation, battlefield: true, authoredBattle: authoredBattle, layered: layered);
-        else if ((snapshot["scene_cards"] ?? snapshot["cards"]) is JsonArray scenery)
-            await AddStageCardsAsync(stage, front, scenery, cancellation, battlefield: false, layered: layered);
+            await AddStageCardsAsync(stage, front, enemies, cancellation, battlefield: true, authoredBattle: authoredBattle, layered: layered, live: liveBlends is not null);
+        else if ((liveBlends is null || snapshot["camp_open"]?.GetValue<bool>() != true) &&
+            (snapshot["scene_cards"] ?? snapshot["cards"]) is JsonArray scenery)
+            await AddStageCardsAsync(stage, front, scenery, cancellation, battlefield: false, layered: layered, live: liveBlends is not null);
 
         bool sharedTable = authoredBattle || !inBattle && (_temporaryClassicLayout || OverlapsParty(snapshot));
-        if (inBattle || snapshot["party_visible"]?.GetValue<bool>() != false)
+        if (inBattle || snapshot["party_visible"]?.GetValue<bool>() != false && (liveBlends is null || sharedTable))
         {
             for (int slot = 0; slot < Math.Min(_inn.Members.Length, 6); slot++)
             {
@@ -132,9 +135,9 @@ internal sealed partial class AdventureScreen
                 var portrait = status.Reversed ? Icon(Symbol.Contact) : await StagePortraitAsync(slot, cancellation);
                 if (sharedTable)
                     AddStageCard(stage, _inn.Members[slot], portrait,
-                        PartyRow.ClassicLeft + slot * PartyRow.ClassicStep, PartyRow.ClassicTop, PartyRow.ClassicWidth, character: true, status: status, layer: layered ? PartyLayer : null);
+                        PartyRow.ClassicLeft + slot * PartyRow.ClassicStep, PartyRow.ClassicTop, PartyRow.ClassicWidth, character: true, status: status, layer: layered ? PartyLayer : null, allowNumeric: liveBlends is not null);
                 else
-                    AddStageCard(stage, _inn.Members[slot], portrait, 19 + slot * 104, 302, TableCardWidth, character: true, status: status, layer: layered ? PartyLayer : null);
+                    AddStageCard(stage, _inn.Members[slot], portrait, 19 + slot * 104, 302, TableCardWidth, character: true, status: status, layer: layered ? PartyLayer : null, allowNumeric: liveBlends is not null);
             }
         }
         if (!layered)
@@ -166,6 +169,44 @@ internal sealed partial class AdventureScreen
         Children.Insert(0, offscreenHost);
         try
         {
+            // Resolve each non-normal cell against the pixels of the already-painted
+            // lower layers. Only the affected rectangle becomes an opaque raster;
+            // higher cells/cards continue to draw normally and retain hit testing.
+            if (stage.Children.OfType<Image>().Any(image => image.Tag is AdventureColorBlend))
+            {
+                var ordered = stage.Children.OrderBy(Canvas.GetZIndex).ToArray();
+                stage.Children.Clear();
+                foreach (var element in ordered)
+                {
+                    cancellation.ThrowIfCancellationRequested();
+                    if (element is Image image && image.Tag is AdventureColorBlend blend)
+                    {
+                        UpdateLayout();
+                        // Use a denser raster on the live view so a color effect
+                        // does not unnecessarily pixelate a high-resolution card.
+                        int density = liveBlends is null ? 1 : 2;
+                        int rasterWidth = (int)SceneWidth * density, rasterHeight = (int)SceneHeight * density;
+                        var lower = new RenderTargetBitmap();
+                        await lower.RenderAsync(stage, rasterWidth, rasterHeight);
+                        var lowerPixels = (await lower.GetPixelsAsync()).ToArray();
+                        cancellation.ThrowIfCancellationRequested();
+                        if (lower.PixelWidth != rasterWidth || lower.PixelHeight != rasterHeight ||
+                            lowerPixels.Length != rasterWidth * rasterHeight * 4)
+                            throw new InvalidOperationException("Background blend source was not rendered.");
+                        blend.Apply(image, lowerPixels, rasterWidth, rasterHeight, density);
+                        if (liveBlends is not null && liveBlends.TryGetValue(blend.Index, out var target))
+                        {
+                            target.Source = image.Source;
+                            target.Width = image.Width;
+                            target.Height = image.Height;
+                            Canvas.SetLeft(target, Canvas.GetLeft(image));
+                            Canvas.SetTop(target, Canvas.GetTop(image));
+                        }
+                    }
+                    stage.Children.Add(element);
+                }
+            }
+            if (liveBlends is not null) return ("", new RenderTargetBitmap());
             UpdateLayout();
             var bitmap = new RenderTargetBitmap();
             await bitmap.RenderAsync(stage, (int)SceneWidth, (int)SceneHeight);
@@ -193,7 +234,7 @@ internal sealed partial class AdventureScreen
     }
 
     private async Task AddStageCardsAsync(Canvas stage, Canvas front, JsonArray cards, CancellationToken cancellation,
-        bool battlefield, bool authoredBattle = false, bool layered = false)
+        bool battlefield, bool authoredBattle = false, bool layered = false, bool live = false)
     {
         int count = Math.Min(cards.Count, 64);
         var ordered = Enumerable.Range(0, count).Where(i => cards[i] is JsonObject)
@@ -202,21 +243,40 @@ internal sealed partial class AdventureScreen
         {
             var card = (JsonObject)cards[index]!;
             var tableCard = new TableCard(card);
-            double width = (authoredBattle ? PartyRow.ClassicWidth : TableCardWidth) * tableCard.SnapshotPercentage / 100;
+            bool large = !battlefield && live && card["large_menu"]?.GetValue<bool>() == true;
+            double width = (authoredBattle || large ? PartyRow.ClassicWidth : TableCardWidth) * tableCard.SnapshotPercentage / 100;
             int density = ScenarioDensityArt.Bucket(width / (battlefield ? 95 : 80));
             var source = await ReadCardImageAsync(card, portrait: battlefield, initialScale: density);
             cancellation.ThrowIfCancellationRequested();
             if (source is null && IsEffectBoosterAlias(tableCard.ImagePath))
                 throw new InvalidOperationException("A required virtual card image is unavailable.");
             FrameworkElement art = source is not null && ScenarioImageLayers.IsComposite(source)
-                ? TableCardArt(source, battlefield ? Symbol.Flag : Symbol.MapPin, withMargin: false, adaptive: false)
+                ? TableCardArt(source, battlefield ? Symbol.Flag : Symbol.MapPin, withMargin: live && !battlefield, adaptive: false)
                 : tableCard.PortraitSlot is int slot ? await StagePortraitAsync(slot, cancellation)
-                : TableCardArt(source, battlefield ? Symbol.Flag : Symbol.MapPin, withMargin: false, adaptive: false);
+                : TableCardArt(source, battlefield ? Symbol.Flag : Symbol.MapPin, withMargin: live && !battlefield, adaptive: false);
             // Keep the prior operation order for the capture raster's rounding.
             double x = tableCard.X ?? (SceneWidth / (count + 1) * (index + 1) - width / 2);
             double y = tableCard.Y ?? (battlefield ? 62 : 124);
+            FieldCardStatus? status = null;
+            bool exposed = false, hidden = false;
+            if (battlefield && live)
+            {
+                // Logical captures historically omit enemy status UI, but a live
+                // blend must also preserve and tint the visible enemy gauge.
+                var debug = NumericDisplay.Debug ? card["debug_details"] as JsonObject : null;
+                int? hp = Integer(debug?["hp"] ?? card["hp"]), maximum = Integer(debug?["max_hp"] ?? card["max_hp"]);
+                bool reversed = card["reversed"]?.GetValue<bool>() == true;
+                exposed = card["hp"] is not null && card["max_hp"] is not null && !reversed;
+                hidden = !exposed && card["injury"] is not null && !reversed;
+                string injury = String(card["injury"]) switch
+                {
+                    "unconscious" => "意識不明", "heavy" => "重傷", "injured" => "負傷", _ => ""
+                };
+                status = new(reversed, false, injury, Integer(card["hp_segments"]), hp, maximum, BattleEffect.Read(card));
+            }
             AddStageCard(!layered && tableCard.Layer > PartyLayer ? front : stage,
-                tableCard.CaptureLabel, art, x, y, width, character: battlefield, layer: layered ? tableCard.Layer : null);
+                tableCard.CaptureLabel, art, x, y, width, character: battlefield || large, status: status,
+                layer: layered ? tableCard.Layer : null, allowNumeric: live, hiddenEnemy: hidden, exposedEnemy: exposed);
         }
     }
 
@@ -242,20 +302,23 @@ internal sealed partial class AdventureScreen
     }
 
     private static void AddStageCard(Canvas stage, string label, FrameworkElement art,
-        double x, double y, double width, bool character, FieldCardStatus? status = null, int? layer = null)
+        double x, double y, double width, bool character, FieldCardStatus? status = null, int? layer = null, bool allowNumeric = false,
+        bool hiddenEnemy = false, bool exposedEnemy = false)
     {
-        var tile = CreateSnapshotCard(label, art, width, portrait: character, status: status);
+        var tile = CreateSnapshotCard(label, art, width, portrait: character, status: status,
+            allowNumeric: allowNumeric, hiddenEnemy: hiddenEnemy, exposedEnemy: exposedEnemy);
         Place(tile, new Point(x, y));
         if (layer is int number) Canvas.SetZIndex(tile, SceneLayerZ(number, card: true));
         stage.Children.Add(tile);
     }
 
-    private static Border? CreateNormalColorLayer(JsonNode layer, double width, double height)
+    private static FrameworkElement? CreateColorLayer(JsonNode layer, int index, double width, double height)
     {
-        if (Integer(layer["blend"]) != 0 || ReadColor(layer["rgba"]) is not { } start) return null;
+        if (Integer(layer["blend"]) != 0) return AdventureColorBlend.Read(layer, index, width, height)?.Create();
+        if (AdventureColorBlend.ReadColor(layer["rgba"]) is not { } start) return null;
         int gradient = Integer(layer["gradient"]) ?? 0;
         Brush background = new SolidColorBrush(start);
-        if (gradient is 1 or 2 && ReadColor(layer["end_rgba"]) is { } end)
+        if (gradient is 1 or 2 && AdventureColorBlend.ReadColor(layer["end_rgba"]) is { } end)
         {
             background = new LinearGradientBrush
             {
@@ -264,14 +327,5 @@ internal sealed partial class AdventureScreen
             };
         }
         return new Border { Width = width, Height = height, Background = background };
-
-        static Windows.UI.Color? ReadColor(JsonNode? channels)
-        {
-            if (channels is not JsonArray { Count: 4 } values) return null;
-            var components = new byte[4];
-            for (int i = 0; i < components.Length; i++)
-                if (values[i] is not JsonValue channel || !channel.TryGetValue(out components[i])) return null;
-            return Windows.UI.Color.FromArgb(components[3], components[0], components[1], components[2]);
-        }
     }
 }
