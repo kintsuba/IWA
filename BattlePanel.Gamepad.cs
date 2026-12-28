@@ -55,9 +55,9 @@ internal sealed partial class BattlePanel
                 panel.Children.Add(glyph);
                 _padGlyphs.Add(glyph);
             }
-            caption = Text(label, 13, Ink, role: FontRole.Status);
+            caption = Text(label, 13, Ink, role: FontRole.Status, preferMincho: true);
             caption.VerticalAlignment = VerticalAlignment.Center;
-            caption.RenderTransform = new TranslateTransform { Y = Math.Round(caption.FontSize * .15, 1) - 3.5 };
+            caption.RenderTransform = new TranslateTransform { Y = Math.Round(caption.FontSize * (caption.FontFamily.Source == "Yu Mincho" ? .15 : -.10), 1) };
             panel.Children.Add(caption);
             return panel;
         }

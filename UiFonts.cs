@@ -1,5 +1,7 @@
 using System.Diagnostics;
 using System.Text.Json;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 
 namespace IWA;
@@ -34,8 +36,23 @@ internal static class UiFonts
     internal const string MsMincho = "MS Mincho";
     internal const string MsGothic = "MS Gothic";
 
-    internal static FontFamily For(FontRole role) => Overrides.Value.GetValueOrDefault(role).Family ??
-        (role is FontRole.Status or FontRole.Input or FontRole.ListDetail ? Gothic : Mincho);
+    // Battle status text prefers the ordinary game typeface while preserving
+    // the player's explicit family and scale overrides for the status role.
+    internal static FontFamily For(FontRole role, bool preferMincho = false) => Overrides.Value.GetValueOrDefault(role).Family ??
+        (!preferMincho && role is (FontRole.Status or FontRole.Input or FontRole.ListDetail) ? Gothic : Mincho);
+
+    // Yu Mincho has a taller natural line box than Yu Gothic UI. In the
+    // battle header and badge use a compact line so the arena keeps its space.
+    internal static void CompactBattleLine(TextBlock text)
+    {
+        if (text.FontFamily.Source != Mincho.Source) return;
+        text.LineStackingStrategy = LineStackingStrategy.BlockLineHeight;
+        text.LineHeight = Math.Ceiling(text.FontSize * 1.15);
+        // BlockLineHeight removes the font's excess leading; the visible
+        // Mincho glyphs then sit slightly above the surrounding controls.
+        if (text.RenderTransform is not TranslateTransform offset || offset.Y != 3.5)
+            text.RenderTransform = new TranslateTransform { Y = 3.5 };
+    }
 
     internal static FontFamily ForDialogue(ClientSettings settings, bool monospace)
     {

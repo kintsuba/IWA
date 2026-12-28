@@ -11,8 +11,8 @@ namespace IWA;
 
 internal sealed class BattleRoundBadge : Grid
 {
-    private readonly TextBlock _battleName = Text("", 13, Muted, role: FontRole.Status);
-    private readonly TextBlock _label = Text("", 17, Ink, role: FontRole.Status);
+    private readonly TextBlock _battleName = Text("", 13, Muted, role: FontRole.Status, preferMincho: true);
+    private readonly TextBlock _label = Text("", 17, Ink, role: FontRole.Status, preferMincho: true);
     private readonly Grid _sheet = new();
     private readonly TranslateTransform _slide = new();
     private readonly RectangleGeometry _clip = new();
@@ -52,6 +52,8 @@ internal sealed class BattleRoundBadge : Grid
         _battleName.TextTrimming = TextTrimming.CharacterEllipsis;
         _label.TextWrapping = TextWrapping.NoWrap;
         _label.FontWeight = Microsoft.UI.Text.FontWeights.SemiBold;
+        UiFonts.CompactBattleLine(_battleName);
+        UiFonts.CompactBattleLine(_label);
         var caption = new StackPanel
         {
             Spacing = 2, Margin = new Thickness(10, 6, 8, 6),

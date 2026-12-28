@@ -1341,6 +1341,7 @@ internal sealed partial class AdventureScreen : Grid
         if (result["money"]?.GetValue<int>() is int money) _money.Text = StatusBar.FormatMoney(money);
         if (inBattle && _money.Text.Length == 0) _money.Text = StatusBar.FormatMoney(_inn.PartyMoney);
         _sharedBalance.Visibility = inBattle ? Visibility.Collapsed : Visibility.Visible;
+        StatusBar.SetBalanceTypography(_money, preferMincho: inBattle);
         // Dialogue clears the table. Remember its framing through consecutive messages.
         _dialogueOverPositionedCards = phase == "message" && !finished && !inBattle &&
             (_dialogueOverPositionedCards || HasPositionedCards);

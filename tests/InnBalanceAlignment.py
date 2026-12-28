@@ -2,7 +2,7 @@
 from PIL import Image
 
 
-def check_balance_alignment(view, image_path, prefix="Inn"):
+def check_balance_alignment(view, image_path, prefix="Inn", shared_visible=True):
     win = view["window"]
     controls = view["controls"]
     image = Image.open(image_path).convert("RGB")
@@ -14,7 +14,7 @@ def check_balance_alignment(view, image_path, prefix="Inn"):
         reference = next(c for c in controls if c["type"]=="Button" and c["name"]=="設定")
     _, y, _, h = rect(reference)
     center = y+(h-1)/2
-    label = next(c for c in controls if c["type"]=="Text" and c["id"]==prefix+"SharedMoney")
+    label = next(c for c in controls if c["type"]=="Text" and c["id"]==prefix+("SharedMoney" if shared_visible else "PartyMoney"))
     _, fy, _, fh = rect(label)
     if reference["name"]=="設定" and fy+fh/2 < y:
         # In the two-row bar there is no allocation button alongside the
@@ -29,7 +29,7 @@ def check_balance_alignment(view, image_path, prefix="Inn"):
         center = (bar_top+4+bottom_start-4-1)/2
         print("two-row balance center", center,flush=True)
     glyph_centers = []
-    for identifier in ("共有資金", prefix+"SharedMoney", "パーティ所持金", prefix+"PartyMoney"):
+    for identifier in (("共有資金", prefix+"SharedMoney") if shared_visible else ()) + ("パーティ所持金", prefix+"PartyMoney"):
         text = next((c for c in controls if c["type"]=="Text" and (c["name"]==identifier or c["id"]==identifier)), None)
         if text is None:
             assert identifier in ("パーティ所持金", prefix+"PartyMoney"), (identifier,view)

@@ -248,12 +248,29 @@ internal static class StatusBar
         };
         var caption = Text(label, 13, Brush(0xE5D2B5), role: FontRole.Status);
         caption.VerticalAlignment = value.VerticalAlignment = VerticalAlignment.Center;
-        // Yu Gothic UI's visible ink sits below its line-box center. Correct
-        // the two font sizes separately, without moving the balance row.
-        caption.RenderTransform = new TranslateTransform { Y = -Math.Round(caption.FontSize * .10, 1) };
-        value.RenderTransform = new TranslateTransform { Y = -Math.Round(value.FontSize * .10, 1) };
         content.Children.Add(caption);
         content.Children.Add(value);
+        ApplyBalanceTypography(content, preferMincho: false);
         return new Border { Child = content };
+    }
+
+    internal static void SetBalanceTypography(TextBlock value, bool preferMincho)
+    {
+        // A balance consists only of its caption and value; keep the shared
+        // status-bar geometry and compensate the rendered ink of each font.
+        if (value.Parent is StackPanel content) ApplyBalanceTypography(content, preferMincho);
+    }
+
+    private static void ApplyBalanceTypography(StackPanel content, bool preferMincho)
+    {
+        var family = UiFonts.For(FontRole.Status, preferMincho);
+        foreach (var text in content.Children.OfType<TextBlock>())
+        {
+            if (text.FontFamily.Source != family.Source) text.FontFamily = family;
+            double optical = family.Source == "Yu Mincho" ? .15 : -.10;
+            double y = Math.Round(text.FontSize * optical, 1);
+            if (text.RenderTransform is not TranslateTransform offset || offset.Y != y)
+                text.RenderTransform = new TranslateTransform { Y = y };
+        }
     }
 }

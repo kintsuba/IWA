@@ -12,12 +12,17 @@ def check_battle_prompts(directory, profile, dark):
                 round(b['x']-win['x']+b['width']),round(b['y']-win['y']+b['height']))
     def control(name, kind):
         return next(c for c in view['controls'] if c['name']==name and c['type']==kind)
-    def center(rectangle, light):
+    def extent(rectangle, light):
         x,y,r,b=rectangle
         points=[yy for xx in range(x,r) for yy in range(y,b)
                 if (sum(im.getpixel((xx,yy)))/3>165 if light else sum(im.getpixel((xx,yy)))/3<115)]
         assert points,(profile,rectangle,'no rendered ink')
-        return (min(points)+max(points))/2
+        return min(points),max(points)
+    def center(rectangle, light):
+        lo,hi=extent(rectangle,light)
+        return (lo+hi)/2
+    def by_id(id):
+        return next(c for c in view['controls'] if c['id']==id)
     for label in ('逃げる','行動開始'):
         x,y,r,b=rect(control(label,'Button'))
         tx,ty,tr,tb=rect(control(label,'Text'))
@@ -28,7 +33,18 @@ def check_battle_prompts(directory, profile, dark):
         assert max(abs(glyph-expected),abs(text-expected))<=2.5 and abs(glyph-text)<=2,(profile,label,glyph,text,expected)
     for label in ('冒険者','決定','詳細','盤面確認'):
         x,y,r,b=rect(control(label,'Text'))
-        glyph=center((x-(57 if label=='冒険者' else 29),y-4,x-2,b+3),dark)
-        text=center((x,y-3,r,b+3),dark)
+        # Mincho has a taller line box even though its rendered ink stays
+        # within the glyph tile. Exclude the adjoining header/card border.
+        mid=(y+b)//2
+        glyph=center((x-(57 if label=='冒険者' else 29),mid-12,x-2,mid+13),dark)
+        text=center((x,mid-12,r,mid+13),dark)
         assert abs(glyph-text)<=2,(profile,label,glyph,text)
+    # Compare visible ink in the compacted Mincho header and badge against
+    # adjacent buttons, not against the original Gothic font's line box.
+    x,y,r,b=rect(by_id("BattlePrompt"))
+    _,button_y,_,button_b=rect(by_id("BattleEscape"))
+    assert abs(center((x,y,r,b),dark)-(button_y+button_b-1)/2)<=2.5,(profile,"hand header")
+    spans=[extent(rect(by_id(id)),dark) for id in ("BattleRoundName","BattleRoundLabel")]
+    _,button_y,_,button_b=rect(by_id("BattleRoundToggle"))
+    assert abs((min(lo for lo,_ in spans)+max(hi for _,hi in spans))/2-(button_y+button_b-1)/2)<=2.5,(profile,"round badge")
     print(profile,'battle prompt optical centers passed',flush=True)

@@ -827,10 +827,10 @@ internal static class LedgerTheme
         Text(value, size, display: true, role: FontRole.Heading);
 
     internal static TextBlock Text(string value, double size, SolidColorBrush? foreground = null, bool display = false,
-        FontRole role = FontRole.Body) => new()
+        FontRole role = FontRole.Body, bool preferMincho = false) => new()
     {
         Text = value, FontSize = UiFonts.Size(role, size), Foreground = foreground ?? Ink, TextWrapping = TextWrapping.Wrap,
-        FontFamily = UiFonts.For(role),
+        FontFamily = UiFonts.For(role, preferMincho),
         FontWeight = display ? FontWeights.Bold : FontWeights.Normal,
         CharacterSpacing = display ? 45 : 0,
         VerticalAlignment = VerticalAlignment.Center

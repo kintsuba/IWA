@@ -342,6 +342,8 @@ try:
             shot("hand-"+profile)
             (run/("hand-"+profile+".json")).write_text(json.dumps(req("state",bounds=True,text=True),ensure_ascii=False),encoding="utf8")
         for profile in ("xbox","sony","nintendo"): check_battle_prompts(run,profile,args.narrow)
+        check_balance_alignment(json.loads((run/"hand-xbox.json").read_text(encoding="utf8")),
+                                run/"hand-xbox.png",prefix="Adventure",shared_visible=False)
         pad("Up"); assert focused(id="BattleCard0"), focus()
         pad("Down"); assert focused(id="BattleCard0"), focus()
         pad("Left"); assert focused(id="BattleCard0"), focus()
