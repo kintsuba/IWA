@@ -281,7 +281,7 @@ internal sealed partial class MainWindow : WindowEx
             label.VerticalAlignment = VerticalAlignment.Center;
             // Match the visible Japanese glyphs to the vertical center of the row.
             label.RenderTransform = new Microsoft.UI.Xaml.Media.TranslateTransform
-                { Y = Math.Round(label.FontSize * .15) };
+                { Y = Math.Round(label.FontSize * .215) };
             AutomationProperties.SetName(args.ItemContainer, entry.View.Name);
         };
         StyleList(_partyList);
