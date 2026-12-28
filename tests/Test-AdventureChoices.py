@@ -94,8 +94,13 @@ try:
     req("resize",width=1600,height=900)
     activate("スタート");activate("選択肢試験の宿","ListItem");activate("入る");activate("貼紙を見る");activate("依頼を受ける")
     req("wait",name=main[0],type="Button")
+    req("wait",id="AdventureChoices",until="focused")
+    initial=snapshot("normal-initial")
+    assert not any(c.get("hasFocus") for c in choices(initial)),initial
+    # Explicitly focusing a choice should still reveal the highlight.
     req("focus",name=main[0],type="Button")
     wide=snapshot("normal-wide");vertical(wide,complete=args.scale<=1)
+    assert any(c.get("hasFocus") and c["name"]==main[0] for c in choices(wide)),wide
     if args.scale>1:
         req("scroll",id="AdventureMessageScroll",percent=100);snapshot("message-bottom")
         req("scroll",id="AdventureMessageScroll",percent=0)
@@ -123,10 +128,12 @@ try:
             scroll_choices(50)
             blank=next(c for c in choices(req("state",text=True,bounds=True)) if not c["name"].strip())
         req("activate",id=blank["id"]);req("wait",name="OK",type="Button")
-        verify_message("空白を選択しました");snapshot("blank-selected")
+        verify_message("空白を選択しました");single=snapshot("blank-selected")
+        assert not any(c.get("hasFocus") for c in choices(single)),single
     else:
         activate(main[0]);req("wait",name=labels[0],type="Button")
         grid=snapshot("authored-three-column-wide");b=by_name(grid)
+        assert not any(c.get("hasFocus") for c in choices(grid)),grid
         # All three columns are explicitly specified by the author.
         row=[b[x] for x in labels[:3]];assert len({round(x["x"]) for x in row})==3,row
         assert max(x["y"] for x in row)-min(x["y"] for x in row)<3,row
@@ -135,7 +142,9 @@ try:
         toggle();req("resize",width=1600,height=900);c=by_name(snapshot("classic-three-column"))
         assert len({round(c[x]["x"]) for x in labels[:3]})==3,c
         toggle();req("resize",width=650,height=540);page_bottom()
-        activate(labels[-1]);req("wait",name="OK",type="Button");verify_message("選択結果：11");snapshot("selected")
+        activate(labels[-1]);req("wait",name="OK",type="Button");verify_message("選択結果：11")
+        single=snapshot("selected")
+        assert not any(c.get("hasFocus") for c in choices(single)),single
     print("Choice layout verified",flush=True)
 except Exception:
     try:snapshot("failure")

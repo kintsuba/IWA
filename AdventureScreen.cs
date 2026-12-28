@@ -88,7 +88,8 @@ internal sealed partial class AdventureScreen : Grid
     private readonly ScrollViewer _choiceScroll = new()
     {
         VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollMode = ScrollMode.Disabled,
-        HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, HorizontalContentAlignment = HorizontalAlignment.Stretch
+        HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, HorizontalContentAlignment = HorizontalAlignment.Stretch,
+        UseSystemFocusVisuals = false
     };
     private readonly StackPanel _areaRows = new() { Spacing = CardGap };
     private readonly List<Viewbox> _areaCards = [];
@@ -914,6 +915,9 @@ internal sealed partial class AdventureScreen : Grid
     {
         bool classic = ClassicLayout;
         bool unified = !classic && !UseContrastTheme;
+        // The modern choice list itself is a neutral keyboard focus target.
+        // Compatibility mode retains the original focused-choice behaviour.
+        _choiceScroll.IsTabStop = !classic;
         // A shared outline has a divider, not a noninteractive gap between panels.
         _dialog.Spacing = classic || unified ? 0 : 8;
         // The modern message and choice list share an outline but keep their
@@ -1431,13 +1435,14 @@ internal sealed partial class AdventureScreen : Grid
                 .Focus(FocusState.Programmatic);
         else if (_choices.Children.FirstOrDefault() is Button choice)
         {
-            // A newly constructed row can still be unarranged when the engine response returns.
-            // Retry once after layout so a real keyboard focus has a visible highlight.
-            if (!choice.Focus(FocusState.Programmatic))
+            // Focus the list, not a default answer. A deliberate pointer hover
+            // or keyboard navigation onto a choice will show its highlight.
+            Control target = ClassicLayout ? choice : _choiceScroll;
+            if (!target.Focus(FocusState.Programmatic))
                 DispatcherQueue.TryEnqueue(() =>
                 {
                     if (!_busy && _closing is null && _choices.Children.FirstOrDefault() == choice)
-                        choice.Focus(FocusState.Programmatic);
+                        target.Focus(FocusState.Programmatic);
                 });
         }
         else if (_battle.Visibility == Visibility.Visible) _battle.FocusCurrentAction();
@@ -1513,6 +1518,23 @@ internal sealed partial class AdventureScreen : Grid
             case VirtualKey.Space when _effectBoosterRequiresClick:
                 // The focused transparent scene action handles Space normally;
                 // do not start an underlying battle round during a click wait.
+                break;
+            case VirtualKey.Down or VirtualKey.Right or VirtualKey.Up or VirtualKey.Left
+                when !ClassicLayout && ReferenceEquals(args.OriginalSource, _choiceScroll):
+                // Begin explicit navigation from the neutral list focus.
+                var available = _choices.Children.OfType<Button>().Where(choice => choice.IsEnabled);
+                var next = args.Key is VirtualKey.Up or VirtualKey.Left ? available.LastOrDefault() : available.FirstOrDefault();
+                if (next is not null)
+                {
+                    args.Handled = true;
+                    next.Focus(FocusState.Keyboard);
+                    next.StartBringIntoView();
+                }
+                break;
+            case VirtualKey.Enter when _messageChoice && _advanceMessage is not null &&
+                ReferenceEquals(args.OriginalSource, _choiceScroll):
+                args.Handled = true;
+                if (!repeat) _advanceMessage();
                 break;
             case VirtualKey.Space when _messageChoice:
                 var source = args.OriginalSource as DependencyObject;
