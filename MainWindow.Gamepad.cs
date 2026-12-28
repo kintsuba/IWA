@@ -159,6 +159,8 @@ internal sealed partial class MainWindow
         var focused = PadNavigation.Focused(root, candidates);
         if (screen is InnScreen inn)
         {
+            if (inn.HandlePadDirection(action, focused))
+            { RememberPadFocus(); return; }
             if (action == PadAction.ToggleCamp || action == PadAction.Back && inn.IsCamping)
             {
                 inn.ToggleCamp(action == PadAction.Back ? false : null);

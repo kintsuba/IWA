@@ -12,11 +12,13 @@ import subprocess
 import sys
 import time
 import uuid
+from InnBalanceAlignment import check_balance_alignment
 
 parser = argparse.ArgumentParser()
 parser.add_argument("app", type=Path)
-parser.add_argument("--case", choices=("flow", "battle", "inventory", "formation"), default="flow")
+parser.add_argument("--case", choices=("flow", "battle", "inventory", "formation", "inn"), default="flow")
 parser.add_argument("--narrow", action="store_true")
+parser.add_argument("--member-count", type=int, choices=(1,2,6), default=2)
 args = parser.parse_args()
 root = Path(__file__).resolve().parents[1]
 run = root / "out" / ("gamepad-screen-" + args.case + "-" + uuid.uuid4().hex[:8])
@@ -26,12 +28,13 @@ scenarios = run / "Scenario"
 scenarios.mkdir()
 script = run / "pad.txt"
 script.touch()
-members = [dict(name=f"冒険者{i}", level=6, coupons={}) for i in (1, 2)]
+members = [dict(name=f"冒険者{i}", level=6, coupons={}) for i in range(1,(args.member_count if args.case=="inn" else 2)+1)]
 waiting = [dict(name="待機者", level=2, coupons={}, registration=dict(
     id=1, profile=dict(sex="女性", age="老人", aptitude="豪傑型", traits=["誠実"], portrait=None)))]
 inn = dict(format="reiwa-cardwirth-inn", version=8, name="検証の宿",
-    party=dict(money=0, backpack=[], members=members), adventurers=waiting,
-    gossips=[], completion_stamps=[], last_adventurer_id=2)
+    party=dict(money=123 if args.case=="inn" else 0, backpack=[], members=members), adventurers=waiting,
+    shared_money=4321 if args.case=="inn" else 0,
+    gossips=[], completion_stamps=[], last_adventurer_id=len(members))
 if args.case == "inventory":
     data = base64.b64decode("AwAAAAAHAAAAlduKx5byAEKcAAABAAAAAAAAAAABAAAAAAACBAIAAAAAAAEAAAAACAQAAAAAAAIAAAAAAAAAAAAAAAAAAAAACQAAAIFpgsiCtYFqAAkAAACBaYLIgrWBagABAAAAAAEAAAAAAQAAAAABAAAAAAEAAAAAAAEAAAAAAQAAAAAAAAAAAAEAAAABAAAAAAAAAAAAAAAAAAAAAAAAAA==")
     # Same generated Classic item used by the storage regression test.
@@ -126,7 +129,10 @@ try:
         pad("Accept"); wait("貼紙を見る"); time.sleep(.6)
         if not focused(name="パーティ編成"): pad("Accept")
         assert focused(name="パーティ編成")
+        # Row wrapping can keep Right inside the first row. Navigate the actual
+        # inn cards in the flow case without assuming one global rightward chain.
         move_to("貼紙を見る", "Right"); shot("inn")
+        check_balance_alignment(req("state", bounds=True, text=True), run / "inn.png")
         pad("Accept"); wait("選択肢試験", kind="ListItem"); time.sleep(.6)
         if not focused(name="選択肢試験"): pad("Down")
         assert focused(name="選択肢試験"), focus()
@@ -144,7 +150,11 @@ try:
         assert not focused(name="一") and not focused(name="二"), focus()
         pad("Accept"); assert focused(name="一")
         pad("Down"); assert focused(name="二")
-        shot("choice"); pad("Accept"); wait("OK")
+        shot("choice")
+        adventure_status=req("state",bounds=True,text=True)
+        (run/"adventure-status.json").write_text(json.dumps(adventure_status,ensure_ascii=False),encoding="utf8")
+        check_balance_alignment(adventure_status,run/"choice.png",prefix="Adventure")
+        pad("Accept"); wait("OK")
         assert "二を選択" in json.dumps(state(), ensure_ascii=False)
         pad("Log"); wait(id="AdventureLogDialog", kind=None); shot("log")
         pad("Back"); wait(id="AdventureLogDialog", kind=None, until="absent")
@@ -155,6 +165,48 @@ try:
             if not focused(name="宿へ戻る"): pad("Accept")
             if focused(name="宿へ戻る"): pad("Accept",1.0)
         wait("貼紙を見る")
+    elif args.case == "inn":
+        act("スタート"); act("検証の宿",kind="ListItem"); act("入る")
+        wait("貼紙を見る");time.sleep(.4)
+        shot("inn-status"); view=req("state",bounds=True,text=True)
+        (run/"inn-status.json").write_text(json.dumps(view,ensure_ascii=False),encoding="utf8")
+        check_balance_alignment(view,run/"inn-status.png")
+        menus={"パーティ編成","アルバム","冒険の再開","冒険者のギルド","貼紙を見る","カード置場","荷物袋","セーブ","宿を出る"}
+        cards=[c for c in view["controls"] if c["type"]=="Button" and c["enabled"] and c["name"] in menus]
+        rows={}
+        for card in cards: rows.setdefault(round(card["bounds"]["y"]),[]).append(card)
+        rows=[sorted(row,key=lambda c:c["bounds"]["x"]) for _,row in sorted(rows.items())]
+        def set_focus(name):
+            req("focus",name=name,type="Button");time.sleep(.2)
+            assert focused(name=name),focus()
+        for row in rows:
+            first,last=row[0]["name"],row[-1]["name"]
+            set_focus(last); pad("Right"); assert focused(name=first),(row,focus())
+            pad("Left"); assert focused(name=last),(row,focus())
+        if not args.narrow:
+            assert rows[0][0]["name"]=="パーティ編成" and rows[0][-1]["name"]=="貼紙を見る", rows
+        for card in rows[-1]:
+            set_focus(card["name"]);pad("Down");assert focus()[0][0] in {m["name"] for m in members},(card,focus())
+        shot("member-focus")
+        # Settings tabs: shoulder presses change the visible page, not the
+        # footer focus or the contents of the previously selected tab.
+        pad("Menu");wait("保存");time.sleep(.4)
+        pages=[("一般","起動時に最後に開いた宿に入る"),("画面","表示モード"),("会話","会話の表示方針"),("サウンド","BGMを再生する")]
+        def page_selected(index):
+            name, marker=pages[index]
+            visible={c["name"] for c in state()["controls"]}
+            assert marker in visible,(name,visible)
+            assert not any(other in visible for _,other in pages if other!=marker),(name,visible)
+            shot("settings-"+str(index))
+        page_selected(0)
+        for index in (1,2,3,0):pad("Next");page_selected(index)
+        for index in (3,2,1,0):pad("Previous");page_selected(index)
+        pad("Back");wait("保存",until="absent");wait("貼紙を見る")
+        pad("ToggleCamp");wait("荷物袋");time.sleep(.3)
+        set_focus("荷物袋");pad("Left");assert focused(name="パーティ編成"),focus()
+        pad("Right");assert focused(name="荷物袋"),focus()
+        pad("Down");assert focus()[0][0] in {m["name"] for m in members},focus()
+        pad("Back");wait("貼紙を見る")
     elif args.case == "battle":
         act("スタート"); act("検証の宿", kind="ListItem"); act("入る")
         act("貼紙を見る")

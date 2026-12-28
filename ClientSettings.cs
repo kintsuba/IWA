@@ -455,6 +455,19 @@ internal static class SettingsDialog
                     ? Visibility.Visible : Visibility.Collapsed;
         };
         categories.SelectedItem = categories.Items[0];
+        dialog.PadShortcut = action =>
+        {
+            if (action is not (PadAction.Previous or PadAction.Next) || !tabs.IsEnabled || tabs.Visibility != Visibility.Visible)
+                return false;
+            int count = categories.Items.Count;
+            if (count == 0) return true;
+            int index = categories.Items.IndexOf(categories.SelectedItem);
+            int delta = action == PadAction.Next ? 1 : -1;
+            var next = categories.Items[(Math.Max(0, index) + delta + count) % count];
+            categories.SelectedItem = next;
+            next.Focus(FocusState.Keyboard);
+            return true;
+        };
         dialog.Content = new Grid
         {
             RowDefinitions = { new RowDefinition(), new RowDefinition { Height = GridLength.Auto } },

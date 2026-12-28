@@ -244,12 +244,14 @@ internal static class StatusBar
     {
         var content = new StackPanel
         {
-            Orientation = Orientation.Horizontal, Spacing = 6,
-            // Center the glyphs, not just their line boxes. Keep the balance row and funds button in place.
-            RenderTransform = new TranslateTransform { Y = 2 }
+            Orientation = Orientation.Horizontal, Spacing = 6, VerticalAlignment = VerticalAlignment.Center
         };
         var caption = Text(label, 13, Brush(0xE5D2B5), role: FontRole.Status);
         caption.VerticalAlignment = value.VerticalAlignment = VerticalAlignment.Center;
+        // Yu Gothic UI's visible ink sits below its line-box center. Correct
+        // the two font sizes separately, without moving the balance row.
+        caption.RenderTransform = new TranslateTransform { Y = -Math.Round(caption.FontSize * .10, 1) };
+        value.RenderTransform = new TranslateTransform { Y = -Math.Round(value.FontSize * .10, 1) };
         content.Children.Add(caption);
         content.Children.Add(value);
         return new Border { Child = content };

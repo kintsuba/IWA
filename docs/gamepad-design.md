@@ -237,6 +237,12 @@ Xbox 配列のパッドで、登録済みの宿に入り、編成済みのパー
 - [Kenney Input Prompts 1.5A](https://kenney.nl/assets/input-prompts) の64単位のアウトラインSVGだけを [Assets/PadPrompts](../Assets/PadPrompts/source.json) に未加工で同梱する。元の CC0 ライセンスと元ファイルパス・SHA-256 を保存し、配布ZIPでも照合する。SVGのパスをWinUIで直接ベクター描画し、テーマに合う単色で表示する。縮小PNGではなく実際の画面サイズに合わせて輪郭を描く。ロゴやコントローラー全体の画像は同梱しない。CC0 は第三者の商標権まで許諾するものではない。
 - 機種が識別できない場合は既存どおりXbox系の記号を使う。PlayStation の Share/Options は WGI の報告名に対応するPS4系素材を使う（世代の識別は未確認）。物理ボタン割り当ては従来と変えない。
 
+## 12. 宿の動線と設定分類（2026-12-28）
+
+- 宿メニューの左右移動は表示中の行内で一周し、無効なカードを飛ばす。最下段から下に移動するときは、表示中の冒険者の中で横位置が最も近いカードを優先する。冒険者がいない場合は通常の方向移動に任せる。キャンプのメニューにも同じ規則を適用する。
+- 設定ダイアログでは L1/R1（LB/RB）で「一般」「画面」「会話」「サウンド」を前後に切り替え、端から循環する。選択した分類にフォーカスを移す。色選択画面、編集中の文字欄、開いている選択リスト、保存処理には割り込まない。
+- [Test-GamepadScreens.py](../tests/Test-GamepadScreens.py) の `--case inn` で左右の循環、最下段からの移動、肩ボタンによる分類の切り替えを検証する。`--case flow` でも宿と冒険の資金欄を [InnBalanceAlignment.py](../tests/InnBalanceAlignment.py) で撮影し、字面の中心が行中心から 2.5px 以内、各項目の中心差が2px以内であることを確認する。幅が狭い場合の2行表示も対象に含める。
+
 ## 参考資料
 
 - [Gamepad.GetCurrentReading](https://learn.microsoft.com/en-us/uwp/api/windows.gaming.input.gamepad.getcurrentreading) と [GamepadReading](https://learn.microsoft.com/en-us/uwp/api/windows.gaming.input.gamepadreading) で入力値を確認する。

@@ -155,7 +155,7 @@ internal static class PadNavigation
         return true;
     }
 
-    private static PadRect? Bounds(Control control, FrameworkElement relative)
+    internal static PadRect? Bounds(Control control, FrameworkElement relative)
     {
         if (control.XamlRoot != relative.XamlRoot) return null;
         try

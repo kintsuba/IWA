@@ -11,6 +11,7 @@ internal sealed class CenteredActionDialog : ContentDialog
     private ContentDialogResult? _padResult;
     internal Func<Task<bool>>? BeforePrimaryAsync { get; set; }
     internal bool PadCancelFromEmptyText { get; set; }
+    internal Func<PadAction, bool>? PadShortcut { get; set; }
 
     internal CenteredActionDialog()
     {
@@ -104,6 +105,7 @@ internal sealed class CenteredActionDialog : ContentDialog
             if (parent is TextBox or RichEditBox or PasswordBox or ComboBoxItem ||
                 parent is ComboBox { IsDropDownOpen: true }) return;
         }
+        if (PadShortcut?.Invoke(action) == true) return;
         var candidates = AvailableActions();
         if (candidates.Length == 0) return;
         int index = Array.FindIndex(candidates, entry => ReferenceEquals(entry.Button, focus));

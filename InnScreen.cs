@@ -14,6 +14,7 @@ internal sealed class InnScreen : Grid
     private const double ArtGap = 24;
     private const double PageInset = CoverMargin + CoverContentInset + PageContentInset;
     private readonly MenuCards _commands, _campCommands;
+    private readonly PartyRow? _members;
 
     public InnScreen(InnView? inn, bool camping, Action<bool> changeMode,
         Action openFormation, Action<int> openMemberCards, Action openBoard, Action openGuild, Action openInventory, Action openStorage,
@@ -111,7 +112,7 @@ internal sealed class InnScreen : Grid
         {
             RowDefinitions.Add(new RowDefinition());
             RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            var members = new PartyRow(inn, openMemberCards, inspectMember: (anchor, slot) =>
+            var members = _members = new PartyRow(inn, openMemberCards, inspectMember: (anchor, slot) =>
                 InspectorData.ShowInn(anchor, inn, slot, loadInventory), reserveEmptySpace: true);
             SetRow(members, 1);
             Children.Add(members);
@@ -170,6 +171,24 @@ internal sealed class InnScreen : Grid
     internal bool IsCamping { get; private set; }
     internal Control? FirstMenuButton => PadNavigation.Candidates(IsCamping ? _campCommands : _commands).FirstOrDefault();
 
+    internal bool HandlePadDirection(PadAction action, Control? focused)
+    {
+        if (focused is null) return false;
+        var menu = IsCamping ? _campCommands : _commands;
+        if (action is PadAction.Left or PadAction.Right)
+            return menu.WrapHorizontal(focused, action == PadAction.Right ? 1 : -1);
+        // Moving down from the last menu row must not jump diagonally past the
+        // party to the status bar, even when there is only one adventurer.
+        if (action != PadAction.Down || !menu.IsBottomRow(focused) || _members is null ||
+            PadNavigation.Bounds(focused, this) is not { } origin) return false;
+        var closest = _members.MemberButtons.Where(PadNavigation.Available)
+            .Select(button => (Button: button, Bounds: PadNavigation.Bounds(button, this)))
+            .Where(candidate => candidate.Bounds is not null)
+            .OrderBy(candidate => Math.Abs(candidate.Bounds!.Value.CenterX - origin.CenterX))
+            .FirstOrDefault().Button;
+        return closest is not null && PadNavigation.Focus(closest);
+    }
+
     internal void ToggleCamp(bool? value = null)
     {
         if (BottomBar is null) return;
@@ -193,11 +212,32 @@ internal sealed class InnScreen : Grid
     {
         private readonly List<InspectorCard> _details = [];
         private readonly List<FrameworkElement> _anchors = [];
+        private readonly List<(Control Button, FrameworkElement Frame)> _padCards = [];
 
         internal MenuCards()
         {
             ColumnSpacing = RowSpacing = CardGap;
             HorizontalAlignment = HorizontalAlignment.Center;
+        }
+
+        internal bool WrapHorizontal(Control focused, int delta)
+        {
+            var current = _padCards.FirstOrDefault(card => card.Button == focused).Frame;
+            if (current is null) return false;
+            int row = GetRow(current);
+            var rowCards = _padCards.Where(card => PadNavigation.Available(card.Button) &&
+                    GetRow(card.Frame) <= row && row < GetRow(card.Frame) + GetRowSpan(card.Frame))
+                .OrderBy(card => GetColumn(card.Frame)).Select(card => card.Button).ToArray();
+            int index = Array.IndexOf(rowCards, focused);
+            if (index < 0) return false;
+            if (rowCards.Length > 1) PadNavigation.Focus(rowCards[(index + delta + rowCards.Length) % rowCards.Length]);
+            return true; // A row of one card must not jump to the controls below.
+        }
+
+        internal bool IsBottomRow(Control focused)
+        {
+            var current = _padCards.FirstOrDefault(card => card.Button == focused).Frame;
+            return current is not null && GetRow(current) + GetRowSpan(current) >= RowDefinitions.Count;
         }
 
         // An empty backpack slot preserves the table geometry, without an invisible button.
@@ -211,6 +251,7 @@ internal sealed class InnScreen : Grid
         {
             var frame = CardFace.Command(name, picture, action, out var button, art);
             Children.Add(frame);
+            _padCards.Add((button, frame));
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetHelpText(button, description);
             // A disabled button cannot receive input, but its frame can still show the explanation.
             FrameworkElement anchor = button.IsEnabled ? button : frame;
