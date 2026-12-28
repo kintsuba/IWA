@@ -22,7 +22,7 @@ internal sealed class GamepadDiagnosticWindow : WindowEx
     private readonly Stopwatch _clock = Stopwatch.StartNew();
     private readonly GamepadSource? _source;
     private int _actions, _clicks, _keys, _focusChanges;
-    private PadButtons[] _lastButtons = [];
+    private string[] _lastRaw = [];
 
     internal GamepadDiagnosticWindow(string logPath)
     {
@@ -42,6 +42,8 @@ internal sealed class GamepadDiagnosticWindow : WindowEx
         AutomationProperties.SetAutomationId(_raw, "PadRaw");
         AutomationProperties.SetAutomationId(_counts, "PadCounts");
         AutomationProperties.SetAutomationId(_events, "PadEvents");
+        var refresh = new Button { Content = "接続を再確認" };
+        refresh.Click += (_, _) => _source?.Recheck();
         var first = new Button { Content = "標準ボタン 1", MinWidth = 150 };
         var second = new Button { Content = "標準ボタン 2", MinWidth = 150 };
         var modal = new Button { Content = "ダイアログを開く", MinWidth = 180 };
@@ -53,7 +55,7 @@ internal sealed class GamepadDiagnosticWindow : WindowEx
         list.SelectionChanged += (_, _) => Log($"WinUI list selection: {list.SelectedIndex + 1}");
         AutomationProperties.SetName(list, "標準一覧");
         var body = new StackPanel { Spacing = 10, Padding = new Thickness(20),
-            Children = { title, instructions, _connection, _raw, _counts, buttons, list,
+            Children = { title, instructions, _connection, _raw, refresh, _counts, buttons, list,
                 new TextBlock { Text = "直近の記録", FontSize = 17 }, _events } };
         var root = new ScrollViewer { Content = body, HorizontalScrollMode = ScrollMode.Disabled,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
@@ -76,7 +78,7 @@ internal sealed class GamepadDiagnosticWindow : WindowEx
         Content = root;
         Log("=== REIWA gamepad diagnostic session ===");
         Log($"Log: {_logPath}");
-        _source = new GamepadSource(this, Observe, Log);
+        _source = new GamepadSource(this, Observe, Log, diagnosticMonitor: true);
         Closed += (_, _) => Log("Diagnostic window closed");
     }
 
@@ -112,11 +114,12 @@ internal sealed class GamepadDiagnosticWindow : WindowEx
             (frame.Suspended ? "読み取り停止" : frame.Active ? "アクティブ" : "非アクティブ");
         var raw = string.Join("\n", frame.Samples.Select((sample, i) => $"#{i + 1} {Describe(sample)}"));
         _raw.Text = raw.Length > 0 ? raw : "入力待ち";
-        var buttons = frame.Samples.Select(s => s.Buttons).ToArray();
-        if (!buttons.SequenceEqual(_lastButtons))
+        var samples = frame.Samples.Select(s => Describe(new(s.Buttons, Quantize(s.LeftX), Quantize(s.LeftY),
+            Quantize(s.LT), Quantize(s.RT)))).ToArray();
+        if (!samples.SequenceEqual(_lastRaw))
         {
-            Log($"Raw buttons: {string.Join(", ", buttons.Select((b, i) => $"#{i + 1}={b}"))}");
-            _lastButtons = buttons;
+            Log($"Raw: {string.Join(", ", samples.Select((sample, i) => $"#{i + 1} {sample}"))}");
+            _lastRaw = samples;
         }
         if (frame.Action is { } action)
         {
@@ -127,6 +130,8 @@ internal sealed class GamepadDiagnosticWindow : WindowEx
         }
         UpdateCounts();
     }
+
+    private static double Quantize(double value) => Math.Round(value * 4) / 4;
 
     private static string Describe(PadSample sample) => string.Create(CultureInfo.InvariantCulture,
         $"buttons={sample.Buttons}  X={sample.LeftX:0.00} Y={sample.LeftY:0.00} LT={sample.LT:0.00} RT={sample.RT:0.00}");

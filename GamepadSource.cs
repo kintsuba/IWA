@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Windows.Gaming.Input;
@@ -15,6 +16,8 @@ internal sealed class GamepadSource : IDisposable
     private readonly Window _window;
     private readonly DispatcherQueue _queue;
     private readonly DispatcherQueueTimer _timer;
+    private readonly DispatcherQueueTimer? _diagnosticMonitor;
+    private readonly nint _windowHandle;
     private readonly PadDeviceSelector<Gamepad> _selector = new();
     private readonly Action<PadFrame> _observe;
     private readonly Action<string> _diagnostic;
@@ -22,9 +25,10 @@ internal sealed class GamepadSource : IDisposable
     private bool _active, _disposed, _suspended;
     private int _failures;
 
-    internal GamepadSource(Window window, Action<PadFrame> observe, Action<string> diagnostic)
+    internal GamepadSource(Window window, Action<PadFrame> observe, Action<string> diagnostic, bool diagnosticMonitor = false)
     {
         _window = window;
+        _windowHandle = WinRT.Interop.WindowNative.GetWindowHandle(window);
         _queue = window.DispatcherQueue;
         _observe = observe;
         _diagnostic = diagnostic;
@@ -41,11 +45,50 @@ internal sealed class GamepadSource : IDisposable
             Refresh();
         }
         catch (Exception error) { Suspend(error); }
+
+        if (diagnosticMonitor)
+        {
+            // Observe actual HWND activation and enumerate even when WinUI or
+            // WGI callbacks are delayed. Never read gamepad input in the background.
+            _diagnosticMonitor = _queue.CreateTimer();
+            _diagnosticMonitor.Interval = TimeSpan.FromMilliseconds(250);
+            _diagnosticMonitor.IsRepeating = true;
+            _diagnosticMonitor.Tick += CheckDiagnosticState;
+            _diagnosticMonitor.Start();
+            _diagnostic($"Diagnostic window HWND=0x{_windowHandle:X}, foreground=0x{GetForegroundWindow():X}");
+        }
+    }
+
+    [DllImport("user32.dll")]
+    private static extern nint GetForegroundWindow();
+
+    private bool IsForeground => _windowHandle != 0 && GetForegroundWindow() == _windowHandle;
+
+    private void CheckDiagnosticState(DispatcherQueueTimer sender, object args)
+    {
+        if (_disposed) return;
+        SetActive(IsForeground, "HWND check");
+        if (_suspended) return;
+        try { Refresh(reportFrame: false); }
+        catch (Exception error) { Suspend(error); }
+    }
+
+    internal void Recheck()
+    {
+        if (_disposed) return;
+        _diagnostic($"Manual recheck: HWND=0x{_windowHandle:X}, foreground=0x{GetForegroundWindow():X}");
+        _suspended = false;
+        _failures = 0;
+        _selector.RequireNeutral();
+        SetActive(IsForeground, "manual recheck");
+        try { Refresh(); }
+        catch (Exception error) { Suspend(error); }
     }
 
     private void Changed(object? sender, Gamepad device) => _queue.TryEnqueue(() =>
     {
         if (_disposed) return;
+        _diagnostic("WGI connection notification");
         _suspended = false;
         _failures = 0;
         try { Refresh(); }
@@ -54,7 +97,13 @@ internal sealed class GamepadSource : IDisposable
 
     private void Activated(object sender, WindowActivatedEventArgs args)
     {
-        bool active = args.WindowActivationState != WindowActivationState.Deactivated;
+        _diagnostic($"WinUI Activated event: {args.WindowActivationState}");
+        SetActive(_diagnosticMonitor is not null ? IsForeground : args.WindowActivationState != WindowActivationState.Deactivated,
+            "WinUI activation");
+    }
+
+    private void SetActive(bool active, string source)
+    {
         if (_active == active || _disposed) return;
         _active = active;
         _selector.RequireNeutral();
@@ -70,26 +119,32 @@ internal sealed class GamepadSource : IDisposable
             _timer.Stop();
             Publish([], null);
         }
-        _diagnostic(active ? "Window activated: neutral required" : "Window deactivated: polling stopped");
+        _diagnostic(active ? $"Window activated ({source}): neutral required" : $"Window deactivated ({source}): polling stopped");
     }
 
-    private void Refresh()
+    private void Refresh(bool reportFrame = true)
     {
         var before = _selector.Devices.ToArray();
         _selector.SetDevices(Gamepad.Gamepads);
-        if (!before.SequenceEqual(_selector.Devices))
+        bool changed = !before.SequenceEqual(_selector.Devices);
+        if (changed)
             _diagnostic($"Connected gamepads: {_selector.Devices.Count}");
         if (_active && !_suspended && _selector.Devices.Count > 0)
         {
             if (!_timer.IsRunning) _timer.Start();
         }
         else _timer.Stop();
-        Publish([], null);
+        if (changed || reportFrame) Publish([], null);
     }
 
     private void Tick(DispatcherQueueTimer sender, object args)
     {
         if (_disposed || !_active || _suspended) return;
+        if (_diagnosticMonitor is not null && !IsForeground)
+        {
+            SetActive(false, "HWND check");
+            return;
+        }
         try
         {
             var samples = new Dictionary<Gamepad, PadSample>();
@@ -149,6 +204,11 @@ internal sealed class GamepadSource : IDisposable
         _disposed = true;
         _timer.Stop();
         _timer.Tick -= Tick;
+        if (_diagnosticMonitor is not null)
+        {
+            _diagnosticMonitor.Stop();
+            _diagnosticMonitor.Tick -= CheckDiagnosticState;
+        }
         _window.Activated -= Activated;
         _window.Closed -= Closed;
         try { Gamepad.GamepadAdded -= Changed; } catch (Exception error) { Trace.TraceWarning("GamepadAdded unsubscribe: {0}", error.Message); }

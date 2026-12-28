@@ -206,7 +206,7 @@ Xbox 配列のパッドで、登録済みの宿に入り、編成済みのパー
 - [PadInput.cs](../PadInput.cs) に判定器と操作元の管理を実装。方向・押下・長押し・中立待ち・操作元切断の模擬テストは [Test-GamepadInput.ps1](../tests/Test-GamepadInput.ps1) で実行する。
 - [GamepadSource.cs](../GamepadSource.cs) に Windows.Gaming.Input の接続通知、33 ms の前面ポーリング、切断と失敗時の停止を実装。ステージ2では MainWindow の宛先管理に接続する。
 - [GamepadDiagnosticWindow.cs](../GamepadDiagnosticWindow.cs) は開発ビルド専用の診断画面。環境変数 \`IWA_GAMEPAD_DIAGNOSTIC_LOG\` にローカルログの絶対パスを指定して起動する。通常の宿やシナリオは開かず、判定器の操作をゲームに送信しない。配布ビルドから診断画面を除外する。
-- 診断画面には標準ボタン・一覧・ダイアログを設け、判定器の操作と WinUI の PreviewKeyDown (Key / OriginalKey)、フォーカス、Click を分けて記録する。自動処理の有無が分かるまでゲーム操作へ接続しない。
+- 診断画面には標準ボタン・一覧・ダイアログを設け、判定器の操作と WinUI の PreviewKeyDown (Key / OriginalKey)、フォーカス、Click を分けて記録する。自動処理の有無が分かるまでゲーム操作へ接続しない。 診断画面だけはWinUIのアクティブ化通知が遅れる場合に備え、前面ウィンドウの確認とデバイス一覧の再取得を250ms間隔で行う。パッドの読み取りは実際に前面にある間だけに限る。
 
 実機では診断画面をクリックして前面にし、十字キー・左スティック4方向、A/B/X/Y、LB/RB/LT/RT、View/Menu、Aの短押し・長押しを試す。標準ボタンにフォーカスして A、ダイアログを開いて方向・A/B、非アクティブ化と復帰、可能なら接続解除と再接続も確認する。判定器の操作とWinUIのイベントの違いをログから確認する。機種とUSB・Bluetooth等の接続方式も記録する。
 
