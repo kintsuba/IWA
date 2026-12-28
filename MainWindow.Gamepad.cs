@@ -38,6 +38,7 @@ internal sealed partial class MainWindow
     {
         if (!_padUsed) return;
         _padUsed = false;
+        if (_screenHost.Child is ScenarioBoard board) board.ClearPadScope();
         UpdatePickerPrompts();
     }
     private object? _lastPadScope;
@@ -127,12 +128,14 @@ internal sealed partial class MainWindow
         // Never execute an action on the screen behind a popup.
         if (VisualTreeHelper.GetOpenPopupsForXamlRoot(root).Any(popup => popup.IsOpen))
         {
-            if (screen is ScenarioBoard { PadPopupOpen: true } boardPopup && action == PadAction.Back)
+            if (screen is ScenarioBoard { PadPopupOpen: true } boardPopup)
                 boardPopup.HandlePad(action);
             return;
         }
         if (_inspector.HandlePad(action)) return;
         if (_busy || _openingFormation || !_screenHost.IsHitTestVisible || _settingsOpen) return;
+        if (screen is ScenarioBoard boardEditing && PadNavigation.Editing(root))
+        { boardEditing.HandlePad(action); return; }
         if (PadNavigation.Editing(root))
         {
             if (screen == _pickerScreen && _padPickerSelecting?.Invoke() == false && action == PadAction.Back && string.IsNullOrEmpty(_innName.Text))

@@ -30,6 +30,11 @@ internal sealed class ScenarioPartyCheck : Grid
     private int _selected;
     internal bool HasMembers => _people.Length > 0;
     internal bool IsOpen { get; private set; }
+    internal void FocusSelectedForPad()
+    {
+        if (IsOpen && _cards.Count != 0)
+            PadNavigation.Focus(_cards[Math.Clamp(_selected, 0, _cards.Count - 1)].Button);
+    }
     internal void ScrollDetails(int delta) => PadNavigation.Scroll(_detailsScroll, delta);
 
     internal ScenarioPartyCheck(InnView inn, Action close)

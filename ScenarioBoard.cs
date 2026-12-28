@@ -120,6 +120,7 @@ internal sealed partial class ScenarioBoard : Grid
         ConfigureSearch();
         _sort.SelectionChanged += (_, _) => { if (!_syncScope) RefreshRows(); };
         _entries.SelectionChanged += (_, _) => { if (!_updatingList) ShowSelectedEntry(); };
+        _entries.LayoutUpdated += (_, _) => TryInitialPadFocus();
         _entries.ContextRequested += (_, args) =>
         {
             if (args.Handled || args.TryGetPosition(_entries, out var _) ||
@@ -289,8 +290,7 @@ internal sealed partial class ScenarioBoard : Grid
                 OpenEntry(entry.Value);
                 return;
             }
-            if (!PadNavigation.Focus(_entryAction))
-                PadNavigation.Restore(PadNavigation.Candidates(_detail, _partyCheckButton), null);
+            PadNavigation.Activate(_entryAction);
         }, "scenario-list");
         _padBack = () =>
         {
@@ -650,6 +650,7 @@ internal sealed partial class ScenarioBoard : Grid
         _loadingAnchor = null;
         UpdateImportControls();
         UpdateScanStatus();
+        if (PadInitialFocus) DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, TryInitialPadFocus);
     }
 
     private static ScenarioFolder? FindFolder(ScenarioFolder folder, string? path)

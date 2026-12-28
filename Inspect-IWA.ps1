@@ -398,7 +398,7 @@ try {
                             if (!$typeName) { return }
                             $type = $typeName.Substring(12)
                             if ($type -in 'Button', 'Edit', 'ListItem', 'ComboBox', 'CheckBox', 'RadioButton', 'TabItem', 'MenuItem', 'Slider' -or
-                                ($type -ceq 'Text' -and $request.text -eq $true)) {
+                                ($type -ceq 'Text' -and $request.text -eq $true) -or ($type -ceq 'Pane' -and $request.scrolls -eq $true)) {
                                 $info = @{ name = $control.Name; id = $control.AutomationId; type = $type; enabled = $control.IsEnabled }
                                 $info.hasFocus = $control.HasKeyboardFocus
                                 if ($control.ItemStatus) { $info.itemStatus = $control.ItemStatus }
@@ -407,6 +407,9 @@ try {
                                 }
                                 if ($type -ceq 'Slider' -and ($range = Get-Pattern $_ ([System.Windows.Automation.RangeValuePattern]::Pattern))) {
                                     $info.value = $range.Current.Value
+                                }
+                                if ($request.scrolls -eq $true -and ($scroll = Get-Pattern $_ ([System.Windows.Automation.ScrollPattern]::Pattern))) {
+                                    $info.scrollPercent = $scroll.Current.VerticalScrollPercent
                                 }
                                 if ($request.bounds -eq $true) {
                                     $rect = $control.BoundingRectangle

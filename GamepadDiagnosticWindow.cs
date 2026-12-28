@@ -171,7 +171,7 @@ internal sealed class GamepadDiagnosticWindow : WindowEx
         var raw = string.Join("\n", frame.Samples.Select((sample, i) => $"#{i + 1} {Describe(sample)}"));
         _raw.Text = raw.Length > 0 ? raw : "入力待ち";
         var samples = frame.Samples.Select(s => Describe(new(s.Buttons, Quantize(s.LeftX), Quantize(s.LeftY),
-            Quantize(s.LT), Quantize(s.RT)))).ToArray();
+            Quantize(s.LT), Quantize(s.RT), Quantize(s.RightX), Quantize(s.RightY)))).ToArray();
         if (!samples.SequenceEqual(_lastRaw))
         {
             Log($"Raw: {string.Join(", ", samples.Select((sample, i) => $"#{i + 1} {sample}"))}");
@@ -191,7 +191,7 @@ internal sealed class GamepadDiagnosticWindow : WindowEx
     private static double Quantize(double value) => Math.Round(value * 4) / 4;
 
     private static string Describe(PadSample sample) => string.Create(CultureInfo.InvariantCulture,
-        $"buttons={sample.Buttons}  X={sample.LeftX:0.00} Y={sample.LeftY:0.00} LT={sample.LT:0.00} RT={sample.RT:0.00}");
+        $"buttons={sample.Buttons}  X={sample.LeftX:0.00} Y={sample.LeftY:0.00} LT={sample.LT:0.00} RT={sample.RT:0.00} RX={sample.RightX:0.00} RY={sample.RightY:0.00}");
 
     private void UpdateCounts() =>
         _counts.Text = $"判定器: {_actions}　WinUIキー: {_keys}　フォーカス変化: {_focusChanges}　クリック: {_clicks}";

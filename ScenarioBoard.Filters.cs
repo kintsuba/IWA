@@ -141,10 +141,18 @@ internal sealed partial class ScenarioBoard
             ValidateLevelDraft();
             UpdateFilterIndicator();
         };
+        _levelFlyout.Opened += (_, _) =>
+        {
+            if (_padFilter) PadNavigation.Focus(_appliedLevel.Mode switch
+            {
+                LevelMode.Range => _rangeLevel, LevelMode.Unspecified => _unsetLevel, _ => _anyLevel
+            });
+        };
         _levelFlyout.Closed += (_, _) =>
         {
             _editingLevel = _filterOpen = false;
             UpdateFilterIndicator();
+            if (_padFilter) { _padFilter = false; QueueBoardPadFocus(); }
         };
         panel.AddHandler(KeyDownEvent, new KeyEventHandler((_, args) =>
         {

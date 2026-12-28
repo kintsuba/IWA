@@ -3,8 +3,8 @@ using static IWA.PadButtons;
 using static IWA.PadAction;
 
 int checks = 0;
-PadSample Sample(PadButtons buttons = None, double x = 0, double y = 0, double lt = 0, double rt = 0) =>
-    new(buttons, x, y, lt, rt);
+PadSample Sample(PadButtons buttons = None, double x = 0, double y = 0, double lt = 0, double rt = 0, double ry = 0, double rx = 0) =>
+    new(buttons, x, y, lt, rt, rx, ry);
 PadInterpreter Armed()
 {
     var pad = new PadInterpreter();
@@ -52,6 +52,17 @@ Steps("button priority all", (0,Sample(A|B|X|Y|LeftShoulder|RightShoulder|PadBut
     (66,Sample(),null),(99,Sample(PadButtons.View),Log),(132,Sample(PadButtons.Menu),PadAction.Menu),
     (165,Sample(LeftShoulder),Previous),(198,Sample(RightShoulder),Next),
     (231,Sample(X),Inspect),(264,Sample(Y),ToggleCamp),(297,Sample(lt:1),ScrollUp));
+Steps("right stick scroll and click", (0,Sample(ry:.54),null),(33,Sample(ry:.6),StickScrollUp),
+    (100,Sample(ry:.48),null),(143,Sample(ry:.48),StickScrollUp),
+    (176,Sample(ry:.35),null),(209,Sample(rx:.8),null),
+    (242,Sample(ry:-.8),StickScrollDown),(275,Sample(RightStick,ry:-.8),Search),
+    (500,Sample(ry:-.8),null),(533,Sample(),null),(566,Sample(ry:-.8),StickScrollDown));
+var rightHeld = Armed();
+Expect(rightHeld.Read(Sample(ry:.8),0),StickScrollUp,"right stick starts");
+rightHeld.BlockHeld();
+Expect(rightHeld.Read(Sample(ry:.8),300),null,"right stick blocked across scope");
+Expect(rightHeld.Read(Sample(),333),null,"right stick neutral");
+Expect(rightHeld.Read(Sample(ry:.8),366),StickScrollUp,"right stick resumes");
 var held = new PadInterpreter();
 Expect(held.Read(Sample(A),0),null,"held before connection");
 Expect(held.Read(Sample(B),33),null,"not entirely neutral");

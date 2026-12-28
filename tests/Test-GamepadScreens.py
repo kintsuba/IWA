@@ -16,7 +16,7 @@ from InnBalanceAlignment import check_balance_alignment
 
 parser = argparse.ArgumentParser()
 parser.add_argument("app", type=Path)
-parser.add_argument("--case", choices=("flow", "battle", "inventory", "formation", "inn"), default="flow")
+parser.add_argument("--case", choices=("flow", "battle", "inventory", "formation", "inn", "board"), default="flow")
 parser.add_argument("--narrow", action="store_true")
 parser.add_argument("--member-count", type=int, choices=(1,2,6), default=2)
 args = parser.parse_args()
@@ -63,6 +63,11 @@ else:
         '<Talk type="Message" name="一"><Text>一を選択</Text><Contents><End complete="True"/></Contents></Talk>'
         '<Talk type="Message" name="二"><Text>二を選択</Text><Contents><End complete="True"/></Contents></Talk>'
         '</Contents></Talk></Contents></Event></Events></Area>', encoding="utf8")
+
+if args.case == "board":
+    summary = scenario / "Summary.xml"
+    long_description = "\n".join(f"概要のテスト行 {i:02d}：十分に長いシナリオ説明を表示します。" for i in range(1, 61))
+    summary.write_text(summary.read_text(encoding="utf8").replace("模擬ゲームパッドの動作確認", long_description), encoding="utf8")
 
 p = subprocess.Popen(["powershell.exe", "-NoProfile", "-File", str(root / "Inspect-IWA.ps1"),
     "-Executable", str(args.app.resolve()), "-InnDirectory", str(inns), "-ScenarioDirectory", str(scenarios),
@@ -136,17 +141,13 @@ try:
         pad("Accept"); wait("選択肢試験", kind="ListItem"); time.sleep(.6)
         if not focused(name="選択肢試験"): pad("Down")
         assert focused(name="選択肢試験"), focus()
-        pad("Accept")
-        if args.narrow and not focused(name="依頼を受ける"):
+        shot("board-ready"); pad("Accept")
+        if args.narrow:
             wait("依頼を受ける"); shot("compact-detail")
             pad("Back"); wait("選択肢試験", kind="ListItem"); time.sleep(.5)
-            if not focused(name="選択肢試験"): pad("Down")
-            pad("Accept"); wait("依頼を受ける"); time.sleep(.4)
-            for direction in ("Down", "Right", "Down", "Right"):
-                if focused(name="依頼を受ける"): break
-                pad(direction)
-        assert focused(name="依頼を受ける"), focus()
-        shot("board-ready"); pad("Accept"); wait("一"); time.sleep(.5)
+            assert focused(name="選択肢試験"), focus()
+            pad("Accept"); wait("依頼を受ける"); pad("Accept")
+        wait("一"); time.sleep(.5)
         assert not focused(name="一") and not focused(name="二"), focus()
         pad("Accept"); assert focused(name="一")
         pad("Down"); assert focused(name="二")
@@ -165,6 +166,56 @@ try:
             if not focused(name="宿へ戻る"): pad("Accept")
             if focused(name="宿へ戻る"): pad("Accept",1.0)
         wait("貼紙を見る")
+    elif args.case == "board":
+        act("スタート"); act("検証の宿",kind="ListItem"); act("入る"); act("貼紙を見る")
+        wait("選択肢試験",kind="ListItem")
+        pad("Down")
+        assert focused(name="選択肢試験"), focus()
+        for direction in ("Up","Down","Right","Left"):
+            pad(direction); assert focused(name="選択肢試験"), focus()
+        shot("board-list")
+        pad("Inspect")
+        if args.narrow:
+            assert focused(name="表示する作品"),focus()
+            pad("Right"); pad("Accept")
+        else:
+            assert focused(id="ScenarioFolderTab"),focus()
+            pad("Right"); assert focused(id="ScenarioFavoritesTab"),focus()
+            pad("Accept")
+        wait("選択肢試験",kind="ListItem",until="absent")
+        pad("Inspect"); pad("Left"); pad("Accept")
+        wait("選択肢試験",kind="ListItem")
+        assert focused(name="選択肢試験"),focus()
+        pad("ToggleCamp"); wait("範囲指定",kind="RadioButton")
+        shot("filter")
+        pad("Down"); pad("Down"); assert focused(name="範囲指定"),focus()
+        pad("Accept"); assert focused(name="対象レベルの下限"),focus()
+        pad("Right"); pad("Down"); assert focused(name="対象レベルの上限"),focus()
+        pad("Right"); pad("Down"); assert focused(name="適用"),focus()
+        pad("Accept");wait("範囲指定",kind="RadioButton",until="absent")
+        assert focused(name="選択肢試験"),focus()
+        pad("ToggleCamp"); wait("範囲指定",kind="RadioButton");pad("Back");wait("範囲指定",kind="RadioButton",until="absent")
+        pad("Search"); assert focused(name="シナリオを検索"),focus()
+        pad("Search"); assert focused(name="選択肢試験"),focus()
+        pad("Log");wait(id="ScenarioPartyMember0");assert focused(id="ScenarioPartyMember0"),focus()
+        pad("Right");assert focused(id="ScenarioPartyMember1"),focus();shot("party-check")
+        pad("Log");wait(id="ScenarioPartyMember0",until="absent")
+        assert focused(name="選択肢試験"),focus()
+        if args.narrow:
+            pad("Accept");wait("依頼を受ける");assert focused(name="依頼を受ける"),focus()
+        def offset():
+            matches=[c for c in req("state",scrolls=True)["controls"] if c["id"]=="ScenarioOverviewReader"]
+            assert matches and "scrollPercent" in matches[0], matches
+            return matches[0]["scrollPercent"]
+        shot("overview-before"); before=offset()
+        pad("StickScrollDown"); after=offset()
+        assert after > before, (before,after)
+        shot("overview-after")
+        pad("StickScrollUp"); assert offset()<after
+        if args.narrow:
+            pad("Back");wait("選択肢試験",kind="ListItem")
+        pad("Search");assert focused(name="シナリオを検索"),focus()
+        pad("Back");wait("貼紙を見る")
     elif args.case == "inn":
         act("スタート"); act("検証の宿",kind="ListItem"); act("入る")
         wait("貼紙を見る");time.sleep(.4)

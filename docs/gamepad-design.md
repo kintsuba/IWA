@@ -243,6 +243,13 @@ Xbox 配列のパッドで、登録済みの宿に入り、編成済みのパー
 - 設定ダイアログでは L1/R1（LB/RB）で「一般」「画面」「会話」「サウンド」を前後に切り替え、端から循環する。選択した分類にフォーカスを移す。色選択画面、編集中の文字欄、開いている選択リスト、保存処理には割り込まない。
 - [Test-GamepadScreens.py](../tests/Test-GamepadScreens.py) の `--case inn` で左右の循環、最下段からの移動、肩ボタンによる分類の切り替えを検証する。`--case flow` でも宿と冒険の資金欄を [InnBalanceAlignment.py](../tests/InnBalanceAlignment.py) で撮影し、字面の中心が行中心から 2.5px 以内、各項目の中心差が2px以内であることを確認する。幅が狭い場合の2行表示も対象に含める。
 
+## 13. 貼紙の専用操作（2026-12-28）
+
+- 通常の方向操作はシナリオ一覧内に留め、Aでフォルダーを開くか依頼を受ける。狭幅ではAで詳細を開き、詳細表示中のAで依頼を受ける。左で親フォルダーに戻る。LB/RBは一覧のページ移動。追加・再確認・並び順・マーク編集などはマウス操作を維持する。
+- Xで表示対象の行へ移り、左右でフォルダー・お気に入り・履歴を選ぶ。Aで確定し一覧へ戻る。狭幅のセレクターは左右で表示対象を切り替え、Aで一覧へ戻る。Yで絞り込み、上下で指定方法・入力欄・適用を移動し、Aで選択・適用、範囲の入力欄では左右で数値を増減する（0は空欄）。
+- Viewでパーティー確認を開閉する。右スティック押し込みで検索欄にフォーカスを移し、もう一度押すか下で一覧に戻る。文字の入力自体はキーボードを利用する。右スティック上下で概要をスクロールする（狭幅の一覧表示中は一覧をスクロールする）。Bは宿へ戻る。絞り込み、パーティー確認、狭幅の詳細表示を開いているときだけ、その画面を閉じる。
+- 右スティックの傾き・押し込みには既存の中立待ち、保持入力の抑止、デバイス所有権を適用する。模擬入力テストでは [Test-GamepadInput.ps1](../tests/Test-GamepadInput.ps1) と [Test-GamepadScreens.py](../tests/Test-GamepadScreens.py) の `--case board` を使用する。
+
 ## 参考資料
 
 - [Gamepad.GetCurrentReading](https://learn.microsoft.com/en-us/uwp/api/windows.gaming.input.gamepad.getcurrentreading) と [GamepadReading](https://learn.microsoft.com/en-us/uwp/api/windows.gaming.input.gamepadreading) で入力値を確認する。

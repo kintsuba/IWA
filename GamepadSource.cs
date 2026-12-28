@@ -212,9 +212,11 @@ internal sealed class GamepadSource : IDisposable
         Add(GamepadButtons.LeftShoulder, PadButtons.LeftShoulder);
         Add(GamepadButtons.RightShoulder, PadButtons.RightShoulder);
         Add(GamepadButtons.View, PadButtons.View); Add(GamepadButtons.Menu, PadButtons.Menu);
+        Add(GamepadButtons.RightThumbstick, PadButtons.RightStick);
         Add(GamepadButtons.DPadUp, PadButtons.Up); Add(GamepadButtons.DPadDown, PadButtons.Down);
         Add(GamepadButtons.DPadLeft, PadButtons.Left); Add(GamepadButtons.DPadRight, PadButtons.Right);
-        return new(profile.Map(mapped), reading.LeftThumbstickX, reading.LeftThumbstickY, reading.LeftTrigger, reading.RightTrigger);
+        return new(profile.Map(mapped), reading.LeftThumbstickX, reading.LeftThumbstickY, reading.LeftTrigger, reading.RightTrigger,
+            reading.RightThumbstickX, reading.RightThumbstickY);
     }
 
     private void Closed(object sender, WindowEventArgs args) => Dispose();
