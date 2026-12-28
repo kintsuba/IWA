@@ -58,7 +58,7 @@ internal sealed partial class DetailInspector
         _enemyOwnedHighlight = inspectionHighlight;
         _enemyOwnedHighlight?.Invoke(true);
         _enemyOwnedSource = FocusManager.GetFocusedElement(anchor.XamlRoot) as FrameworkElement ?? anchor;
-        var heading = Text($"{name}の所有カード（閲覧のみ）", 16, Ink, role: FontRole.Status, preferMincho: true);
+        var heading = Text($"{name}の所有カード（閲覧のみ）", 16, Ink, role: FontRole.Status);
         heading.VerticalAlignment = VerticalAlignment.Center;
         heading.MaxLines = 2;
         heading.TextTrimming = TextTrimming.CharacterEllipsis;

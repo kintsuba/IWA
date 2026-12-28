@@ -64,7 +64,15 @@ with subprocess.Popen(["powershell.exe","-NoProfile","-File",str(root/"Inspect-I
             center=(rows[0]+rows[-1])/2
             offset=center-(y+h/2)
             print(label, "field", (x,y,w,h), "glyph bounds", (rows[0],rows[-1]), "offset", offset,flush=True)
-            return offset
+            # UIA may include the protruding placeholder text line in the
+            # edit's bounds. Check the painted input background instead, and
+            # verify the adjacent controls do not move while typing.
+            fill_rows=[yy for yy in range(y,min(pixels.height,y+h+5))
+                       if max(abs(a-b) for a,b in zip(pixels.getpixel((x+3,yy)),base))<=2]
+            assert fill_rows,(label,base)
+            filter_y=next(c["bounds"]["y"] for c in view["controls"] if c.get("name")=="絞り込み" and c["type"]=="Button")
+            sort_y=next(c["bounds"]["y"] for c in view["controls"] if c.get("name")=="並び順" and c["type"] in ("Button","ComboBox"))
+            return offset,(fill_rows[-1]-fill_rows[0]+1,filter_y,sort_y)
     try:
         req("resize",width=1100,height=760)
         act("スタート");act("検索確認の宿","ListItem");act("入る");act("貼紙を見る")
@@ -72,9 +80,10 @@ with subprocess.Popen(["powershell.exe","-NoProfile","-File",str(root/"Inspect-I
         for width,height in ((1100,760),(650,540)):
             req("resize",width=width,height=height)
             req("set",name="シナリオを検索",type="Edit",value="")
-            placeholder=capture(f"{width}-empty")
+            placeholder,empty_height=capture(f"{width}-empty")
             req("set",name="シナリオを検索",type="Edit",value="作品名・作者で検索")
-            typed=capture(f"{width}-typed")
+            typed,typed_height=capture(f"{width}-typed")
+            assert all(abs(a-b)<=1 for a,b in zip(empty_height,typed_height)),(width,empty_height,typed_height)
             assert abs(placeholder)<=3 and abs(typed)<=3 and abs(placeholder-typed)<=2.5,(width,placeholder,typed)
         req("set",name="シナリオを検索",type="Edit",value="検索確認")
         req("wait",name="検索確認",type="ListItem")

@@ -383,7 +383,7 @@ internal sealed partial class DetailInspector : Grid
             });
             button.HorizontalAlignment = HorizontalAlignment.Stretch;
             button.Padding = ButtonLabelPadding(3);
-            button.Content = new TextBlock { Text = groups[i], TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center };
+            button.Content = new TextBlock { FontFamily = UiFonts.For(FontRole.Button), Text = groups[i], TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center };
             AutomationProperties.SetName(button, groups[i]);
             AutomationProperties.SetAutomationId(button, "InspectorPersonTab" + i);
             SetColumn(button, i);

@@ -82,6 +82,7 @@ internal sealed partial class ScenarioBoard
         var metadata = Line(work.Level ?? "レベル未設定", 15, FontRole.ListDetail);
         // Match the scenario list: the Mincho ink sits above its line-box midpoint.
         CenterScenarioRowLabel(title);
+        CenterScenarioRowLabel(metadata);
         var preview = new Border
         {
             Background = Selection, Padding = new Thickness(8, 8, 8, 8),

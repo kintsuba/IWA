@@ -152,7 +152,7 @@ internal sealed partial class AdventureScreen : Grid
     private string _leaveLabel = "宿へ戻る";
     private readonly MenuFlyoutItem _abortAdventure = new()
     {
-        Text = "冒険を中止…", Visibility = Visibility.Collapsed
+        FontFamily = UiFonts.For(FontRole.MenuItem), Text = "冒険を中止…", Visibility = Visibility.Collapsed
     };
     private bool _hasSavedAdventure;
     private bool _backpackAllowed;
@@ -511,13 +511,13 @@ internal sealed partial class AdventureScreen : Grid
         _table.Click += (_, _) => RunCamp(false);
         PadNavigation.Register(_table, () => RunCamp(false));
         var documents = new MenuFlyout();
-        var attachments = new MenuFlyoutItem { Text = "添付文書" };
+        var attachments = new MenuFlyoutItem { FontFamily = UiFonts.For(FontRole.MenuItem), Text = "添付文書" };
         attachments.Click += async (_, _) => await WithOverlayAsync(() => ReadAttachmentsAsync(work));
-        var history = new MenuFlyoutItem { Text = "会話ログ", KeyboardAcceleratorTextOverride = "F5" };
+        var history = new MenuFlyoutItem { FontFamily = UiFonts.For(FontRole.MenuItem), Text = "会話ログ", KeyboardAcceleratorTextOverride = "F5" };
         history.Click += async (_, _) => await ShowLogAsync();
         if (!_skinSystem) documents.Items.Add(attachments);
         documents.Items.Add(history);
-        var temporaryFont = new ToggleMenuFlyoutItem { Text = "一時的に等幅フォントを使う" };
+        var temporaryFont = new ToggleMenuFlyoutItem { FontFamily = UiFonts.For(FontRole.MenuItem), Text = "一時的に等幅フォントを使う" };
         temporaryFont.Click += (_, _) =>
         {
             _temporaryMonospace = temporaryFont.IsChecked;
@@ -526,6 +526,7 @@ internal sealed partial class AdventureScreen : Grid
         documents.Items.Add(temporaryFont);
         var classicLayout = new ToggleMenuFlyoutItem
         {
+            FontFamily = UiFonts.For(FontRole.MenuItem),
             Text = "互換レイアウトを使う", IsChecked = _temporaryClassicLayout
         };
         void SetAdventureLayout(bool classic)
@@ -537,9 +538,9 @@ internal sealed partial class AdventureScreen : Grid
         classicLayout.Click += (_, _) => SetAdventureLayout(classicLayout.IsChecked);
         documents.Items.Add(classicLayout);
         documents.Items.Add(new MenuFlyoutSeparator());
-        var screenshot = new MenuFlyoutItem { Text = "スクリーンショットを保存…" };
+        var screenshot = new MenuFlyoutItem { FontFamily = UiFonts.For(FontRole.MenuItem), Text = "スクリーンショットを保存…" };
         screenshot.Click += async (_, _) => await WithOverlayAsync(SaveScreenshotAsync);
-        var fullScreen = new MenuFlyoutItem { Text = "全画面表示を切り替え", KeyboardAcceleratorTextOverride = "F11" };
+        var fullScreen = new MenuFlyoutItem { FontFamily = UiFonts.For(FontRole.MenuItem), Text = "全画面表示を切り替え", KeyboardAcceleratorTextOverride = "F11" };
         fullScreen.Click += (_, _) => toggleFullScreen();
         documents.Items.Add(screenshot);
         documents.Items.Add(fullScreen);
@@ -649,7 +650,7 @@ internal sealed partial class AdventureScreen : Grid
     private async Task SaveScreenshotAsync()
     {
         if (_busy || _closing is not null || XamlRoot is not { } root) return;
-        var includeTitle = new PointerCheckBox { Content = "作品名を画像に入れる", IsChecked = true };
+        var includeTitle = new PointerCheckBox { FontFamily = UiFonts.For(FontRole.Body), Content = "作品名を画像に入れる", IsChecked = true };
         if (await new CenteredActionDialog { XamlRoot = root, Title = "スクリーンショット", Content = includeTitle,
             PrimaryButtonText = "画像を保存", CloseButtonText = "キャンセル" }.ShowAsync() != ContentDialogResult.Primary) return;
         if (_closing is not null) return;
@@ -1174,10 +1175,10 @@ internal sealed partial class AdventureScreen : Grid
     private async void Save() => await RunCampActionAsync(async cancellation =>
     {
         var details = new StackPanel { Spacing = 8 };
-        details.Children.Add(new TextBlock { Text = _scenarioName, TextWrapping = TextWrapping.Wrap });
-        details.Children.Add(new TextBlock { Text = $"保存先　{_inn.Name}", TextWrapping = TextWrapping.Wrap });
+        details.Children.Add(new TextBlock { FontFamily = UiFonts.For(FontRole.Dialog), Text = _scenarioName, TextWrapping = TextWrapping.Wrap });
+        details.Children.Add(new TextBlock { FontFamily = UiFonts.For(FontRole.Dialog), Text = $"保存先　{_inn.Name}", TextWrapping = TextWrapping.Wrap });
         if (_hasSavedAdventure)
-            details.Children.Add(new TextBlock { Text = "前回の冒険の記録に上書きします。", TextWrapping = TextWrapping.Wrap });
+            details.Children.Add(new TextBlock { FontFamily = UiFonts.For(FontRole.Dialog), Text = "前回の冒険の記録に上書きします。", TextWrapping = TextWrapping.Wrap });
 
         var confirmation = new CenteredActionDialog
         {
@@ -1203,6 +1204,7 @@ internal sealed partial class AdventureScreen : Grid
                 XamlRoot = XamlRoot, Title = "冒険を中断しますか？",
                 Content = new TextBlock
                 {
+                    FontFamily = UiFonts.For(FontRole.Dialog),
                     Text = _hasSavedAdventure
                         ? "現在の状態で中断データを上書きして宿に戻ります。宿の「冒険の再開」から続きを遊べます。"
                         : "現在の状態を保存して宿に戻ります。宿の「冒険の再開」から続きを遊べます。",
@@ -1229,6 +1231,7 @@ internal sealed partial class AdventureScreen : Grid
         {
             var details = new TextBlock
             {
+                FontFamily = UiFonts.For(FontRole.Dialog),
                 Text = "パーティは解散し、冒険者はアルバムに記録されます。パーティの所持金と持ち物は失われます。この操作は取り消せません。",
                 TextWrapping = TextWrapping.Wrap
             };
@@ -1341,7 +1344,6 @@ internal sealed partial class AdventureScreen : Grid
         if (result["money"]?.GetValue<int>() is int money) _money.Text = StatusBar.FormatMoney(money);
         if (inBattle && _money.Text.Length == 0) _money.Text = StatusBar.FormatMoney(_inn.PartyMoney);
         _sharedBalance.Visibility = inBattle ? Visibility.Collapsed : Visibility.Visible;
-        StatusBar.SetBalanceTypography(_money, preferMincho: inBattle);
         // Dialogue clears the table. Remember its framing through consecutive messages.
         _dialogueOverPositionedCards = phase == "message" && !finished && !inBattle &&
             (_dialogueOverPositionedCards || HasPositionedCards);

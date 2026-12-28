@@ -5,6 +5,7 @@ import subprocess
 import sys
 import time
 import uuid
+from PIL import Image
 
 root = Path(__file__).resolve().parents[1]
 app = Path(sys.argv[1]).resolve()
@@ -43,6 +44,16 @@ with subprocess.Popen(["powershell.exe","-NoProfile","-File",str(root/"Inspect-I
                 b,w=close["bounds"],view["window"]
                 assert 20 <= w["x"]+w["width"]-b["x"]-b["width"] <= 80,(b,w)
                 assert b["y"]>=w["y"]+w["height"]*.5,(b,w)
+                message=next((c for c in view["controls"] if c.get("id")=="Message" and c["type"]=="Text"),None)
+                if message and name in ("snapshot-shown","inventory-shown"):
+                    mb=message["bounds"]
+                    x,y,r,bt=map(round,(mb["x"]-w["x"],mb["y"]-w["y"],mb["x"]-w["x"]+mb["width"],mb["y"]-w["y"]+mb["height"]))
+                    im=Image.open(run/(name+".png")).convert("RGB")
+                    ink=[yy for xx in range(x,r) for yy in range(y,bt)
+                         if (sum(im.getpixel((xx,yy)))/3>165 if "--dark" in sys.argv else sum(im.getpixel((xx,yy)))/3<135)]
+                    assert ink,(name,mb)
+                    expected=b["y"]-w["y"]+(b["height"]-1)/2
+                    assert abs((min(ink)+max(ink))/2-expected)<=2.5,(name,ink[0],min(ink),max(ink),expected)
         print(name,flush=True);return view
     def bounds(v,name):
         return next(c["bounds"] for c in v["controls"] if c.get("name")==name)

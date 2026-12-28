@@ -92,6 +92,7 @@ with subprocess.Popen(["powershell.exe", "-NoProfile", "-File", str(root/"Inspec
             req("resize", width=width, height=height)
             req("set", name=field_name, type="Edit", value="")
             empty, controls = capture(f"{width}-empty",width==1100)
+            empty_height = next(c["bounds"]["y"] for c in controls if c.get("name")=="フォルダーを選択" and c["type"]=="Button")
             assert not next(c for c in controls if c["name"]=="内容を確認" and c["type"]=="Button")["enabled"]
             explanation = next(c for c in controls if "Py-Reboot、Classic、NEXTの宿を取り込めます。" in c["name"])
             assert "ClassicとNEXTは試験対応です。" in explanation["name"]
@@ -103,6 +104,8 @@ with subprocess.Popen(["powershell.exe", "-NoProfile", "-File", str(root/"Inspec
                 assert abs(empty-scrolled)<=2.5
             req("set", name=field_name, type="Edit", value=placeholder)
             typed, controls = capture(f"{width}-typed",width==1100)
+            typed_height = next(c["bounds"]["y"] for c in controls if c.get("name")=="フォルダーを選択" and c["type"]=="Button")
+            assert abs(empty_height-typed_height)<=1,(width,empty_height,typed_height)
             assert next(c for c in controls if c["name"]=="内容を確認" and c["type"]=="Button")["enabled"]
             assert abs(empty)<=3.5 and abs(typed)<=3.5 and abs(empty-typed)<=2.5,(width,empty,typed)
         act("キャンセル")

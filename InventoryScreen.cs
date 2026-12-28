@@ -656,9 +656,9 @@ internal sealed partial class InventoryScreen : Grid
     private MenuFlyout CreateCardMenu(Button button, DraggedCard source)
     {
         var menu = new MenuFlyout();
-        var detail = new MenuFlyoutItem { Text = "カードの詳細" };
+        var detail = new MenuFlyoutItem { FontFamily = UiFonts.For(FontRole.MenuItem), Text = "カードの詳細" };
         detail.Click += (_, _) => ShowDetail(button, source);
-        var copy = new MenuFlyoutItem { Text = "カード名をコピー" };
+        var copy = new MenuFlyoutItem { FontFamily = UiFonts.For(FontRole.MenuItem), Text = "カード名をコピー" };
         copy.Click += (_, _) =>
         {
             try
@@ -676,14 +676,14 @@ internal sealed partial class InventoryScreen : Grid
         };
         menu.Items.Add(detail);
         menu.Items.Add(copy);
-        var select = new MenuFlyoutItem { Text = "複数選択" };
+        var select = new MenuFlyoutItem { FontFamily = UiFonts.For(FontRole.MenuItem), Text = "複数選択" };
         select.Click += (_, _) => ToggleBatchSelection(button, source);
         menu.Items.Add(select);
 
         MenuFlyoutItemBase? move = null;
         if (_move is not null && source.Owner is not null)
         {
-            var putBack = new MenuFlyoutItem { Text = "荷物袋に戻す" };
+            var putBack = new MenuFlyoutItem { FontFamily = UiFonts.For(FontRole.MenuItem), Text = "荷物袋に戻す" };
             putBack.Click += async (_, _) => await MoveAsync(source, null);
             move = putBack;
         }
@@ -692,7 +692,7 @@ internal sealed partial class InventoryScreen : Grid
             var destinations = new MenuFlyoutSubItem { Text = "仲間に渡す" };
             foreach (var (name, slot) in _inn.Members.Select((name, slot) => (name, slot)))
             {
-                var item = new MenuFlyoutItem { Text = $"{slot + 1}. {name}" };
+                var item = new MenuFlyoutItem { FontFamily = UiFonts.For(FontRole.MenuItem), Text = $"{slot + 1}. {name}" };
                 item.Click += async (_, _) => await MoveAsync(source, slot);
                 destinations.Items.Add(item);
             }
@@ -701,7 +701,7 @@ internal sealed partial class InventoryScreen : Grid
         MenuFlyoutItem? storageMove = null;
         if (OffersStorageMove(source))
         {
-            storageMove = new MenuFlyoutItem { Text = StorageMoveLabel(source) };
+            storageMove = new MenuFlyoutItem { FontFamily = UiFonts.For(FontRole.MenuItem), Text = StorageMoveLabel(source) };
             storageMove.Click += async (_, _) => await MoveStorageAsync(source);
         }
         if (move is not null || storageMove is not null) menu.Items.Add(new MenuFlyoutSeparator());
@@ -947,7 +947,7 @@ internal sealed partial class InventoryScreen : Grid
         var menu = new MenuFlyout();
         if (_moveStorageMany is not null && _inventory?.Storage is not null)
         {
-            var storage = new MenuFlyoutItem { Text = "カード置場へ預ける" };
+            var storage = new MenuFlyoutItem { FontFamily = UiFonts.For(FontRole.MenuItem), Text = "カード置場へ預ける" };
             storage.Click += async (_, _) => await MoveBatchAsync(null, storage: true);
             menu.Items.Add(storage);
         }
@@ -955,7 +955,7 @@ internal sealed partial class InventoryScreen : Grid
         {
             foreach (var (name, slot) in _inn.Members.Select((name, slot) => (name, slot)))
             {
-                var item = new MenuFlyoutItem { Text = $"{slot + 1}. {name}に渡す" };
+                var item = new MenuFlyoutItem { FontFamily = UiFonts.For(FontRole.MenuItem), Text = $"{slot + 1}. {name}に渡す" };
                 int target = slot;
                 item.Click += async (_, _) => await MoveBatchAsync(target, storage: false);
                 menu.Items.Add(item);

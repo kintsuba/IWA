@@ -84,7 +84,7 @@ internal sealed partial class ScenarioBoard : Grid
         _partyPrompt = new BoardPadPrompt(_partyCheckButton, PadAction.Log);
         ConfigureImport();
         StyleEntry(_search, 19);
-        // Equal top and bottom insets for the Gothic input role; the left inset is for the search icon.
+        // Equal top and bottom insets for the input role; the left inset is for the search icon.
         _search.Padding = new Thickness(36, 4, 8, 4);
         _search.Background = CaptionPaper;
         _search.BorderThickness = new Thickness(1);
@@ -437,6 +437,8 @@ internal sealed partial class ScenarioBoard : Grid
             // The chevron glyph sits low inside its font metrics; align its ink with the label.
             RenderTransform = new TranslateTransform { Y = -2 } };
         _partyCheckButton.Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8,
+            // The visible Mincho caption and chevron sit slightly above the controller icon.
+            RenderTransform = new TranslateTransform { Y = 1 },
             Opacity = _partyCheck.HasMembers ? 1 : .50, Children = { label, arrow } };
         _partyPrompt?.ReplaceContent(_partyCheckButton.Content);
         AutomationProperties.SetItemStatus(_partyCheckButton, _partyCheck.IsOpen ? "表示中" : "非表示");
@@ -774,6 +776,7 @@ internal sealed partial class ScenarioBoard : Grid
             detail.MaxWidth = 180;
         title.Margin = new Thickness(0, 2, 0, 2);
         CenterScenarioRowLabel(title);
+        CenterScenarioRowLabel(detail);
         var row = Row(icon, title, detail);
         return row;
     }
@@ -781,7 +784,7 @@ internal sealed partial class ScenarioBoard : Grid
     // Keep both the list and its mark-editor preview aligned by visible ink,
     // including when the list-item font size is increased.
     private static void CenterScenarioRowLabel(TextBlock title) =>
-        title.RenderTransform = new TranslateTransform { Y = title.FontSize * .215 };
+        title.RenderTransform = new TranslateTransform { Y = title.FontSize * (title.FontFamily.Source == "Yu Mincho" ? .215 : -.10) };
 
     private void CancelDetail()
     {

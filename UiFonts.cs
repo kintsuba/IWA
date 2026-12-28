@@ -36,10 +36,11 @@ internal static class UiFonts
     internal const string MsMincho = "MS Mincho";
     internal const string MsGothic = "MS Gothic";
 
-    // Battle status text prefers the ordinary game typeface while preserving
-    // the player's explicit family and scale overrides for the status role.
-    internal static FontFamily For(FontRole role, bool preferMincho = false) => Overrides.Value.GetValueOrDefault(role).Family ??
-        (!preferMincho && role is (FontRole.Status or FontRole.Input or FontRole.ListDetail) ? Gothic : Mincho);
+    // The default game typeface is consistent across screens. Only labels
+    // that are deliberately very small or scaled down opt into Gothic.
+    // An explicitly chosen family always takes precedence.
+    internal static FontFamily For(FontRole role, bool compactFont = false) =>
+        Overrides.Value.GetValueOrDefault(role).Family ?? (compactFont ? Gothic : Mincho);
 
     // Yu Mincho has a taller natural line box than Yu Gothic UI. In the
     // battle header and badge use a compact line so the arena keeps its space.

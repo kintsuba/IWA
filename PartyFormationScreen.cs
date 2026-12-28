@@ -181,7 +181,7 @@ internal sealed partial class PartyFormationScreen : Grid
             var menu = new MenuFlyout();
             void AddAction(string label, string id, Func<Task> action)
             {
-                var item = new MenuFlyoutItem { Text = label };
+                var item = new MenuFlyoutItem { FontFamily = UiFonts.For(FontRole.MenuItem), Text = label };
                 AutomationProperties.SetAutomationId(item, id);
                 item.Click += async (_, _) => await action();
                 menu.Items.Add(item);

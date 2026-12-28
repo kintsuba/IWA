@@ -250,20 +250,15 @@ internal static class StatusBar
         caption.VerticalAlignment = value.VerticalAlignment = VerticalAlignment.Center;
         content.Children.Add(caption);
         content.Children.Add(value);
-        ApplyBalanceTypography(content, preferMincho: false);
+        ApplyBalanceTypography(content);
         return new Border { Child = content };
     }
 
-    internal static void SetBalanceTypography(TextBlock value, bool preferMincho)
+    private static void ApplyBalanceTypography(StackPanel content)
     {
-        // A balance consists only of its caption and value; keep the shared
-        // status-bar geometry and compensate the rendered ink of each font.
-        if (value.Parent is StackPanel content) ApplyBalanceTypography(content, preferMincho);
-    }
-
-    private static void ApplyBalanceTypography(StackPanel content, bool preferMincho)
-    {
-        var family = UiFonts.For(FontRole.Status, preferMincho);
+        // The caption and value have different font sizes and the ink must
+        // sit at the same vertical center in both one- and two-row bars.
+        var family = UiFonts.For(FontRole.Status);
         foreach (var text in content.Children.OfType<TextBlock>())
         {
             if (text.FontFamily.Source != family.Source) text.FontFamily = family;

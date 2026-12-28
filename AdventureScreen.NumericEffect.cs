@@ -51,7 +51,7 @@ internal sealed partial class AdventureScreen
                     TextBlock NumberText(SolidColorBrush color) => new()
                     {
                         Text = value, FontSize = size, FontWeight = Microsoft.UI.Text.FontWeights.Bold,
-                        FontFamily = UiFonts.For(FontRole.Status, preferMincho: _battle.Visibility == Visibility.Visible), Foreground = color,
+                        FontFamily = UiFonts.For(FontRole.Status), Foreground = color,
                         HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center
                     };
                     // Offset copies provide a legible dark outline against either light or dark artwork.

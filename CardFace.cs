@@ -262,7 +262,7 @@ internal sealed partial class CardFace : Grid
             var labelLayers = new Grid { IsHitTestVisible = false };
             foreach (var (x, y) in new[] { (-1, 0), (1, 0), (0, -1), (0, 1), (0, 0) })
             {
-                var label = Text(health.Label, 13, Brush(x == 0 && y == 0 ? 0xFFFFFFu : 0x17151Au), role: FontRole.Status);
+                var label = Text(health.Label, 13, Brush(x == 0 && y == 0 ? 0xFFFFFFu : 0x17151Au), role: FontRole.Status, compactFont: true);
                 label.TextAlignment = TextAlignment.Center;
                 label.TextWrapping = TextWrapping.NoWrap;
                 label.HorizontalAlignment = HorizontalAlignment.Center;
@@ -694,7 +694,7 @@ internal sealed partial class CardFace : Grid
 
     private static Border Badge(string value, HorizontalAlignment alignment)
     {
-        var text = Text(value, 11, Ivory, role: FontRole.Status);
+        var text = Text(value, 11, Ivory, role: FontRole.Status, compactFont: true);
         text.TextWrapping = TextWrapping.NoWrap;
         text.TextTrimming = TextTrimming.CharacterEllipsis;
         AutomationProperties.SetAccessibilityView(text, AccessibilityView.Raw);

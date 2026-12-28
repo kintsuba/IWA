@@ -366,6 +366,7 @@ internal static class LedgerTheme
         entry.CornerRadius = new CornerRadius(0);
         entry.FontFamily = UiFonts.For(FontRole.Input);
         entry.FontSize = UiFonts.Size(FontRole.Input, size);
+        if (entry is CenteredEntry centered) centered.AlignMinchoEntry = true;
         entry.Padding = minHeight == FieldHeight ? new Thickness(4, 2, 4, 2) : new Thickness(4, 4, 4, 4);
     }
 
@@ -391,13 +392,23 @@ internal static class LedgerTheme
         // WinUI paints the editable text and the placeholder using different template parts.
         internal double EditorOpticalOffset { get; init; }
         internal double PlaceholderOpticalOffset { get; init; }
+        internal bool AlignMinchoEntry { get; set; }
 
         protected override void OnApplyTemplate()
         {
             base.OnApplyTemplate();
             // The WinUI TextBox template doesn't bind these parts to VerticalContentAlignment.
-            CenterPart("ContentElement", EditorOpticalOffset);
-            CenterPart("PlaceholderTextContentPresenter", PlaceholderOpticalOffset);
+            bool mincho = AlignMinchoEntry && FontFamily.Source == "Yu Mincho";
+            if (mincho)
+            {
+                // The placeholder and editor have different native desired
+                // heights. Fix the single-line field's height independently
+                // of its value so typing never moves the rest of the screen.
+                if (!AcceptsReturn && double.IsNaN(Height))
+                    Height = Math.Max(MinHeight, Math.Ceiling(FontSize * 1.7 + Padding.Top + Padding.Bottom + 4));
+            }
+            CenterPart("ContentElement", EditorOpticalOffset + (mincho ? Math.Round(FontSize * .10, 1) : 0));
+            CenterPart("PlaceholderTextContentPresenter", PlaceholderOpticalOffset + (mincho ? Math.Round(FontSize * .24, 1) : 0));
         }
 
         private void CenterPart(string name, double opticalOffset)
@@ -453,6 +464,9 @@ internal static class LedgerTheme
     // including submenus and item containers created after the screen has loaded.
     internal static void InstallPopupResources(ResourceDictionary resources)
     {
+        // Install after XAML has initialized, alongside the other live theme
+        // resources. SymbolThemeFontFamily remains the system icon font.
+        resources["ContentControlThemeFontFamily"] = UiFonts.For(FontRole.Body);
         resources["ComboBoxDropDownBackground"] = PopupPaper;
         resources["ComboBoxDropDownBorderBrush"] = Brass;
         resources["MenuFlyoutPresenterBackground"] = PopupPaper;
@@ -827,10 +841,10 @@ internal static class LedgerTheme
         Text(value, size, display: true, role: FontRole.Heading);
 
     internal static TextBlock Text(string value, double size, SolidColorBrush? foreground = null, bool display = false,
-        FontRole role = FontRole.Body, bool preferMincho = false) => new()
+        FontRole role = FontRole.Body, bool compactFont = false) => new()
     {
         Text = value, FontSize = UiFonts.Size(role, size), Foreground = foreground ?? Ink, TextWrapping = TextWrapping.Wrap,
-        FontFamily = UiFonts.For(role, preferMincho),
+        FontFamily = UiFonts.For(role, compactFont),
         FontWeight = display ? FontWeights.Bold : FontWeights.Normal,
         CharacterSpacing = display ? 45 : 0,
         VerticalAlignment = VerticalAlignment.Center

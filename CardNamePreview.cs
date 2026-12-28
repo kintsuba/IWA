@@ -20,7 +20,7 @@ internal sealed class CardScreenLayout : Grid
 internal sealed class CardNamePreview : Canvas
 {
     private readonly TextBlock _caption = CardFace.Caption("");
-    private readonly TextBlock _shortcut = Text("F2", 11, Ink, role: FontRole.Status);
+    private readonly TextBlock _shortcut = Text("F2", 11, Ink, role: FontRole.Status, compactFont: true);
     private readonly Border _band;
     private readonly List<ScrollViewer> _scrollers = [];
     private readonly HashSet<ScrollViewer> _scrolling = [];

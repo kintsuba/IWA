@@ -221,6 +221,7 @@ internal sealed partial class MainWindow
             body.Children.Add(Text($"移行時の注意事項　{warnings.Count}件（除外カード {preview["skipped_cards"]}枚）", 16, AccentText, role: FontRole.Dialog));
             var details = new TextBlock
             {
+                FontFamily = UiFonts.For(FontRole.Dialog),
                 Text = string.Join("\n\n", warnings.Select(w => $"{w!["target"]}\n{w["reason"]}")),
                 TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true
             };

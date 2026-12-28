@@ -39,7 +39,7 @@ internal sealed partial class BattlePanel : Grid
     private readonly Canvas _roundLayer;
     private readonly StackPanel _table;
     private readonly StackPanel _hand = CardRow();
-    private readonly TextBlock _handLabel = Text("", 16, Ink, role: FontRole.Status, preferMincho: true);
+    private readonly TextBlock _handLabel = Text("", 16, Ink, role: FontRole.Status);
     private readonly Button _cancel;
     private readonly Button _round;
     private readonly Button _escape;
@@ -84,7 +84,7 @@ internal sealed partial class BattlePanel : Grid
         var intentSample = IntentLine("渾身の一撃 Ag", Ivory, 16);
         intentSample.Measure(new Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity));
         // Preserve the previous reservation unless the card-caption font needs more room.
-        var statusSample = Text("渾身の一撃 Ag", 16, Ivory, role: FontRole.Status, preferMincho: true);
+        var statusSample = Text("渾身の一撃 Ag", 16, Ivory, role: FontRole.Status);
         statusSample.Measure(new Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity));
         _intentStripHeight = Math.Ceiling(Math.Max(intentSample.DesiredSize.Height, statusSample.DesiredSize.Height)) + 4;
         _send = send;
@@ -418,7 +418,7 @@ internal sealed partial class BattlePanel : Grid
 
         foreach (var (line, index) in _recentResults.TakeLast(count).Select((line, index) => (line, index)))
         {
-            var text = Text(line, 12, index == Math.Min(count, _recentResults.Count) - 1 ? Ivory : Brush(0xC2BEB5), role: FontRole.Status, preferMincho: true);
+            var text = Text(line, 12, index == Math.Min(count, _recentResults.Count) - 1 ? Ivory : Brush(0xC2BEB5), role: FontRole.Status);
             text.FontWeight = index == Math.Min(count, _recentResults.Count) - 1 ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal;
             text.MaxLines = 1; text.TextTrimming = TextTrimming.CharacterEllipsis; text.TextWrapping = TextWrapping.NoWrap;
             _recentBattleLines.Children.Add(text);

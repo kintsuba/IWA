@@ -186,16 +186,22 @@ internal sealed class NotificationHost : Canvas
     private void ApplyNoticeFont()
     {
         if (!_bar.IsLoaded) return;
+        bool single = string.IsNullOrEmpty(_bar.Title) && _bar.ActionButton is null;
         foreach (string part in new[] { "Message", "Title" })
             if (_bar.FindDescendant(part) is TextBlock message)
             {
                 message.FontSize = _bar.FontSize;
                 message.FontFamily = _bar.FontFamily;
+                // Mincho ink lies higher than the native InfoBar line box.
+                // Match the visible message to the centered severity/close icons.
+                double shift = single && part == "Message" && message.FontFamily.Source == "Yu Mincho"
+                    ? Math.Round(message.FontSize * .28, 1) : 0;
+                if (message.RenderTransform is not TranslateTransform offset || offset.Y != shift)
+                    message.RenderTransform = new TranslateTransform { Y = shift };
             }
         if (_bar.FindDescendant("StandardIconArea") is { } area) area.VerticalAlignment = VerticalAlignment.Center;
         if (_bar.FindDescendant("CloseButton") is Button close)
         {
-            bool single = string.IsNullOrEmpty(_bar.Title) && _bar.ActionButton is null;
             close.VerticalAlignment = single ? VerticalAlignment.Center : VerticalAlignment.Top;
             if (single) close.Margin = new Thickness(close.Margin.Left, 0, close.Margin.Right, 0);
         }

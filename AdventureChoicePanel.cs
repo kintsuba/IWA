@@ -85,7 +85,7 @@ internal sealed class AdventureChoicePanel : Panel
         if (descriptor.AutomationId is { } id) AutomationProperties.SetAutomationId(button, id);
         if (descriptor.HelpText is { } help) AutomationProperties.SetHelpText(button, help);
         if (descriptor.Defeat && _classic)
-            button.Content = new TextBlock { Text = descriptor.Caption, Foreground = LedgerTheme.Ivory,
+            button.Content = new TextBlock { FontFamily = UiFonts.For(FontRole.Choice), Text = descriptor.Caption, Foreground = LedgerTheme.Ivory,
                 TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center };
         else
             SetCaption(button, descriptor.Caption);
@@ -100,7 +100,7 @@ internal sealed class AdventureChoicePanel : Panel
             // Keep the same original Button defaults and logical selection bars.
             button.Content = new Viewbox
             {
-                Child = new TextBlock { Text = caption, TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.NoWrap },
+                Child = new TextBlock { FontFamily = UiFonts.For(FontRole.Choice), Text = caption, TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.NoWrap },
                 StretchDirection = StretchDirection.DownOnly
             };
             button.MinWidth = button.MinHeight = 0;
@@ -122,6 +122,7 @@ internal sealed class AdventureChoicePanel : Panel
         button.CornerRadius = new CornerRadius(0);
         var marker = new TextBlock
         {
+            FontFamily = UiFonts.For(FontRole.Choice),
             Text = "›", Foreground = MarkerColor, Opacity = 0,
             VerticalAlignment = multiColumn ? VerticalAlignment.Top : VerticalAlignment.Center,
             HorizontalAlignment = HorizontalAlignment.Center
@@ -129,6 +130,7 @@ internal sealed class AdventureChoicePanel : Panel
         AutomationProperties.SetAccessibilityView(marker, AccessibilityView.Raw);
         var text = new TextBlock
         {
+            FontFamily = UiFonts.For(FontRole.Choice),
             Text = caption, TextAlignment = TextAlignment.Left, TextWrapping = TextWrapping.Wrap,
             VerticalAlignment = VerticalAlignment.Center
         };

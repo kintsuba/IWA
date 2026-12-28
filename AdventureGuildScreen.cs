@@ -317,7 +317,7 @@ internal sealed class AdventureGuildScreen : Grid
     private readonly CenteredEntry _excludedTags = new() { PlaceholderText = "除外するタグ", MaxLength = 160 };
     private readonly CenteredEntry _keywords = new() { PlaceholderText = "紹介文のキーワード", MaxLength = 160 };
     private readonly ComboBox _keywordJoin = new();
-    private readonly CheckBox _hideBroken = new() { Content = "リンク切れを除く" };
+    private readonly CheckBox _hideBroken = new() { FontFamily = UiFonts.For(FontRole.Body), Content = "リンク切れを除く" };
     private readonly Button _optionsButton = Button("詳しい条件", ButtonRole.Subtle);
     private ScrollViewer? _options;
     private GuildSearch? _activeQuery;

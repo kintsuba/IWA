@@ -1343,7 +1343,8 @@ internal sealed partial class MainWindow : WindowEx
     private async Task ImportSkinAsync()
     {
         if (_layout.XamlRoot is not { } root) return;
-        var entry = new CenteredEntry { PlaceholderText = "ZIP・Skin.xml・フォルダーのパス" };
+        var entry = new CenteredEntry { PlaceholderText = "ZIP・Skin.xml・フォルダーのパス",
+            FontFamily = UiFonts.For(FontRole.Input), AlignMinchoEntry = true };
         ApplyEntryPalette(entry);
         AutomationProperties.SetName(entry, "取り込み元のパス");
         var files = Button("ZIP・Skin.xmlを選ぶ", ButtonRole.Standard);
