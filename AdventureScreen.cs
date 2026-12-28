@@ -90,7 +90,11 @@ internal sealed partial class AdventureScreen : Grid
     private readonly Canvas _positionedCards = CardPlane();
     private readonly Canvas _frontCards = CardPlane();
     private readonly Canvas _frontHost = new() { Visibility = Visibility.Collapsed };
-    private bool HasPositionedCards => _positionedCards.Children.Count + _frontCards.Children.Count > 0;
+    private readonly List<Viewbox> _positionedTiles = [];
+    private readonly List<(Canvas Plane, FrameworkElement Cell)> _layeredCells = [];
+    private readonly List<(Canvas Plane, Viewbox Tile)> _layeredPlaybackTiles = [];
+    private bool HasPositionedCards => _positionedTiles.Count > 0;
+    private bool HasLayeredCells => _layeredCells.Count > 0;
     private static Canvas CardPlane() => new()
     {
         Width = SceneWidth, Height = SceneHeight,
@@ -968,7 +972,13 @@ internal sealed partial class AdventureScreen : Grid
         bool showCamp = _inArea && _camping && !_disconnected;
         bool showTable = (_inArea || _waitingForScenario || _wsnDialogueScenery) && !showCamp && !_disconnected;
         _area.Visibility = showTable && _areaCards.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
-        _frontHost.Visibility = _positionedHost.Visibility = showTable && HasPositionedCards
+        // Authored cells remain visible during dialogue/camp even when the
+        // interactive menu cards in the same plane are hidden.
+        foreach (var tile in _positionedTiles)
+            tile.Visibility = showTable ? Visibility.Visible : Visibility.Collapsed;
+        _positionedHost.Visibility = (showTable && HasPositionedCards) || _layeredCells.Any(x => x.Plane == _positionedCards)
+            ? Visibility.Visible : Visibility.Collapsed;
+        _frontHost.Visibility = (showTable && HasPositionedCards) || _layeredCells.Any(x => x.Plane == _frontCards)
             ? Visibility.Visible : Visibility.Collapsed;
         FitSceneLayers(_scene.ActualWidth, _sceneViewportHeight);
         _campShade.Visibility = _campCards.Visibility = showCamp ? Visibility.Visible : Visibility.Collapsed;
@@ -1546,6 +1556,10 @@ internal sealed partial class AdventureScreen : Grid
                 {
                     card = CardFace.Command(label, "", _waitingForScenario ? null : () => RunInput("click", id), out var button, art, large: large);
                     if (_skinSystem || _skinDeparture) AutomationProperties.SetAutomationId(button, $"SkinSystemCard{id}");
+                    // System focus adorners paint above the scene, leaking the
+                    // hidden authored hit regions. Keep CardFace's own keyboard
+                    // focus outline inside the card's actual layer instead.
+                    if (_wsn && HasLayeredCells) button.UseSystemFocusVisuals = false;
                 }
                 var view = new Viewbox { Child = card, StretchDirection = StretchDirection.DownOnly,
                     IsHitTestVisible = !dialogueScenery };
@@ -1569,10 +1583,18 @@ internal sealed partial class AdventureScreen : Grid
         }
         _areaCards.Clear();
         _areaCards.AddRange(display);
-        _positionedCards.Children.Clear();
-        _frontCards.Children.Clear();
+        foreach (var tile in _positionedTiles)
+        {
+            _positionedCards.Children.Remove(tile);
+            _frontCards.Children.Remove(tile);
+        }
+        _positionedTiles.Clear();
         foreach (var (layer, _, view) in positioned.OrderBy(c => c.Layer).ThenBy(c => c.Id))
+        {
+            if (_wsn) Canvas.SetZIndex(view, SceneLayerZ(layer, card: true));
             (layer > PartyLayer ? _frontCards : _positionedCards).Children.Add(view);
+            _positionedTiles.Add(view);
+        }
         _areaColumns = 0;
         ArrangeAreaCards(_area.ActualWidth);
         _area.ChangeView(null, 0, null, true);
@@ -1700,15 +1722,35 @@ internal sealed partial class AdventureScreen : Grid
         _hasAuthoredBackgroundContent = hasAuthoredBackgroundContent;
         _background.Children.Clear();
         _foreground.Children.Clear();
-        foreach (var (element, foreground) in elements)
-            (foreground ? _foreground : _background).Children.Add(element);
+        foreach (var (plane, cell) in _layeredCells) plane.Children.Remove(cell);
+        _layeredCells.Clear();
+        // Classic/NEXT and legacy WSN replies keep their two-plane ordering.
+        // WSN field cells above the base layer must share the authored menu
+        // plane: e.g. layer 101 covers click cards at 100 but not cards at 102.
+        bool layeredField = _wsn && _inspectView?["battle"] is null;
+        foreach (var (element, foreground, layer) in elements)
+        {
+            if (layeredField && layer is int number && number != 0)
+            {
+                var plane = number > PartyLayer ? _frontCards : _positionedCards;
+                element.IsHitTestVisible = false;
+                Canvas.SetZIndex(element, SceneLayerZ(number, card: false));
+                plane.Children.Add(element);
+                _layeredCells.Add((plane, element));
+            }
+            else (foreground ? _foreground : _background).Children.Add(element);
+        }
+        // RefreshCamp will settle the card visibility after the next view.
+        // A timeline can load new cells without rebuilding the live table.
+        if (_layeredCells.Any(x => x.Plane == _positionedCards)) _positionedHost.Visibility = Visibility.Visible;
+        if (_layeredCells.Any(x => x.Plane == _frontCards)) _frontHost.Visibility = Visibility.Visible;
     }
 
-    private async Task<(List<(FrameworkElement Element, bool Foreground)> Elements, bool HasAuthoredContent)>
+    private async Task<(List<(FrameworkElement Element, bool Foreground, int? Layer)> Elements, bool HasAuthoredContent)>
         CreateBackgroundLayersAsync(JsonNode?[] layers, CancellationToken cancellation, bool reportErrors = true,
             bool requireEffectBooster = false)
     {
-        var elements = new List<(FrameworkElement Element, bool Foreground)>();
+        var elements = new List<(FrameworkElement Element, bool Foreground, int? Layer)>();
         bool hasAuthoredBackgroundContent = false;
         foreach (var layer in layers)
         {
@@ -1813,7 +1855,7 @@ internal sealed partial class AdventureScreen : Grid
         {
             Canvas.SetLeft(element, layer["x"]?.GetValue<double>() ?? 0);
             Canvas.SetTop(element, layer["y"]?.GetValue<double>() ?? 0);
-            elements.Add((element, layer["foreground"]?.GetValue<bool>() ?? false));
+            elements.Add((element, layer["foreground"]?.GetValue<bool>() ?? false, Integer(layer["layer"])));
         }
     }
 

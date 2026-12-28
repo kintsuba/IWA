@@ -152,7 +152,23 @@ internal sealed partial class AdventureScreen
                 _dialog.Visibility = Visibility.Collapsed;
                 _area.Opacity = _frontHost.Opacity = _positionedHost.Opacity = _campCards.Opacity = _campShade.Opacity = _battle.Opacity = 0;
                 _menuPlaybackCards.Children.Clear();
-                foreach (var (tile, _) in views) _menuPlaybackCards.Children.Add(tile);
+                ClearLayeredPlaybackTiles();
+                if (_wsn && HasLayeredCells)
+                {
+                    // Reuse the authored planes during movement so overlay cells
+                    // keep covering lower-layer cards throughout the animation.
+                    foreach (var tile in _positionedTiles) tile.Opacity = 0;
+                    _positionedHost.Opacity = _frontHost.Opacity = 1;
+                    _positionedHost.Visibility = _frontHost.Visibility = Visibility.Visible;
+                    foreach (var (tile, _) in views)
+                    {
+                        var plane = Canvas.GetZIndex(tile) > SceneLayerZ(PartyLayer, card: true)
+                            ? _frontCards : _positionedCards;
+                        plane.Children.Add(tile);
+                        _layeredPlaybackTiles.Add((plane, tile));
+                    }
+                }
+                else foreach (var (tile, _) in views) _menuPlaybackCards.Children.Add(tile);
                 ReadSceneFraming(snapshot ?? result);
                 _menuPlaybackHost.Visibility = Visibility.Visible;
                 FitSceneLayers(_scene.ActualWidth, _sceneViewportHeight);
@@ -249,7 +265,7 @@ internal sealed partial class AdventureScreen
             int milliseconds = moves && wsn ? CardMotion.WsnMoveMilliseconds(move.Speed, duration) : duration;
             bool animate = moves && milliseconds > 0;
             Place(tile, animate ? move.From : position);
-            if (wsn) Canvas.SetZIndex(tile, tableCard.Layer);
+            if (wsn) Canvas.SetZIndex(tile, SceneLayerZ(tableCard.Layer, card: true));
             if (animate)
             {
                 double oldScale = wsn ? move.FromScale / Math.Max(1, move.ToScale) : 1;
@@ -269,11 +285,19 @@ internal sealed partial class AdventureScreen
         return new(views, animation, frameDuration, nextTable);
     }
 
+    private void ClearLayeredPlaybackTiles()
+    {
+        foreach (var (plane, tile) in _layeredPlaybackTiles) plane.Children.Remove(tile);
+        _layeredPlaybackTiles.Clear();
+    }
+
     private void EndNextMenuPlayback()
     {
         if (_menuPlaybackHost.Visibility != Visibility.Visible) return;
         _menuPlaybackHost.Visibility = Visibility.Collapsed;
         _menuPlaybackCards.Children.Clear();
+        ClearLayeredPlaybackTiles();
+        foreach (var tile in _positionedTiles) tile.Opacity = 1;
         _area.Opacity = _frontHost.Opacity = _positionedHost.Opacity = _campCards.Opacity = _campShade.Opacity = _battle.Opacity = 1;
         FitSceneLayers(_scene.ActualWidth, _sceneViewportHeight);
     }

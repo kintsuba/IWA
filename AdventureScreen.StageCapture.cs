@@ -101,16 +101,24 @@ internal sealed partial class AdventureScreen
             ? authored.ToArray() : new[] { snapshot["background"] };
         var (elements, _) = await CreateBackgroundLayersAsync(layers, cancellation,
             reportErrors: false, requireEffectBooster: true);
-        foreach (var (element, foreground) in elements)
-            if (!foreground) stage.Children.Add(element);
+        bool layered = elements.Any(cell => cell.Layer is not null);
+        foreach (var (element, foreground, layer) in elements)
+        {
+            if (layered)
+            {
+                Canvas.SetZIndex(element, SceneLayerZ(layer ?? (foreground ? PartyLayer + 1 : 0), card: false));
+                stage.Children.Add(element);
+            }
+            else if (!foreground) stage.Children.Add(element);
+        }
 
         bool inBattle = snapshot["battle"] is JsonObject;
         bool authoredBattle = snapshot["battle"]?["auto_arrange"]?.GetValue<bool>() == false;
         var front = new Canvas { Width = SceneWidth, Height = SceneHeight };
         if (inBattle && snapshot["battle"]?["enemies"] is JsonArray enemies)
-            await AddStageCardsAsync(stage, front, enemies, cancellation, battlefield: true, authoredBattle: authoredBattle);
+            await AddStageCardsAsync(stage, front, enemies, cancellation, battlefield: true, authoredBattle: authoredBattle, layered: layered);
         else if ((snapshot["scene_cards"] ?? snapshot["cards"]) is JsonArray scenery)
-            await AddStageCardsAsync(stage, front, scenery, cancellation, battlefield: false);
+            await AddStageCardsAsync(stage, front, scenery, cancellation, battlefield: false, layered: layered);
 
         bool sharedTable = authoredBattle || !inBattle && (_temporaryClassicLayout || OverlapsParty(snapshot));
         if (inBattle || snapshot["party_visible"]?.GetValue<bool>() != false)
@@ -124,15 +132,26 @@ internal sealed partial class AdventureScreen
                 var portrait = status.Reversed ? Icon(Symbol.Contact) : await StagePortraitAsync(slot, cancellation);
                 if (sharedTable)
                     AddStageCard(stage, _inn.Members[slot], portrait,
-                        PartyRow.ClassicLeft + slot * PartyRow.ClassicStep, PartyRow.ClassicTop, PartyRow.ClassicWidth, character: true, status: status);
+                        PartyRow.ClassicLeft + slot * PartyRow.ClassicStep, PartyRow.ClassicTop, PartyRow.ClassicWidth, character: true, status: status, layer: layered ? PartyLayer : null);
                 else
-                    AddStageCard(stage, _inn.Members[slot], portrait, 19 + slot * 104, 302, TableCardWidth, character: true, status: status);
+                    AddStageCard(stage, _inn.Members[slot], portrait, 19 + slot * 104, 302, TableCardWidth, character: true, status: status, layer: layered ? PartyLayer : null);
             }
         }
-        foreach (var (element, foreground) in elements)
-            if (foreground) stage.Children.Add(element);
+        if (!layered)
+            foreach (var (element, foreground, _) in elements)
+                if (foreground) stage.Children.Add(element);
         if (front.Children.Count > 0) stage.Children.Add(front);
-        if (Integer(snapshot["capture_mode"]) == 2) _frozenEffectBoosterOverlay?.AddTo(stage);
+        if (Integer(snapshot["capture_mode"]) == 2 && _frozenEffectBoosterOverlay is { } frozen)
+        {
+            if (layered)
+            {
+                var overlay = new Canvas { Width = SceneWidth, Height = SceneHeight };
+                Canvas.SetZIndex(overlay, int.MaxValue);
+                frozen.AddTo(overlay);
+                stage.Children.Add(overlay);
+            }
+            else frozen.AddTo(stage);
+        }
         cancellation.ThrowIfCancellationRequested();
 
         // RenderTargetBitmap requires a connected element. The offscreen host belongs to
@@ -174,7 +193,7 @@ internal sealed partial class AdventureScreen
     }
 
     private async Task AddStageCardsAsync(Canvas stage, Canvas front, JsonArray cards, CancellationToken cancellation,
-        bool battlefield, bool authoredBattle = false)
+        bool battlefield, bool authoredBattle = false, bool layered = false)
     {
         int count = Math.Min(cards.Count, 64);
         var ordered = Enumerable.Range(0, count).Where(i => cards[i] is JsonObject)
@@ -196,8 +215,8 @@ internal sealed partial class AdventureScreen
             // Keep the prior operation order for the capture raster's rounding.
             double x = tableCard.X ?? (SceneWidth / (count + 1) * (index + 1) - width / 2);
             double y = tableCard.Y ?? (battlefield ? 62 : 124);
-            AddStageCard(tableCard.Layer > PartyLayer ? front : stage,
-                tableCard.CaptureLabel, art, x, y, width, character: battlefield);
+            AddStageCard(!layered && tableCard.Layer > PartyLayer ? front : stage,
+                tableCard.CaptureLabel, art, x, y, width, character: battlefield, layer: layered ? tableCard.Layer : null);
         }
     }
 
@@ -223,10 +242,11 @@ internal sealed partial class AdventureScreen
     }
 
     private static void AddStageCard(Canvas stage, string label, FrameworkElement art,
-        double x, double y, double width, bool character, FieldCardStatus? status = null)
+        double x, double y, double width, bool character, FieldCardStatus? status = null, int? layer = null)
     {
         var tile = CreateSnapshotCard(label, art, width, portrait: character, status: status);
         Place(tile, new Point(x, y));
+        if (layer is int number) Canvas.SetZIndex(tile, SceneLayerZ(number, card: true));
         stage.Children.Add(tile);
     }
 

@@ -38,6 +38,10 @@ internal sealed partial class AdventureScreen
     }
 
     private const int PartyLayer = 200;
+    // Py uses background cells before menu/PC cards at the same layer.
+    // Its layer range is below 2^20; clamp only malformed extreme values.
+    private static int SceneLayerZ(int layer, bool card) =>
+        (int)Math.Clamp((long)layer * 2 + (card ? 1 : 0), int.MinValue, int.MaxValue);
 
     // Use one coordinate system when a scenario places labels or artwork across the party.
     private bool OverlapsParty(JsonNode scene)

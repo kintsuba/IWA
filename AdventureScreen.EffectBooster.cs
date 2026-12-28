@@ -101,6 +101,7 @@ internal sealed partial class AdventureScreen
             (layer["width"]?.GetValue<double>() ?? SceneWidth) != SceneWidth ||
             (layer["height"]?.GetValue<double>() ?? SceneHeight) != SceneHeight ||
             layer["foreground"]?.GetValue<bool>() == true ||
+            Integer(layer["layer"]) is int number && number != 0 ||
             !_effectBoosterPng.TryGetValue((path.Replace('\\', '/'), layer["mask"]?.GetValue<bool>() == true), out var png) ||
             png is null) return null;
         try
