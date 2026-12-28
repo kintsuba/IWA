@@ -51,11 +51,16 @@ def click(name, typ="Button"):
 try:
     ready = json.loads(p.stdout.readline())
     assert ready.get("ready"), ready
+    ask("resize", width=1100, height=770)
     click("スタート")
     click("取り込み検証宿", "ListItem")
     click("入る")
     click("貼紙を見る")
     ask("wait", name="シナリオを追加", type="Button")
+    click("取り込み検証作品", "ListItem")
+    if any(c["name"] == "開く" and c["type"] == "Button" for c in ask("state")["controls"]):
+        click("開く")
+        click("取り込み検証作品", "ListItem")
     ask("wait", name="依頼を受ける", type="Button")
     board = ask("state", text=True)
     assert "取り込み検証作品" in json.dumps(board,ensure_ascii=False), board

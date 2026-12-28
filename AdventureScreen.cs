@@ -465,7 +465,7 @@ internal sealed partial class AdventureScreen : Grid
         documents.Items.Add(new MenuFlyoutSeparator());
         var screenshot = new MenuFlyoutItem { Text = "スクリーンショットを保存…" };
         screenshot.Click += async (_, _) => await WithOverlayAsync(SaveScreenshotAsync);
-        var fullScreen = new MenuFlyoutItem { Text = "全画面表示を切り替え（F11）" };
+        var fullScreen = new MenuFlyoutItem { Text = "全画面表示を切り替え", KeyboardAcceleratorTextOverride = "F11" };
         fullScreen.Click += (_, _) => toggleFullScreen();
         documents.Items.Add(screenshot);
         documents.Items.Add(fullScreen);

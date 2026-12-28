@@ -115,6 +115,15 @@ internal sealed partial class ScenarioBoard : Grid
         ConfigureSearch();
         _sort.SelectionChanged += (_, _) => { if (!_syncScope) RefreshRows(); };
         _entries.SelectionChanged += (_, _) => { if (!_updatingList) ShowSelectedEntry(); };
+        _entries.ContextRequested += (_, args) =>
+        {
+            if (args.Handled || args.TryGetPosition(_entries, out var _) ||
+                !BoardControlsEnabled || _libraryProblem is not null ||
+                _entries.SelectedItem is not BoardEntry { Value: ScenarioView work } entry ||
+                _entries.ContainerFromItem(entry) is not ListViewItem row) return;
+            args.Handled = true;
+            ShowMarkEditor(work, row);
+        };
 
         var searchIcon = Icon(Symbol.Find);
         searchIcon.Foreground = Muted;

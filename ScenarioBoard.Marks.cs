@@ -66,8 +66,11 @@ internal sealed partial class ScenarioBoard
         var flyout = new Flyout();
         _markFlyout = flyout;
         var style = new Style(typeof(FlyoutPresenter));
-        style.Setters.Add(new Setter(Control.BackgroundProperty, PopupPaper));
-        style.Setters.Add(new Setter(Control.BorderBrushProperty, Edge));
+        if (!UseContrastTheme)
+        {
+            style.Setters.Add(new Setter(Control.BackgroundProperty, PopupPaper));
+            style.Setters.Add(new Setter(Control.BorderBrushProperty, Edge));
+        }
         style.Setters.Add(new Setter(Control.BorderThicknessProperty, new Thickness(1)));
         style.Setters.Add(new Setter(Control.PaddingProperty, new Thickness(12)));
         flyout.FlyoutPresenterStyle = style;
@@ -255,9 +258,14 @@ internal sealed partial class ScenarioBoard
                 HorizontalAlignment = HorizontalAlignment.Center
             };
             AutomationProperties.SetName(picker, "任意色のカラーピッカー");
-            var hex = new CenteredEntry { Text = ScenarioMarks.Hex(ScenarioMarks.Rgb(picker.Color)), MaxLength = 7, MinWidth = 0 };
+            var hex = new CenteredEntry { Text = ScenarioMarks.Hex(ScenarioMarks.Rgb(picker.Color)), MinWidth = 0 };
             StyleEntry(hex, 16);
             AutomationProperties.SetName(hex, "任意色のカラーコード");
+            const string format = "「#」の後に半角の16進数を6桁入力\n例：#52614D";
+            var invalid = Text(format, 14, ErrorText, role: FontRole.Status);
+            invalid.Visibility = Visibility.Collapsed;
+            AutomationProperties.SetLiveSetting(invalid, AutomationLiveSetting.Polite);
+            AutomationProperties.SetHelpText(hex, format);
             var decide = Button("決定", ButtonRole.Primary);
             var back = Button("キャンセル", ButtonRole.Subtle);
             back.MinHeight = decide.MinHeight;
@@ -272,6 +280,7 @@ internal sealed partial class ScenarioBoard
                 hex.Text = ScenarioMarks.Hex(ScenarioMarks.Rgb(picker.Color));
                 sample.Background = Brush(ScenarioMarks.Rgb(picker.Color));
                 decide.IsEnabled = true;
+                invalid.Visibility = Visibility.Collapsed;
                 updating = false;
             }
             picker.ColorChanged += (_, _) => PickerChanged();
@@ -279,6 +288,7 @@ internal sealed partial class ScenarioBoard
             {
                 if (updating) return;
                 decide.IsEnabled = ScenarioMarks.TryHex(hex.Text, out uint rgb);
+                invalid.Visibility = decide.IsEnabled ? Visibility.Collapsed : Visibility.Visible;
                 if (!decide.IsEnabled) return;
                 updating = true;
                 picker.Color = ColorFromRgb(rgb);
@@ -309,12 +319,19 @@ internal sealed partial class ScenarioBoard
             // that control only so the hex field and both actions remain on screen.
             var spectrum = new Viewbox { Child = picker, Stretch = Stretch.Uniform,
                 StretchDirection = StretchDirection.DownOnly,
-                MaxHeight = Math.Clamp(root.Size.Height - 240, 160, 290),
+                MaxHeight = Math.Clamp(root.Size.Height - 290, 100, 290),
                 MaxWidth = width - 8, HorizontalAlignment = HorizontalAlignment.Center };
-            colorPage = Stack(6, Heading("任意の色", 20), spectrum, field, colorActions);
+            colorPage = Stack(6, Heading("任意の色", 20), spectrum, field, invalid, colorActions);
+            colorPage.PreviewKeyDown += (_, args) =>
+            {
+                if (args.Key != Windows.System.VirtualKey.Escape) return;
+                args.Handled = true;
+                LeaveColor(false);
+            };
             colorPage.Width = width;
             page.Visibility = Visibility.Collapsed;
             host.Children.Add(colorPage);
+            hex.Focus(FocusState.Programmatic);
             scroll.ChangeView(null, 0, null, true);
         };
 

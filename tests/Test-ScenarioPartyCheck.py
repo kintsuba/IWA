@@ -117,6 +117,7 @@ with subprocess.Popen(["powershell.exe","-NoProfile","-File",str(root/"Inspect-I
             sys.exit(0)
         before=bounds("ScenarioOverview");assert_footer();check_toggle_icon(shot("closed"))
         toggle();req("wait",id="ScenarioPartyMember0");detail("レオン");assert_footer()
+        assert ctl("ScenarioPartyMember0")["hasFocus"],"focus did not enter the party drawer"
         assert abs(bounds("ScenarioOverview")["x"]-before["x"])<=2 and abs(bounds("ScenarioOverview")["y"]-before["y"])<=2
         assert "誠実" in ctl("ScenarioPartyTraits")["name"]
         check_toggle_icon(shot("wide"))

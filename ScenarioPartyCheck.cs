@@ -233,7 +233,14 @@ internal sealed class ScenarioPartyCheck : Grid
         }
         if (show)
         {
-            DispatcherQueue.TryEnqueue(RevealSelection);
+            DispatcherQueue.TryEnqueue(() =>
+            {
+                if (!IsOpen) return;
+                // On first open the collapsed drawer has not arranged its card buttons yet.
+                UpdateLayout();
+                _cards[_selected].Button.Focus(FocusState.Programmatic);
+                RevealSelection();
+            });
             QueueDetailsHeightCheck();
         }
     }

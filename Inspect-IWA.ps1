@@ -393,7 +393,10 @@ try {
                         title = $process.MainWindowTitle
                         controls = @(Get-Controls | ForEach-Object {
                             $control = $_.Current
-                            $type = $control.ControlType.ProgrammaticName.Substring(12)
+                            # A row can disappear between enumeration and reading its UIA properties.
+                            $typeName = $control.ControlType.ProgrammaticName
+                            if (!$typeName) { return }
+                            $type = $typeName.Substring(12)
                             if ($type -in 'Button', 'Edit', 'ListItem', 'ComboBox', 'CheckBox', 'RadioButton', 'TabItem', 'MenuItem', 'Slider' -or
                                 ($type -ceq 'Text' -and $request.text -eq $true)) {
                                 $info = @{ name = $control.Name; id = $control.AutomationId; type = $type; enabled = $control.IsEnabled }

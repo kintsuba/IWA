@@ -145,7 +145,14 @@ def launch(restart=False):
             req("resize",width=650,height=540);time.sleep(.4);select();mark();shot("05-narrow")
             act("任意色を指定");req("set",name="任意色のカラーコード",type="Edit",value="#zzzzzz")
             req("wait",name="決定",type="Button",until="disabled");shot("06-invalid-color")
-            act("キャンセル");assert status("任意色を指定")=="#34857F";act("キャンセル")
+            assert any("16進数" in c["name"] for c in st()["controls"] if c["type"]=="Text")
+            if "--right-click" in sys.argv:
+                req("key",key="Escape")
+                req("wait",name="任意色を指定",type="Button")
+            else:
+                act("キャンセル")
+            assert status("任意色を指定")=="#34857F" and status("アイコン：盾")=="選択中"
+            act("キャンセル")
             req("resize",width=550,height=500);time.sleep(.4);select();mark();shot("07-small")
             act("任意色を指定");shot("08-small-custom");act("キャンセル");act("キャンセル")
             check("shield","#34857F",["短編","変更"])

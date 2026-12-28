@@ -57,7 +57,7 @@ internal sealed class TransientNotices : Canvas
             throw new ArgumentOutOfRangeException(nameof(severity), "Only transient information and success notices may be shown.");
         _behavior.Show(new Notification
         {
-            Message = message, Severity = severity, Duration = TimeSpan.FromSeconds(3.5)
+            Message = message, Severity = severity, Duration = TimeSpan.FromSeconds(new Windows.UI.ViewManagement.UISettings().MessageDuration)
         });
         PositionBar();
     }

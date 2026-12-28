@@ -4,6 +4,8 @@ from pathlib import Path
 
 root = Path(__file__).resolve().parents[1]
 app = Path(sys.argv[1]).resolve()
+duration = int(subprocess.check_output(["powershell.exe", "-NoProfile", "-Command",
+    "[Windows.UI.ViewManagement.UISettings, Windows.UI.ViewManagement, ContentType=WindowsRuntime]::new().MessageDuration"]))
 run = root / "out" / ("transient-notices-" + uuid.uuid4().hex[:8])
 inns, scenarios = run / "Inns", run / "Scenario"
 inns.mkdir(parents=True); scenarios.mkdir()
@@ -47,6 +49,11 @@ with subprocess.Popen(["powershell.exe","-NoProfile","-File",str(root/"Inspect-I
         assert a.keys()==b.keys()
         for key in a:
             assert all(abs(a[key][axis]-b[key][axis])<=1 for axis in ("x","y","width","height")),(key,a[key],b[key])
+    def wait_for_queue():
+        deadline=time.monotonic()+2*duration+5
+        while controls(state(),message,"Text"):
+            assert time.monotonic()<deadline,"notification queue did not clear"
+            time.sleep(.25)
     def nonoverlap(a,b):
         return (a["x"]+a["width"]<=b["x"]+1 or b["x"]+b["width"]<=a["x"]+1 or
                 a["y"]+a["height"]<=b["y"]+1 or b["y"]+b["height"]<=a["y"]+1)
@@ -57,7 +64,7 @@ with subprocess.Popen(["powershell.exe","-NoProfile","-File",str(root/"Inspect-I
         shot("00-warning",warning)
         warning_names=[c["name"] for c in warning["controls"] if "読み込" in c.get("name","") and c["type"]=="Text"]
         assert warning_names,warning
-        time.sleep(4)
+        time.sleep(duration+.5)
         assert all(controls(state(),n) for n in warning_names),warning_names
         act("入る");act("パーティ編成");time.sleep(.4);act("リサ")
         names=("戻る","新規登録","設定","パーティ所持金","待機・解散")
@@ -74,11 +81,12 @@ with subprocess.Popen(["powershell.exe","-NoProfile","-File",str(root/"Inspect-I
         for box in before.values():assert nonoverlap(notice["bounds"],box),(notice,box)
         act("前へ")  # Another real command while the first message is displayed.
         req("wait",name="後ろへ",type="Button",until="enabled")
-        time.sleep(max(0,4.0-(time.monotonic()-start)))
+        time.sleep(max(0,duration+.5-(time.monotonic()-start)))
         queued=state();shot("03-queued",queued)
         assert controls(queued,message,"Text"),"second notification was not queued"
         same(before,bounds(queued,names))
-        req("wait",name=message,type="Text",until="absent")
+        wait_for_queue()
+        assert time.monotonic()-start >= 2*duration-1,"notifications disappeared too early"
         after=state();shot("04-hidden",after);same(before,bounds(after,names))
         assert not controls(after,message),after
 
@@ -90,7 +98,7 @@ with subprocess.Popen(["powershell.exe","-NoProfile","-File",str(root/"Inspect-I
             box=(toast(view) or controls(view,message,"Text")[0])["bounds"]
             for other in same_before.values():assert nonoverlap(box,other),(box,other)
             act("前へ")
-            req("wait",name=message,type="Text",until="absent")
+            wait_for_queue()
             view=state();shot(f"party-{width}-hidden",view);same(same_before,bounds(view,names))
 
         # Navigation must remove both the active notification and queued ones.

@@ -278,7 +278,7 @@ internal sealed partial class ScenarioBoard
         for (int i = 0; i < _sort.Items.Count; i++)
         {
             int index = i;
-            var item = new ToggleMenuFlyoutItem { Text = (string)_sort.Items[i],
+            var item = new RadioMenuFlyoutItem { GroupName = "ScenarioSort", Text = (string)_sort.Items[i],
                 FontFamily = UiFonts.For(FontRole.Button), FontSize = UiFonts.Size(FontRole.Button, 16) };
             item.Click += (_, _) => _sort.SelectedIndex = index;
             _sortMenu.Items.Add(item);
@@ -347,7 +347,7 @@ internal sealed partial class ScenarioBoard
         ToolTipService.SetToolTip(_compactSort, "並び順：" + name);
         AutomationProperties.SetItemStatus(_compactSort, name);
         for (int i = 0; i < _sortMenu.Items.Count; i++)
-            ((ToggleMenuFlyoutItem)_sortMenu.Items[i]).IsChecked = i == _sort.SelectedIndex;
+            ((RadioMenuFlyoutItem)_sortMenu.Items[i]).IsChecked = i == _sort.SelectedIndex;
     }
 
     private ScrollViewer? EntriesScroll() => _entries.FindDescendant<ScrollViewer>();
