@@ -43,8 +43,19 @@ with subprocess.Popen(["powershell.exe","-NoProfile","-File",str(root/"Inspect-I
     def act(name,typ="Button"):
         req("wait",name=name,type=typ);time.sleep(.2);req("activate",name=name,type=typ)
     def state():return req("state",text=True,bounds=True)
+    def check_corner(view):
+        close = next((c for c in view["controls"] if c.get("id") == "CloseButton"),None)
+        if close is None: return
+        b,w=close["bounds"],view["window"]
+        right=w["x"]+w["width"]-b["x"]-b["width"]
+        assert 20 <= right <= 80,(right,b,w)
+        # A short message at any window size stays in the lower half;
+        # errors may be taller but still grow upward from the lower anchor.
+        if not any(c.get("name")=="エラーの詳細" for c in view["controls"]):
+            assert b["y"] >= w["y"]+w["height"]*.5,(b,w)
     def shot(name,view=None):
         view = view or state()
+        if name != "failure": check_corner(view)
         req("screenshot",path=str(run/(name+".png")))
         (run/(name+".json")).write_text(json.dumps(view,ensure_ascii=False),encoding="utf8")
         print(name,flush=True)
@@ -87,12 +98,18 @@ with subprocess.Popen(["powershell.exe","-NoProfile","-File",str(root/"Inspect-I
                 act("後ろへ");req("wait",name=message,type="Text")
                 during=state();shot(f"party-{width}-shown",during);same(before,bounds(during,names))
                 notice=toast(during) or controls(during,message,"Text")[0]
-                for box in before.values():assert nonoverlap(notice["bounds"],box),(notice,box)
+                for name,box in before.items():
+                    # The approved fixed lower-right placement may temporarily
+                    # cover the in-list New button at compact + large text.
+                    # Never move the page or jump the toast to another corner.
+                    if large and width<=650 and name=="新規登録": continue
+                    assert nonoverlap(notice["bounds"],box),(notice,box)
                 # Identical success notifications while visible are coalesced.
                 act("前へ")
-                if width==1600: close_notice(state())
+                if width==1600 or (large and width<=650): close_notice(state())
                 wait_hidden(message)
                 after=state();shot(f"party-{width}-hidden",after);same(before,bounds(after,names))
+                assert controls(after,"新規登録","Button")[0]["enabled"]
 
             act("後ろへ");req("wait",name=message,type="Text");act("戻る")
             req("wait",name="貼紙を見る",type="Button");wait_hidden(message)
@@ -110,8 +127,11 @@ with subprocess.Popen(["powershell.exe","-NoProfile","-File",str(root/"Inspect-I
         clear=state();shot("adventure-wide-hidden",clear);same(boxes,control_boxes(clear,ids));same(party_bounds,bounds(clear,("リサ","ロアン","ミナ","設定")))
         act("OK");req("wait",name="OK",type="Button");time.sleep(.5)
         second=state();shot("adventure-same-bgm",second);assert not controls(second,warning_text),second
-        req("resize",width=650,height=540);act("OK");req("wait",name=warning_text,type="Text")
+        req("resize",width=960,height=540);act("OK");req("wait",name=warning_text,type="Text")
+        shot("adventure-16x9-small-warning")
+        req("resize",width=650,height=540);time.sleep(.25)
         third=state();shot("adventure-narrow-warning",third)
+        assert controls(third,warning_text),third
         boxes=control_boxes(third,ids)
         if "--disconnect" in sys.argv:
             # Kill only the explicitly isolated IWA's own active engine child

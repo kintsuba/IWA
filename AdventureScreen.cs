@@ -1985,24 +1985,7 @@ internal sealed partial class AdventureScreen : Grid
         }
     }
 
-    // Prefer the clear band above the party / footer. If authored dialogue
-    // or battle controls occupy it, use the upper edge without resizing them.
-    internal double NotificationTop(FrameworkElement host, double height)
-    {
-        const double gap = 6;
-        double Top(FrameworkElement element) => element.TransformToVisual(host)
-            .TransformBounds(new Windows.Foundation.Rect(0, 0, element.ActualWidth, element.ActualHeight)).Top;
-        double Bottom(FrameworkElement element) => element.TransformToVisual(host)
-            .TransformBounds(new Windows.Foundation.Rect(0, 0, element.ActualWidth, element.ActualHeight)).Bottom;
-        if (_panel.Visibility == Visibility.Visible || _battle.Visibility == Visibility.Visible)
-            return gap;
-        double bottom = _footer.Visibility == Visibility.Visible ? Top(_footer) : host.ActualHeight;
-        if (_party.Visibility == Visibility.Visible && _party.ActualHeight > 0) bottom = Math.Min(bottom, Top(_party));
-        double candidate = bottom - height - gap;
-        if (_dialog.Visibility == Visibility.Visible && candidate < Bottom(_dialog) + gap)
-            return gap;
-        return Math.Max(gap, candidate);
-    }
+    internal FrameworkElement NotificationFooter => _footer;
 
     private void Report(string message, InfoBarSeverity severity, Exception? error = null, string? onceKey = null)
     {

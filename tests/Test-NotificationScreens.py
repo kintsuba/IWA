@@ -37,6 +37,12 @@ with subprocess.Popen(["powershell.exe","-NoProfile","-File",str(root/"Inspect-I
     def shot(name):
         time.sleep(.3);view=state();req("screenshot",path=str(run/(name+".png")))
         (run/(name+".json")).write_text(json.dumps(view,ensure_ascii=False),encoding="utf8")
+        if name != "failure":
+            close=next((c for c in view["controls"] if c.get("id")=="CloseButton"),None)
+            if close:
+                b,w=close["bounds"],view["window"]
+                assert 20 <= w["x"]+w["width"]-b["x"]-b["width"] <= 80,(b,w)
+                assert b["y"]>=w["y"]+w["height"]*.5,(b,w)
         print(name,flush=True);return view
     def bounds(v,name):
         return next(c["bounds"] for c in v["controls"] if c.get("name")==name)
@@ -62,6 +68,12 @@ with subprocess.Popen(["powershell.exe","-NoProfile","-File",str(root/"Inspect-I
         hidden=shot("inventory-hidden")
         same(shown,hidden,"宿へ戻る")
         req("resize",width=650,height=540);shot("inventory-narrow")
+        act(id="inventory-storage-item-0")
+        popup=shot("inventory-narrow-action")
+        move=next(c["name"] for c in popup["controls"] if c["type"]=="Button" and "引き出す" in c["name"])
+        act(move);req("wait",name="「試験薬」を荷物袋へ引き出しました。",type="Text")
+        shot("inventory-narrow-notice");act(id="CloseButton")
+        req("wait",name="「試験薬」を荷物袋へ引き出しました。",type="Text",until="absent")
         print("PASS",flush=True)
     except Exception:
         try:shot("failure")

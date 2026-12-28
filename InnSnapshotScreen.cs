@@ -7,6 +7,7 @@ namespace IWA;
 
 internal sealed class InnSnapshotScreen : Grid
 {
+    internal FrameworkElement NotificationFooter { get; }
     private readonly ListView _list = new();
     private readonly Button _back = CompactIconButton(Symbol.Back, "宿へ戻る");
     private readonly Button _save = Button("セーブ", ButtonRole.Standard);
@@ -66,6 +67,7 @@ internal sealed class InnSnapshotScreen : Grid
         layout.Children.Add(header);
         layout.Children.Add(_list);
         var actions = Footer(footer);
+        NotificationFooter = actions;
         layout.Children.Add(actions);
         Grid.SetRow(_list, 1);
         Grid.SetRow(actions, 2);

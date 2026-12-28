@@ -50,6 +50,7 @@ internal sealed class RegistrationScreen : Grid
     private static string PortraitDirectory => DataFolders.Current.Portraits;
     private static string ClassicPortraitDirectory => Path.Combine(AppContext.BaseDirectory, "ClassicTitle", "Face");
 
+    internal FrameworkElement NotificationFooter { get; }
     private readonly string[] Sexes;
     private readonly string[] Ages;
     private readonly string[] AgeFolders;
@@ -195,6 +196,7 @@ internal sealed class RegistrationScreen : Grid
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
         var cardPage = Page(reader, right: true);
         var footer = Footer(Stack(6, _error, actions));
+        NotificationFooter = footer;
         Add(panes, writingPage, 0, 0);
         Add(panes, cardPage, 0, 1);
         _compactScroll.Content = panes;

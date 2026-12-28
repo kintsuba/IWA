@@ -14,6 +14,7 @@ namespace IWA;
 
 internal sealed partial class ScenarioBoard : Grid
 {
+    internal FrameworkElement NotificationFooter { get; }
     private readonly CenteredEntry _search = new()
     {
         PlaceholderText = "作品を検索"
@@ -277,6 +278,7 @@ internal sealed partial class ScenarioBoard : Grid
         var footer = Footer(Stack(5, _startStatus,
             Row(_partyCheckButton, new Grid(), _entryAction)));
         footer.Background = FooterPaper;
+        NotificationFooter = footer;
         var board = new Grid();
         board.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         board.RowDefinitions.Add(new RowDefinition());

@@ -30,7 +30,7 @@ internal sealed class NotificationHost : Canvas
     private Microsoft.UI.Xaml.Controls.Primitives.FlyoutBase? _detailsFlyout;
     private FrameworkElement? _screen;
     private bool _loaded, _minimized, _suppressClosed;
-    private double _bottomInset = 88;
+    private const double CornerInset = 24;
 
     internal NotificationHost()
     {
@@ -86,7 +86,7 @@ internal sealed class NotificationHost : Canvas
         _screen = screen;
         Hosts.Add(screen, this);
         screen.LayoutUpdated += ScreenLayoutUpdated;
-        SetBottomInset(screen is PartyFormationScreen ? 4 : 88);
+        PositionBar();
     }
 
     private void ScreenLayoutUpdated(object? sender, object args)
@@ -167,12 +167,6 @@ internal sealed class NotificationHost : Canvas
         else Pump();
     }
 
-    internal void SetBottomInset(double value)
-    {
-        _bottomInset = value;
-        PositionBar();
-    }
-
     private void CloseCurrent()
     {
         _suppressClosed = true;
@@ -232,15 +226,29 @@ internal sealed class NotificationHost : Canvas
             _bar.FontSize = font;
             ApplyNoticeFont();
         }
-        _bar.MaxWidth = Math.Max(1, Math.Min(520 / scale, ActualWidth - 32));
-        double x = Math.Max(0, (ActualWidth - _backing.ActualWidth) / 2);
+        // The lower-right anchor never changes with dialogue, battle, party size,
+        // or available space. Compensate for HeightFitViewport scaling so the
+        // 24 epx margin is constant even on compact windows.
+        double margin = CornerInset / scale;
+        _bar.MaxWidth = Math.Max(1, Math.Min(520 / scale, ActualWidth - 2 * margin));
+        double x = Math.Max(0, ActualWidth - _backing.ActualWidth - margin);
         if (Math.Abs(GetLeft(_backing) - x) > .1 || double.IsNaN(GetLeft(_backing))) SetLeft(_backing, x);
-        // This Canvas is in the screen's row, above the separate status row.
-        // Reserve the board's action row. Formation has no bottom action row,
-        // so its notice can sit just above the app's status bar.
-        double y = _screen is AdventureScreen adventure && adventure.IsLoaded
-            ? adventure.NotificationTop(this, _backing.ActualHeight)
-            : Math.Max(0, ActualHeight - _backing.ActualHeight - _bottomInset);
+
+        // The host is in the content row above the main status bar. Adventure
+        // has its own status bar; screens with an action footer anchor above it
+        // so the notification cannot cover the primary action.
+        FrameworkElement? footer = _screen switch
+        {
+            AdventureScreen adventure => adventure.NotificationFooter,
+            ScenarioBoard board => board.NotificationFooter,
+            InnSnapshotScreen snapshots => snapshots.NotificationFooter,
+            RegistrationScreen registration => registration.NotificationFooter,
+            _ => null
+        };
+        double bottom = footer is { IsLoaded: true, Visibility: Visibility.Visible, ActualHeight: > 0 }
+            ? Math.Min(ActualHeight, footer.TransformToVisual(this)
+                .TransformPoint(new Windows.Foundation.Point(0, 0)).Y) : ActualHeight;
+        double y = bottom - _backing.ActualHeight - margin;
         y = Math.Clamp(y, 0, Math.Max(0, ActualHeight - _backing.ActualHeight));
         if (Math.Abs(GetTop(_backing) - y) > .1 || double.IsNaN(GetTop(_backing))) SetTop(_backing, y);
     }
