@@ -9,15 +9,19 @@ internal sealed partial class ScenarioBoard
 {
     private bool _padScopeSelection, _padFilter;
     private PadButtonProfile? _boardPadProfile;
-    private BoardPadPrompt? _backPrompt, _detailBackPrompt, _filterPrompt, _partyPrompt, _entryPrompt,
+    private BoardPadPrompt? _backPrompt, _detailBackPrompt, _partyPrompt, _entryPrompt,
         _filterAcceptPrompt, _filterCancelPrompt;
     private readonly BoardPadGlyph _searchPadHint = new(PadAction.Search);
     private readonly BoardPadGlyph _scopePadHint = new(PadAction.Inspect);
+    private readonly BoardPadGlyph _sortPadHint = new(PadAction.ToggleCamp);
+    private PadFlyoutMenu? _padSortMenu;
+    private bool _padSortActive;
     private FrameworkElement? _searchGlyph;
     private Grid? _scopeToolbar;
     private void UpdateBoardBackPrompts()
     {
-        bool overlay = _partyCheck.IsOpen || _filterOpen;
+        bool sortOpen = _padSortMenu?.IsOpen == true;
+        bool overlay = _partyCheck.IsOpen || _filterOpen || sortOpen;
         _backPrompt?.SetProfile(_boardPadProfile);
         _detailBackPrompt?.SetProfile(_boardPadProfile);
         // Keep the layout fixed when a drawer or flyout temporarily changes the
@@ -25,8 +29,8 @@ internal sealed partial class ScenarioBoard
         _backPrompt?.SetAvailable(!overlay && !(_compact && _readingCompact));
         _detailBackPrompt?.SetAvailable(!overlay);
         _entryPrompt?.SetAvailable(!overlay);
-        _partyPrompt?.SetAvailable(!_filterOpen);
-        _filterPrompt?.SetAvailable(!_partyCheck.IsOpen);
+        _partyPrompt?.SetAvailable(!_filterOpen && !sortOpen);
+        _sortPadHint.Opacity = _partyCheck.IsOpen || _filterOpen ? .28 : 1;
         _searchPadHint.Opacity = _scopePadHint.Opacity = overlay ? .28 : 1;
     }
     internal void SetPadProfile(PadButtonProfile? profile)
@@ -34,7 +38,6 @@ internal sealed partial class ScenarioBoard
         if (_boardPadProfile == profile) return;
         _boardPadProfile = profile;
         UpdateBoardBackPrompts();
-        _filterPrompt?.SetProfile(profile);
         _partyPrompt?.SetProfile(profile);
         _entryPrompt?.SetProfile(profile);
         _filterAcceptPrompt?.SetProfile(profile);
@@ -42,16 +45,17 @@ internal sealed partial class ScenarioBoard
         _partyCheck.SetPadProfile(profile);
         _searchPadHint.Show(profile, Muted);
         _scopePadHint.Show(profile, Ink);
+        _sortPadHint.Show(profile, Ink);
         double extra = profile is null ? 0 : _searchPadHint.Width + 4;
         if (_searchGlyph is not null) _searchGlyph.Margin = new Thickness(8 + extra, 0, 0, 0);
         _search.Padding = new Thickness(36 + extra, 4, 8, 4);
         if (_scopeToolbar is not null) ArrangeScopeToolbar(_scopeToolbar.ActualWidth);
     }
     private int _padScopeIndex;
-    internal object PadScope => _filterOpen ? _levelFlyout : _partyCheck.IsOpen ? _partyCheck :
+    internal object PadScope => _padSortMenu?.IsOpen == true ? _sortMenu : _filterOpen ? _levelFlyout : _partyCheck.IsOpen ? _partyCheck :
         _compact && _readingCompact ? _detail : _entries;
     internal bool PadBusy => _starting || _importing || _loading || _searchPending;
-    internal bool PadPopupOpen => _filterOpen || _markFlyout is not null;
+    internal bool PadPopupOpen => _filterOpen || _padSortMenu?.IsOpen == true || _markFlyout is not null;
     internal bool PadInitialFocus { get; set; }
     internal void ClearPadScope() { _padScopeSelection = false; _padFilter = false; }
 
@@ -111,7 +115,8 @@ internal sealed partial class ScenarioBoard
     private void HandlePadFilter(PadAction action, XamlRoot root)
     {
         _padFilter = true;
-        if (action is PadAction.Back or PadAction.ToggleCamp) { _levelFlyout.Hide(); return; }
+        if (action == PadAction.Back) { _levelFlyout.Hide(); return; }
+        if (action == PadAction.ToggleCamp) return;
         var controls = FilterControls();
         if (controls.Length == 0) return;
         var focus = FocusManager.GetFocusedElement(root) as DependencyObject;
@@ -156,6 +161,13 @@ internal sealed partial class ScenarioBoard
     internal void HandlePad(PadAction action)
     {
         if (XamlRoot is not { } root || _lifetime.IsCancellationRequested) return;
+        if (_padSortMenu?.IsOpen == true)
+        {
+            _padSortActive = true;
+            if (action == PadAction.ToggleCamp) _sortMenu.Hide();
+            else _padSortMenu.Handle(action);
+            return;
+        }
         if (_filterOpen) { HandlePadFilter(action, root); return; }
         if (_markFlyout is not null) { if (action == PadAction.Back) _markFlyout.Hide(); return; }
         if (action == PadAction.Back)
@@ -199,8 +211,8 @@ internal sealed partial class ScenarioBoard
         if (action == PadAction.ToggleCamp && (!_compact || !_readingCompact))
         {
             _padScopeSelection = false;
-            _padFilter = true;
-            _levelFlyout.ShowAt(_filterButton);
+            _padSortActive = true;
+            _padSortMenu?.Show(_wideToolbar ? _sort : _compactSort);
             return;
         }
         if (action == PadAction.Inspect && !_padScopeSelection && (!_compact || !_readingCompact))

@@ -34,7 +34,11 @@ internal sealed class PadFlyoutMenu
         item.AddHandler(UIElement.PreviewKeyDownEvent, new KeyEventHandler(PadModalScope.SuppressNativePadKey), true);
         item.AddHandler(UIElement.PreviewKeyUpEvent, new KeyEventHandler(PadModalScope.SuppressNativePadKey), true);
     }
-    internal void Show() { if (!IsOpen && _anchor.IsLoaded) _menu.ShowAt(_anchor); }
+    internal void Show() => Show(_anchor);
+    internal void Show(FrameworkElement anchor)
+    {
+        if (!IsOpen && anchor.IsLoaded) _menu.ShowAt(anchor);
+    }
     internal bool Handle(PadAction action)
     {
         if (!IsOpen) return false;

@@ -145,7 +145,6 @@ internal sealed partial class ScenarioBoard : Grid
         _searchPadHint.Margin = new Thickness(4, 0, 0, 0);
         searchField.Children.Add(_searchPadHint);
         SetupLevelFilter();
-        _filterPrompt = new BoardPadPrompt(_filterButton, PadAction.ToggleCamp);
         AutomationProperties.SetLiveSetting(_count, AutomationLiveSetting.Polite);
         AutomationProperties.SetName(this, "貼紙");
         var location = SetupScopeToolbar();
@@ -303,6 +302,7 @@ internal sealed partial class ScenarioBoard : Grid
         _padBack = () =>
         {
             if (_starting || _importing) return;
+            if (_padSortMenu?.IsOpen == true) { _sortMenu.Hide(); return; }
             if (_filterOpen) { _levelFlyout.Hide(); return; }
             if (_markFlyout is { } mark) { mark.Hide(); return; }
             if (_partyCheck.IsOpen) { TogglePartyCheck(false); return; }
@@ -348,6 +348,7 @@ internal sealed partial class ScenarioBoard : Grid
         {
             args.Handled = true;
             if (_importing) return;
+            if (_padSortMenu?.IsOpen == true) { _sortMenu.Hide(); return; }
             if (_filterOpen) { _levelFlyout.Hide(); return; }
             if (_markFlyout is { } mark) { mark.Hide(); return; }
             if (_partyCheck.IsOpen) { TogglePartyCheck(false); return; }

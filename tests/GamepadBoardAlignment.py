@@ -18,7 +18,7 @@ def check_board_prompts(directory, profile, dark):
                 if ((sum(im.getpixel((xx,yy)))/3>125) if light else (sum(im.getpixel((xx,yy)))/3<135))]
         assert points,(profile,rectangle,"no rendered ink")
         return (min(points)+max(points))/2
-    for name in ("宿へ戻る","絞り込み","パーティー確認","詳細" if dark else "依頼を受ける","設定"):
+    for name in ("宿へ戻る","パーティー確認","詳細" if dark else "依頼を受ける","設定"):
         x,y,r,b=rect(control(name,"Button"))
         light=dark or name in ("依頼を受ける","設定")
         label=next((c for c in view["controls"] if c["name"]==name and c["type"]=="Text"),None)
@@ -39,3 +39,7 @@ def check_board_prompts(directory, profile, dark):
     x,y,r,b=rect(scope)
     scope_hint=center((x-28,y+2,x-1,b-2),dark)
     assert abs(scope_hint-(y+b-1)/2)<=2.5,(profile,"scope hint",scope_hint,(y+b-1)/2)
+
+    x,y,r,b=rect(control("並び順","Button" if dark else "ComboBox"))
+    sort_hint=center((x-28,y+2,x-1,b-2),dark)
+    assert abs(sort_hint-(y+b-1)/2)<=2.5,(profile,"sort hint",sort_hint,(y+b-1)/2)

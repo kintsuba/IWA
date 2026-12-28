@@ -244,7 +244,6 @@ internal sealed partial class ScenarioBoard
             _filterButton.Content = content;
         }
         else _filterButton.Content = ActionGlyph(Symbol.Filter);
-        _filterPrompt?.ReplaceContent(_filterButton.Content);
         AutomationProperties.SetItemStatus(_filterButton, applied ? _appliedLevel.Label : "指定なし");
     }
 
@@ -292,19 +291,40 @@ internal sealed partial class ScenarioBoard
         Put(scopes, _scopePadHint, 0);
         Put(scopes, scopeOptions, 0, 1);
         _sort.Background = CaptionPaper;
+        _padSortMenu = new PadFlyoutMenu(_sortMenu, _compactSort, UpdateBoardBackPrompts);
         for (int i = 0; i < _sort.Items.Count; i++)
         {
             int index = i;
             var item = new RadioMenuFlyoutItem { GroupName = "ScenarioSort", Text = (string)_sort.Items[i],
                 FontFamily = UiFonts.For(FontRole.Button), FontSize = UiFonts.Size(FontRole.Button, 16) };
-            item.Click += (_, _) => _sort.SelectedIndex = index;
+            _padSortMenu.Bind(item, () => _sort.SelectedIndex = index);
             _sortMenu.Items.Add(item);
         }
         _compactSort.Flyout = _sortMenu;
         _sortMenu.Opening += (_, _) => UpdateSortIndicator();
+        _sortMenu.Opened += (_, _) =>
+        {
+            if (!_padSortActive) return;
+            DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+            {
+                if (_padSortMenu.IsOpen && _sort.SelectedIndex >= 0)
+                    ((RadioMenuFlyoutItem)_sortMenu.Items[_sort.SelectedIndex]).Focus(FocusState.Keyboard);
+            });
+        };
+        _sortMenu.Closed += (_, _) =>
+        {
+            if (!_padSortActive) return;
+            _padSortActive = false;
+            QueueBoardPadFocus();
+        };
+        var sortOptions = new Grid();
+        sortOptions.Children.Add(_sort);
+        sortOptions.Children.Add(_compactSort);
         var sort = new Grid();
-        sort.Children.Add(_sort);
-        sort.Children.Add(_compactSort);
+        sort.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
+        sort.ColumnDefinitions.Add(new());
+        Put(sort, _sortPadHint, 0);
+        Put(sort, sortOptions, 0, 1);
         var right = Stack(6, sort, _count);
         right.Orientation = Orientation.Horizontal;
         _count.VerticalAlignment = VerticalAlignment.Center;
@@ -322,7 +342,7 @@ internal sealed partial class ScenarioBoard
         // The left pane is the limiting dimension, not the complete window. Reserve
         // an actual current-folder label, the parent button, both shortcuts, sort and count.
         double chars = UiFonts.Size(FontRole.Button, 16);
-        double hintWidth = _boardPadProfile is null ? 0 : _scopePadHint.Width;
+        double hintWidth = _boardPadProfile is null ? 0 : _scopePadHint.Width + _sortPadHint.Width;
         double minimum = hintWidth + 2 * 44 + 44 + _sort.MinWidth + Math.Max(62, chars * 3.2)
             + Math.Max(90, chars * 5.5) + 24;
         _wideToolbar = !_compact && width >= minimum;

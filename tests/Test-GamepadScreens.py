@@ -69,6 +69,11 @@ if args.case == "board":
     summary = scenario / "Summary.xml"
     long_description = "\n".join(f"概要のテスト行 {i:02d}：十分に長いシナリオ説明を表示します。" for i in range(1, 61))
     summary.write_text(summary.read_text(encoding="utf8").replace("模擬ゲームパッドの動作確認", long_description), encoding="utf8")
+    # The second work sorts after the first by title, but before it by level.
+    other = scenarios / "選択肢Z"
+    (other / "Area").mkdir(parents=True)
+    (other/"Summary.xml").write_text(summary.read_text(encoding="utf8").replace("選択肢試験","選択肢試験Z").replace('max="8"','max="1"'),encoding="utf8")
+    (other/"Area"/"01.xml").write_bytes((scenario/"Area"/"01.xml").read_bytes())
 
 p = subprocess.Popen(["powershell.exe", "-NoProfile", "-File", str(root / "Inspect-IWA.ps1"),
     "-Executable", str(args.app.resolve()), "-InnDirectory", str(inns), "-ScenarioDirectory", str(scenarios),
@@ -172,8 +177,12 @@ try:
         wait("選択肢試験",kind="ListItem")
         pad("Down")
         assert focused(name="選択肢試験"), focus()
-        for direction in ("Up","Down","Right","Left"):
-            pad(direction); assert focused(name="選択肢試験"), focus()
+        pad("Up");assert focused(name="選択肢試験"),focus()
+        pad("Down");assert focused(name="選択肢試験Z"),focus()
+        pad("Down");assert focused(name="選択肢試験Z"),focus()
+        pad("Up");assert focused(name="選択肢試験"),focus()
+        for direction in ("Right","Left"):
+            pad(direction);assert focused(name="選択肢試験"),focus()
         shot("board-list")
         views = {}
         for profile in ("xbox", "sony", "nintendo", "mouse"):
@@ -182,8 +191,9 @@ try:
             (run/("prompts-"+profile+".json")).write_text(json.dumps(views[profile],ensure_ascii=False),encoding="utf8")
         def width(view, name):
             return next(c["bounds"]["width"] for c in view["controls"] if c["type"]=="Button" and c["name"]==name)
-        for name in ("宿へ戻る","絞り込み","パーティー確認", "詳細" if args.narrow else "依頼を受ける","設定"):
+        for name in ("宿へ戻る","パーティー確認", "詳細" if args.narrow else "依頼を受ける","設定"):
             assert width(views["xbox"],name)>width(views["mouse"],name),(name,views["xbox"],views["mouse"])
+        assert width(views["xbox"],"絞り込み")==width(views["mouse"],"絞り込み")
         for profile in ("xbox","sony","nintendo"):
             check_board_prompts(run,profile,args.narrow)
         pad("profile:xbox")
@@ -199,16 +209,29 @@ try:
         pad("Inspect"); pad("Left"); pad("Accept")
         wait("選択肢試験",kind="ListItem")
         assert focused(name="選択肢試験"),focus()
-        pad("ToggleCamp"); wait("範囲指定",kind="RadioButton")
-        assert width(req("state",bounds=True),"宿へ戻る")==width(views["xbox"],"宿へ戻る")
-        shot("filter")
-        pad("Down"); pad("Down"); assert focused(name="範囲指定"),focus()
-        pad("Accept"); assert focused(name="対象レベルの下限"),focus()
-        pad("Right"); pad("Down"); assert focused(name="対象レベルの上限"),focus()
-        pad("Right"); pad("Down"); assert focused(name="適用"),focus();shot("filter-range")
-        pad("Accept");wait("範囲指定",kind="RadioButton",until="absent")
+        def order():
+            rows=[c for c in req("state",bounds=True)["controls"] if c["type"]=="ListItem" and c["name"].startswith("選択肢試験")]
+            return [c["name"] for c in sorted(rows,key=lambda c:c["bounds"]["y"])]
+        assert order()==["選択肢試験","選択肢試験Z"],order()
+        pad("ToggleCamp");wait("作品名順",kind="MenuItem")
+        assert focused(name="作品名順"),focus()
+        shot("sort-menu")
+        pad("Down");assert focused(name="対象レベル順"),focus()
+        pad("Accept");wait("対象レベル順",kind="MenuItem",until="absent")
+        assert order()==["選択肢試験Z","選択肢試験"],order()
         assert focused(name="選択肢試験"),focus()
-        pad("ToggleCamp"); wait("範囲指定",kind="RadioButton");pad("Back");wait("範囲指定",kind="RadioButton",until="absent")
+        pad("ToggleCamp");wait("対象レベル順",kind="MenuItem")
+        assert focused(name="対象レベル順"),focus()
+        pad("Down");assert focused(name="最近遊んだ順"),focus()
+        pad("Back");wait("対象レベル順",kind="MenuItem",until="absent")
+        assert order()==["選択肢試験Z","選択肢試験"],order()
+        pad("ToggleCamp");wait("対象レベル順",kind="MenuItem")
+        pad("Up");pad("Accept");wait("対象レベル順",kind="MenuItem",until="absent")
+        assert order()==["選択肢試験","選択肢試験Z"],order()
+        # The filter is still available through its existing click path.
+        act("絞り込み");wait("範囲指定",kind="RadioButton")
+        shot("filter");pad("Back");wait("範囲指定",kind="RadioButton",until="absent")
+        assert focused(name="選択肢試験"),focus()
         pad("Search"); assert focused(name="シナリオを検索"),focus()
         pad("Search"); assert focused(name="選択肢試験"),focus()
         pad("Log");wait(id="ScenarioPartyMember0");assert focused(id="ScenarioPartyMember0"),focus()
