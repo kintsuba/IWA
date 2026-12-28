@@ -59,6 +59,7 @@
   <data name="Engine.party.full" xml:space="preserve"><value>パーティにはすでに6人います。</value></data>
   <data name="Engine.party.empty" xml:space="preserve"><value>先にパーティを編成してください。</value></data>
   <data name="Engine.party.member" xml:space="preserve"><value>指定した冒険者が見つかりません。編成を確認してください。</value></data>
+  <data name="Engine.party.name" xml:space="preserve"><value>パーティ名は18文字以内で入力してください。</value></data>
   <data name="Engine.party.money" xml:space="preserve"><value>振り分けられる金額の範囲を超えています。</value></data>
   <data name="Engine.inventory.skill_full" xml:space="preserve"><value>これ以上技能カードを持てません。</value></data>
   <data name="Engine.inventory.item_full" xml:space="preserve"><value>これ以上アイテムカードを持てません。</value></data>

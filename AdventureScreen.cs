@@ -1026,15 +1026,57 @@ internal sealed partial class AdventureScreen : Grid
     {
         if (_busy || _waitingForScenario || _disconnected || _closing is not null) return;
         var detail = new StackPanel { Spacing = 10, Children = { Heading("パーティ情報") } };
+        var close = CompactIconButton(Symbol.Back, "キャンプへ戻る", ClosePanel);
+        close.HorizontalAlignment = HorizontalAlignment.Left;
+        CenteredEntry? entry = null;
+        if (_engine.Supports("adventure_rename_party") && String(_inspectView?["party_name"]) is { } current)
+        {
+            var nameLabel = Text("パーティ名", 17, Ink);
+            var nameEntry = new CenteredEntry { Text = current, MaxLength = 18, PlaceholderText = "パーティ名" };
+            entry = nameEntry;
+            StyleEntry(nameEntry, 18);
+            AutomationProperties.SetName(nameEntry, "パーティ名");
+            AutomationProperties.SetAutomationId(nameEntry, "AdventurePartyName");
+            var apply = Button("変更する", primary: true);
+            apply.HorizontalAlignment = HorizontalAlignment.Right;
+            AutomationProperties.SetAutomationId(apply, "AdventurePartyNameApply");
+            apply.IsEnabled = false;
+            nameEntry.TextChanged += (_, _) => apply.IsEnabled = !_busy && nameEntry.Text != current &&
+                nameEntry.Text.Length <= 18 && !nameEntry.Text.Any(char.IsControl);
+            apply.Click += async (_, _) =>
+            {
+                if (_busy || _closing is not null || !apply.IsEnabled) return;
+                string name = nameEntry.Text;
+                apply.IsEnabled = nameEntry.IsEnabled = close.IsEnabled = false;
+                bool changed = false;
+                await RunCampActionAsync(async cancellation =>
+                {
+                    var result = await _engine.RequestAsync(new() { ["command"] = "adventure_rename_party", ["name"] = name }, cancellation);
+                    changed = true;
+                    ClosePanel();
+                    // This response is a refreshed area, not a scenario event.
+                    // Do not play audio, append logs or animate redealt cards.
+                    await DisplayAsync(result, new AdventureMessage(result), cancellation, resumed: true);
+                });
+                if (!changed && _closing is null && !_disconnected)
+                {
+                    nameEntry.IsEnabled = close.IsEnabled = true;
+                    apply.IsEnabled = nameEntry.Text != current;
+                    nameEntry.Focus(FocusState.Programmatic);
+                }
+            };
+            detail.Children.Add(nameLabel);
+            detail.Children.Add(nameEntry);
+            detail.Children.Add(apply);
+        }
         if (_money.Text.Length > 0)
             detail.Children.Add(Text($"パーティ所持金　{_money.Text}", 17, Ink, role: FontRole.Status));
         foreach (var member in _inn.Members)
             detail.Children.Add(Text(member, 18, Ink));
-        var close = CompactIconButton(Symbol.Back, "キャンプへ戻る", ClosePanel);
-        close.HorizontalAlignment = HorizontalAlignment.Left;
         detail.Children.Add(close);
         ShowPanel(new PageViewport(Cover(Page(detail), width: 580, height: double.PositiveInfinity), _footer, scroll: true));
-        close.Focus(FocusState.Programmatic);
+        if (entry is not null) entry.Focus(FocusState.Programmatic);
+        else close.Focus(FocusState.Programmatic);
     }
 
     private void ShowPanel(FrameworkElement content, bool showStatusBar = true)
