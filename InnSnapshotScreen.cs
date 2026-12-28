@@ -253,7 +253,7 @@ internal sealed class InnSnapshotScreen : Grid
     private static async Task<bool> ConfirmAsync(XamlRoot root, string title, string message, string primary) =>
         await Dialog(root, title, message, primary, "キャンセル").ShowAsync() == ContentDialogResult.Primary;
 
-    private static ContentDialog Dialog(XamlRoot root, string title, string message, string primary, string close)
+    private static CenteredActionDialog Dialog(XamlRoot root, string title, string message, string primary, string close)
     {
         var dialog = new CenteredActionDialog
         {

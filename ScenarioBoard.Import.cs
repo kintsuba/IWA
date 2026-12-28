@@ -324,7 +324,7 @@ internal sealed partial class ScenarioBoard
         return Stack(3, hint, scroll);
     }
 
-    private static ContentDialog ImportDialog(XamlRoot root, string title, UIElement content,
+    private static CenteredActionDialog ImportDialog(XamlRoot root, string title, UIElement content,
         string close, string primary = "")
     {
         var dialog = new CenteredActionDialog

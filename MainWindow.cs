@@ -48,6 +48,7 @@ internal sealed partial class MainWindow : WindowEx
     private readonly Border _statusHost = new();
     private readonly NotificationHost _notifications = new();
     private readonly GameAudio _audio;
+    private readonly GamepadSource _gamepad;
     private readonly DiscordActivity _discord = new();
     private ClientSettings _settings = ClientSettings.Load();
     private bool _settingsOpen;
@@ -207,6 +208,17 @@ internal sealed partial class MainWindow : WindowEx
         _viewport = new HeightFitViewport(_layout, minimumHeight: MinimumLayoutHeight);
         _inspector = new DetailInspector(_viewport);
         Content = _inspector;
+        _gamepad = new GamepadSource(this, frame =>
+        {
+            if (frame.Active && frame.Action is { } action)
+                PadModalScope.Dispatch(_layout.XamlRoot, action);
+        }, message => System.Diagnostics.Trace.WriteLine(message), diagnosticMonitor: true);
+        void ModalScopeChanged(XamlRoot root)
+        {
+            if (ReferenceEquals(root, _layout.XamlRoot)) _gamepad.BlockHeld();
+        }
+        PadModalScope.Changed += ModalScopeChanged;
+        Closed += (_, _) => PadModalScope.Changed -= ModalScopeChanged;
         SystemBackdrop = new Microsoft.UI.Xaml.Media.MicaBackdrop();
 
         AutomationProperties.SetName(_innList, "宿を選択");

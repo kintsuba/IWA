@@ -210,6 +210,12 @@ Xbox 配列のパッドで、登録済みの宿に入り、編成済みのパー
 
 実機では診断画面をクリックして前面にし、十字キー・左スティック4方向、A/B/X/Y、LB/RB/LT/RT、View/Menu、Aの短押し・長押しを試す。標準ボタンにフォーカスして A、ダイアログを開いて方向・A/B、非アクティブ化と復帰、可能なら接続解除と再接続も確認する。判定器の操作とWinUIのイベントの違いをログから確認する。機種とUSB・Bluetooth等の接続方式も記録する。
 
+## 9. 第1段階の実機結果とダイアログの接続
+
+- 2026-12-28、Xbox コントローラーを接続した実機で 62 操作を取得。A/B/X/Y、十字キー・左スティックの四方向、LB/RB/LT/RT、View/Menu を確認した。WinUI の PreviewKeyDown は 0 回。ダイアログを開いても入力判定器には届くが、WinUI の標準ボタンは反応しなかった。接続方式は未確認。
+- そのためダイアログには WGI の操作を直接渡し、方向で有効なフッターボタンへフォーカス、A で決定、B で取消とする。標準側は識別可能なゲームパッドキーだけを抑止し、マウスとキーボードの処理は維持する。保持中の入力は開閉で無効化し、背面へ渡さない。
+- 設定の保存処理は既存の検証・失敗時の表示を共用する。ダイアログ内の複雑な操作（設定の各項目やファイル選択）はこの段階の対象外。
+- 開発用診断のダイアログに対する模擬操作は [Test-GamepadDialog.ps1](../tests/Test-GamepadDialog.ps1) で確認できる。決定、取消、無効ボタン、保存検証失敗からの再試行をテストする。実機でのダイアログ操作の再確認は未完了。タイトル・宿・貼紙・冒険・戦闘への接続は次の段階で行う。
 ## 参考資料
 
 - [Gamepad.GetCurrentReading](https://learn.microsoft.com/en-us/uwp/api/windows.gaming.input.gamepad.getcurrentreading) と [GamepadReading](https://learn.microsoft.com/en-us/uwp/api/windows.gaming.input.gamepadreading) で入力値を確認する。

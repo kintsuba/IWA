@@ -9,8 +9,8 @@ using WinUIEx;
 
 namespace IWA;
 
-// Diagnostic only: polling actions are logged, never dispatched to game
-// controls. Stock controls expose WinUI's independent navigation and clicks.
+// Diagnostic only: no actual game controls or game data. The same modal routing
+// as the application is exercised; outside the dialog raw actions are logged.
 internal sealed class GamepadDiagnosticWindow : WindowEx
 {
     private readonly TextBlock _connection = new() { FontSize = 20, TextWrapping = TextWrapping.Wrap };
@@ -35,7 +35,7 @@ internal sealed class GamepadDiagnosticWindow : WindowEx
         var instructions = new TextBlock
         {
             Text = "パッドを接続し、ボタンと左スティックを操作してください。\n" +
-                "ゲームの処理は実行しません。パッド入力とWinUI標準のキーイベント・ボタンクリックを別々に記録します。",
+                "ゲームの処理は実行しません。パッド入力とWinUIキーを記録します。ダイアログ内は十字キー・A・Bで操作できます。",
             TextWrapping = TextWrapping.Wrap, FontSize = 16
         };
         AutomationProperties.SetAutomationId(_connection, "PadConnection");
@@ -59,11 +59,13 @@ internal sealed class GamepadDiagnosticWindow : WindowEx
                 new TextBlock { Text = "直近の記録", FontSize = 17 }, _events } };
         var root = new ScrollViewer { Content = body, HorizontalScrollMode = ScrollMode.Disabled,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
+        root.SizeChanged += (_, e) => buttons.Orientation = e.NewSize.Width < 565
+            ? Orientation.Vertical : Orientation.Horizontal;
         modal.Click += async (_, _) =>
         {
             CountClick("ダイアログを開く");
             _source?.BlockHeld();
-            var dialog = new ContentDialog { Title = "標準ダイアログの確認", Content = "決定またはキャンセルを選択してください。",
+            var dialog = new CenteredActionDialog { Title = "ダイアログ操作の確認", Content = "決定またはキャンセルを選択してください。",
                 PrimaryButtonText = "決定", CloseButtonText = "キャンセル", DefaultButton = ContentDialogButton.Primary,
                 XamlRoot = root.XamlRoot };
             AttachTelemetry(dialog);
@@ -75,13 +77,67 @@ internal sealed class GamepadDiagnosticWindow : WindowEx
             _source?.BlockHeld();
         };
         AttachTelemetry(root);
+        var settings = ClientSettings.Load();
+        var dark = Environment.GetEnvironmentVariable("IWA_GAMEPAD_DIAGNOSTIC_DARK");
+        LedgerTheme.ApplyTheme(settings.ThemeColor, dark is null ? settings.DarkMode : dark == "1");
+        root.RequestedTheme = LedgerTheme.DisplayTheme;
+        root.Background = LedgerTheme.PlainSurface;
         Content = root;
+        void ScopeChanged(XamlRoot changed) { if (ReferenceEquals(root.XamlRoot, changed)) _source?.BlockHeld(); }
+        PadModalScope.Changed += ScopeChanged;
+        Closed += (_, _) => PadModalScope.Changed -= ScopeChanged;
         Log("=== REIWA gamepad diagnostic session ===");
         Log($"Log: {_logPath}");
         _source = new GamepadSource(this, Observe, Log, diagnosticMonitor: true);
         Closed += (_, _) => Log("Diagnostic window closed");
+        if (Environment.GetEnvironmentVariable("IWA_GAMEPAD_DIAGNOSTIC_SELFTEST") == "1")
+            root.Loaded += async (_, _) => await SelfTestAsync(root);
     }
 
+    private async Task SelfTestAsync(FrameworkElement root)
+    {
+        try
+        {
+            var xaml = root.XamlRoot;
+            async Task Check(string label, ContentDialogResult expected, PadAction[] actions,
+                bool disabled = false, bool validation = false)
+            {
+                int validations = 0;
+                var dialog = new CenteredActionDialog
+                {
+                    Title = label, Content = "ゲームパッドのテスト", PrimaryButtonText = "決定",
+                    CloseButtonText = "キャンセル", DefaultButton = ContentDialogButton.Close,
+                    IsPrimaryButtonEnabled = !disabled, XamlRoot = xaml
+                };
+                if (validation) dialog.BeforePrimaryAsync = async () =>
+                {
+                    await Task.Delay(20);
+                    return ++validations > 1;
+                };
+                var opened = new TaskCompletionSource();
+                dialog.Opened += (_, _) => opened.TrySetResult();
+                var result = dialog.ShowAsync();
+                await opened.Task.WaitAsync(TimeSpan.FromSeconds(5));
+                await Task.Delay(200);
+                foreach (var action in actions)
+                {
+                    if (!PadModalScope.Dispatch(xaml, action)) throw new Exception("No modal scope");
+                    await Task.Delay(120);
+                }
+                var actual = await result.WaitAsync(TimeSpan.FromSeconds(5));
+                if (actual != expected || PadModalScope.Dispatch(xaml, PadAction.Accept) ||
+                    validation && validations != 2)
+                    throw new Exception($"{label}: {actual} != {expected}, validations={validations}");
+                Log($"SELFTEST PASS: {label} = {actual}");
+            }
+            await Check("primary", ContentDialogResult.Primary, [PadAction.Left, PadAction.Accept]);
+            await Check("back", ContentDialogResult.None, [PadAction.Back]);
+            await Check("disabled primary", ContentDialogResult.None, [PadAction.Left, PadAction.Accept], disabled: true);
+            await Check("validation retry", ContentDialogResult.Primary, [PadAction.Left, PadAction.Accept, PadAction.Accept], validation: true);
+            Log("SELFTEST PASS ALL");
+        }
+        catch (Exception error) { Log($"SELFTEST FAIL: {error}"); }
+    }
     private void AttachTelemetry(UIElement element)
     {
         element.AddHandler(UIElement.PreviewKeyDownEvent, new KeyEventHandler((_, args) =>
@@ -127,6 +183,7 @@ internal sealed class GamepadDiagnosticWindow : WindowEx
             var sample = frame.OwnerIndex >= 1 && frame.OwnerIndex <= frame.Samples.Count
                 ? Describe(frame.Samples[frame.OwnerIndex - 1]) : "";
             Log($"PadAction: {action} owner=#{frame.OwnerIndex} {sample}");
+            if (PadModalScope.Dispatch((Content as FrameworkElement)?.XamlRoot, action)) Log($"Modal routed: {action}");
         }
         UpdateCounts();
     }
@@ -150,4 +207,3 @@ internal sealed class GamepadDiagnosticWindow : WindowEx
     }
 }
 #endif
-

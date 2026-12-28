@@ -141,7 +141,7 @@ internal sealed partial class MainWindow
 
     private async Task<bool> ImportInnAsync(XamlRoot root)
     {
-        ContentDialog Dialog(string title, FrameworkElement body, string primary)
+        CenteredActionDialog Dialog(string title, FrameworkElement body, string primary)
         {
             var dialog = new CenteredActionDialog
             {

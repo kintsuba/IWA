@@ -569,9 +569,8 @@ internal static class SettingsDialog
         var savedMidiDestination = audio.MidiDestination;
         bool saving = false;
         dialog.Closing += (_, args) => { if (saving) args.Cancel = true; };
-        dialog.PrimaryButtonClick += async (_, args) =>
+        dialog.BeforePrimaryAsync = async () =>
         {
-            var deferral = args.GetDeferral();
             try
             {
                 var updated = Read();
@@ -589,18 +588,18 @@ internal static class SettingsDialog
                 saved = updated;
                 savedSoundFont = soundFont;
                 savedMidiDestination = midiDestination;
+                return true;
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
             {
-                args.Cancel = true;
                 status.Text = $"設定を保存できませんでした。{error.Message}";
                 status.Visibility = Visibility.Visible;
+                return false;
             }
             finally
             {
                 saving = false;
                 tabs.IsEnabled = dialog.IsPrimaryButtonEnabled = true;
-                deferral.Complete();
             }
         };
 
