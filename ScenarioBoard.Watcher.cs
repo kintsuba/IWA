@@ -63,7 +63,7 @@ internal sealed partial class ScenarioBoard
     private async Task RecheckCatalogChangesAsync()
     {
         if (_lifetime.IsCancellationRequested || !_catalogSupported) return;
-        if (_starting || _importing || _loading || _scanning)
+        if (_starting || _importing || _loading)
         { ScheduleCatalogRecheck(); return; }
         string[] paths; bool force;
         lock (_catalogWatchLock)
@@ -74,7 +74,7 @@ internal sealed partial class ScenarioBoard
         string directory = _directory;
         var changed = await Task.Run(() => FindChangedSources(directory, paths));
         if (_lifetime.IsCancellationRequested) return;
-        if (_starting || _importing || _loading || _scanning)
+        if (_starting || _importing || _loading)
         {
             if (force) QueueCatalogChange(null); else foreach (string path in paths) QueueCatalogChange(path);
             return;

@@ -1,4 +1,4 @@
-"""Real IWA regression: publish cold catalog rows only after the scan completes."""
+"""Real IWA regression: publish catalog rows only after every scan completes."""
 
 import argparse
 import json
@@ -78,6 +78,18 @@ with subprocess.Popen([
     def rows_log():
         return [json.loads(line) for line in log.read_text(encoding="utf8").splitlines()]
 
+    def assert_loading(label):
+        req("wait", name="シナリオを読み込んでいます…", type="Text", until="visible")
+        controls = req("state", text=True, bounds=True)["controls"]
+        assert not any(c["type"] == "ListItem" and c["name"].startswith("探索 ") for c in controls), controls
+        assert any(c["name"] == "シナリオを検索" and not c["enabled"] for c in controls), controls
+        shot(label)
+
+    def visible_works():
+        return sorted([c for c in req("state", bounds=True)["controls"]
+            if c["type"] == "ListItem" and c["name"].startswith("探索 ") and "bounds" in c],
+            key=lambda c: c["bounds"]["y"])
+
     def final_count(n, cold=False):
         deadline = time.monotonic() + 120
         progress_shot = False
@@ -129,16 +141,64 @@ with subprocess.Popen([
         if args.count:
             act("宿へ戻る")
             start = time.perf_counter()
+            log_start = len(rows_log())
             act("貼紙を見る")
-            final_count(args.count)
+            if args.count >= 1000: assert_loading("03a-warm-loading")
+            final_count(args.count, cold=True)
+            req("wait", name="シナリオを読み込んでいます…", type="Text", until="absent")
             req("wait", name="探索 0000", type="ListItem")
             warm_ms = (time.perf_counter() - start) * 1000
             time.sleep(.35)
             shot("03-warm")
+            warm_rows = [entry["rows"] for entry in rows_log()[log_start:] if entry["changed"]]
+            assert warm_rows == [args.count], warm_rows
+            if args.count >= 1000:
+                req("scroll", name="フォルダーとシナリオ", type="List", percent=50)
+                time.sleep(.5)
+                visible = visible_works()
+                assert visible and int(visible[0]["name"].split()[-1]) > 100, visible
+                keep = visible[min(1, len(visible)-1)]["name"]
+                act(keep, "ListItem")
+                time.sleep(.3)
+                shot("05-before-recheck")
+                log_start = len(rows_log())
+                act("シナリオを再確認")
+                assert_loading("06-recheck-loading")
+                final_count(args.count, cold=True)
+                time.sleep(.6)
+                shot("07-recheck-complete")
+                assert keep in [c["name"] for c in visible_works()], (keep, visible_works())
+                assert len([entry for entry in rows_log()[log_start:] if entry["changed"]]) <= 1
+                req("scroll", name="フォルダーとシナリオ", type="List", percent=0)
+                time.sleep(.3)
             req("set", name="シナリオを検索", type="Edit", value="探索 0000")
             final_count(1)
             shot("04-search")
-            print(f"cold {cold_ms:.0f} ms; warm {warm_ms:.0f} ms; cold row changes {cold_rows}", flush=True)
+            if width <= 650:
+                act("探索 0000", "ListItem")
+                act("詳細")
+                req("wait", id="ScenarioOverview")
+                act("シナリオを再確認")
+                req("wait", id="ScenarioDetailLoadProgress", until="visible")
+                shot("11-compact-detail-loading")
+                req("wait", id="ScenarioDetailLoadProgress", until="absent")
+                req("wait", id="ScenarioOverview")
+                shot("12-compact-detail-restored")
+                act("一覧に戻る")
+                final_count(1)
+            if args.count >= 1000 and not args.scenarios:
+                # A file-system recheck must use the same busy view, without
+                # leaking partial rows or losing the current search.
+                summary = scenarios / "探索 0000" / "Summary.xml"
+                summary.write_text(summary.read_text(encoding="utf8").replace("探索 0000", "探索 更新済み"), encoding="utf8")
+                assert_loading("08-watcher-loading")
+                final_count(0, cold=True)
+                shot("09-watcher-complete")
+                req("set", name="シナリオを検索", type="Edit", value="探索 更新済み")
+                final_count(1)
+                req("wait", name="探索 更新済み", type="ListItem")
+                shot("10-updated-search")
+            print(f"cold {cold_ms:.0f} ms; warm {warm_ms:.0f} ms; cold rows {cold_rows}; warm rows {warm_rows}", flush=True)
         else:
             print(f"empty {cold_ms:.0f} ms; no row changes", flush=True)
     finally:

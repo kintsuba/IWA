@@ -89,7 +89,7 @@ internal sealed partial class ScenarioBoard
         if (_composingSearch) return;
         _searchTimer?.Debounce(() =>
         {
-            if (!_lifetime.IsCancellationRequested && !_composingSearch && _searchPending) RefreshRows();
+            if (!_lifetime.IsCancellationRequested && !_loading && !_composingSearch && _searchPending) RefreshRows();
         }, TimeSpan.FromMilliseconds(100));
     }
 
