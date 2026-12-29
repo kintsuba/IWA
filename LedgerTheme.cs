@@ -588,12 +588,18 @@ internal static class LedgerTheme
         }).DefaultIfEmpty(chevronColumn).Max();
     }
 
+    internal static void AlignNavigationTitle(TextBlock title)
+    {
+        title.VerticalAlignment = VerticalAlignment.Center;
+        // Yu Mincho's visible glyphs sit above the line-box center; align them to the arrow, not the box.
+        title.RenderTransform = new TranslateTransform { Y = Math.Clamp(Math.Round(title.FontSize / 5), 3, 8) };
+    }
+
     internal static Grid NavigationHeader(Button back, TextBlock title, FrameworkElement? accessory = null,
         double spacing = 8)
     {
-        back.VerticalAlignment = title.VerticalAlignment = VerticalAlignment.Center;
-        // Yu Mincho's visible glyphs sit above the line-box center; align them to the arrow, not the box.
-        title.RenderTransform = new TranslateTransform { Y = Math.Clamp(Math.Round(title.FontSize / 5), 3, 8) };
+        back.VerticalAlignment = VerticalAlignment.Center;
+        AlignNavigationTitle(title);
         var header = new Grid { ColumnSpacing = spacing };
         header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         header.ColumnDefinitions.Add(new ColumnDefinition());

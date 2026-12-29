@@ -185,7 +185,7 @@ internal sealed class InformantScreen : Grid
         header.RowDefinitions.Add(new() { Height = GridLength.Auto });header.RowDefinitions.Add(new() { Height = GridLength.Auto });
         var backButton=CompactIconButton(Symbol.Back,"戻る",Back); _backPrompt=new(backButton,PadAction.Back);
         Put(header,backButton,0,0);
-        var title=Heading("情報屋（試験的）",22); title.VerticalAlignment=VerticalAlignment.Center; Put(header,title,0,1);
+        var title=Heading("情報屋",22); AlignNavigationTitle(title); Put(header,title,0,1);
         _refresh = Button("情報を再確認",ButtonRole.Standard,async () =>
         {
             if (_editingFilters || _loadingCards || _scanningScenarios) return;
@@ -1156,7 +1156,15 @@ internal sealed class InformantScreen : Grid
             if((lo is null&&!string.IsNullOrWhiteSpace(low.Text))||(hi is null&&!string.IsNullOrWhiteSpace(high.Text))||lo>hi) {error.Text="レベルの範囲を確認してください。";return;}
             _state.Conditions=_state.Conditions with {Min=lo,Max=hi}; flyout.Hide();Refresh();
         });
-        flyout.Content=Stack(8,Text("技能レベル",18),LevelRange(low,high),error,apply,Button("解除",ButtonRole.Standard,()=>{_state.Conditions=_state.Conditions with {Min=null,Max=null};flyout.Hide();Refresh();}));
+        var clear=Button("解除",ButtonRole.Standard,()=>{_state.Conditions=_state.Conditions with {Min=null,Max=null};flyout.Hide();Refresh();});
+        var actions=Stack(8,clear,apply);
+        actions.Orientation=Orientation.Horizontal;
+        actions.HorizontalAlignment=HorizontalAlignment.Right;
+        error.TextWrapping=TextWrapping.Wrap;
+        var panel=Stack(8,Text("技能レベル",18),LevelRange(low,high),error,actions);
+        // Star-sized input columns need a finite measure constraint, as on the scenario board.
+        panel.Width=320;
+        flyout.Content=panel;
         flyout.ShowAt(_quickLevel);
     }
 

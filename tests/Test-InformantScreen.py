@@ -157,6 +157,43 @@ with subprocess.Popen(["powershell.exe","-NoProfile","-File",str(root/"Inspect-I
             print("PASS real Ryune",flush=True)
             sys.exit(0)
         req("wait",name="3枚",type="Text");shot("wide")
+        def check_header_alignment(name):
+            from PIL import Image
+            state=json.loads((run/(name+'.json')).read_text(encoding='utf8'))
+            win=state['window']
+            controls=state['controls']
+            title=next(c['bounds'] for c in controls if c['type']=='Text' and c['name']=='情報屋')
+            back=next(c['bounds'] for c in controls if c['type']=='Button' and c['name']=='戻る')
+            assert not any(c['name']=='情報屋（試験的）' for c in controls)
+            with Image.open(run/(name+'.png')) as frame:
+                rgb=frame.convert('RGB')
+                def ink_center(bounds, inset=0):
+                    x,y=bounds['x']-win['x'],bounds['y']-win['y']
+                    box=rgb.crop((x+inset,y+inset,x+bounds['width']-inset,y+bounds['height']-inset))
+                    dark='--dark' in sys.argv
+                    mask=box.convert('L').point(lambda p:255 if (p>150 if dark else p<130) else 0)
+                    measured=mask.getbbox()
+                    assert measured is not None,(name,bounds)
+                    return y+inset+(measured[1]+measured[3]-1)/2
+                title_center=ink_center(title)
+                arrow_center=ink_center(back,6)
+                assert abs(title_center-arrow_center)<=3,(name,title_center,arrow_center)
+        def check_level_width():
+            controls=req('state',text=True,bounds=True)['controls']
+            fields=[c['bounds'] for c in controls if c['type']=='Edit' and c['name'] in ('技能レベルの下限','技能レベルの上限')]
+            assert len(fields)==2 and min(f['width'] for f in fields)>=64,fields
+            assert abs(fields[0]['width']-fields[1]['width'])<=2,fields
+        if '--quick-level-only' in sys.argv:
+            check_header_alignment('wide')
+            act('技能レベルの指定');shot('quick-level-empty');check_level_width()
+            req('set',name='技能レベルの下限',type='Edit',value='2');req('set',name='技能レベルの上限',type='Edit',value='10');shot('quick-level-filled');check_level_width()
+            req('set',name='技能レベルの上限',type='Edit',value='1');act('適用');req('wait',name='レベルの範囲を確認してください。',type='Text');shot('quick-level-error')
+            req('set',name='技能レベルの上限',type='Edit',value='10');act('適用');req('wait',name='0枚',type='Text')
+            act('技能レベルの指定');act('解除');req('wait',name='3枚',type='Text')
+            req('resize',width=650,height=540);act('絞り込み');shot('quick-level-narrow-filters');check_level_width();check_header_alignment('quick-level-narrow-filters')
+            act('キャンセル');req('wait',name='カード名・解説を検索',type='Edit')
+            print('PASS quick level width and apply/clear',flush=True)
+            sys.exit(0)
         def tab(name):
             view=req("state",text=True,bounds=True)
             item=next(c for c in view["controls"] if c["name"]==name and c["type"] in ("ListItem","TabItem","Button"))
@@ -179,7 +216,7 @@ with subprocess.Popen(["powershell.exe","-NoProfile","-File",str(root/"Inspect-I
             pad("Back");req("wait",name="適用",type="Button",until="absent")
 
         if "--filters" in sys.argv:
-            act("技能レベルの指定");req("set",name="技能レベルの下限",type="Edit",value="2");act("適用");req("wait",name="0枚",type="Text");act("Lv.2以上 を解除");req("wait",name="3枚",type="Text")
+            act("技能レベルの指定");check_level_width();req("set",name="技能レベルの下限",type="Edit",value="2");act("適用");req("wait",name="0枚",type="Text");act("Lv.2以上 を解除");req("wait",name="3枚",type="Text")
             act("絞り込み");shot("filters")
             req("set",name="技能レベルの下限",type="Edit",value="2")
             act("適用");req("wait",name="0枚",type="Text");shot("zero")
