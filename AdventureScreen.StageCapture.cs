@@ -251,9 +251,9 @@ internal sealed partial class AdventureScreen
             if (source is null && IsEffectBoosterAlias(tableCard.ImagePath))
                 throw new InvalidOperationException("A required virtual card image is unavailable.");
             FrameworkElement art = source is not null && ScenarioImageLayers.IsComposite(source)
-                ? TableCardArt(source, battlefield ? Symbol.Flag : Symbol.MapPin, withMargin: live && !battlefield, adaptive: false)
+                ? TableCardArt(source, battlefield, withMargin: live && !battlefield, adaptive: false)
                 : tableCard.PortraitSlot is int slot ? await StagePortraitAsync(slot, cancellation)
-                : TableCardArt(source, battlefield ? Symbol.Flag : Symbol.MapPin, withMargin: live && !battlefield, adaptive: false);
+                : TableCardArt(source, battlefield, withMargin: live && !battlefield, adaptive: false);
             // Keep the prior operation order for the capture raster's rounding.
             double x = tableCard.X ?? (SceneWidth / (count + 1) * (index + 1) - width / 2);
             double y = tableCard.Y ?? (battlefield ? 62 : 124);

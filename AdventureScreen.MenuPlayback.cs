@@ -258,7 +258,7 @@ internal sealed partial class AdventureScreen
             string label = tableCard.Label ?? "";
             var source = await images.ReadAsync(tableCard, card, id);
             token.ThrowIfCancellationRequested();
-            var artElement = TableCardArt(source, Symbol.MapPin, withMargin: true);
+            var artElement = TableCardArt(source, battlefield: false, withMargin: true);
             double scale = tableCard.SnapshotScale;
             var tile = CreateSnapshotCard(label, artElement, TableCardWidth * scale,
                 rawAccessibility: true);

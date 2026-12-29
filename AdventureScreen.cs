@@ -1685,7 +1685,7 @@ internal sealed partial class AdventureScreen : Grid
                 var (id, label, _) = key;
                 var source = await ReadCardImageAsync(item);
                 cancellation.ThrowIfCancellationRequested();
-                var art = TableCardArt(source, Symbol.MapPin, withMargin: true);
+                var art = TableCardArt(source, battlefield: false, withMargin: true);
                 bool large = item["large_menu"]?.GetValue<bool>() == true;
                 Grid card;
                 if (dialogueScenery) card = new CardFace(label, art, portrait: large).Frame();

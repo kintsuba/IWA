@@ -43,9 +43,9 @@ internal sealed partial class AdventureScreen
     internal static int SceneLayerZ(int layer, bool card) =>
         (int)Math.Clamp((long)layer * 2 + (card ? 1 : 0), int.MinValue, int.MaxValue);
 
-    private static FrameworkElement TableCardArt(ImageSource? source, Symbol placeholder, bool withMargin, bool adaptive = true) =>
-        source is null ? Icon(placeholder) :
-        (placeholder == Symbol.Flag ? ScenarioArtViewport.Cast(source, adaptive) : ScenarioArtViewport.Menu(source, adaptive)) is { } legacy
+    private static FrameworkElement TableCardArt(ImageSource? source, bool battlefield, bool withMargin, bool adaptive = true) =>
+        source is null ? (battlefield ? Icon(Symbol.Flag) : new Grid()) :
+        (battlefield ? ScenarioArtViewport.Cast(source, adaptive) : ScenarioArtViewport.Menu(source, adaptive)) is { } legacy
             ? legacy : new Image
         {
             Source = source, Stretch = Stretch.Uniform, Margin = new Thickness(withMargin ? 4 : 0)
