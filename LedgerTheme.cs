@@ -534,17 +534,19 @@ internal static class LedgerTheme
         {
             base.OnApplyTemplate();
             if (GetTemplateChild("Popup") is not Popup popup) return;
-            popup.PlacementTarget = this;
+            // The control bounds include the focus highlight outside the visible border.
+            popup.PlacementTarget = GetTemplateChild("Background") as FrameworkElement ?? this;
             popup.DesiredPlacement = PopupPlacementMode.BottomEdgeAlignedLeft;
-            DropDownOpened -= AlignPopup;
-            DropDownOpened += AlignPopup;
+            // ComboBox rewrites the offsets after DropDownOpened to put the selected
+            // row over the field. Let Popup placement alone handle screen edges.
+            popup.RegisterPropertyChangedCallback(Popup.VerticalOffsetProperty, ResetOffset);
+            popup.RegisterPropertyChangedCallback(Popup.HorizontalOffsetProperty, ResetOffset);
         }
 
-        private void AlignPopup(object? sender, object e)
+        private static void ResetOffset(DependencyObject sender, DependencyProperty property)
         {
-            if (GetTemplateChild("Popup") is not Popup popup) return;
-            popup.HorizontalOffset = 0;
-            popup.VerticalOffset = 0;
+            if ((double)sender.GetValue(property) != 0)
+                sender.SetValue(property, 0d);
         }
     }
 

@@ -110,12 +110,21 @@ with subprocess.Popen(["powershell.exe","-NoProfile","-File",str(root/"Inspect-I
         if "--sort-header-only" in sys.argv:
             # The fixture contains old Position values in reverse order. Reading it
             # must not revive the discontinued sort or damage the other data.
+            sort_positions={}
             def check_sort_menu(compact, label, capture=None):
+                anchor=find("並び順","Button" if compact else "ComboBox")[0]["bounds"]
                 act("並び順", "Button" if compact else "ComboBox")
                 typ="MenuItem" if compact else "ListItem"
                 for name in ("作品名順","対象レベル順","最近遊んだ順"):
                     req("wait",name=name,type=typ)
                 assert not find("手動順"),st()
+                # Reopening with a different selection must not move the menu by a row.
+                first=find("作品名順",typ)[0]["bounds"]
+                offset=(first["x"]-anchor["x"],first["y"]-anchor["y"])
+                previous=sort_positions.setdefault(compact,offset)
+                assert all(abs(a-b)<=1 for a,b in zip(offset,previous)),(previous,offset)
+                if not compact:
+                    assert first["y"]>=anchor["y"]+anchor["height"]-1,(anchor,first)
                 if capture:shot(capture)
                 act(label,typ)
             def check_header():
@@ -130,6 +139,8 @@ with subprocess.Popen(["powershell.exe","-NoProfile","-File",str(root/"Inspect-I
                 assert refresh["x"]>win["x"] and add["x"]+add["width"]<=win["x"]+win["width"]
             check_header()
             check_sort_menu(False,"対象レベル順","02-sort-wide")
+            check_sort_menu(False,"最近遊んだ順")
+            check_sort_menu(False,"対象レベル順")
             req("wait",name="街道の依頼",type="ListItem")
             act("街道の依頼","ListItem")
             assert not find("手動順で前へ") and not find("手動順で後ろへ")
@@ -141,6 +152,7 @@ with subprocess.Popen(["powershell.exe","-NoProfile","-File",str(root/"Inspect-I
             scope("一覧");count(17)
             req("resize",width=650,height=540);time.sleep(.4);check_header()
             check_sort_menu(True,"作品名順","04-sort-narrow")
+            check_sort_menu(True,"作品名順")
             shot("05-header-narrow")
             req("resize",width=550,height=500);time.sleep(.4);check_header()
             shot("06-header-small")
