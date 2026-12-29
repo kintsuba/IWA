@@ -113,7 +113,7 @@ internal sealed class NotificationHost : Canvas
     {
         if (string.IsNullOrWhiteSpace(message) || (_minimized && severity != InfoBarSeverity.Error)) return;
         string key = $"{severity}:{title}:{message}:{onceKey}";
-        if (onceKey is not null && !_seen.Add(key)) return;
+        if (onceKey is not null && _seen.Contains(key)) return;
         if (_current?.Key == key || _pending.Any(n => n.Key == key)) return;
         var entry = new Entry(message, severity, title, error, key);
         if (severity == InfoBarSeverity.Error)
@@ -131,6 +131,7 @@ internal sealed class NotificationHost : Canvas
             if (_pending.Count(n => n.Severity != InfoBarSeverity.Error) >= 8) return;
             _pending.Add(entry);
         }
+        if (onceKey is not null) _seen.Add(key);
         Pump();
     }
 

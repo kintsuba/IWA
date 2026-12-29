@@ -52,6 +52,15 @@ internal sealed partial class AdventureScreen
         if (_choices.Children.Count != 0 && _dialog.Visibility == Visibility.Visible)
         {
             var choices = PadNavigation.Candidates(_choices);
+            if (_canAcceptDefeat)
+            {
+                // The alternative to accepting defeat lives in the bottom bar.
+                if (action == PadAction.Back) PadNavigation.Activate(_leave);
+                else if (action is PadAction.Down or PadAction.Right) PadNavigation.Focus(_leave);
+                else if (action is PadAction.Up or PadAction.Left) PadNavigation.Restore(choices, null);
+                else PadNavigation.Route(action, root, this, [.. choices, _leave], preferred: _leave);
+                return;
+            }
             if (action is PadAction.ScrollUp or PadAction.ScrollDown)
                 PadNavigation.Scroll(_messageScroll, action == PadAction.ScrollUp ? -1 : 1);
             else if (action == PadAction.Accept && _advanceMessage is { } advance && choices.Length == 1)

@@ -263,7 +263,6 @@ internal sealed partial class ScenarioBoard : Grid
             UpdateBoardControls();
             backToList.IsEnabled = false;
             UpdateEntryAction();
-            _startStatus.Text = "依頼を受けています…";
             try { await start(work, cancellation); }
             catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
             catch (Exception error)
@@ -276,8 +275,7 @@ internal sealed partial class ScenarioBoard : Grid
                 _starting = false;
                 UpdateBoardControls();
                 backToList.IsEnabled = true;
-                _entryAction.IsEnabled = StartProblem(work) is null;
-                _partyCheckButton.IsEnabled = _partyCheck.HasMembers && !_importing;
+                UpdateEntryAction();
             }
         });
         void ReturnToList()

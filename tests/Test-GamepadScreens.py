@@ -18,7 +18,7 @@ from GamepadBattleAlignment import check_battle_prompts
 
 parser = argparse.ArgumentParser()
 parser.add_argument("app", type=Path)
-parser.add_argument("--case", choices=("flow", "battle", "inventory", "formation", "inn", "board"), default="flow")
+parser.add_argument("--case", choices=("flow", "battle", "inventory", "formation", "inn", "board", "defeat", "start-error"), default="flow")
 parser.add_argument("--narrow", action="store_true")
 parser.add_argument("--member-count", type=int, choices=(1,2,6), default=2)
 parser.add_argument("--prebattle-only", action="store_true")
@@ -54,6 +54,10 @@ if args.case == "battle":
     sys.path.insert(0, str(root.parent / "CardWirthRE" / "tests"))
     from enemy_owned_cards import next_fixture
     next_fixture(scenarios / "戦闘")
+elif args.case == "defeat":
+    sys.path.insert(0, str(root.parent / "CardWirthRE" / "tests"))
+    from defeat_acceptance import fixture
+    fixture(scenarios / "全滅検証.wsn")
 else:
     scenario = scenarios / "選択肢"
     (scenario / "Area").mkdir(parents=True)
@@ -68,6 +72,9 @@ else:
         '<Talk type="Message" name="二"><Text>二を選択</Text><Contents><End complete="True"/></Contents></Talk>'
         '</Contents></Talk></Contents></Event></Events></Area>', encoding="utf8")
 
+if args.case == "start-error":
+    # Keep the summary readable but make the starting area unavailable.
+    (scenario / "Area" / "01.xml").unlink()
 if args.case == "board":
     summary = scenario / "Summary.xml"
     long_description = "\n".join(f"概要のテスト行 {i:02d}：十分に長いシナリオ説明を表示します。" for i in range(1, 61))
@@ -305,6 +312,34 @@ try:
         pad("Right");assert focused(name="荷物袋"),focus()
         pad("Down");assert focus()[0][0] in {m["name"] for m in members},focus()
         pad("Back");wait("貼紙を見る")
+    elif args.case in ("defeat", "start-error"):
+        act("スタート"); act("検証の宿", kind="ListItem"); act("入る")
+        act("貼紙を見る")
+        if args.narrow: act("詳細")
+        act("依頼を受ける")
+        if args.case == "start-error":
+            wait(id="CloseButton")
+            wait("依頼を受ける")
+            wait("依頼を受けています…", kind="Text", until="absent")
+            shot("start-error")
+            act(id="CloseButton")
+            wait(id="CloseButton", until="absent")
+            shot("after-error")
+        else:
+            act("全滅する")
+            accept, undo = "結果を受け入れて宿に戻る", "結果を取り消して宿に戻る"
+            wait(accept); wait(undo)
+            pad("Down"); assert focused(undo), focus()
+            shot("undo")
+            pad("Up"); assert focused(accept), focus()
+            shot("accept")
+            pad("Accept"); wait("キャンセル"); shot("confirm")
+            pad("Back"); wait(undo)
+            pad("Down"); assert focused(undo), focus()
+            pad("Back" if args.narrow else "Accept")
+            wait("貼紙を見る"); shot("returned")
+            saved = json.loads((inns / "test.json").read_text(encoding="utf8"))
+            assert [m["name"] for m in saved["party"]["members"]] == [m["name"] for m in members]
     elif args.case == "battle":
         act("スタート"); act("検証の宿", kind="ListItem"); act("入る")
         act("貼紙を見る")
@@ -414,5 +449,7 @@ try:
         assert saved["party"]["backpack"], saved["party"]
     print("PASS", args.case, "narrow" if args.narrow else "wide", flush=True)
 finally:
-    print(req("force-quit"), flush=True)
+    result = req("force-quit")
+    print(result, flush=True)
+    assert result["exited"]
     p.wait()

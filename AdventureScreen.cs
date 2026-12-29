@@ -149,6 +149,7 @@ internal sealed partial class AdventureScreen : Grid
     private bool _campAllowed;
     private bool _camping;
     private bool _canSave;
+    private bool _canAcceptDefeat;
     private string _leaveLabel = "宿へ戻る";
     private readonly MenuFlyoutItem _abortAdventure = new()
     {
@@ -1415,7 +1416,8 @@ internal sealed partial class AdventureScreen : Grid
                 }
             }
         }
-        if (finished && result["can_accept_defeat"]?.GetValue<bool>() == true)
+        _canAcceptDefeat = finished && result["can_accept_defeat"]?.GetValue<bool>() == true;
+        if (_canAcceptDefeat)
         {
             _leaveLabel = "結果を取り消して宿に戻る";
             RefreshCamp();
