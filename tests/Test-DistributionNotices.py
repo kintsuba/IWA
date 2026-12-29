@@ -4,6 +4,7 @@ import importlib.util
 import json
 from pathlib import Path, PurePosixPath
 import sys
+import shutil
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -25,6 +26,8 @@ class DistributionAuditTests(unittest.TestCase):
         self.root = Path(self.temp.name)
         self.build = self.root / "build"
         self.build.mkdir()
+        self.pad = self.build / 'Assets/PadPrompts'
+        shutil.copytree(ROOT / 'Assets/PadPrompts', self.pad)
         self.output = self.root / "output"
         self.cache = self.root / "packages"
         self.package = self.cache / PACKAGE.lower()
@@ -58,6 +61,30 @@ class DistributionAuditTests(unittest.TestCase):
         self.assertEqual(row["sources"], [{"package": PACKAGE, "path": "runtime.dll"}])
         self.assertEqual(row["sha256"], hashlib.sha256(b"known binary").hexdigest())
         self.assertEqual((self.output / PACKAGE / "LICENSE.TXT").read_text(), "sample notice")
+
+    def test_pad_prompts_recorded(self):
+        self.collect()
+        manifest = json.loads((self.output / "inventory.json").read_text())
+        rows = {x["file"]: x for x in manifest["files"]}
+        for path in self.pad.iterdir():
+            row = rows["Assets/PadPrompts/" + path.name]
+            self.assertEqual(row["sha256"], hashlib.sha256(path.read_bytes()).hexdigest())
+            self.assertIn("CC0-1.0", row["source"])
+
+    def test_changed_pad_prompt_rejected(self):
+        (self.pad / "xbox_button_a_outline.svg").write_bytes(b"changed")
+        with self.assertRaisesRegex(ValueError, "changed gamepad artwork"):
+            self.collect()
+
+    def test_missing_pad_license_rejected(self):
+        (self.pad / "LICENSE-Kenney.txt").unlink()
+        with self.assertRaisesRegex(ValueError, "changed gamepad artwork"):
+            self.collect()
+
+    def test_extra_pad_file_rejected(self):
+        (self.pad / "unknown.svg").write_bytes(b"unknown")
+        with self.assertRaisesRegex(ValueError, "Unrecognized publish file"):
+            self.collect()
 
     def test_unknown_package_rejected(self):
         self.deps["libraries"]["Unexpected/9.9.9"] = {"type": "package"}

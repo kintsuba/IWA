@@ -10,6 +10,7 @@ from functools import lru_cache
 import hashlib
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 
@@ -108,6 +109,34 @@ def copy_notice(source, dest):
     return {"file": dest.name, "sha256": sha(dest)}
 
 
+def audit_pad_prompts(build):
+    """Match the clean publish to the checked-in CC0 asset manifest."""
+    relative = "Assets/PadPrompts"
+    source = HERE.parent / relative
+    published = build / relative
+    manifest = source / "source.json"
+    if sha(published / "source.json") != sha(manifest):
+        raise ValueError("Changed gamepad artwork manifest")
+    data = read_json(manifest)
+    if (data["author"], data["name"], data["version"], data["license"]) != (
+        "Kenney", "Input Prompts", "1.5A", "CC0-1.0"
+    ):
+        raise ValueError("Unexpected gamepad artwork source or license")
+    expected = {"source.json": sha(manifest)}
+    for entry in data["files"]:
+        name = entry["file"]
+        if not re.fullmatch(r"[A-Za-z0-9_-]+\.(svg|txt)", name) or name in expected:
+            raise ValueError(f"Invalid gamepad artwork name: {name}")
+        expected[name] = entry["sha256"].lower()
+    if "LICENSE-Kenney.txt" not in expected:
+        raise ValueError("Missing gamepad artwork license")
+    for name, digest in expected.items():
+        path = published / name
+        if not path.is_file() or path.is_symlink() or sha(path) != digest:
+            raise ValueError(f"Missing or changed gamepad artwork: {name}")
+    return {f"{relative}/{name}": digest for name, digest in expected.items()}
+
+
 def collect(build, assets_file, sdk_licenses, output):
     sha.cache_clear()
     deps = read_json(build / "IWA.deps.json")
@@ -162,6 +191,7 @@ def collect(build, assets_file, sdk_licenses, output):
         for path in paths:
             if path.is_file():
                 candidates[path.name.lower()].append((p, path))
+    pad_prompts = audit_pad_prompts(build)
     inventory = []
     for path in sorted(build.rglob("*")):
         if not path.is_file():
@@ -170,6 +200,9 @@ def collect(build, assets_file, sdk_licenses, output):
         if path.is_symlink():
             raise ValueError(f"Unexpected linked publish file: {rel}")
         if rel in EXCLUDED:
+            continue
+        if rel in pad_prompts:
+            inventory.append({"file": rel, "sha256": pad_prompts[rel], "source": "Kenney Input Prompts 1.5A (CC0-1.0)"})
             continue
         if rel in PRODUCT_FILES:
             inventory.append({"file": rel, "sha256": sha(path), "source": "REIWA"})
