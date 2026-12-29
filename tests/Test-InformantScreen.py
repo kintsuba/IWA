@@ -33,11 +33,17 @@ if "--targets" in sys.argv:
     (hidden/"SkillCard/01.xml").write_text('<SkillCard><Property><Id>1</Id><Name>秘技</Name><Level>1</Level></Property></SkillCard>',encoding="utf8")
 scale=next((int(a.split("=")[1]) for a in sys.argv if a.startswith("--scale=")),0)
 if scale:
+    from PIL import Image, ImageDraw, ImageChops
+    from io import BytesIO
+    img=Image.new("RGB",(32,32),"white")
+    draw=ImageDraw.Draw(img);draw.rectangle((4,4,27,27),fill=(20,90,225));draw.ellipse((10,10,21,21),fill=(255,210,30))
+    blob=BytesIO();img.save(blob,format="PNG");art=blob.getvalue()
     scenarios=run/"ScaleScenario";scenarios.mkdir()
     for i in range(scale):
         work=scenarios/f"Scale-{i:05d}";(work/"SkillCard").mkdir(parents=True)
         (work/"Summary.xml").write_text(f'<Summary dataVersion="4"><Property><Name>Scale {i:05d}</Name><StartAreaId>1</StartAreaId></Property></Summary>',encoding="utf8")
-        (work/"SkillCard/01.xml").write_text(f'<SkillCard><Property><Id>1</Id><Name>Scale {i:05d}</Name><Level>1</Level><Description>Recovery</Description></Property></SkillCard>',encoding="utf8")
+        (work/"art.png").write_bytes(art)
+        (work/"SkillCard/01.xml").write_text(f'<SkillCard><Property><Id>1</Id><Name>Scale {i:05d}</Name><Level>1</Level><Description>Recovery</Description><ImagePath>art.png</ImagePath></Property></SkillCard>',encoding="utf8")
 print("artifacts:",run,flush=True)
 env=dict(os.environ,IWA_EXPERIMENTAL_INFORMANT="1",CARDWIRTHRE_CATALOG_CACHE=str(run/"catalog.sqlite3"))
 if "--pad" in sys.argv: env["IWA_PAD_TEST_INPUT"]=str(run/"pad.txt")
@@ -58,28 +64,61 @@ with subprocess.Popen(["powershell.exe","-NoProfile","-File",str(root/"Inspect-I
         started=time.perf_counter();act("情報屋")
         if scale:
             import re, statistics
-            first=None; changed=False
+            scale_works="--scale-works" in sys.argv
+            unit="作品" if scale_works else "枚"
+            search_name="作品名・作者・タグ・作品内を検索" if scale_works else "カード名・解説を検索"
+            if scale_works:act("シナリオ","ListItem")
+            first=None; changed=False; stable_frames=0
+            def crop_frame(name):
+                path=run/(name+".png")
+                req("screenshot",path=str(path))
+                with Image.open(path) as frame:
+                    # The interior of the first card at 1600×900 excludes its selection outline,
+                    # search text caret and progress count. Include title as well as artwork.
+                    rgb=frame.convert("RGB")
+                    row=rgb.crop((112,340,300,407) if scale_works else (106,358,210,489))
+                    detail=rgb.crop((820,296,1010,338) if scale_works else (824,345,919,451))
+                    crop=Image.new("RGB",(row.width+detail.width,max(row.height,detail.height)))
+                    crop.paste(row,(0,0));crop.paste(detail,(row.width,0))
+                return crop
+            def visible_art(crop):
+                if scale_works:return sum(max(r,g,b)<140 for r,g,b in crop.crop((0,0,188,67)).getdata())>30
+                blue=lambda im:sum(b>160 and b>r+70 and b>g+50 for r,g,b in im.getdata())
+                return blue(crop.crop((0,0,104,131)))>80 and blue(crop.crop((104,0,199,106)))>80
             while time.perf_counter()-started<180:
                 controls=req("state",text=True)["controls"]
-                status=next((c["name"] for c in controls if c["type"]=="Text" and re.match(r"(調査中.*：)?[0-9]+枚",c["name"])),None)
+                status=next((c["name"] for c in controls if c["type"]=="Text" and re.match(r"(調査中.*：)?[0-9]+"+unit,c["name"])),None)
                 if status:
-                    if first is None and status.startswith("調査中") and re.search(r"：[1-9][0-9]*枚",status):
+                    if first is None and status.startswith("調査中") and re.search(r"：[1-9][0-9]*"+unit,status):
                         first=time.perf_counter()-started
-                        req("set",name="カード名・解説を検索",type="Edit",value="Scale")
+                        req("set",name=search_name,type="Edit",value="Scale")
                         changed=True;shot("scale-first")
-                    if status==f"{scale}枚":break
+                    if changed and status.startswith("調査中") and stable_frames==0 and re.search(r"：[1-9][0-9]+"+unit,status):
+                        ref=crop_frame("stable-reference")
+                        if visible_art(ref):
+                            start_count=int(re.search(r"：([0-9]+)"+unit,status).group(1));time.sleep(.35);ref=crop_frame("stable-reference")
+                            for n in range(16):
+                                time.sleep(.15);frame=crop_frame(f"stable-{n:02d}")
+                                assert visible_art(frame),f"art disappeared during indexing at frame {n}"
+                                assert ImageChops.difference(ref,frame).getbbox() is None,f"first card changed during indexing at frame {n}"
+                                stable_frames+=1
+                            current=req("state",text=True)["controls"]
+                            continued=next((c["name"] for c in current if c["type"]=="Text" and re.search(r"：([0-9]+)"+unit,c["name"])),None)
+                            assert continued is not None and int(re.search(r"：([0-9]+)"+unit,continued).group(1))>start_count,(start_count,continued)
+                    if status==f"{scale}{unit}":break
                 time.sleep(.15)
             else: raise AssertionError(f"scale timeout: {status}")
             assert first is not None and changed, "No partial results during indexing"
+            assert stable_frames==16, f"Did not capture continuous stable card artwork: {stable_frames}"
             complete=time.perf_counter()-started
             timings=[]
             for j in range(12):
                 t=time.perf_counter()
-                req("set",name="カード名・解説を検索",type="Edit",value=f"Scale {j:05d}")
-                req("wait",name="1枚",type="Text");timings.append((time.perf_counter()-t)*1000)
-                t=time.perf_counter();req("set",name="カード名・解説を検索",type="Edit",value="")
-                req("wait",name=f"{scale}枚",type="Text");timings.append((time.perf_counter()-t)*1000)
-            print(json.dumps(dict(works=scale,first_seconds=round(first,2),complete_seconds=round(complete,2),search_ui_p95_ms=round(statistics.quantiles(timings,n=20)[18],2))),flush=True)
+                req("set",name=search_name,type="Edit",value=f"Scale {j:05d}")
+                req("wait",name="1"+unit,type="Text");timings.append((time.perf_counter()-t)*1000)
+                t=time.perf_counter();req("set",name=search_name,type="Edit",value="")
+                req("wait",name=f"{scale}{unit}",type="Text");timings.append((time.perf_counter()-t)*1000)
+            print(json.dumps(dict(works=scale,target="scenario" if scale_works else "card",first_seconds=round(first,2),complete_seconds=round(complete,2),search_ui_p95_ms=round(statistics.quantiles(timings,n=20)[18],2),stable_frames=stable_frames)),flush=True)
             shot("scale-complete")
             sys.exit(0)
         if "--real" in sys.argv:

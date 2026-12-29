@@ -1,4 +1,5 @@
 using CommunityToolkit.WinUI;
+using System.Collections.ObjectModel;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.UI.Xaml;
@@ -7,6 +8,7 @@ using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Markup;
 using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Media.Animation;
 using Microsoft.UI.Xaml.Input;
 using static IWA.LedgerTheme;
 
@@ -121,9 +123,12 @@ internal sealed class InformantScreen : Grid
     private int _refreshGeneration;
     private string? _chipSignature;
     private bool _publishing;
-    private int _renderedUser=-1, _renderedTarget=-1;
+    private int _renderedTarget=-1;
     private string? _renderedQuery;
-    private int _renderedRelation=-1;
+    private sealed record CardQuery(int Target,int User,int Kind,int Sort,string Text,Filters Filters,string Coupon,string Work,bool Join);
+    private sealed record WorkQuery(int Sort,string Text,int Relation,int Format,int Played,bool Favorite,uint? Min,uint? Max);
+    private CardQuery? _renderedCardQuery;
+    private WorkQuery? _renderedWorkQuery;
     private object? _detailIdentity;
     private int _detailUser=-1;
     private string? _detailQuery;
@@ -131,6 +136,7 @@ internal sealed class InformantScreen : Grid
     private bool _cardsComplete, _worksComplete;
     private int _cardScanCount, _workScanCount;
     private bool _editingFilters;
+    private int _displayedFilterCount;
     private readonly TextBlock _status = Text("", 15, Muted, role: FontRole.Status);
     private readonly GridView _cards = new() { SelectionMode = ListViewSelectionMode.Single, IsItemClickEnabled = true, IsTabStop = true };
     private readonly Grid _panes = new() { ColumnSpacing = 12 };
@@ -218,9 +224,12 @@ internal sealed class InformantScreen : Grid
         _kind.SelectedIndex = _state.Kind; _sort.SelectedIndex = _state.Sort; _user.SelectedIndex = Math.Min(_state.User, _user.Items.Count - 1);
         _search.Text = _applied = _state.Target == 1 ? _state.Query : _state.Queries[_state.Target];
         _relation.SelectedIndex = _state.Relation;
+        // The native entrance/reposition animation is distracting when many indexed rows arrive.
+        _cards.ItemContainerTransitions=new TransitionCollection(); _works.ItemContainerTransitions=new TransitionCollection();
         AutomationProperties.SetName(_cards, "収録カード一覧");
         AutomationProperties.SetName(_detail,"情報の詳細"); AutomationProperties.SetAutomationId(_detail,"InformantDetail");
         AutomationProperties.SetLiveSetting(_status, AutomationLiveSetting.Polite);
+        _status.TextWrapping=TextWrapping.NoWrap;_status.TextTrimming=TextTrimming.CharacterEllipsis;_status.VerticalAlignment=VerticalAlignment.Center;
         _cards.ItemTemplate = (DataTemplate)XamlReader.Load("""
             <DataTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation">
                 <ContentPresenter/>
@@ -230,15 +239,17 @@ internal sealed class InformantScreen : Grid
         {
             if (args.InRecycleQueue) return;
             var card = (Card)args.Item;
+            var presenter=(ContentPresenter)args.ItemContainer.ContentTemplateRoot;
+            if(presenter.Content is StackPanel { Tag: ValueTuple<Card,int> tag }&&ReferenceEquals(tag.Item1,card)&&tag.Item2==_state.User)return;
             var frame = Face(card, 116, result: true);
             var label = Text(card.Work.Name, 13, Ink, role: FontRole.ListDetail);
             label.TextTrimming = TextTrimming.CharacterEllipsis; label.MaxLines = 1; label.Width = 116;
             label.TextAlignment = TextAlignment.Center;
-            var tile = new StackPanel { Spacing=4, Margin=new Thickness(4), Children={frame} };
+            var tile = new StackPanel { Tag=(card,_state.User), Spacing=4, Margin=new Thickness(4), Children={frame} };
             string comparison=ListComparison(card,_state.User);
             if (comparison.Length>0) { var info=Text(comparison,14,Ink,role:FontRole.ListDetail); info.Width=116; info.TextAlignment=TextAlignment.Center; tile.Children.Add(info); }
             tile.Children.Add(label);
-            ((ContentPresenter)args.ItemContainer.ContentTemplateRoot).Content = tile;
+            presenter.Content = tile;
             AutomationProperties.SetName(args.ItemContainer, card.Name + " " + card.Work.Name + " " + card.Caption + " " + comparison);
         };
         _cards.SelectionChanged += (_, _) =>
@@ -276,8 +287,10 @@ internal sealed class InformantScreen : Grid
         {
             if (args.InRecycleQueue) return;
             var result = (WorkResult)args.Item;
-            ((ContentPresenter)args.ItemContainer.ContentTemplateRoot).Content = Stack(2,
-                Text(result.Name, 20, Ink), Text(result.Work.Author + "　" + result.Work.Level, 15, Muted, role: FontRole.ListDetail), Text(MatchReason(result), 14, Muted, role: FontRole.ListDetail));
+            var presenter=(ContentPresenter)args.ItemContainer.ContentTemplateRoot;
+            if(presenter.Content is StackPanel { Tag: ValueTuple<WorkResult,string,int> tag }&&ReferenceEquals(tag.Item1,result)&&tag.Item2==_applied&&tag.Item3==_state.Relation)return;
+            var row=Stack(2,Text(result.Name, 20, Ink), Text(result.Work.Author + "　" + result.Work.Level, 15, Muted, role: FontRole.ListDetail), Text(MatchReason(result), 14, Muted, role: FontRole.ListDetail));
+            row.Tag=(result,_applied,_state.Relation);presenter.Content=row;
             AutomationProperties.SetName(args.ItemContainer, result.Name);
         };
         _works.SelectionChanged += (_, _) => { if (_state.Target == 0 && !_publishing) { _state.Selections[0] = (_works.SelectedItem as WorkResult)?.Work.Identity; ShowScenarioDetail(); } };
@@ -552,9 +565,10 @@ internal sealed class InformantScreen : Grid
         string coupon=_state.PersonCoupon, personWork=_state.PersonWork;
         bool join=_state.PersonJoin;
         var joinWorks=_state.Scenarios;
+        var viewKey=new CardQuery(target,user,_state.Kind,sort,_applied,conditions,coupon,personWork,join);
         UpdateChips();
         int conditionCount = _state.Target == 2 ? (_state.PersonCoupon.Length > 0 ? 1 : 0) + (_state.PersonWork.Length > 0 ? 1 : 0) + (_state.PersonJoin ? 1 : 0) : _state.Conditions.Count;
-        _filterPrompt.ReplaceContent(conditionCount == 0 ? "絞り込み" : $"絞り込み {conditionCount}");
+        UpdateFilterPrompt(conditionCount);
         if (_state.Cards is not { } cards) return;
         var words = _applied.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
         string? kind = _state.Kind switch { 1 => "skill", 2 => "item", 3 => "beast", _ => null };
@@ -574,26 +588,52 @@ internal sealed class InformantScreen : Grid
         return sorted.ToArray(); });
         if (_life.IsCancellationRequested || generation!=_refreshGeneration || _state.Target!=target) return;
         selected=_state.Selected ?? selected;
-        // Do not tear down virtualized cards when an indexing batch contains no new matches.
-        bool sameRows=_cards.ItemsSource is Card[] previous && previous.SequenceEqual(rows) && _renderedUser==user && _renderedTarget==target;
-        if(!sameRows) {
+        // A reset of ItemsSource regenerates all realized card containers and their
+        // asynchronous artwork. While indexing, preserve the same collection and
+        // append newly discovered matches. The requested order is finalized once.
+        bool scanning=!_cardsComplete || target==2 && join && !_worksComplete;
+        var displayed=_cards.ItemsSource as ObservableCollection<Card>;
+        var beforeSelection=_cards.SelectedItem;
+        bool sameQuery=_renderedCardQuery==viewKey && _renderedTarget==target;
+        bool sameRows=sameQuery && displayed is not null && displayed.SequenceEqual(rows);
+        bool appended=false;
+        if(scanning && sameQuery && displayed is not null)
+        {
+            var incoming=rows.ToDictionary(c=>c.Identity,StringComparer.Ordinal);
+            if(displayed.All(c=>incoming.TryGetValue(c.Identity,out var found)&&ReferenceEquals(c,found)))
+            {
+                var seen=displayed.Select(c=>c.Identity).ToHashSet(StringComparer.Ordinal);
+                _publishing=true;
+                try
+                {
+                    foreach(var row in rows)if(seen.Add(row.Identity))displayed.Add(row);
+                    if(selected is not null&&incoming.TryGetValue(selected,out var desired)&&!ReferenceEquals(_cards.SelectedItem,desired))
+                    { _cards.SelectedItem=desired;_cards.ScrollIntoView(desired); }
+                    else if(_cards.SelectedItem is null)_cards.SelectedItem=displayed.FirstOrDefault();
+                }
+                finally{_publishing=false;}
+                appended=true;
+            }
+        }
+        if(!sameRows&&!appended) {
             bool sameSearch=_renderedTarget==target && _renderedQuery==_applied;
             var scroll=_cards.FindDescendant<ScrollViewer>(); double? offset=sameSearch?scroll?.VerticalOffset:null;
             bool focused=XamlRoot is { } root && PadNavigation.Within(FocusManager.GetFocusedElement(root) as DependencyObject,_cards);
             _publishing=true;
-            try { _cards.ItemsSource=rows; _cards.SelectedItem=rows.FirstOrDefault(c=>c.Identity==selected)??rows.FirstOrDefault(); }
+            try { _cards.ItemsSource=new ObservableCollection<Card>(rows); _cards.SelectedItem=rows.FirstOrDefault(c=>c.Identity==selected)??rows.FirstOrDefault(); }
             finally { _publishing=false; }
-            if (_cards.SelectedItem is Card picked && (_cardsComplete || selected is null || rows.Any(c=>c.Identity==selected))) { _state.Selected=picked.Identity; _state.Selections[target]=picked.Identity; }
-            else if(_cardsComplete) { _state.Selected=null; _state.Selections[target]=null; }
-            foreach(var pair in _realized.ToArray()) { if(pair.Value.TryGetTarget(out var face)) face.SetState(selected:ReferenceEquals(pair.Key,_cards.SelectedItem)); else _realized.Remove(pair.Key); }
-            if(offset is double value && sameSearch) scroll?.ChangeView(null,value,null,true);
-            else if(_cards.SelectedItem is Card current) _cards.ScrollIntoView(current);
+            if(offset is double value && sameSearch && !sameQuery)scroll?.ChangeView(null,value,null,true);
+            else if(_cards.SelectedItem is Card current)_cards.ScrollIntoView(current);
             if(focused&&!_editingFilters) RestoreListFocus();
         }
-        _renderedUser=user;_renderedTarget=target;_renderedQuery=_applied;
+        if(_cards.SelectedItem is Card picked && (_cardsComplete || selected is null || rows.Any(c=>c.Identity==selected))) { _state.Selected=picked.Identity; _state.Selections[target]=picked.Identity; }
+        else if(_cardsComplete) { _state.Selected=null; _state.Selections[target]=null; }
+        if(!ReferenceEquals(beforeSelection,_cards.SelectedItem) || !sameRows&&!appended)
+            foreach(var pair in _realized.ToArray()) { if(pair.Value.TryGetTarget(out var face)) face.SetState(selected:ReferenceEquals(pair.Key,_cards.SelectedItem)); else _realized.Remove(pair.Key); }
+        _renderedCardQuery=viewKey; _renderedTarget=target;_renderedQuery=_applied;
         if (_reading && _cards.SelectedItem is null) { _reading = false; ArrangePanes(); }
         ShowEmpty(rows.Length, !_cardsComplete || target==2 && join && !_worksComplete);
-        _status.Text = (!_cardsComplete ? (_state.Works.Length==0?"調査中（作品一覧を確認中）：":$"調査中 {_cardScanCount}/{_state.Works.Length}："): "") + $"{rows.Length}{(_state.Target == 2 ? "人" : "枚")}" + (_state.Target == 2 && _state.PersonJoin && _state.Scenarios is null ? "（加入の記述を調査中）" : "") + (_state.Incomplete == 0 ? "" : $"（{_state.Incomplete}作品に未解析部分あり）");
+        _status.Text = (!_cardsComplete ? (_state.Works.Length==0?"調査中（作品一覧を確認中）：":$"調査中 {_cardScanCount}/{_state.Works.Length}："): "") + $"{rows.Length}{(_state.Target == 2 ? "人" : "枚")}" + (_state.Target == 2 && _state.PersonJoin && _state.Scenarios is null ? "（加入の記述を調査中）" : "") + (_state.Incomplete == 0 ? "" : $"（{_state.Incomplete}作品に未解析部分あり）")+(scanning?"（仮順）":"");
         ShowDetail();
     }
 
@@ -835,6 +875,7 @@ internal sealed class InformantScreen : Grid
         if (_state.Scenarios is not { } works) { if (!_loadingCards && !_scanningScenarios && _state.Cards is not null) _=LoadScenariosAsync(); return; }
         int generation=++_refreshGeneration, played=_state.ScenarioPlayed, relation=_state.Relation, sort=_sort.SelectedIndex;
         bool favorite=_state.ScenarioFavorite; uint? minLevel=_state.ScenarioMin,maxLevel=_state.ScenarioMax;
+        var viewKey=new WorkQuery(sort,_applied,relation,_state.ScenarioFormat,played,favorite,minLevel,maxLevel);
         var rows=await Task.Run(()=>{
         var query = works.Where(r =>
             (format is null || r.Work.Format == format) && (!favorite || r.Bookmark.Favorite) &&
@@ -849,23 +890,44 @@ internal sealed class InformantScreen : Grid
         }).ToArray(); });
         if (_life.IsCancellationRequested || generation!=_refreshGeneration || _state.Target!=0) return;
         string? saved = _state.Selections[0];
-        bool sameRows=_works.ItemsSource is WorkResult[] past && past.SequenceEqual(rows) && _renderedTarget==0 && _renderedQuery==_applied && _renderedRelation==relation;
-        if(!sameRows) {
+        var displayed=_works.ItemsSource as ObservableCollection<WorkResult>;
+        bool sameQuery=_renderedWorkQuery==viewKey&&_renderedTarget==0;
+        bool sameRows=sameQuery&&displayed is not null&&displayed.SequenceEqual(rows);
+        bool appended=false;
+        if(!_worksComplete && sameQuery && displayed is not null)
+        {
+            var incoming=rows.ToDictionary(r=>r.Work.Identity,StringComparer.Ordinal);
+            if(displayed.All(r=>incoming.TryGetValue(r.Work.Identity,out var found)&&ReferenceEquals(r,found)))
+            {
+                var seen=displayed.Select(r=>r.Work.Identity).ToHashSet(StringComparer.Ordinal);
+                _publishing=true;
+                try
+                {
+                    foreach(var row in rows)if(seen.Add(row.Work.Identity))displayed.Add(row);
+                    if(saved is not null&&incoming.TryGetValue(saved,out var desired)&&!ReferenceEquals(_works.SelectedItem,desired))
+                    { _works.SelectedItem=desired;_works.ScrollIntoView(desired); }
+                    else if(_works.SelectedItem is null)_works.SelectedItem=displayed.FirstOrDefault();
+                }
+                finally{_publishing=false;}
+                appended=true;
+            }
+        }
+        if(!sameRows&&!appended) {
             var scroll=_works.FindDescendant<ScrollViewer>(); double? offset=_renderedTarget==0&&_renderedQuery==_applied?scroll?.VerticalOffset:null;
             bool focused=XamlRoot is { } root && PadNavigation.Within(FocusManager.GetFocusedElement(root) as DependencyObject,_works);
             _publishing=true;
-            try { _works.ItemsSource=rows; _works.SelectedItem=rows.FirstOrDefault(r=>r.Work.Identity==saved)??rows.FirstOrDefault(); }
+            try { _works.ItemsSource=new ObservableCollection<WorkResult>(rows); _works.SelectedItem=rows.FirstOrDefault(r=>r.Work.Identity==saved)??rows.FirstOrDefault(); }
             finally {_publishing=false;}
-            if(_works.SelectedItem is WorkResult picked && (_worksComplete||saved is null||rows.Any(r=>r.Work.Identity==saved)))_state.Selections[0]=picked.Work.Identity; else if(_worksComplete)_state.Selections[0]=null;
-            if(offset is double value)scroll?.ChangeView(null,value,null,true);
+            if(offset is double value&&!sameQuery)scroll?.ChangeView(null,value,null,true);
             else if(_works.SelectedItem is WorkResult current)_works.ScrollIntoView(current);
             if(focused&&!_editingFilters)RestoreListFocus();
         }
-        _renderedTarget=0;_renderedQuery=_applied; _renderedRelation=relation;
+        if(_works.SelectedItem is WorkResult picked && (_worksComplete||saved is null||rows.Any(r=>r.Work.Identity==saved)))_state.Selections[0]=picked.Work.Identity; else if(_worksComplete)_state.Selections[0]=null;
+        _renderedWorkQuery=viewKey; _renderedTarget=0;_renderedQuery=_applied;
         ShowEmpty(rows.Length,!_worksComplete);
-        _status.Text = (!_worksComplete ? (_state.Works.Length==0?"調査中（作品一覧を確認中）：":$"調査中 {_workScanCount}/{_state.Works.Length}：") : "") + $"{rows.Length}作品" + (_state.ScenarioIncomplete == 0 ? "" : $"（{_state.ScenarioIncomplete}作品に未解析部分あり）");
+        _status.Text = (!_worksComplete ? (_state.Works.Length==0?"調査中（作品一覧を確認中）：":$"調査中 {_workScanCount}/{_state.Works.Length}：") : "") + $"{rows.Length}作品" + (_state.ScenarioIncomplete == 0 ? "" : $"（{_state.ScenarioIncomplete}作品に未解析部分あり）")+(!_worksComplete?"（仮順）":"");
         int count = (_state.ScenarioMin.HasValue || _state.ScenarioMax.HasValue ? 1 : 0) + (_state.ScenarioFormat != 0 ? 1 : 0) + (_state.ScenarioPlayed != 0 ? 1 : 0) + (_state.ScenarioFavorite ? 1 : 0);
-        _filterPrompt.ReplaceContent(count == 0 ? "絞り込み" : $"絞り込み {count}");
+        UpdateFilterPrompt(count);
 
         ShowScenarioDetail();
     }
@@ -1100,6 +1162,12 @@ internal sealed class InformantScreen : Grid
         }
         _appliedConditions.Visibility=_chips.Children.Count==0?Visibility.Collapsed:Visibility.Visible;
         if(_chips.Children.Count>0) _chips.Children.Add(Button("絞り込みを全解除",ButtonRole.Standard,ClearConditions));
+    }
+
+    private void UpdateFilterPrompt(int count)
+    {
+        if(_displayedFilterCount==count)return;
+        _displayedFilterCount=count;_filterPrompt.ReplaceContent(count==0?"絞り込み":$"絞り込み {count}");
     }
 
     private void ShowEmpty(int count,bool loading)

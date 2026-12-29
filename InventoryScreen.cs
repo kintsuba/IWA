@@ -79,6 +79,7 @@ internal sealed partial class InventoryScreen : Grid
     private int _member;
     private int _kind;
     private bool _busy;
+    private Button? _findItem, _findSkill;
     private Flyout? _detail;
     private CardFace? _detailFace;
     private CancellationTokenSource? _pendingClick;
@@ -160,20 +161,26 @@ internal sealed partial class InventoryScreen : Grid
         SetColumn(_bagCount, 1);
         _bag.Header.Children.Add(bagTitle);
         if (openInformant is not null)
-            _bag.Header.Children.Add(Button("アイテムを探す", ButtonRole.Standard, () =>
+        {
+            _findItem=Button("アイテムを探す", ButtonRole.Standard, () =>
             {
                 if (!_busy && _inventory is not null && _batch.Count == 0) openInformant(null,null);
-            }));
+            });
+            _findItem.IsEnabled=false;_bag.Header.Children.Add(_findItem);
+        }
         var pocketTitle = Text("仲間の所有カード", 22, AccentText, role: FontRole.Heading);
         _pocket.Header.Children.Add(pocketTitle);
         for (int column = 0; column < MemberColumns; column++) _members.ColumnDefinitions.Add(new());
         _pocket.Header.Children.Add(_members);
         _pocket.Header.Children.Add(_kinds);
         if (openInformant is not null)
-            _pocket.Header.Children.Add(Button("技能を探す", ButtonRole.Standard, () =>
+        {
+            _findSkill=Button("技能を探す", ButtonRole.Standard, () =>
             {
                 if (!_busy && _inventory is not null && _batch.Count == 0 && _inn.Members.Length > 0) openInformant(_member,_kind);
-            }));
+            });
+            _findSkill.IsEnabled=false;_pocket.Header.Children.Add(_findSkill);
+        }
         _members.AddHandler(PointerWheelChangedEvent, new PointerEventHandler((_, args) => WheelMember(args)), true);
         _pocket.Cards.AddHandler(PointerWheelChangedEvent, new PointerEventHandler((_, args) =>
         {
@@ -366,7 +373,7 @@ internal sealed partial class InventoryScreen : Grid
         if (inventory.Pockets.Length != _inn.Members.Length)
             throw new LocalizedException(L.Get("Error.InventoryChanged"));
         ClearBatchSelection();
-        _inventory = inventory;
+        _inventory = inventory; UpdateInformantAvailability();
         if (inventory.Storage is null)
         {
             _showStorage = false;
@@ -413,7 +420,7 @@ internal sealed partial class InventoryScreen : Grid
     private async Task EditFundsAsync()
     {
         if (_busy || _setMoney is null || XamlRoot is not { } root || _inventory is null) return;
-        _busy = true;
+        _busy = true; UpdateInformantAvailability();
         _back.IsEnabled = false;
         try
         {
@@ -427,7 +434,7 @@ internal sealed partial class InventoryScreen : Grid
             await ReloadAsync("他の操作で宿が更新されたため、資金を読み直しました。金額を選び直してください。", resetMember: false);
         }
         catch (Exception error) { Feedback(L.Format("Error.MoveFunds", ErrorMessages.Describe(error)), InfoBarSeverity.Error, error); }
-        finally { _busy = false; _back.IsEnabled = true; }
+        finally { _busy = false; UpdateInformantAvailability(); _back.IsEnabled = true; }
     }
 
     private sealed record MemberSelector(string Name, string? Portrait, Button Button, TextBlock Caption);
@@ -934,8 +941,16 @@ internal sealed partial class InventoryScreen : Grid
         UpdateBatchBar();
     }
 
+    private void UpdateInformantAvailability()
+    {
+        bool enabled=!_busy&&_inventory is not null&&_batch.Count==0;
+        if(_findItem is not null)_findItem.IsEnabled=enabled;
+        if(_findSkill is not null)_findSkill.IsEnabled=enabled&&_inn.Members.Length>0;
+    }
+
     private void UpdateBatchBar()
     {
+        UpdateInformantAvailability();
         _batchBar.Visibility = _batch.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
         if (_batch.Count == 0) return;
         _batchCount.Text = $"{BatchQuantity}枚選択中";
@@ -993,7 +1008,7 @@ internal sealed partial class InventoryScreen : Grid
             : first.Owner is not null ? "荷物袋" : _inn.Members[target!.Value];
         CancelClick();
         DismissDetail();
-        _busy = true;
+        _busy = true; UpdateInformantAvailability();
         _back.IsEnabled = false;
         UpdateBatchBar();
         try
@@ -1020,7 +1035,7 @@ internal sealed partial class InventoryScreen : Grid
         }
         finally
         {
-            _busy = false;
+            _busy = false; UpdateInformantAvailability();
             _back.IsEnabled = true;
             if (_batch.Count > 0) RefreshBatchMarks();
             UpdateBatchBar();
@@ -1147,7 +1162,7 @@ internal sealed partial class InventoryScreen : Grid
         CancelClick();
         DismissDetail();
         if (_batch.Count > 0 || _moveStorage is null || !CanMoveStorage(source)) return;
-        _busy = true;
+        _busy = true; UpdateInformantAvailability();
         _back.IsEnabled = false;
         try
         {
@@ -1163,7 +1178,7 @@ internal sealed partial class InventoryScreen : Grid
         {
             Feedback(L.Format("Error.MoveCard", ErrorMessages.Describe(error)), InfoBarSeverity.Error, error);
         }
-        finally { _busy = false; _back.IsEnabled = true; }
+        finally { _busy = false; UpdateInformantAvailability(); _back.IsEnabled = true; }
     }
 
     private DropTarget? DropTargetAt(DraggedCard source, Point position)
@@ -1205,7 +1220,7 @@ internal sealed partial class InventoryScreen : Grid
         }
         int? slot = source.Owner ?? target;
         if (slot is null || slot < 0 || slot >= _inn.Members.Length) return false;
-        _busy = true;
+        _busy = true; UpdateInformantAvailability();
         _back.IsEnabled = false;
         try
         {
@@ -1216,7 +1231,7 @@ internal sealed partial class InventoryScreen : Grid
         }
         catch (InnConflictException)
         {
-            _inventory = null;
+            _inventory = null; UpdateInformantAvailability();
             _dropTargets.Clear();
             _members.Children.Clear();
             _memberSelectors.Clear();
@@ -1235,7 +1250,7 @@ internal sealed partial class InventoryScreen : Grid
             Feedback(L.Format("Error.MoveCard", ErrorMessages.Describe(error)), InfoBarSeverity.Error, error);
             return false;
         }
-        finally { _busy = false; _back.IsEnabled = true; }
+        finally { _busy = false; UpdateInformantAvailability(); _back.IsEnabled = true; }
     }
 
     private void CancelClick() => _pendingClick?.Cancel();
