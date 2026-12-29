@@ -35,7 +35,6 @@ internal sealed partial class InventoryScreen : Grid
     private const double DragThreshold = 6;
     private static readonly string[] Kinds = ["skill", "item", "beast"];
     private static readonly string[] KindNames = ["技能", "アイテム", "召喚獣"];
-    private static readonly double[] CardSizes = [92, 110, 132];
     private static readonly string[] Rarities = ["normal", "rare", "premium"];
     private static readonly string[] RarityNames = ["通常", "レア", "プレミア"];
 
@@ -73,7 +72,7 @@ internal sealed partial class InventoryScreen : Grid
     private readonly Func<FrameworkElement, int, bool>? _inspectMember;
     private readonly Button _pocketView;
     private bool _showPocket;
-    private double _cardSize = CardSizes[0];
+    private double _cardSize = CardDisplaySize.Width;
     private readonly TextBlock _bagCount = Text("", 17, Muted);
     private InventoryView? _inventory;
     private int _member;
@@ -208,12 +207,12 @@ internal sealed partial class InventoryScreen : Grid
         body.RowDefinitions.Add(new() { Height = GridLength.Auto }); // batch selection
         body.RowDefinitions.Add(new() { Height = GridLength.Auto }); // feedback
         var title = Heading(startStorage ? "カード置場" : "荷物袋", 28);
-        var size = PaperSelector("カードの大きさ", ["カード 小", "カード 中", "カード 大"],
-            compact: true, controlHeight: IconSize, fontSize: 14);
+        var size = CardDisplaySize.Selector();
         var heading = NavigationHeader(_back, title, size);
         size.SelectionChanged += (_, _) =>
         {
-            _cardSize = CardSizes[size.SelectedIndex];
+            CardDisplaySize.Index=size.SelectedIndex;
+            _cardSize=CardDisplaySize.Width;
             _bag.SetCardSize(_cardSize);
             _pocket.SetCardSize(_cardSize);
             _storage.SetCardSize(_cardSize);

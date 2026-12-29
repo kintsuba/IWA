@@ -66,7 +66,14 @@ internal sealed class InformantScreen : Grid
         internal int Kind, Sort, User;
         internal Filters Conditions = new();
         internal string? Selected;
+        internal RelatedSearch? Reaction;
     }
+
+    // The related-work route is separate from the ordinary scenario tab state.
+    // Keep it in State so a visit to a poster does not lose the return route.
+    internal sealed record RelatedSearch(string Query, string? Selection, int Sort, int Relation,
+        uint? Min, uint? Max, int Format, int Played, bool Favorite,
+        string? CardSelection, double DetailOffset);
 
     internal sealed record Filters(int? Min = null, int? Max = null, int Physical = -1,
         int Mental = 0, string Keycode = "", string Work = "", string Motion = "", int Target = -1, bool All = false, bool ExcludeOwned = false)
@@ -115,6 +122,8 @@ internal sealed class InformantScreen : Grid
     private readonly ScrollViewer _appliedConditions = new() { HorizontalScrollMode = ScrollMode.Enabled, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollMode = ScrollMode.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled };
     private readonly StackPanel _empty = new() { Spacing = 8, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Stretch, Padding = new Thickness(12) };
     private readonly Button _refresh;
+    private readonly Button _clearAll;
+    private bool? _refreshLabelShown;
     private readonly StackPanel _searchControls;
     private readonly Button _quickLevel = Button("指定なし", ButtonRole.Standard);
     private static readonly (string Label, string Key)[] EffectOptions = [("指定なし", ""), ("回復", "heal"), ("ダメージ", "damage"), ("吸収", "absorb"), ("技能回復", "restore_skills"), ("召喚", "summon"), ("能力変化", "enhance"), ("毒", "poison"), ("麻痺", "paralysis")];
@@ -125,7 +134,7 @@ internal sealed class InformantScreen : Grid
     private bool _publishing;
     private int _renderedTarget=-1;
     private string? _renderedQuery;
-    private sealed record CardQuery(int Target,int User,int Kind,int Sort,string Text,Filters Filters,string Coupon,string Work,bool Join);
+    private sealed record CardQuery(int Target,int User,int Kind,int Sort,string Text,Filters Filters,string Coupon,string Work,bool Join,double Width);
     private sealed record WorkQuery(int Sort,string Text,int Relation,int Format,int Played,bool Favorite,uint? Min,uint? Max);
     private CardQuery? _renderedCardQuery;
     private WorkQuery? _renderedWorkQuery;
@@ -139,7 +148,15 @@ internal sealed class InformantScreen : Grid
     private int _displayedFilterCount;
     private readonly TextBlock _status = Text("", 15, Muted, role: FontRole.Status);
     private readonly GridView _cards = new() { SelectionMode = ListViewSelectionMode.Single, IsItemClickEnabled = true, IsTabStop = true };
-    private readonly Grid _panes = new() { ColumnSpacing = 12 };
+    private readonly Grid _panes = new();
+    private readonly Grid _header = new() { ColumnSpacing = 10, RowSpacing = 4 };
+    private readonly Border _detailPane = new() { BorderBrush = Edge, Background = CaptionPaper };
+    private readonly Border _detailFooter = new() { BorderBrush = Edge, BorderThickness = new Thickness(0,1,0,0), Background = FooterPaper, Padding = new Thickness(12,8,12,8), Visibility = Visibility.Collapsed };
+    private readonly Border _searchBand = new() { BorderBrush = Edge, BorderThickness = new Thickness(0,0,0,1), Padding = new Thickness(12,8,12,8) };
+    private readonly ComboBox _cardSize = CardDisplaySize.Selector();
+    private double? _restoreDetailOffset;
+    private string? _restoreDetailSelection;
+    private double CurrentCardWidth => CardDisplaySize.Width;
     private readonly Grid _listPanel = new();
     private readonly Grid _detailHost = new();
     private readonly Grid _detailActions = new() { ColumnSpacing = 6 };
@@ -162,21 +179,23 @@ internal sealed class InformantScreen : Grid
     {
         _back = back; _openWork = openWork; _innPath = innPath; _editId = editId; _state = state ?? new();
         _user = PaperSelector("使用者", new[] { "指定なし" }.Concat(inn.Members).ToArray());
-        var header = new Grid { ColumnSpacing = 10 };
-        header.ColumnDefinitions.Add(new() { Width = GridLength.Auto }); header.ColumnDefinitions.Add(new()); header.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
-        var backButton=IconButton(Symbol.Back,"戻る",Back); _backPrompt=new(backButton,PadAction.Back);
+        var header = _header;
+        header.ColumnDefinitions.Add(new() { Width = GridLength.Auto }); header.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
+        header.ColumnDefinitions.Add(new()); header.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
+        header.RowDefinitions.Add(new() { Height = GridLength.Auto });header.RowDefinitions.Add(new() { Height = GridLength.Auto });
+        var backButton=CompactIconButton(Symbol.Back,"戻る",Back); _backPrompt=new(backButton,PadAction.Back);
         Put(header,backButton,0,0);
-        Put(header, Heading("情報屋（試験的）", 28), 0, 1);
-        _refresh = CompactIconButton(Symbol.Refresh, "情報を再確認", async () =>
+        var title=Heading("情報屋（試験的）",22); title.VerticalAlignment=VerticalAlignment.Center; Put(header,title,0,1);
+        _refresh = Button("情報を再確認",ButtonRole.Standard,async () =>
         {
             if (_editingFilters || _loadingCards || _scanningScenarios) return;
             string? selected=_state.Selected; string? selectedWork=_state.Selections[0];
             _state.Cards = null; _state.Scenarios = null; _state.Works=[]; _state.Incomplete=_state.ScenarioIncomplete=0; _state.CardsComplete = _state.ScenariosComplete = false; _cardsComplete = _worksComplete = false; _art.Clear();
-            _cards.ItemsSource = null; _works.ItemsSource = null; _detail.Content=null; _detailIdentity=null; _empty.Visibility=Visibility.Collapsed;
+            _cards.ItemsSource = null; _works.ItemsSource = null; _detail.Content=null; _detailIdentity=null; _detailFooter.Visibility=Visibility.Collapsed; _detailActions.Children.Clear(); _empty.Visibility=Visibility.Collapsed;
             _state.Selected=selected; _state.Selections[0]=selectedWork;
             await LoadAsync();
         });
-        Put(header, _refresh, 0, 2);
+        AutomationProperties.SetName(_refresh,"情報を再確認"); Put(header, _refresh, 0, 3);
         string[] names = ["シナリオ", "カード", "人物"];
         for (int i=0;i<names.Length;i++)
         {
@@ -186,12 +205,12 @@ internal sealed class InformantScreen : Grid
         }
         _targets.SelectedItem = _targets.Items[_state.Target];
         _targets.SelectionChanged += (_,_) => { if (!_switchingTarget && !_editingFilters && _targets.SelectedItem is { } item && _targets.Items.IndexOf(item) is int next && next != _state.Target) SwitchTarget(next); };
-        var tabs = _targets;
-        var headline = (FrameworkElement)header.Children[1]; headline.VerticalAlignment = VerticalAlignment.Center;
+        Put(header,_targets,0,2);
         var searchRow = new Grid { ColumnSpacing = 6 };
-        searchRow.ColumnDefinitions.Add(new()); searchRow.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
+        searchRow.ColumnDefinitions.Add(new()); searchRow.ColumnDefinitions.Add(new() { Width = GridLength.Auto });searchRow.ColumnDefinitions.Add(new(){Width=GridLength.Auto});
         StyleEntry(_search, 19); AutomationProperties.SetName(_search, "カード名・解説を検索");
         Put(searchRow, _search, 0); Put(searchRow, _filter, 0, 1);
+        _clearAll=Button("全解除",ButtonRole.Standard,ClearConditions,accessibleName:"絞り込みを全解除");_clearAll.Visibility=Visibility.Collapsed;Put(searchRow,_clearAll,0,2);
         AutomationProperties.SetName(_filter,"絞り込み");
         _filterPrompt=new(_filter,PadAction.ToggleCamp);
         PadNavigation.Bind(_filter, () =>
@@ -219,8 +238,9 @@ internal sealed class InformantScreen : Grid
         if (!_cardsComplete) _state.Cards=null;
         if (!_worksComplete) _state.Scenarios=null;
         var sortRow = new Grid { ColumnSpacing = 8 };
-        sortRow.ColumnDefinitions.Add(new()); sortRow.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
-        Put(sortRow, _status, 0); Put(sortRow, _sort, 0, 1);
+        sortRow.ColumnDefinitions.Add(new()); sortRow.ColumnDefinitions.Add(new() { Width = GridLength.Auto }); sortRow.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
+        Put(sortRow, _status, 0); Put(sortRow, _cardSize, 0, 1); Put(sortRow, _sort, 0, 2);
+        _cardSize.SelectionChanged+=(_,_)=>{ if(_cardSize.SelectedIndex>=0) { CardDisplaySize.Index=_cardSize.SelectedIndex; Refresh(); } };
         _kind.SelectedIndex = _state.Kind; _sort.SelectedIndex = _state.Sort; _user.SelectedIndex = Math.Min(_state.User, _user.Items.Count - 1);
         _search.Text = _applied = _state.Target == 1 ? _state.Query : _state.Queries[_state.Target];
         _relation.SelectedIndex = _state.Relation;
@@ -240,14 +260,15 @@ internal sealed class InformantScreen : Grid
             if (args.InRecycleQueue) return;
             var card = (Card)args.Item;
             var presenter=(ContentPresenter)args.ItemContainer.ContentTemplateRoot;
-            if(presenter.Content is StackPanel { Tag: ValueTuple<Card,int> tag }&&ReferenceEquals(tag.Item1,card)&&tag.Item2==_state.User)return;
-            var frame = Face(card, 116, result: true);
+            double width=CurrentCardWidth;
+            if(presenter.Content is StackPanel { Tag: ValueTuple<Card,int,double> tag }&&ReferenceEquals(tag.Item1,card)&&tag.Item2==_state.User&&tag.Item3==width)return;
+            var frame = Face(card, width, result: true);
             var label = Text(card.Work.Name, 13, Ink, role: FontRole.ListDetail);
-            label.TextTrimming = TextTrimming.CharacterEllipsis; label.MaxLines = 1; label.Width = 116;
+            label.TextTrimming = TextTrimming.CharacterEllipsis; label.MaxLines = 1; label.Width = width;
             label.TextAlignment = TextAlignment.Center;
-            var tile = new StackPanel { Tag=(card,_state.User), Spacing=4, Margin=new Thickness(4), Children={frame} };
+            var tile = new StackPanel { Tag=(card,_state.User,width), Spacing=4, Margin=new Thickness(4), Children={frame} };
             string comparison=ListComparison(card,_state.User);
-            if (comparison.Length>0) { var info=Text(comparison,14,Ink,role:FontRole.ListDetail); info.Width=116; info.TextAlignment=TextAlignment.Center; tile.Children.Add(info); }
+            if (comparison.Length>0) { var info=Text(comparison,14,Ink,role:FontRole.ListDetail); info.Width=width; info.TextAlignment=TextAlignment.Center; tile.Children.Add(info); }
             tile.Children.Add(label);
             presenter.Content = tile;
             AutomationProperties.SetName(args.ItemContainer, card.Name + " " + card.Work.Name + " " + card.Caption + " " + comparison);
@@ -266,7 +287,7 @@ internal sealed class InformantScreen : Grid
         };
         PadNavigation.Register(_cards,()=>{if(_cards.SelectedItem is Card){_reading=true;ArrangePanes();}});
         PadNavigation.Register(_works,()=>{if(_works.SelectedItem is WorkResult){_reading=true;ArrangePanes();}});
-        foreach(var selector in new[]{_kind,_sort,_user,_relation,_quickEffect}) PadNavigation.Register(selector,()=>selector.IsDropDownOpen=true);
+        foreach(var selector in new[]{_kind,_sort,_user,_relation,_quickEffect,_cardSize}) PadNavigation.Register(selector,()=>selector.IsDropDownOpen=true);
         _cards.ItemClick += (_, args) =>
         {
             _cards.SelectedItem = args.ClickedItem;
@@ -299,17 +320,19 @@ internal sealed class InformantScreen : Grid
         AutomationProperties.SetName(_works, "シナリオ検索結果");
         _listPanel.RowDefinitions.Add(new() { Height = GridLength.Auto });
         _listPanel.RowDefinitions.Add(new());
+        _listPanel.Padding=new Thickness(12,8,12,8);
         Put(_listPanel, sortRow, 0); Put(_listPanel, _cards, 1); Put(_listPanel, _works, 1); Put(_listPanel,_empty,1); _empty.Visibility=Visibility.Collapsed;
         _panes.ColumnDefinitions.Add(new()); _panes.ColumnDefinitions.Add(new());
         _detailHost.RowDefinitions.Add(new()); _detailHost.RowDefinitions.Add(new() { Height = GridLength.Auto });
-        Put(_detailHost,_detail,0); Put(_detailHost,_detailActions,1);
-        Put(_panes, _listPanel, 0); Put(_panes, _detailHost, 0, 1);
+        _detailFooter.Child=_detailActions;Put(_detailHost,_detail,0); Put(_detailHost,_detailFooter,1);
+        _detailPane.Child=_detailHost; Put(_panes, _listPanel, 0); Put(_panes, _detailPane, 0, 1);
         _panes.SizeChanged += (_, _) => ArrangePanes();
-        var content = new Grid { Padding = new Thickness(16), RowSpacing = 8 };
+        var content = new Grid();
         content.RowDefinitions.Add(new() { Height = GridLength.Auto });
         content.RowDefinitions.Add(new() { Height = GridLength.Auto });
         content.RowDefinitions.Add(new());
-        Put(content, Stack(6, header, tabs), 0); _searchControls=Stack(6, searchRow, cardControls, _relation, _appliedConditions); Put(content,_searchControls,1); Put(content, _panes, 2);
+        Put(content,new Border { Background=PlainSurface, BorderBrush=Edge,BorderThickness=new Thickness(0,0,0,1),Padding=new Thickness(12,4,12,4),Child=header },0);
+        _searchControls=Stack(6, searchRow, cardControls, _relation, _appliedConditions); _searchBand.Child=_searchControls; Put(content,_searchBand,1); Put(content, _panes, 2);
         Children.Add(new PageViewport(new Border { Background = PlainSurface, BorderBrush = Edge,
             BorderThickness = new Thickness(1), Margin = new Thickness(12), MaxWidth = 1440, Child = content }, statusBar));
         _timer = DispatcherQueue.CreateTimer(); _timer.Interval = TimeSpan.FromMilliseconds(120);
@@ -367,7 +390,7 @@ internal sealed class InformantScreen : Grid
         if (action is PadAction.Left or PadAction.Right or PadAction.Up or PadAction.Down &&
             PadNavigation.Within(FocusManager.GetFocusedElement(root) as DependencyObject,_cards) && _cards.Items.Count > 0)
         {
-            int columns = Math.Max(1, (int)(_cards.ActualWidth / 132));
+            int columns = Math.Max(1, (int)(_cards.ActualWidth / (CurrentCardWidth+16)));
             int delta = action switch { PadAction.Left => -1, PadAction.Right => 1, PadAction.Up => -columns, _ => columns };
             _cards.SelectedIndex = Math.Clamp(_cards.SelectedIndex + delta, 0, _cards.Items.Count - 1);
             _cards.ScrollIntoView(_cards.SelectedItem);
@@ -383,6 +406,12 @@ internal sealed class InformantScreen : Grid
     {
         if (_editingFilters) { _editingFilters = false; _reading = false; if (_state.Target == 0) ShowScenarioDetail(); else ShowDetail(); ArrangePanes(); _filter.Focus(FocusState.Programmatic); return; }
         if (_compact && _reading) { _reading = false; ArrangePanes(); DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low,()=>{if(!_life.IsCancellationRequested)RestoreListFocus();}); }
+        else if(_state.Target==0&&_state.Reaction is { } route)
+        {
+            _state.Selections[1]=route.CardSelection;
+            _restoreDetailOffset=route.DetailOffset; _restoreDetailSelection=route.CardSelection;
+            SwitchTarget(1); _reading=_compact; ArrangePanes();
+        }
         else _back();
     }
 
@@ -395,18 +424,31 @@ internal sealed class InformantScreen : Grid
         _cardControls.Visibility=_state.Target==1&&!_compact?Visibility.Visible:Visibility.Collapsed;
         if(wasCompact!=_compact) UpdateChips();
         _panes.ColumnDefinitions[1].Width = _compact ? new GridLength(0) : new GridLength(1, GridUnitType.Star);
-        Grid.SetColumn(_detailHost, _compact ? 0 : 1);
-        _searchControls.Visibility = _compact && (_editingFilters || _reading) ? Visibility.Collapsed : Visibility.Visible;
+        Grid.SetColumn(_detailPane, _compact ? 0 : 1);
+        _detailPane.BorderThickness=_compact?new Thickness(0):new Thickness(1,0,0,0);
+        Grid.SetRow(_targets,_compact?1:0); Grid.SetColumn(_targets,_compact?0:2); Grid.SetColumnSpan(_targets,_compact?4:1);
+        _searchBand.Visibility = _compact && (_editingFilters || _reading) ? Visibility.Collapsed : Visibility.Visible;
         _targets.Visibility = _compact && (_editingFilters || _reading) ? Visibility.Collapsed : Visibility.Visible;
+        _cardSize.Visibility=_state.Target==0?Visibility.Collapsed:Visibility.Visible;
+        // The same header action style as the scenario board; collapse to the glyph when space is limited.
+        bool labelShown=Math.Min(_panes.ActualWidth,XamlRoot?.Size.Width??double.PositiveInfinity)>=1080;
+        if(_refreshLabelShown!=labelShown)
+        {
+            _refreshLabelShown=labelShown;
+            _refresh.Width=labelShown?double.NaN:IconSize;_refresh.MinWidth=IconSize;
+            _refresh.Padding=labelShown?new Thickness(10,6,10,6):new Thickness(0);
+            if(labelShown)SetHeaderActionContent(_refresh,Symbol.Refresh,"情報を再確認");
+            else _refresh.Content=ActionGlyph(Symbol.Refresh);
+        }
         _targets.IsEnabled = !_editingFilters;
         _refresh.IsEnabled = !_editingFilters && !_loadingCards && !_scanningScenarios;
-        _filter.IsEnabled = !_editingFilters; _searchControls.IsHitTestVisible = !_editingFilters; _listPanel.IsHitTestVisible = !_editingFilters;
-        foreach(var control in new Control[]{_search,_kind,_user,_sort,_relation,_quickEffect,_cards,_works}) control.IsEnabled = !_editingFilters;
+        _filter.IsEnabled = _clearAll.IsEnabled = !_editingFilters; _searchControls.IsHitTestVisible = !_editingFilters; _listPanel.IsHitTestVisible = !_editingFilters;
+        foreach(var control in new Control[]{_search,_kind,_user,_sort,_relation,_quickEffect,_cardSize,_cards,_works}) control.IsEnabled = !_editingFilters;
         _quickLevel.IsEnabled=!_editingFilters && _kind.SelectedIndex is 0 or 1;
         foreach(var chip in _chips.Children.OfType<Button>()) chip.IsEnabled=!_editingFilters;
         foreach(var button in _empty.Children.OfType<Button>()) button.IsEnabled=!_editingFilters;
         _listPanel.Visibility = _compact && (_reading || _editingFilters) ? Visibility.Collapsed : Visibility.Visible;
-        _detailHost.Visibility = !_compact || _reading || _editingFilters ? Visibility.Visible : Visibility.Collapsed;
+        _detailPane.Visibility = !_compact || _reading || _editingFilters ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private async Task<ScenarioView[]> ReadCatalogAsync(EngineConnection engine, string root, CancellationToken token, Func<ScenarioView,Task> firstValidated)
@@ -565,9 +607,9 @@ internal sealed class InformantScreen : Grid
         string coupon=_state.PersonCoupon, personWork=_state.PersonWork;
         bool join=_state.PersonJoin;
         var joinWorks=_state.Scenarios;
-        var viewKey=new CardQuery(target,user,_state.Kind,sort,_applied,conditions,coupon,personWork,join);
+        var viewKey=new CardQuery(target,user,_state.Kind,sort,_applied,conditions,coupon,personWork,join,CurrentCardWidth);
         UpdateChips();
-        int conditionCount = _state.Target == 2 ? (_state.PersonCoupon.Length > 0 ? 1 : 0) + (_state.PersonWork.Length > 0 ? 1 : 0) + (_state.PersonJoin ? 1 : 0) : _state.Conditions.Count;
+        int conditionCount = _state.Target == 2 ? (_state.PersonCoupon.Length > 0 ? 1 : 0) + (_state.PersonWork.Length > 0 ? 1 : 0) + (_state.PersonJoin ? 1 : 0) : _state.Conditions.Count+(_kind.SelectedIndex>0?1:0)+(_user.SelectedIndex>0?1:0);
         UpdateFilterPrompt(conditionCount);
         if (_state.Cards is not { } cards) return;
         var words = _applied.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
@@ -684,7 +726,7 @@ internal sealed class InformantScreen : Grid
         finally { _artGate.Release(); }
     }
 
-    private string Comparison(Card card)
+    private static string CardTraits(Card card)
     {
         var labels = new[] { "器用度", "敏捷度", "知力", "筋力", "生命力", "精神力" };
         int physical = card.Effect?["physical"]?.GetValue<int>() ?? -1;
@@ -694,14 +736,13 @@ internal sealed class InformantScreen : Grid
         var negativeLabels = new[] { "", "平和性", "内向性", "臆病性", "大胆性", "正直性" };
         if (mental != 0 && mental > -mentalLabels.Length && mental < mentalLabels.Length)
             abilities += "　精神的特徴：" + (mental < 0 ? negativeLabels[-mental] : mentalLabels[mental]);
-        if (_state.User > 0) abilities += $"\n適性：{card.Aptitude(_state.User - 1)?.ToString() ?? "算出不能"}";
-        if (card.Limit(_state.User - 1) is uint limit) abilities += $"　最大使用回数：{limit}";
         return abilities;
     }
 
     private void SetFilterActions(StackPanel stack)
     {
         _detailIdentity=null; // editor replaces the selected result's detail
+        _detailFooter.Visibility=Visibility.Visible;
         _detailActions.Children.Clear(); _detailActions.ColumnDefinitions.Clear();
         var buttons=stack.Children.OfType<Button>().TakeLast(3).ToArray();
         foreach (var button in buttons) stack.Children.Remove(button);
@@ -713,11 +754,11 @@ internal sealed class InformantScreen : Grid
         _detail.ChangeView(null,0,null,true);
     }
 
-    private void EditFilters(Filters draft)
+    private void EditFilters(Filters draft,bool clear=false)
     {
         _editingFilters = true;
-        var kind=PaperSelector("カードの種類（絞り込み）",["すべて","技能","アイテム","召喚獣"]);kind.SelectedIndex=Math.Max(0,_kind.SelectedIndex);
-        var user=PaperSelector("使用者（絞り込み）",(_user.ItemsSource as IEnumerable<string>??_user.Items.Cast<string>()).ToArray());user.SelectedIndex=Math.Max(0,_user.SelectedIndex);
+        var kind=PaperSelector("カードの種類（絞り込み）",["すべて","技能","アイテム","召喚獣"]);kind.SelectedIndex=clear?0:Math.Max(0,_kind.SelectedIndex);
+        var user=PaperSelector("使用者（絞り込み）",(_user.ItemsSource as IEnumerable<string>??_user.Items.Cast<string>()).ToArray());user.SelectedIndex=clear?0:Math.Max(0,_user.SelectedIndex);
         var min = new CenteredEntry { Text = draft.Min?.ToString() ?? "", PlaceholderText = "下限" };
         var max = new CenteredEntry { Text = draft.Max?.ToString() ?? "", PlaceholderText = "上限" };
         var keycode = new CenteredEntry { Text = draft.Keycode, PlaceholderText = "完全一致" };
@@ -752,13 +793,13 @@ internal sealed class InformantScreen : Grid
                 effects[Math.Max(0, effect.SelectedIndex)].Item2, target.SelectedIndex - 1, all.IsChecked == true, owned.IsChecked == true);
             _editingFilters = false; _reading = false; ArrangePanes(); Refresh();
         });
-        var levelRange=new Grid { ColumnSpacing=8 };levelRange.ColumnDefinitions.Add(new());levelRange.ColumnDefinitions.Add(new());Put(levelRange,min,0,0);Put(levelRange,max,0,1);
-        var stack = Stack(8, Heading("絞り込み", 24), Text("技能レベル", 17), levelRange,
-            Text("種類",17),kind,Text("使用者",17),user,Text("身体的特徴", 17), physical,
-            Text("精神的特徴", 17), mental, Text("効果", 17), effect, Text("対象", 17), target, all,
-            Text("キーコード", 17), keycode, Text("収録作品", 17), work, owned, error, apply,
-            Button("すべて解除", ButtonRole.Standard, () => EditFilters(new())),
-            Button("キャンセル", ButtonRole.Standard, Back));
+        var stack = Stack(10, Heading("絞り込み",24),
+            FilterGroup("基本条件",Text("技能レベル",17),LevelRange(min,max),FilterPair("種類",kind,"使用者",user)),
+            FilterGroup("適性",FilterPair("身体的特徴",physical,"精神的特徴",mental)),
+            FilterGroup("効果",FilterPair("効果",effect,"対象",target),all),
+            FilterGroup("その他",FilterPair("キーコード",keycode,"収録作品",work),owned),error,apply,
+            Button("すべて解除",ButtonRole.Standard,()=>EditFilters(new(),true)),
+            Button("キャンセル",ButtonRole.Standard,Back));
         stack.Padding = new Thickness(12);
         SetFilterActions(stack); _detail.Content = stack; ArrangePanes();
     }
@@ -783,10 +824,17 @@ internal sealed class InformantScreen : Grid
         if (_state.Target == 1) _state.Query = _search.Text;
         if (_state.Target != 0) _state.Selections[_state.Target] = _state.Selected;
         _state.Sorts[_state.Target] = _sort.SelectedIndex;
+        if(_state.Target==0 && _state.Reaction is { } route)
+        {
+            _state.Queries[0]=route.Query; _state.Selections[0]=route.Selection; _state.Sorts[0]=route.Sort;
+            _state.Relation=route.Relation; _relation.SelectedIndex=route.Relation;
+            _state.ScenarioMin=route.Min;_state.ScenarioMax=route.Max;_state.ScenarioFormat=route.Format;
+            _state.ScenarioPlayed=route.Played;_state.ScenarioFavorite=route.Favorite;_state.Reaction=null;
+        }
         _state.Target = next; _reading = _editingFilters = false; _empty.Visibility=Visibility.Collapsed;
         _state.Selected = _state.Selections[next]; _search.Text = _applied = _state.Queries[next]; _timer.Stop();
         _publishing=true; try { if(next==0)_works.ItemsSource=null; else _cards.ItemsSource=null; } finally {_publishing=false;}
-        _detail.Content=null; _detailIdentity=null; _status.Text="検索中…";
+        _detail.Content=null; _detailIdentity=null; _detailFooter.Visibility=Visibility.Collapsed; _detailActions.Children.Clear(); _status.Text="検索中…";
         UpdateSortChoices(_state.Sorts[next]);
         UpdateTargetControls(); ArrangePanes();
         _switchingTarget = false;
@@ -935,14 +983,13 @@ internal sealed class InformantScreen : Grid
     private void ShowScenarioDetail()
     {
         if (_editingFilters || _state.Target != 0) return;
-        _detailActions.Children.Clear();
-        if (_works.SelectedItem is not WorkResult result) { _detail.Content = null; _detailIdentity=null; return; }
+        if (_works.SelectedItem is not WorkResult result) { _detail.Content = null; _detailIdentity=null; _detailFooter.Visibility=Visibility.Collapsed; return; }
         if(ReferenceEquals(_detailIdentity,result)&&_detailQuery==_applied&&_detailRelation==_state.Relation)return;
         _detailIdentity=result; _detailQuery=_applied;_detailRelation=_state.Relation;
         var work = result.Work;
-        var source = Button(work.Name + " の貼紙を開く", ButtonRole.Standard, () => _openWork(work, _state));
+        SetSourceAction(work,false);
         var stack = Stack(8, Heading(work.Name, 27), Text(work.Author + "　" + work.Format + "　" + work.Level, 17, Muted),
-            Text(work.Description ?? "", 19), Text(MatchReason(result),16), source);
+            Text(work.Description ?? "", 19), Text(MatchReason(result),16));
         stack.Padding = new Thickness(12);
         if (_state.Relation >= 5 && _applied.Length>0)
         {
@@ -955,9 +1002,9 @@ internal sealed class InformantScreen : Grid
                     (key == "cards" ? string.Join("\n", new[]{"skill","item","beast"}.Select(t=>result.Fields.GetValueOrDefault(t))) : "");
                 reveal.Visibility = Visibility.Collapsed;
                 var matched=MatchingExcerpts(text,query,field.Exact);
-                stack.Children.Insert(stack.Children.IndexOf(source), Text(matched.Length==0?"一致箇所はありません。":matched, 17));
+                stack.Children.Add(Text(matched.Length==0?"一致箇所はありません。":matched,17));
             };
-            stack.Children.Insert(stack.Children.IndexOf(source), reveal);
+            stack.Children.Add(reveal);
         }
         _detail.Content = stack; _detail.ChangeView(null,0,null,true);
     }
@@ -973,8 +1020,8 @@ internal sealed class InformantScreen : Grid
         var played = PaperSelector("プレイ状況", ["指定なし","履歴あり","履歴なし"]); played.SelectedIndex = clear ? 0 : _state.ScenarioPlayed;
         var favorite = new CheckBox { Content = "お気に入りのみ", IsChecked = !clear && _state.ScenarioFavorite };
         var error = Text("",15,Muted);
-        var stack = Stack(8, Heading("絞り込み",24), Text("対象レベル：下限",17), min, Text("上限",17), max, Text("形式",17), format, Text("プレイ状況",17), played,
-            favorite, error, Button("適用",ButtonRole.Primary,()=>
+        var stack = Stack(10, Heading("絞り込み",24),FilterGroup("対象レベル",LevelRange(min,max)),
+            FilterGroup("作品の条件",FilterPair("形式",format,"プレイ状況",played),favorite),error, Button("適用",ButtonRole.Primary,()=>
             {
                 uint? Read(string s) => uint.TryParse(s,out uint v) ? v : null;
                 uint? lo=Read(min.Text), hi=Read(max.Text);
@@ -999,7 +1046,7 @@ internal sealed class InformantScreen : Grid
         StyleEntry(coupon,18); StyleEntry(work,18);
         AutomationProperties.SetName(coupon,"所持称号"); AutomationProperties.SetName(work,"登場作品");
         var joining = new CheckBox { Content="加入の記述あり", IsChecked=!clear && _state.PersonJoin };
-        var stack=Stack(8,Heading("絞り込み",24),Text("所持称号（完全一致）",17),coupon,Text("登場作品",17),work,joining,
+        var stack=Stack(10,Heading("絞り込み",24),FilterGroup("人物の条件",Text("所持称号（完全一致）",17),coupon,Text("登場作品",17),work,joining),
             Button("適用",ButtonRole.Primary,()=>{_state.PersonCoupon=coupon.Text.Trim();_state.PersonWork=work.Text.Trim();_state.PersonJoin=joining.IsChecked==true;_editingFilters=false;_reading=false;ArrangePanes();Refresh();}),
             Button("すべて解除",ButtonRole.Standard,()=>EditPersonFilters(true)), Button("キャンセル",ButtonRole.Standard,Back));
         stack.Padding=new Thickness(12);SetFilterActions(stack);_detail.Content=stack;ArrangePanes();
@@ -1021,22 +1068,28 @@ internal sealed class InformantScreen : Grid
     {
         var row = new Grid { ColumnSpacing = 12 };
         row.ColumnDefinitions.Add(new() { Width = GridLength.Auto }); row.ColumnDefinitions.Add(new());
-        Put(row, Face(card, 108), 0); var info = Stack(5, Heading(card.Name, 25), Text(card.KindName + "　" + card.Caption, 18));
-        info.VerticalAlignment = VerticalAlignment.Center; Put(row,info,0,1); return row;
+        Put(row, Face(card,108),0);
+        string type=card.Kind switch {"skill"=>"技能カード","item"=>"アイテムカード","person"=>"キャラクターカード",_=>"召喚獣カード"};
+        var info=Stack(4,Heading(card.Name,25),Text(type+(card.Kind is "skill" or "person"?$"　Lv.{card.Level}":""),17,Muted));
+        if(card.Kind!="person")
+        {
+            var comparison=ListComparison(card,_state.User);
+            if(comparison.Length>0)info.Children.Add(Text(comparison.Replace("\n","　"),17));
+            else if(card.Limit(-1) is uint limit)info.Children.Add(Text($"最大 {limit}回",17));
+            info.Children.Add(Text(CardTraits(card).Replace("身体的特徴：","").Replace("精神的特徴：",""),16,Muted));
+        }
+        info.VerticalAlignment=VerticalAlignment.Center;Put(row,info,0,1);return row;
     }
 
     private void ShowDetail()
     {
         if (_editingFilters || _state.Target == 0) return;
-        _detailActions.Children.Clear();
-        if (_cards.SelectedItem is not Card card) { _detail.Content = null; _detailIdentity=null; return; }
+        if (_cards.SelectedItem is not Card card) { _detail.Content = null; _detailIdentity=null; _detailFooter.Visibility=Visibility.Collapsed; return; }
         if(ReferenceEquals(_detailIdentity,card)&&_detailUser==_state.User)return;
-        _detailIdentity=card; _detailUser=_state.User;
-        var source = Button(card.Work.Name + " の貼紙を開く", ButtonRole.Standard, () => _openWork(card.Work, _state));
+        _detailIdentity=card; _detailUser=_state.User; SetSourceAction(card.Work,true);
         if (card.Kind == "person")
         {
-            var content = Stack(8, DetailHeader(card), source,
-                Text("登場作品：" + card.Work.Name + "　" + card.Work.Author, 18), Text(card.Description, 19),
+            var content = Stack(8, DetailHeader(card),Text(card.Description,19),
                 Text("登場人物の定義です。加入できるとは限りません。", 15, Muted));
             var reveal = Button("所持称号・加入の記述を表示", ButtonRole.Standard);
             reveal.Click += (_, _) => { reveal.Visibility = Visibility.Collapsed; content.Children.Add(Text(string.Join("、", card.Coupons ?? []) + "\n" + (HasJoin(card) ? "加入命令の記述があります（加入可能とは限りません）。" : "加入の可否は未確認です。"), 17)); };
@@ -1044,18 +1097,24 @@ internal sealed class InformantScreen : Grid
             content.Padding = new Thickness(12); _detail.Content = content; _detail.ChangeView(null,0,null,true); return;
         }
         var head = DetailHeader(card);
-        var body = Stack(8, head, source,
-            Text("収録作品：" + card.Work.Name + "　" + card.Work.Author, 18),
-            Text(card.Description, 19), Text(Comparison(card), 18), Text(EffectDetails(card), 16),
-            Text("キーコード", 17),
-            Text(card.Owned ? "所有済み（出典・定義一致）" : "収録されているカードです。入手できるとは限りません。", 15, Muted));
-        foreach(var code in card.Keycodes.Distinct(StringComparer.Ordinal))
+        var body=Stack(10,head,Text(card.Description,19),FilterGroup("効果・対象",Text(EffectDetails(card),16)));
+        if(card.Keycodes.Length>0)
         {
-            var button=Button(code+"：反応する作品を探す",ButtonRole.Standard,()=>SearchReaction(code));
-            button.HorizontalAlignment=HorizontalAlignment.Left; body.Children.Insert(body.Children.Count-1,button);
+            var codes=new CommunityToolkit.WinUI.Controls.WrapPanel { HorizontalSpacing=6,VerticalSpacing=6 };
+            foreach(var code in card.Keycodes.Distinct(StringComparer.Ordinal))
+            {
+                var button=Button(code,ButtonRole.Standard,()=>SearchReaction(code),accessibleName:code+"：反応する作品を探す");
+                button.HorizontalAlignment=HorizontalAlignment.Left; codes.Children.Add(button);
+            }
+            body.Children.Add(FilterGroup("キーコード",Text("選択すると反応する作品を検索します。",14,Muted),codes));
         }
-        body.Padding = new Thickness(12);
-        _detail.Content = body; _detail.ChangeView(null,0,null,true);
+        body.Children.Add(Text(card.Owned?"所有済み（出典・定義一致）":"収録されているカードです。入手できるとは限りません。",15,Muted));
+        body.Padding=new Thickness(12);_detail.Content=body;_detail.ChangeView(null,0,null,true);
+        if(_restoreDetailSelection==card.Identity&&_restoreDetailOffset is double offset)
+        {
+            _restoreDetailOffset=null;_restoreDetailSelection=null;
+            DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low,()=>{if(!_life.IsCancellationRequested)_detail.ChangeView(null,offset,null,true);});
+        }
     }
     private void RestoreListFocus()
     {
@@ -1097,7 +1156,7 @@ internal sealed class InformantScreen : Grid
             if((lo is null&&!string.IsNullOrWhiteSpace(low.Text))||(hi is null&&!string.IsNullOrWhiteSpace(high.Text))||lo>hi) {error.Text="レベルの範囲を確認してください。";return;}
             _state.Conditions=_state.Conditions with {Min=lo,Max=hi}; flyout.Hide();Refresh();
         });
-        flyout.Content=Stack(8,Text("技能レベル",18),low,high,error,apply,Button("解除",ButtonRole.Standard,()=>{_state.Conditions=_state.Conditions with {Min=null,Max=null};flyout.Hide();Refresh();}));
+        flyout.Content=Stack(8,Text("技能レベル",18),LevelRange(low,high),error,apply,Button("解除",ButtonRole.Standard,()=>{_state.Conditions=_state.Conditions with {Min=null,Max=null};flyout.Hide();Refresh();}));
         flyout.ShowAt(_quickLevel);
     }
 
@@ -1160,8 +1219,8 @@ internal sealed class InformantScreen : Grid
             if(c.All) Chip("全体対象",()=>_state.Conditions=_state.Conditions with {All=false});
             if(c.ExcludeOwned) Chip("所有済みを除く",()=>_state.Conditions=_state.Conditions with {ExcludeOwned=false});
         }
+        _clearAll.Visibility=HasConditions()?Visibility.Visible:Visibility.Collapsed;
         _appliedConditions.Visibility=_chips.Children.Count==0?Visibility.Collapsed:Visibility.Visible;
-        if(_chips.Children.Count>0) _chips.Children.Add(Button("絞り込みを全解除",ButtonRole.Standard,ClearConditions));
     }
 
     private void UpdateFilterPrompt(int count)
@@ -1177,9 +1236,10 @@ internal sealed class InformantScreen : Grid
         if(_empty.Visibility==Visibility.Visible)
         {
             _empty.Children.Add(Text($"条件に一致する{(_state.Target==0?"シナリオ":_state.Target==2?"人物":"カード")}がありません。",18));
-            _empty.Children.Add(Text("検索語を短くするか、絞り込み条件を減らしてみてください。",16,Muted));
-            _empty.Children.Add(Button("絞り込みを解除",ButtonRole.Standard,ClearConditions));
-            if(!string.IsNullOrWhiteSpace(_applied)) _empty.Children.Add(Button("検索語を消す",ButtonRole.Standard,()=>{_search.Text=_applied="";_timer.Stop();Refresh();}));
+            bool hasQuery=!string.IsNullOrWhiteSpace(_applied), hasConditions=HasConditions();
+            _empty.Children.Add(Text(hasQuery&&hasConditions?"検索語を短くするか、絞り込み条件を減らしてみてください。":hasQuery?"検索語を短くしてみてください。":hasConditions?"絞り込み条件を減らしてみてください。":"収録されている情報がありません。",16,Muted));
+            if(hasConditions)_empty.Children.Add(Button("絞り込みを解除",ButtonRole.Standard,ClearConditions));
+            if(hasQuery) _empty.Children.Add(Button("検索語を消す",ButtonRole.Standard,()=>{_search.Text=_applied="";_timer.Stop();Refresh();}));
         }
     }
 
@@ -1203,10 +1263,68 @@ internal sealed class InformantScreen : Grid
 
     private void SearchReaction(string code)
     {
+        if(_state.Target!=1)return;
+        _state.Reaction=new RelatedSearch(_state.Queries[0],_state.Selections[0],_state.Sorts[0],_state.Relation,
+            _state.ScenarioMin,_state.ScenarioMax,_state.ScenarioFormat,_state.ScenarioPlayed,_state.ScenarioFavorite,
+            _state.Selected,_detail.VerticalOffset);
+        _state.ScenarioMin=_state.ScenarioMax=null;_state.ScenarioFormat=_state.ScenarioPlayed=0;_state.ScenarioFavorite=false;
+        _state.Selections[0]=null;_state.Sorts[0]=0;
         _state.Relation=Array.FindIndex(ScenarioFields,f=>f.Key=="react_keycode");
         _state.Queries[0]=code;
         _switchingTarget=true;_relation.SelectedIndex=_state.Relation;_switchingTarget=false;
         SwitchTarget(0);
+    }
+
+    private bool HasConditions()=>_state.Target switch
+    {
+        0=>_state.ScenarioMin.HasValue||_state.ScenarioMax.HasValue||_state.ScenarioFormat!=0||_state.ScenarioPlayed!=0||_state.ScenarioFavorite,
+        2=>_state.PersonCoupon.Length>0||_state.PersonWork.Length>0||_state.PersonJoin,
+        _=>_kind.SelectedIndex>0||_user.SelectedIndex>0||_state.Conditions.Count>0
+    };
+
+    private void SetSourceAction(ScenarioView work,bool showSource)
+    {
+        _detailActions.Children.Clear();_detailActions.ColumnDefinitions.Clear();
+        var action=Button("貼紙を開く",ButtonRole.Primary,()=>_openWork(work,_state),accessibleName:work.Name+" の貼紙を開く");
+        action.HorizontalAlignment=HorizontalAlignment.Right;
+        var source=Text(showSource?work.Name+"　"+work.Author:"",16,Ink);
+        source.MaxLines=2;source.TextTrimming=TextTrimming.CharacterEllipsis;
+        var row=new Grid{ColumnSpacing=8};row.ColumnDefinitions.Add(new());row.ColumnDefinitions.Add(new(){Width=GridLength.Auto});
+        Put(row,source,0);Put(row,action,0,1);source.VerticalAlignment=VerticalAlignment.Center;
+        // At large text sizes the source may wrap, but the action stays anchored to the footer.
+        Put(_detailActions,row,0);_detailFooter.Visibility=Visibility.Visible;
+    }
+
+    private static Border FilterGroup(string name,params UIElement[] children)
+    {
+        var stack=Stack(7,Heading(name,19));
+        foreach(var child in children)stack.Children.Add(child);
+        return new Border{BorderBrush=Edge,BorderThickness=new Thickness(0,1,0,0),Padding=new Thickness(0,8,0,0),Child=stack};
+    }
+
+    private static Grid LevelRange(CenteredEntry low,CenteredEntry high)
+    {
+        low.MinWidth=high.MinWidth=0;low.PlaceholderText=high.PlaceholderText="";
+        low.HorizontalAlignment=high.HorizontalAlignment=HorizontalAlignment.Stretch;
+        var row=new Grid{ColumnSpacing=5};
+        for(int i=0;i<5;i++)row.ColumnDefinitions.Add(new(){Width=i%2==0?GridLength.Auto:new GridLength(1,GridUnitType.Star)});
+        var lv=Text("Lv.",16);var above=Text("以上",16);var below=Text("以下",16);
+        lv.VerticalAlignment=above.VerticalAlignment=below.VerticalAlignment=VerticalAlignment.Center;
+        Put(row,lv,0,0);Put(row,low,0,1);Put(row,above,0,2);Put(row,high,0,3);Put(row,below,0,4);return row;
+    }
+
+    private static Grid FilterPair(string first,FrameworkElement a,string second,FrameworkElement b)
+    {
+        a.HorizontalAlignment=b.HorizontalAlignment=HorizontalAlignment.Stretch;
+        a.MinWidth=b.MinWidth=0;
+        var left=Stack(3,Text(first,16),a);var right=Stack(3,Text(second,16),b);
+        var row=new Grid{ColumnSpacing=12,RowSpacing=6};row.ColumnDefinitions.Add(new());row.ColumnDefinitions.Add(new());row.RowDefinitions.Add(new(){Height=GridLength.Auto});row.RowDefinitions.Add(new(){Height=GridLength.Auto});
+        Put(row,left,0,0);Put(row,right,0,1);
+        row.SizeChanged+=(_,_)=>{
+            bool narrow=row.ActualWidth<460;
+            Grid.SetColumnSpan(left,narrow?2:1);Grid.SetColumnSpan(right,narrow?2:1);Grid.SetColumn(right,narrow?0:1);Grid.SetRow(right,narrow?1:0);
+        };
+        return row;
     }
 
     private static string EffectDetails(Card card)

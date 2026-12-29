@@ -384,21 +384,6 @@ internal sealed partial class ScenarioBoard : Grid
         };
     }
 
-    private static void SetHeaderActionContent(Button button, Symbol symbol, string label)
-    {
-        var text = new TextBlock { Text = label, FontFamily = button.FontFamily, FontSize = button.FontSize,
-            TextWrapping = TextWrapping.NoWrap, VerticalAlignment = VerticalAlignment.Center };
-        var glyph = ActionGlyph(symbol, 18);
-        glyph.VerticalAlignment = VerticalAlignment.Center;
-        // The button's label padding compensates for the Mincho line box; the symbol uses its own centered metrics.
-        glyph.RenderTransform = new TranslateTransform { Y = -2 };
-        button.Content = new StackPanel
-        {
-            Orientation = Orientation.Horizontal, Spacing = 6,
-            VerticalAlignment = VerticalAlignment.Center, Children = { glyph, text }
-        };
-    }
-
     private void TogglePartyCheck(bool open)
     {
         if (open && (!_partyCheck.HasMembers || _starting || _importing)) return;

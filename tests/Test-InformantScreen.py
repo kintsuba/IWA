@@ -69,22 +69,46 @@ with subprocess.Popen(["powershell.exe","-NoProfile","-File",str(root/"Inspect-I
             search_name="作品名・作者・タグ・作品内を検索" if scale_works else "カード名・解説を検索"
             if scale_works:act("シナリオ","ListItem")
             first=None; changed=False; stable_frames=0
+            regions=None
             def crop_frame(name):
                 path=run/(name+".png")
+                state=req("state",text=True,bounds=True) if regions is None else None
                 req("screenshot",path=str(path))
                 with Image.open(path) as frame:
-                    # The interior of the first card at 1600×900 excludes its selection outline,
-                    # search text caret and progress count. Include title as well as artwork.
                     rgb=frame.convert("RGB")
-                    row=rgb.crop((112,340,300,407) if scale_works else (106,358,210,489))
-                    detail=rgb.crop((820,296,1010,338) if scale_works else (824,345,919,451))
+                    if state is not None:
+                        win=state["window"]
+                        def rect(c):
+                            q=c["bounds"];return (q["x"]-win["x"],q["y"]-win["y"],q["x"]-win["x"]+q["width"],q["y"]-win["y"]+q["height"])
+                        first=next((c for c in state["controls"] if c["type"]=="ListItem" and c["name"].startswith("Scale ") and "bounds" in c),None)
+                        if not first:return None
+                        x,y,x2,y2=rect(first)
+                        if scale_works:
+                            head=next((c for c in state["controls"] if c["type"]=="Text" and c["name"]==first["name"] and c.get("bounds",{}).get("x",0)>win["x"]+win["width"]/2),None)
+                            if not head:return None
+                            proposed=((x+5,y+4,x2-5,y2-4),rect(head))
+                        else:
+                            # Find the real loaded artwork on the right rather than assuming a
+                            # particular header height or card-size setting.
+                            mask=Image.new("L",rgb.size);mask.putdata([255 if b>160 and b>r+70 and b>g+50 else 0 for r,g,b in rgb.getdata()])
+                            right=mask.crop((rgb.width//2,0,rgb.width,rgb.height));box=right.getbbox()
+                            if box is None:return None
+                            bx,by,bx2,by2=box;bx+=rgb.width//2;bx2+=rgb.width//2
+                            proposed=((x+6,y+6,x2-6,min(y2-6,y+int((x2-x-8)*1.38))),(max(0,bx-10),max(0,by-20),min(rgb.width,bx2+10),min(rgb.height,by2+10)))
+                        row,detail=[rgb.crop(q) for q in proposed]
+                        blue=lambda im:sum(b>160 and b>r+70 and b>g+50 for r,g,b in im.getdata())
+                        if not scale_works and (blue(row)<80 or blue(detail)<80):return None
+                        region_holder[0]=proposed
+                    else:
+                        row,detail=[rgb.crop(q) for q in regions]
                     crop=Image.new("RGB",(row.width+detail.width,max(row.height,detail.height)))
                     crop.paste(row,(0,0));crop.paste(detail,(row.width,0))
                 return crop
+            region_holder=[None]
             def visible_art(crop):
-                if scale_works:return sum(max(r,g,b)<140 for r,g,b in crop.crop((0,0,188,67)).getdata())>30
-                blue=lambda im:sum(b>160 and b>r+70 and b>g+50 for r,g,b in im.getdata())
-                return blue(crop.crop((0,0,104,131)))>80 and blue(crop.crop((104,0,199,106)))>80
+                if crop is None:return False
+                if scale_works:return sum(max(r,g,b)<140 for r,g,b in crop.getdata())>30
+                return sum(b>160 and b>r+70 and b>g+50 for r,g,b in crop.getdata())>160
             while time.perf_counter()-started<180:
                 controls=req("state",text=True)["controls"]
                 status=next((c["name"] for c in controls if c["type"]=="Text" and re.match(r"(調査中.*：)?[0-9]+"+unit,c["name"])),None)
@@ -96,6 +120,7 @@ with subprocess.Popen(["powershell.exe","-NoProfile","-File",str(root/"Inspect-I
                     if changed and status.startswith("調査中") and stable_frames==0 and re.search(r"：[1-9][0-9]+"+unit,status):
                         ref=crop_frame("stable-reference")
                         if visible_art(ref):
+                            regions=region_holder[0]
                             start_count=int(re.search(r"：([0-9]+)"+unit,status).group(1));time.sleep(.35);ref=crop_frame("stable-reference")
                             for n in range(16):
                                 time.sleep(.15);frame=crop_frame(f"stable-{n:02d}")
@@ -132,6 +157,18 @@ with subprocess.Popen(["powershell.exe","-NoProfile","-File",str(root/"Inspect-I
             print("PASS real Ryune",flush=True)
             sys.exit(0)
         req("wait",name="3枚",type="Text");shot("wide")
+        def tab(name):
+            view=req("state",text=True,bounds=True)
+            item=next(c for c in view["controls"] if c["name"]==name and c["type"] in ("ListItem","TabItem","Button"))
+            act(name,item["type"])
+        def card_width():
+            view=req("state",text=True,bounds=True)
+            return next(c["bounds"]["width"] for c in view["controls"] if c["type"]=="ListItem" and "月の祈り" in c["name"])
+        small=card_width()
+        act("カードの大きさ","ComboBox");act("カード 大","ListItem");req("wait",name="3枚",type="Text");shot("card-large")
+        assert card_width()>small+20,(small,card_width())
+        act("カードの大きさ","ComboBox");act("カード 中","ListItem");shot("card-medium")
+        assert small<card_width(),(small,card_width())
         if "--pad" in sys.argv:
             def pad(action):
                 with (run/"pad.txt").open("a",encoding="utf8") as q:q.write(action+"\n")
@@ -160,36 +197,46 @@ with subprocess.Popen(["powershell.exe","-NoProfile","-File",str(root/"Inspect-I
             act("使用者","ComboBox");act("検証者","ListItem");shot("usage")
             assert any("適性 7" in c.get("name","") and "最大 8回" in c.get("name","") for c in req("state",text=True)["controls"])
             act("カードの並び順","ComboBox");act("適性順","ListItem")
-            act("使用者","ComboBox");act("指定なし","ListItem")
+            act("カードの種類","ComboBox");act("技能","ListItem")
+            act("絞り込み");act("すべて解除");act("適用");req("wait",name="3枚",type="Text");shot("all-cleared")
+            req("wait",name="絞り込みを全解除",type="Button",until="absent")
             act("カードの並び順","ComboBox")
             req("wait",name="適性順",type="ListItem",until="absent")
             act("名前順","ListItem")
 
+        if "--targets" in sys.argv:
+            tab("シナリオ");req("wait",name="2作品",type="Text")
+            act("絞り込み");req("set",name="対象レベルの下限",type="Edit",value="99");act("適用");req("wait",name="0作品",type="Text")
+            tab("カード");req("wait",name="3枚",type="Text")
         req("wait",name="カード名・解説を検索",type="Edit");req("set",name="カード名・解説を検索",type="Edit",value="月の祈り 回復")
         req("wait",name="1枚",type="Text");shot("match")
         if "--targets" in sys.argv:
             if "--large-text" in sys.argv:
                 req("scroll",id="InformantDetail",percent=100);time.sleep(.4)
             act("解錠：反応する作品を探す");req("wait",name="1作品",type="Text");shot("card-reaction")
-            view=req("state",text=True,bounds=True)
-            item=next(c for c in view["controls"] if c["name"]=="カード" and c["type"] in ("ListItem","TabItem","Button"))
-            act("カード",item["type"]);req("wait",name="1枚",type="Text")
+            # Explicit related-work route returns to the card, even after a poster visit.
+            act("交易所 の貼紙を開く");req("wait",name="依頼を受ける",type="Button")
+            act("情報屋へ戻る");req("wait",name="1作品",type="Text")
+            act("戻る");req("wait",name="1枚",type="Text");req("wait",name="交易所 の貼紙を開く",type="Button");shot("reaction-return")
+            if "--pad" in sys.argv:
+                req("resize",width=650,height=540);time.sleep(.4)
+                item=next(c for c in req("state",text=True)["controls"] if c["type"]=="ListItem" and "月の祈り" in c["name"])
+                req("focus",name=item["name"],type="ListItem");pad("Accept")
+                req("wait",name="交易所 の貼紙を開く",type="Button");req("scroll",id="InformantDetail",percent=100);time.sleep(.3)
+                act("解錠：反応する作品を探す");req("wait",name="1作品",type="Text");shot("narrow-related")
+                act("戻る");req("wait",name="交易所 の貼紙を開く",type="Button")
+                req("wait",name="収録カード一覧",type="List",until="absent");shot("narrow-related-return")
+                act("戻る");req("wait",name="1枚",type="Text");req("resize",width=1600,height=900)
         act("交易所 の貼紙を開く")
         req("wait",name="依頼を受ける",type="Button");shot("poster")
         act("情報屋へ戻る")
         req("wait",name="1枚",type="Text");shot("restored")
         if "--targets" in sys.argv:
-            def tab(name):
-                view=req("state",text=True,bounds=True)
-                item=next(c for c in view["controls"] if c["name"]==name and c["type"] in ("ListItem","TabItem","Button"))
-                act(name,item["type"])
             tab("人物");req("wait",name="2人",type="Text");shot("people")
             req("set",name="人物名・解説を検索",type="Edit",value="旅人 交易所")
             req("wait",name="1人",type="Text");shot("person-match")
-            tab("シナリオ");req("wait",name="1作品",type="Text")
-            act("検索対象","ComboBox");act("すべて","ListItem")
-            req("set",name="作品名・作者・タグ・作品内を検索",type="Edit",value="")
-            req("wait",name="2作品",type="Text");shot("works")
+            tab("シナリオ");req("wait",name="0作品",type="Text")
+            act("Lv.99以上 を解除");req("wait",name="2作品",type="Text");shot("works")
             act("検索対象","ComboBox");act("キーコードに反応","ListItem")
             req("set",name="作品名・作者・タグ・作品内を検索",type="Edit",value="解錠")
             req("wait",name="1作品",type="Text");act("一致した記述を表示");shot("reaction")
@@ -215,6 +262,8 @@ with subprocess.Popen(["powershell.exe","-NoProfile","-File",str(root/"Inspect-I
 
         req("set",name="カード名・解説を検索",type="Edit",value="未収録")
         req("wait",name="0枚",type="Text");shot("empty")
+        req("wait",name="絞り込みを解除",type="Button",until="absent")
+        req("wait",name="検索語を消す",type="Button")
         if "--entrypoints" in sys.argv:
             act("戻る");req("resize",width=1600,height=900);act("貼紙を見る")
             req("wait",name="シナリオを検索",type="Edit")
