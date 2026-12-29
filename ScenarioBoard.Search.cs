@@ -20,11 +20,17 @@ internal sealed partial class ScenarioBoard
         DateTimeOffset? LastPlayed)
     {
         internal ScenarioView Work => (ScenarioView)Row.Value;
-        internal bool MatchesAll(string[] words, int target, LevelFilter level)
+        internal bool MatchesAll(string[] words, int target, LevelFilter level, Dictionary<string, string>? fields = null)
         {
             if (!level.Matches(Work)) return false;
             foreach (var word in words)
-                if (!MatchesField(word, target)) return false;
+            {
+                if (MatchesField(word, target)) continue;
+                if (fields is null) return false;
+                bool Contains(string text) => text.Contains(word, StringComparison.CurrentCultureIgnoreCase);
+                if (target == 0 ? !fields.Values.Any(Contains) :
+                    !fields.TryGetValue(SearchFields[target].Key, out var text) || !Contains(text)) return false;
+            }
             return true;
         }
 

@@ -53,7 +53,7 @@ internal sealed partial class ScenarioBoard
     private readonly ComboBox _collection = PaperSelector("表示する作品");
     private readonly SelectorBar _scopeTabs = new() { HorizontalAlignment = HorizontalAlignment.Left };
     private readonly TextBlock _folderLabel = Line("", 15, FontRole.Tab, Ink);
-    private readonly ComboBox _searchTarget = PaperSelector("検索対象", ["すべて", "作品名", "作者", "タグ", "貼紙の解説"]);
+    private readonly ComboBox _searchTarget = PaperSelector("検索対象", SearchFields.Select(field => field.Label).ToArray());
     private readonly Action _returnToList;
     private const int Advanced = 3;
     private string _otherQuery = "";

@@ -33,6 +33,11 @@ for i in range(32):
     summary=folder/"Summary.xml"
     summary.write_text(f'<Summary dataVersion="4"><Property><Name>{name}</Name><Author>{author}</Author>{levels}<Description>{desc}</Description><StartAreaId>1</StartAreaId></Property></Summary>',encoding="utf8")
     (folder/"Area/01.xml").write_text('<Area><Property><Id>1</Id><Name>街道</Name></Property></Area>',encoding="utf8")
+    if i==18:
+        for kind,label in [("SkillCard","月の祈り"),("ItemCard","風の鈴"),("BeastCard","銀の狼")]:
+            (folder/kind).mkdir()
+            (folder/kind/"01.xml").write_text(f"<{kind}><Property><Id>1</Id><Name>{label}</Name><KeyCodes>浄化</KeyCodes></Property></{kind}>",encoding="utf8")
+        (folder/"Area/01.xml").write_text('<Area><Events><Event><Contents><Talk type="Message"><Text>今宵の月</Text><Contents><Get type="Coupon" coupon="祈り手" name="引き受ける"/></Contents></Talk></Contents></Event></Events></Area>',encoding="utf8")
     if i==0: (folder/"readme.txt").write_text("旅人の依頼の詳細です。\n"+"説明です。\n"*60+"末尾の条件",encoding="utf8")
     work=dict(Path=str(summary),Title=name,Author=author,Description=desc,Format="WSN",LevelMin=level[0] if level else None,LevelMax=level[1] if level else None,HasImage=False,Unreadable=False,Missing=False,RequiresCoupons=False,RequirementsMet=True)
     entries.append(dict(Work=work,Favorite=i%5==0,LastPlayed=(datetime.now(timezone.utc)-timedelta(days=i)).isoformat() if i%4==0 else None,
@@ -78,6 +83,10 @@ with subprocess.Popen(["powershell.exe","-NoProfile","-File",str(root/"Inspect-I
         act("適用");req("wait",name="範囲指定",type="RadioButton",until="absent")
     def clear():
         open_level();act("指定なし","RadioButton");apply()
+    def recheck():
+        # The menu is a separate popup. Capturing the main window can dismiss it.
+        req("activate",name="シナリオの管理",type="Button")
+        act("シナリオを再確認","MenuItem")
     def scope(name):
         if find(name,"ListItem"): act(name,"ListItem")
         else: choose("表示する作品",name)
@@ -90,6 +99,17 @@ with subprocess.Popen(["powershell.exe","-NoProfile","-File",str(root/"Inspect-I
             act("森のシナリオ","ListItem");act("開く");count(16)
             search("確認用");count(8)
             scope("詳細検索");count(32);shot("02-advanced")
+            search("月の祈り　確認用");count(1)
+            assert find("森の探索 18","ListItem")
+            choose("検索対象","技能カード");count(0)
+            search("月の祈り");count(1);shot("02-skill")
+            for target,word in [("アイテムカード","風の鈴"),("召喚獣カード","銀の狼"),("キーコード","浄化"),
+                                ("称号・クーポン","祈り手"),("会話・選択肢","今宵の月 引き受ける")]:
+                choose("検索対象",target);count(0)
+                search(word);count(1)
+            req("resize",width=480,height=600);time.sleep(.4);shot("02-dialogue")
+            req("resize",width=1600,height=900);time.sleep(.4)
+            choose("検索対象","すべて")
             search("商人　確認用");count(16)
             choose("検索対象","作者");count(0)
             search("確認用");count(16)
@@ -103,8 +123,7 @@ with subprocess.Popen(["powershell.exe","-NoProfile","-File",str(root/"Inspect-I
                 req("resize",width=width,height=600);time.sleep(.4)
                 shot("04-"+str(width))
                 scope("一覧");count(8);scope("詳細検索");count(11)
-            act("シナリオの管理");shot("05-menu")
-            act("シナリオを再確認","MenuItem");count(11)
+            recheck();count(11)
             print("PASS advanced",flush=True)
             sys.exit(0)
         if "--sort-header-only" in sys.argv:
@@ -125,8 +144,9 @@ with subprocess.Popen(["powershell.exe","-NoProfile","-File",str(root/"Inspect-I
                 assert all(abs(a-b)<=1 for a,b in zip(offset,previous)),(previous,offset)
                 if not compact:
                     assert first["y"]>=anchor["y"]+anchor["height"]-1,(anchor,first)
-                if capture:shot(capture)
+                if capture and not compact:shot(capture)
                 act(label,typ)
+                if capture and compact:shot(capture)
             def check_header():
                 if find("シナリオの管理","Button"):
                     assert not find("シナリオを追加","Button")
@@ -156,8 +176,7 @@ with subprocess.Popen(["powershell.exe","-NoProfile","-File",str(root/"Inspect-I
             shot("05-header-narrow")
             req("resize",width=550,height=500);time.sleep(.4);check_header()
             shot("06-header-small")
-            act("シナリオの管理");shot("06-management")
-            act("シナリオを再確認","MenuItem");count(17)
+            recheck();count(17)
             req("wait",name="街道の依頼",type="ListItem")
             shot("07-refresh-small")
             req("resize",width=1600,height=900);time.sleep(.4);check_header()

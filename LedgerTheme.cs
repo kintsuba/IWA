@@ -527,9 +527,20 @@ internal static class LedgerTheme
         return combo;
     }
 
-    // Preserve the native selection, keyboard and accessibility behavior. Anchor only the popup.
+    // Preserve native selection, keyboard and accessibility behavior with a separate popup.
     private sealed class AnchoredPaperComboBox : ComboBox
     {
+        public AnchoredPaperComboBox()
+        {
+            // WinUI clears the field when the selected row would normally cover it.
+            // Only repeat plain strings. A visual item must stay in its native parent.
+            DropDownOpened += (_, _) =>
+            {
+                if (SelectedItem is string label && GetTemplateChild("ContentPresenter") is ContentPresenter presenter)
+                    presenter.Content = label;
+            };
+        }
+
         protected override void OnApplyTemplate()
         {
             base.OnApplyTemplate();

@@ -423,6 +423,8 @@ internal sealed partial class ScenarioBoard : Grid
         Dictionary<string, ScenarioView>? cachedFallback = null;
         // Both a fresh listing and a cached recheck publish only after the scan
         // completes. Keep the previous selection and scroll anchor offscreen.
+        StopContentSearch();
+        _termCache = new();
         SetCatalogLoading(true);
         _searchTimer?.Stop();
         _scanProcessed = 0;
@@ -669,6 +671,9 @@ internal sealed partial class ScenarioBoard : Grid
         var anchor = preserveViewport ? _loadingAnchor ?? CaptureViewport() : default;
         string query = useAppliedQuery && _searchPending ? _appliedQuery : CurrentQuery();
         bool folderView = _scope == 0;
+        int target = _searchTarget.SelectedIndex;
+        bool searchContents = _scope == Advanced && query.Length > 0 && (target == 0 || target >= 5);
+        if (!searchContents || _folder is null) StopContentSearch();
         UpdateScopeIndicatorIfChanged();
         var rows = new List<BoardEntry>();
         if (_folder is { } folder)
@@ -681,15 +686,20 @@ internal sealed partial class ScenarioBoard : Grid
             if (_scope == Advanced)
             {
                 var words = query.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
-                int target = _searchTarget.SelectedIndex;
+                if (searchContents) EnsureContentSearch(candidates, query, words, target);
                 foreach (var item in candidates)
-                    if (item.MatchesAll(words, target, _appliedLevel)) rows.Add(item.Row);
+                    if (item.MatchesAll(words, target, _appliedLevel) ||
+                        (searchContents && _contentMatches.Contains(item.Work.Identity))) rows.Add(item.Row);
             }
             else rows.AddRange(candidates.Where(item => item.Matches(query, _appliedLevel)).Select(item => item.Row));
             _count.Text = $"{rows.Count}件";
             _status.Text = rows.Count == 0
                 ? filtered ? "条件に一致するシナリオがありません。" : "表示するシナリオがありません。"
                 : "";
+            if (searchContents && _contentStatus.Length > 0) _status.Text = _contentStatus;
+            else if (_scope == Advanced && (target is >= 5 and <= 7 || (target == 0 && _contentMatches.Count > 0)) &&
+                (rows.Count > 0 || !filtered))
+                _status.Text = "作品内のカードは入手できない場合があります。";
         }
         else
         {
