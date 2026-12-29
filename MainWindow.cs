@@ -681,14 +681,14 @@ internal sealed partial class MainWindow : WindowEx
             }
             if (_screenHost.Child == previousScreen) OpenFormation(confirmation: errorMessage, severity: InfoBarSeverity.Error);
         }
-        void OpenScenarioBoard()
+        void OpenScenarioBoard(bool informant = false)
         {
             if (SelectedInn is not { } inn) return;
             Title = "CardWirth REIWA · 貼紙";
             string? startProblem = inn.View.HasCheckpoint ? "この宿には中断中の冒険があります。"
                 : inn.View.Members.Length == 0 ? "「パーティ編成」で冒険者を編入してください。" : null;
             ShowScreen(new ScenarioBoard(OpenInn, (work, cancellation) => OpenAdventureAsync(inn, work, cancellation),
-                startProblem, _statusHost, inn.Path, EditIdFor(inn.Path), inn.View), inn.View);
+                startProblem, _statusHost, inn.Path, EditIdFor(inn.Path), inn.View, informant), inn.View);
         }
 
         void OpenGuild()
@@ -1036,7 +1036,8 @@ internal sealed partial class MainWindow : WindowEx
             Title = "CardWirth REIWA · " + (SelectedInn?.View.Name ?? "冒険者の宿");
             var screen = new InnScreen(SelectedInn?.View, innCamp, showCamp => innCamp = showCamp,
                 WithCardSound(OpenFormationFromInn), slot => { _audio.PlaySystemEffect("Click"); OpenInventory(member: slot); },
-                WithCardSound(OpenScenarioBoard), WithCardSound(OpenGuild), WithCardSound(() => OpenInventory()), WithCardSound(() => OpenInventory(storage: true)),
+                WithCardSound(() => OpenScenarioBoard()), WithCardSound(() => OpenScenarioBoard(informant: true)),
+                WithCardSound(OpenGuild), WithCardSound(() => OpenInventory()), WithCardSound(() => OpenInventory(storage: true)),
                 WithCardSound(ResumeAdventure), WithCardSound(LeaveInn),
                 WithCardSound(ShowInnSnapshots), ShowSettingsAsync, EditInnFundsAsync,
                 SelectedInn?.View.HasCheckpoint == true ? DiscardSuspendedAdventure : null, WithCardSound(OpenAlbum), SelectedInn is { } inspectionInn

@@ -17,7 +17,7 @@ internal sealed class InnScreen : Grid
     private readonly PartyRow? _members;
 
     public InnScreen(InnView? inn, bool camping, Action<bool> changeMode,
-        Action openFormation, Action<int> openMemberCards, Action openBoard, Action openGuild, Action openInventory, Action openStorage,
+        Action openFormation, Action<int> openMemberCards, Action openBoard, Action openInformant, Action openGuild, Action openInventory, Action openStorage,
         Action resume, Action leave, Action save, Func<Task> showSettings, Func<Task> editFunds, Action? discardCheckpoint = null, Action? openAlbum = null, Func<Task<(InnView Inn, InventoryView Inventory)>>? loadInventory = null, Action? openSkinSystem = null)
     {
         bool party = inn?.Members.Length > 0;
@@ -62,6 +62,8 @@ internal sealed class InnScreen : Grid
                     "パーティの仲間を確認し、並び順を変更します。");
             }
             else commands.ReserveSlot();
+            commands.Add("情報屋", "INFORMANT", openInformant,
+                "シナリオの中のカードや称号、台詞を調べます。");
             if (inn.SupportsInnSnapshots && !inn.HasCheckpoint)
                 commands.Add("セーブ", "COMMAND11", save,
                     "今の宿の状態を保存枠に記録します。以前の記録を別の宿として復元することもできます。");

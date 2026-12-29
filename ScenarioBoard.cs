@@ -71,7 +71,7 @@ internal sealed partial class ScenarioBoard : Grid
     private readonly string? _editId;
 
 
-    internal ScenarioBoard(Action back, Func<ScenarioView, CancellationToken, Task> start, string? startProblem, FrameworkElement statusBar, string innPath, string? editId, InnView inn)
+    internal ScenarioBoard(Action back, Func<ScenarioView, CancellationToken, Task> start, string? startProblem, FrameworkElement statusBar, string innPath, string? editId, InnView inn, bool informant)
     {
         _innPath = innPath;
         _editId = editId;
@@ -352,6 +352,7 @@ internal sealed partial class ScenarioBoard : Grid
         };
         KeyboardAcceleratorPlacementMode = KeyboardAcceleratorPlacementMode.Hidden;
         KeyboardAccelerators.Add(escape);
+        if (informant) SwitchScope(Advanced);
         SetCatalogLoading(true);
         UpdateImportControls();
         Loaded += async (_, _) => await LoadAsync();

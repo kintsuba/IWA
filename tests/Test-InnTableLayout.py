@@ -24,7 +24,7 @@ for name,count in (("空の宿",0),("員の宿",1),("六の宿",6)):
     data=dict(format="reiwa-cardwirth-inn",version=7,name=name,party=party,
         shared_money=4000,last_adventurer_id=count,adventurers=[])
     (inns/f"{count}.json").write_text(json.dumps(data),encoding="utf8")
-menus=("パーティ編成","アルバム","冒険の再開","冒険者のギルド","貼紙を見る","カード置場","セーブ","宿を出る")
+menus=("パーティ編成","アルバム","冒険の再開","冒険者のギルド","貼紙を見る","カード置場","情報屋","セーブ","宿を出る")
 with subprocess.Popen(["powershell.exe","-NoProfile","-File",str(root/"Inspect-IWA.ps1"),
     "-Executable",str(app),"-InnDirectory",str(inns),"-ScenarioDirectory",str(scenarios),
     "-FontSettings",str(settings)],stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True,

@@ -405,6 +405,7 @@ internal sealed partial class CardFace : Grid
                 "COMMAND7" => Symbol.Shop,
                 "COMMAND6" => Symbol.Document,
                 "GUILD" => Symbol.World,
+                "INFORMANT" => Symbol.Find,
                 "COMMAND9" => Symbol.Pause,
                 "COMMAND10" => Symbol.Remove,
                 "COMMAND11" => Symbol.Save,

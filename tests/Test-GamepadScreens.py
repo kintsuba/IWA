@@ -280,11 +280,14 @@ try:
         shot("inn-status"); view=req("state",bounds=True,text=True)
         (run/"inn-status.json").write_text(json.dumps(view,ensure_ascii=False),encoding="utf8")
         check_balance_alignment(view,run/"inn-status.png")
-        menus={"パーティ編成","アルバム","冒険の再開","冒険者のギルド","貼紙を見る","カード置場","荷物袋","セーブ","宿を出る"}
+        menus={"パーティ編成","アルバム","冒険の再開","冒険者のギルド","貼紙を見る","カード置場","荷物袋","情報屋","セーブ","宿を出る"}
         cards=[c for c in view["controls"] if c["type"]=="Button" and c["enabled"] and c["name"] in menus]
         rows={}
         for card in cards: rows.setdefault(round(card["bounds"]["y"]),[]).append(card)
         rows=[sorted(row,key=lambda c:c["bounds"]["x"]) for _,row in sorted(rows.items())]
+        order=[card["name"] for row in rows for card in row]
+        bag=order.index("荷物袋")
+        assert order[bag:bag+3]==["荷物袋","情報屋","セーブ"], order
         def set_focus(name):
             req("focus",name=name,type="Button");time.sleep(.2)
             assert focused(name=name),focus()
