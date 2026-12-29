@@ -432,8 +432,8 @@ internal sealed partial class ScenarioBoard
             var saved = new ReturnState(_folder?.DirectoryPath ?? _directory, _scope,_sort.SelectedIndex,_search.Text,
                 RowIdentity((_entries.SelectedItem as BoardEntry)?.Value),EntriesScroll()?.VerticalOffset ?? 0,
                 _appliedLevel.Min,_appliedLevel.Max,_appliedLevel.Mode == LevelMode.Unspecified);
-            var state = new InformantScreen.State { Target = 0, ScenarioMin = _appliedLevel.Min, ScenarioMax = _appliedLevel.Max };
-            state.Queries[0] = _search.Text;
+            var state = new InformantScreen.State { Target = 0, Scenario = new(All:_search.Text, Min:_appliedLevel.Min, Max:_appliedLevel.Max,
+                UnspecifiedLevel:_appliedLevel.Mode==LevelMode.Unspecified) };
             _syncScope = true; _scopeTabs.SelectedItem = _scopeTabs.Items[_scope]; _collection.SelectedIndex = _scope; _syncScope = false;
             DispatcherQueue.TryEnqueue(() => { if (!_lifetime.IsCancellationRequested) _openInformant(state,saved); }); return;
         }

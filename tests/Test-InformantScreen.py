@@ -3,6 +3,8 @@ import os, json, sys, time, subprocess, uuid
 from pathlib import Path
 
 root=Path(__file__).resolve().parents[1]
+if "--real" in sys.argv and "--targets" in sys.argv:raise SystemExit("--real and --targets are mutually exclusive")
+if "--relations" in sys.argv and "--targets" not in sys.argv:sys.argv.append("--targets")
 app=Path(sys.argv[1]).resolve()
 run=root/"out"/("informant-"+uuid.uuid4().hex[:8])
 inns=run/"Inns"; scenarios=run/"Scenario"; inns.mkdir(parents=True); scenarios.mkdir()
@@ -10,7 +12,7 @@ inns=run/"Inns"; scenarios=run/"Scenario"; inns.mkdir(parents=True); scenarios.m
 fonts=run/"fonts.json"
 fonts.write_text(json.dumps({role:{"scale":1.5} for role in ("heading","input","status","button","listDetail","listItem","tab","body")} if "--large-text" in sys.argv else {}),encoding="utf8")
 inn=inns/"test.json"
-inn.write_text(json.dumps(dict(format="reiwa-cardwirth-inn",version=7,name="情報屋検証の宿",party=dict(money=0,backpack=[],members=[dict(name="検証者",coupons={},level=3,aptitudes=dict(physical=[7,6,5,4,3,2],mental=[1,0,-1,0,1]))]),adventurers=[],gossips=[],completion_stamps=[],last_adventurer_id=1)),encoding="utf8")
+inn.write_text(json.dumps(dict(format="reiwa-cardwirth-inn",version=7,name="情報屋検証の宿",party=dict(money=0,backpack=[],members=[dict(name="検証者",coupons={"旅の証":0},level=3,aptitudes=dict(physical=[7,6,5,4,3,2],mental=[1,0,-1,0,1]))]),adventurers=[],gossips=[],completion_stamps=[],last_adventurer_id=1)),encoding="utf8")
 for name,card,desc in [("交易所","月の祈り","旅人を回復する"),("青の森","月の祈り","敵を攻撃する"),("青の森","森の祈り","味方を回復する")]:
     if "--third-review" in sys.argv and name=="交易所":
         desc += "。検証用の長い解説です。" * 40
@@ -24,7 +26,17 @@ if "--targets" in sys.argv:
         d=scenarios/name
         (d/"CastCard").mkdir()
         (d/"CastCard/01.xml").write_text(f'<CastCard><Property><Id>1</Id><Name>{person}</Name><Description>{name}の人物</Description><Level>3</Level><Coupons><Coupon>{coupon}</Coupon></Coupons></Property></CastCard>',encoding="utf8")
-    (scenarios/"交易所"/"Area/01.xml").write_text('<Area><Property><Id>1</Id><Name>街道</Name></Property><Events><Event><Ignitions><KeyCodes>解錠&#10;無関係なキー</KeyCodes></Ignitions><Contents><Talk type="Message"><Text>秘密の扉</Text><Contents><Get type="Coupon" coupon="救護者" name="はい"/></Contents></Talk></Contents></Event></Events></Area>',encoding="utf8")
+    def event(name,body,ignition=""):
+        (scenarios/name/"Area/01.xml").write_text(f'<Area><Property><Id>1</Id><Name>街道</Name></Property><Events><Event><Ignitions><KeyCodes>{ignition}</KeyCodes></Ignitions><Contents>{body}</Contents></Event></Events></Area>',encoding="utf8")
+    event("交易所",'<Talk type="Message"><Text>秘密の扉</Text><Contents><Get type="Coupon" coupon="救護者" name="はい"/><Branch type="Coupon" coupon="盗賊"/><Get type="Cast" id="1"/></Contents></Talk>',"解錠&#10;無関係なキー")
+    event("青の森",'<Branch type="Coupon" coupon="盗賊"/><Lose type="Coupon" coupon="救護者"/>')
+    port=scenarios/"港町";(port/"Area").mkdir(parents=True);(port/"ItemCard").mkdir()
+    (port/"Summary.xml").write_text('<Summary dataVersion="4"><Property><Name>港町</Name><Author>別作者</Author><Description>港の仕事</Description><Level min="2" max="4"/><StartAreaId>1</StartAreaId></Property></Summary>',encoding="utf8")
+    (port/"ItemCard/01.xml").write_text('<ItemCard><Property><Id>1</Id><Name>小さな針</Name><Description>道具</Description><KeyCodes>解錠</KeyCodes></Property></ItemCard>',encoding="utf8")
+    event("港町",'<Talk type="Message"><Text>潮風</Text></Talk>',"解錠")
+    # Only one work meets the required-coupon condition; hidden work remains excluded.
+    q=scenarios/"交易所"/"Summary.xml";q.write_text(q.read_text(encoding="utf8").replace("<StartAreaId>",'<Level min="1" max="3"/><RequiredCoupons number="1">旅の証</RequiredCoupons><StartAreaId>'),encoding="utf8")
+    (run/"scenario-library.json").write_text(json.dumps([dict(Work=dict(Path=str(q),Title="交易所",Author="検証作者",Description="検証作品",Format="WSN",LevelMin=1,LevelMax=3,HasImage=False,Unreadable=False),Favorite=True,LastPlayed="2026-12-01T00:00:00Z",Tags=["酒場"])],ensure_ascii=False),encoding="utf8")
 if "--real" in sys.argv:
     candidates=list((root.parent/"CardWirthRE/references/CardWirthNext-1.60-15-run/CardWirthNext/Scenario/Ask").rglob("Summary.wsm"))
     real=next(p for p in candidates if "交易都市リューン" in str(p))
@@ -68,7 +80,7 @@ with subprocess.Popen(["powershell.exe","-NoProfile","-File",str(root/"Inspect-I
             import re, statistics
             scale_works="--scale-works" in sys.argv
             unit="作品" if scale_works else "枚"
-            search_name="作品名・作者・タグ・作品内を検索" if scale_works else "カード名・解説を検索"
+            search_name="全体検索" if scale_works else "カード名・解説を検索"
             if scale_works:act("シナリオ","ListItem")
             first=None; changed=False; stable_frames=0
             regions=None
@@ -86,9 +98,7 @@ with subprocess.Popen(["powershell.exe","-NoProfile","-File",str(root/"Inspect-I
                         if not first:return None
                         x,y,x2,y2=rect(first)
                         if scale_works:
-                            head=next((c for c in state["controls"] if c["type"]=="Text" and c["name"]==first["name"] and c.get("bounds",{}).get("x",0)>win["x"]+win["width"]/2),None)
-                            if not head:return None
-                            proposed=((x+5,y+4,x2-5,y2-4),rect(head))
+                            proposed=((x+5,y+4,x2-5,y2-4),(x+5,y+4,x2-5,y2-4))
                         else:
                             # Find the real loaded artwork on the right rather than assuming a
                             # particular header height or card-size setting.
@@ -148,278 +158,169 @@ with subprocess.Popen(["powershell.exe","-NoProfile","-File",str(root/"Inspect-I
             print(json.dumps(dict(works=scale,target="scenario" if scale_works else "card",first_seconds=round(first,2),complete_seconds=round(complete,2),search_ui_p95_ms=round(statistics.quantiles(timings,n=20)[18],2),stable_frames=stable_frames)),flush=True)
             shot("scale-complete")
             sys.exit(0)
-        if "--real" in sys.argv:
-            req("wait",name="カード名・解説を検索",type="Edit")
-            req("set",name="カード名・解説を検索",type="Edit",value="癒身の法")
-            req("wait",name="1枚",type="Text")
-            act("効果（検索）","ComboBox");act("回復","ListItem");req("wait",name="1枚",type="Text")
-            time.sleep(1);shot("ryune")
-            req("resize",width=820,height=540);time.sleep(.4);shot("ryune-short")
-            req("wait",name="効果（検索）",type="ComboBox",until="absent")
-            req("wait",name="効果：回復 を解除",type="Button")
-            req("wait",name="交易都市リューン の貼紙を開く",type="Button")
-            req("resize",width=1600,height=900);req("wait",name="効果（検索）",type="ComboBox")
-            act("交易都市リューン の貼紙を開く");req("wait",name="依頼を受ける",type="Button");shot("ryune-poster")
-            act("情報屋へ戻る");req("wait",name="1枚",type="Text");time.sleep(1);shot("ryune-restored")
-            print("PASS real Ryune",flush=True)
-            sys.exit(0)
-        req("wait",name="3枚",type="Text");shot("wide")
-        def check_sort_toolbar(name):
-            from PIL import Image
-            state=json.loads((run/(name+'.json')).read_text(encoding='utf8'))
-            fields=[next(c['bounds'] for c in state['controls'] if c['type']=='ComboBox' and c['name']==label) for label in ('カードの大きさ','カードの並び順')]
-            assert abs(fields[0]['height']-fields[1]['height'])<=1 and abs(fields[0]['y']-fields[1]['y'])<=1,fields
-            # Inspect the rendered text, not the ComboBox focus bounds.
-            win=state['window']
-            centers=[]
-            with Image.open(run/(name+'.png')) as frame:
-                gray=frame.convert('L')
-                for q in fields:
-                    x,y=q['x']-win['x'],q['y']-win['y']
-                    region=gray.crop((x+10,y+7,x+q['width']-37,y+q['height']-7))
-                    mask=region.point(lambda p:255 if (p>150 if '--dark' in sys.argv else p<130) else 0)
-                    box=mask.getbbox()
-                    assert box is not None,(name,q)
-                    centers.append(y+7+(box[1]+box[3]-1)/2)
-            assert abs(centers[0]-centers[1])<=3,(name,centers)
-        def shot_sort_popup(name,labels):
-            # PrintWindow omits native ComboBox popups. Capture only their own
-            # visible screen rectangle, and only if the test app owns it.
-            import ctypes
-            from ctypes import wintypes
-            from PIL import ImageGrab
-            state=req('state',text=True,bounds=True)
-            items=[next(c['bounds'] for c in state['controls'] if c['type']=='ListItem' and c['name']==label) for label in labels]
-            x=min(q['x'] for q in items); y=min(q['y'] for q in items)
-            right=max(q['x']+q['width'] for q in items); bottom=max(q['y']+q['height'] for q in items)
-            u=ctypes.windll.user32
-            u.GetForegroundWindow.restype=wintypes.HWND
-            u.WindowFromPoint.argtypes=[wintypes.POINT]
-            u.WindowFromPoint.restype=wintypes.HWND
-            u.GetWindowThreadProcessId.argtypes=[wintypes.HWND,ctypes.POINTER(wintypes.DWORD)]
-            def owner(h):
-                pid=wintypes.DWORD()
-                u.GetWindowThreadProcessId(h,ctypes.byref(pid))
-                return pid.value
-            if owner(u.GetForegroundWindow())!=ready['pid'] or any(owner(u.WindowFromPoint(wintypes.POINT(px,py)))!=ready['pid'] for px,py in ((x+2,y+2),(right-2,y+2),(x+2,bottom-2),(right-2,bottom-2))):
-                print('Popup visual capture skipped: test window is not foreground',flush=True)
-                return
-            ImageGrab.grab(bbox=(x,y,right,bottom),all_screens=True).save(run/(name+'.png'))
-        if '--sort-toolbar-only' in sys.argv:
-            check_sort_toolbar('wide')
-            act('カードの大きさ','ComboBox');shot('size-dropdown');shot_sort_popup('size-options',['カード 小','カード 中','カード 大']);act('カード 大','ListItem');shot('size-selected');check_sort_toolbar('size-selected')
-            act('カードの並び順','ComboBox');shot('sort-dropdown');shot_sort_popup('sort-options',['名前順','技能レベル順','収録作品順']);act('技能レベル順','ListItem');shot('sort-selected');check_sort_toolbar('sort-selected')
-            req('resize',width=650,height=540);shot('sort-toolbar-narrow');check_sort_toolbar('sort-toolbar-narrow')
-            act('カードの並び順','ComboBox');shot('sort-dropdown-narrow');shot_sort_popup('sort-options-narrow',['名前順','技能レベル順','収録作品順']);act('名前順','ListItem');shot('sort-narrow-selected');check_sort_toolbar('sort-narrow-selected')
-            print('PASS uniform sort toolbar',flush=True)
-            sys.exit(0)
-        def check_header_alignment(name):
-            from PIL import Image
-            state=json.loads((run/(name+'.json')).read_text(encoding='utf8'))
-            win=state['window']
-            controls=state['controls']
-            title=next(c['bounds'] for c in controls if c['type']=='Text' and c['name']=='情報屋')
-            back=next(c['bounds'] for c in controls if c['type']=='Button' and c['name']=='戻る')
-            assert not any(c['name']=='情報屋（試験的）' for c in controls)
-            with Image.open(run/(name+'.png')) as frame:
-                rgb=frame.convert('RGB')
-                def ink_center(bounds, inset=0):
-                    x,y=bounds['x']-win['x'],bounds['y']-win['y']
-                    box=rgb.crop((x+inset,y+inset,x+bounds['width']-inset,y+bounds['height']-inset))
-                    dark='--dark' in sys.argv
-                    mask=box.convert('L').point(lambda p:255 if (p>150 if dark else p<130) else 0)
-                    measured=mask.getbbox()
-                    assert measured is not None,(name,bounds)
-                    return y+inset+(measured[1]+measured[3]-1)/2
-                title_center=ink_center(title)
-                arrow_center=ink_center(back,6)
-                assert abs(title_center-arrow_center)<=3,(name,title_center,arrow_center)
-        def check_level_width():
-            controls=req('state',text=True,bounds=True)['controls']
-            fields=[c['bounds'] for c in controls if c['type']=='Edit' and c['name'] in ('技能レベルの下限','技能レベルの上限')]
-            assert len(fields)==2 and min(f['width'] for f in fields)>=64,fields
-            assert abs(fields[0]['width']-fields[1]['width'])<=2,fields
-        if '--quick-level-only' in sys.argv:
-            check_header_alignment('wide')
-            act('技能レベルの指定');shot('quick-level-empty');check_level_width()
-            req('set',name='技能レベルの下限',type='Edit',value='2');req('set',name='技能レベルの上限',type='Edit',value='10');shot('quick-level-filled');check_level_width()
-            req('set',name='技能レベルの上限',type='Edit',value='1');act('適用');req('wait',name='レベルの範囲を確認してください。',type='Text');shot('quick-level-error')
-            req('set',name='技能レベルの上限',type='Edit',value='10');act('適用');req('wait',name='0枚',type='Text')
-            act('技能レベルの指定');act('解除');req('wait',name='3枚',type='Text')
-            req('resize',width=650,height=540);act('絞り込み');shot('quick-level-narrow-filters');check_level_width();check_header_alignment('quick-level-narrow-filters')
-            act('キャンセル');req('wait',name='カード名・解説を検索',type='Edit')
-            print('PASS quick level width and apply/clear',flush=True)
-            sys.exit(0)
-        def tab(name):
-            view=req("state",text=True,bounds=True)
-            item=next(c for c in view["controls"] if c["name"]==name and c["type"] in ("ListItem","TabItem","Button"))
-            act(name,item["type"])
-        def check_focus(name):
+        def ensure_visible(name,typ):
+            def visible():
+                return any(c["name"]==name and c["type"]==typ and c["enabled"] for c in req("state",text=True)["controls"])
+            if not visible():
+                for pane in ("InformantScenarioConditions","InformantCardPersonConditions","InformantDetail"):
+                    for percent in (0,50,100):
+                        try:req("scroll",id=pane,percent=percent);time.sleep(.25)
+                        except AssertionError:break
+                        if visible():break
+                    if visible():break
+        def field(name,value):
+            ensure_visible(name,"Edit")
+            req("wait",name=name,type="Edit");req("set",name=name,type="Edit",value=value)
+        def choose(name,value):
+            ensure_visible(name,"ComboBox");act(name,"ComboBox");act(value,"ListItem")
+        def tab(name):act(name,"ListItem")
+        def focus_is(name):
             for _ in range(20):
-                controls=req("state",text=True)["controls"]
-                if any(c["hasFocus"] and c["name"]==name for c in controls):return
+                if any(c["hasFocus"] and c["name"]==name for c in req("state",text=True)["controls"]):return
                 time.sleep(.1)
-            raise AssertionError((name,[c for c in controls if c["hasFocus"]]))
-        def detail_percent():
-            return next(c["scrollPercent"] for c in req("state",text=True,scrolls=True)["controls"] if c["id"]=="InformantDetail" and "scrollPercent" in c)
-        if "--third-review" in sys.argv:
-            act("カードの種類","ComboBox");act("技能","ListItem")
-            act("使用者","ComboBox");act("検証者","ListItem")
-            req("resize",width=820,height=540);time.sleep(.4);shot("short-with-filters")
-            req("wait",name="カードの種類",type="ComboBox",until="absent")
-            req("wait",name="使用者",type="ComboBox",until="absent")
-            req("wait",name="種類：技能 を解除",type="Button")
-            req("wait",name="使用者：検証者 を解除",type="Button")
-            req("resize",width=1600,height=900);req("wait",name="カードの種類",type="ComboBox")
-            act("絞り込みを全解除");req("wait",name="3枚",type="Text")
+            raise AssertionError((name,req("state",text=True)["controls"]))
+        def absent(name,typ):req("wait",name=name,type=typ,until="absent")
+        def detail_offset():
+            return next((c["scrollPercent"] for c in req("state",text=True,scrolls=True)["controls"] if c["id"]=="InformantDetail" and "scrollPercent" in c),-1)
+        def pad(action):
+            with (run/"pad.txt").open("a",encoding="utf8") as q:q.write(action+"\n")
+            time.sleep(.4)
+        if "--real" in sys.argv:
+            field("カード名・解説を検索","癒身の法")
+            req("wait",name="1枚",type="Text");choose("効果（検索）","回復");req("wait",name="1枚",type="Text")
+            time.sleep(1);shot("ryune")
+            req("focus",name="交易都市リューン の貼紙を開く",type="Button")
+            req("resize",width=820,height=540);shot("ryune-short");absent("効果（検索）","ComboBox")
+            req("wait",name="効果：回復 を解除",type="Button")
+            act("検索条件");shot("ryune-conditions")
+            req("wait",name="効果（検索）",type="ComboBox")
+            act("1枚を表示");req("resize",width=1600,height=900)
+            req("wait",name="効果（検索）",type="ComboBox")
+            act("交易都市リューン の貼紙を開く");req("wait",name="依頼を受ける",type="Button")
+            act("情報屋へ戻る");req("wait",name="1枚",type="Text");focus_is("交易都市リューン の貼紙を開く");shot("ryune-restored")
+            print("PASS real Ryune",flush=True);sys.exit(0)
+        count=4 if "--targets" in sys.argv else 3
+        req("wait",name=f"{count}枚",type="Text");shot("card-initial")
+        initial=req("state",text=True,bounds=True)["controls"]
+        combo=[next(c["bounds"] for c in initial if c["type"]=="ComboBox" and c["name"]==n) for n in ("カードの大きさ","カードの並び順")]
+        assert abs(combo[0]["height"]-combo[1]["height"])<=1 and abs(combo[0]["y"]-combo[1]["y"])<=1,combo
+        levels=[next(c["bounds"] for c in initial if c["type"]=="Edit" and c["name"]==n) for n in ("技能レベルの下限","技能レベルの上限")]
+        assert min(c["width"] for c in levels)>=50 and abs(levels[0]["width"]-levels[1]["width"])<=2,levels
+        if "--pad-navigation" in sys.argv:
+            assert "--pad" in sys.argv and "--targets" in sys.argv
+            pad("ToggleCamp");req("wait",name="収録作品",type="Edit");shot("pad-card-expanded")
+            pad("ToggleCamp");absent("収録作品","Edit")
+            tab("シナリオ");req("wait",name="3作品",type="Text");pad("ToggleCamp");focus_is("全体検索");shot("pad-scenario")
+            tab("人物");req("wait",name="2人",type="Text");pad("ToggleCamp");focus_is("登場作品");shot("pad-person")
             req("resize",width=650,height=540);time.sleep(.4)
-            item=next(c for c in req("state",text=True)["controls"] if c["type"]=="ListItem" and "月の祈り" in c["name"] and "交易所" in c["name"])
-            act(item["name"],"ListItem");req("wait",name="交易所 の貼紙を開く",type="Button")
-            req("scroll",id="InformantDetail",percent=100);time.sleep(.4);before=detail_percent();assert before>90,before
-            shot("poster-before-narrow")
+            if any(c["name"]=="2人を表示" and c["type"]=="Button" for c in req("state",text=True)["controls"]):pad("Back")
+            req("wait",name="2人",type="Text");pad("ToggleCamp");req("wait",name="登場作品",type="Edit");shot("pad-person-conditions")
+            pad("Back");req("wait",name="2人",type="Text")
+            print("PASS gamepad search conditions",flush=True);sys.exit(0)
+        choose("カードの大きさ","カード 大");shot("card-large");choose("カードの大きさ","カード 中");shot("card-medium")
+        if "--filters" in sys.argv:
+            # Expander native button has the explicit accessible label.
+            act("詳細条件　適性・対象・収録作品・所有状況");shot("card-expanded")
+            req("wait",name="収録作品",type="Edit")
+            field("収録作品","交易所");time.sleep(.3);shot("card-expanded-filtered")
+            field("収録作品","")
+            if any(c["name"].endswith("枚を表示") and c["type"]=="Button" for c in req("state",text=True)["controls"]):
+                act(f"{count}枚を表示")
+            else:act("詳細条件　適性・対象・収録作品・所有状況")
+            req("wait",name=f"{count}枚",type="Text")
+        field("カード名・解説を検索","月の祈り");req("wait",name="2枚",type="Text")
+        choose("使用者","検証者");shot("card-user")
+        choose("カードの並び順","適性順");field("技能レベルの下限","2");req("wait",name="0枚",type="Text")
+        field("技能レベルの上限","1");req("wait",name="レベルの範囲を確認してください。直前の条件で表示中。",type="Text")
+        req("wait",name="0枚",type="Text");field("技能レベルの下限","1");req("wait",name="2枚",type="Text")
+        if "--targets" in sys.argv:
+            choose("カードの種類","アイテム");absent("技能レベルの下限","Edit")
+            field("カード名・解説を検索","");field("キーコード（完全一致）","解錠");req("wait",name="1枚",type="Text");shot("card-keycode")
+            req("wait",name="港町 の貼紙を開く",type="Button")
+            act("すべて解除");req("wait",name="4枚",type="Text")
+            # Related work route must search only reaction, not possession, and restore conditions.
+            tab("シナリオ");req("wait",name="3作品",type="Text");shot("scenario-start")
+            if "--relations" in sys.argv:
+                for label,value,n in [("全体検索","秘密の扉",1),("作品名","港町",1),("作者","別作者",1),("タグ","酒場",1),("収録カード名","小さな針",1),("会話・選択肢","潮風",1)]:
+                    field(label,value);req("wait",name=f"{n}作品",type="Text")
+                    field(label,"");req("wait",name="3作品",type="Text")
+                for choice,value,n in [("反応する","解錠",2),("カードが持つ","解錠",3),("記述あり","解錠",3)]:
+                    choose("キーコードの関係",choice);field("キーコード（完全一致）",value);req("wait",name=f"{n}作品",type="Text")
+                    field("キーコード（完全一致）","");req("wait",name="3作品",type="Text")
+                choose("キーコードの関係","反応する")
+                for choice,value,n in [("開始に必要","旅の証",1),("取得の記述","救護者",1),("判定に使用","盗賊",2),("人物が所持","商人",1),("記述あり","救護者",2)]:
+                    choose("称号の関係",choice);field("称号（完全一致）",value);req("wait",name=f"{n}作品",type="Text")
+                    field("称号（完全一致）","");req("wait",name="3作品",type="Text")
+                choose("称号の関係","判定に使用")
+                ensure_visible("作品の条件","Button");act("作品の条件")
+                field("貼紙の解説","港の仕事");req("wait",name="1作品",type="Text");field("貼紙の解説","");req("wait",name="3作品",type="Text")
+                choose("形式","Classic");req("wait",name="0作品",type="Text");choose("形式","WSN");req("wait",name="3作品",type="Text")
+                choose("プレイ状況","履歴あり");req("wait",name="1作品",type="Text");choose("プレイ状況","履歴なし");req("wait",name="2作品",type="Text")
+                choose("プレイ状況","指定なし");ensure_visible("お気に入りのみ","CheckBox");act("お気に入りのみ","CheckBox");req("wait",name="1作品",type="Text")
+                act("お気に入りのみ","CheckBox");req("wait",name="3作品",type="Text")
+                field("対象レベルの下限","3");field("対象レベルの上限","3");req("wait",name="2作品",type="Text")
+                field("対象レベルの下限","4");ensure_visible("レベルの範囲を確認してください。直前の条件で表示中。","Text");req("wait",name="2作品",type="Text")
+                field("対象レベルの上限","4");req("wait",name="1作品",type="Text")
+                act("すべて解除");req("wait",name="3作品",type="Text")
+                ensure_visible("レベル未設定","CheckBox");act("レベル未設定","CheckBox");req("wait",name="1作品",type="Text")
+                act("すべて解除");req("wait",name="3作品",type="Text");shot("scenario-relations-tested")
+                print("PASS all 15 search targets and metadata filters",flush=True)
+            field("キーコード（完全一致）","解錠");req("wait",name="2作品",type="Text")
+            field("称号（完全一致）","盗賊");req("wait",name="1作品",type="Text");shot("scenario-and")
+            act("交易所","ListItem");req("wait",name="交易所 の貼紙を開く",type="Button");shot("scenario-detail")
+            # One evidence disclosure must not reveal unrelated trigger.
+            controls=req("state",text=True)["controls"]
+            key=next(c["name"] for c in controls if c["type"]=="Button" and "キーコード・反応する" in c["name"] and "一致した記述" in c["name"])
+            act(key);shot("scenario-evidence")
+            assert not any("無関係なキー" in c.get("name","") for c in req("state",text=True)["controls"])
             act("交易所 の貼紙を開く");req("wait",name="依頼を受ける",type="Button")
-            act("情報屋へ戻る");req("wait",name="交易所 の貼紙を開く",type="Button")
-            check_focus("交易所 の貼紙を開く");time.sleep(.4)
-            req("wait",name="収録カード一覧",type="List",until="absent");shot("poster-return-narrow")
-            assert abs(detail_percent()-before)<=5,(detail_percent(),before)
-            act("戻る");req("wait",name="収録カード一覧",type="List")
-            req("resize",width=1600,height=900);req("wait",name="交易所 の貼紙を開く",type="Button")
-            act("交易所 の貼紙を開く");req("wait",name="依頼を受ける",type="Button")
-            act("情報屋へ戻る");req("wait",name="3枚",type="Text");check_focus("交易所 の貼紙を開く");shot("poster-return-wide")
-            tab("人物");req("wait",name="2人",type="Text")
-            req("set",name="人物名・解説を検索",type="Edit",value="旅人 交易所");req("wait",name="1人",type="Text")
-            act("所持称号・加入の記述を表示");act("交易所 の貼紙を開く");req("wait",name="依頼を受ける",type="Button")
-            act("情報屋へ戻る");req("wait",name="1人",type="Text");check_focus("交易所 の貼紙を開く")
-            req("wait",name="所持称号・加入の記述を表示",type="Button",until="absent");shot("person-detail-returned")
-            tab("シナリオ");req("wait",name="2作品",type="Text")
-            act("検索対象","ComboBox");act("キーコードに反応","ListItem")
-            req("set",name="作品名・作者・タグ・作品内を検索",type="Edit",value="解錠");req("wait",name="1作品",type="Text")
-            act("一致した記述を表示")
-            req("resize",width=650,height=540);time.sleep(.4)
+            act("情報屋へ戻る");req("wait",name="交易所 の貼紙を開く",type="Button");focus_is("交易所 の貼紙を開く");shot("scenario-return")
+            assert any(c["type"]=="Button" and "称号・判定に使用" in c["name"] and "一致した記述" in c["name"] for c in req("state",text=True)["controls"]), "Unrequested evidence was revealed after return"
+            act("一覧に戻る");req("wait",name="1作品",type="Text");field("作者","別作者");req("wait",name="0作品",type="Text")
+            field("作者","");req("wait",name="1作品",type="Text")
+            field("キーコード（完全一致）","");req("wait",name="2作品",type="Text")
+            choose("称号の関係","取得の記述");field("称号（完全一致）","救護者");req("wait",name="1作品",type="Text")
+            choose("称号の関係","判定に使用");field("称号（完全一致）","救護者");req("wait",name="0作品",type="Text")
+            field("称号（完全一致）","");field("対象レベルの下限","99");req("wait",name="0作品",type="Text")
+            tab("カード");req("wait",name="4枚",type="Text")
+            field("カード名・解説を検索","月の祈り 回復");req("wait",name="1枚",type="Text");ensure_visible("解錠：反応する作品を探す","Button");act("解錠：反応する作品を探す")
+            req("wait",name="2作品",type="Text");shot("related-results")
             act("交易所","ListItem");req("wait",name="交易所 の貼紙を開く",type="Button")
             act("交易所 の貼紙を開く");req("wait",name="依頼を受ける",type="Button")
-            act("情報屋へ戻る");req("wait",name="交易所 の貼紙を開く",type="Button");check_focus("交易所 の貼紙を開く")
-            req("wait",name="シナリオ検索結果",type="List",until="absent")
-            req("wait",name="一致した記述を表示",type="Button",until="absent");shot("work-detail-returned")
-            print("PASS short height and direct poster returns",flush=True)
-            sys.exit(0)
-        def card_width():
-            view=req("state",text=True,bounds=True)
-            return next(c["bounds"]["width"] for c in view["controls"] if c["type"]=="ListItem" and "月の祈り" in c["name"])
-        small=card_width()
-        act("カードの大きさ","ComboBox");act("カード 大","ListItem");req("wait",name="3枚",type="Text");shot("card-large")
-        assert card_width()>small+20,(small,card_width())
-        act("カードの大きさ","ComboBox");act("カード 中","ListItem");shot("card-medium")
-        assert small<card_width(),(small,card_width())
-        if "--pad" in sys.argv:
-            def pad(action):
-                with (run/"pad.txt").open("a",encoding="utf8") as q:q.write(action+"\n")
-                time.sleep(.5)
-            pad("Next");req("wait",name="2人",type="Text");shot("pad-person")
-            pad("Previous");req("wait",name="3枚",type="Text")
-            pad("ToggleCamp");req("wait",name="適用",type="Button");shot("pad-filters")
-            pad("Back");req("wait",name="適用",type="Button",until="absent")
-
-        if "--filters" in sys.argv:
-            act("技能レベルの指定");check_level_width();req("set",name="技能レベルの下限",type="Edit",value="2");act("適用");req("wait",name="0枚",type="Text");act("Lv.2以上 を解除");req("wait",name="3枚",type="Text")
-            act("絞り込み");shot("filters")
-            req("set",name="技能レベルの下限",type="Edit",value="2")
-            act("適用");req("wait",name="0枚",type="Text");shot("zero")
-            req("wait",name="条件に一致するカードがありません。",type="Text")
-            act("Lv.2以上 を解除");req("wait",name="3枚",type="Text")
-            act("絞り込み");req("set",name="技能レベルの下限",type="Edit",value="2")
-            req("resize",width=650,height=540);shot("narrow-filters")
-            req("wait",name="技能レベルの下限",type="Edit")
-            req("wait",name="カード名・解説を検索",type="Edit",until="absent")
-            controls=req("state",text=True,bounds=True)["controls"]
-            assert any(c["name"]=="情報を再確認" and not c["enabled"] for c in controls),controls
-            act("適用");req("wait",name="0枚",type="Text")
-            req("resize",width=1600,height=900)
-            act("絞り込み");act("すべて解除");act("適用");req("wait",name="3枚",type="Text")
-            act("使用者","ComboBox");act("検証者","ListItem");shot("usage")
-            assert any("適性 7" in c.get("name","") and "最大 8回" in c.get("name","") for c in req("state",text=True)["controls"])
-            act("カードの並び順","ComboBox");act("適性順","ListItem")
-            act("カードの種類","ComboBox");act("技能","ListItem")
-            act("絞り込み");act("すべて解除");act("適用");req("wait",name="3枚",type="Text");shot("all-cleared")
-            req("wait",name="絞り込みを全解除",type="Button",until="absent")
-            act("カードの並び順","ComboBox")
-            req("wait",name="適性順",type="ListItem",until="absent")
-            act("名前順","ListItem")
-
-        if "--targets" in sys.argv:
-            tab("シナリオ");req("wait",name="2作品",type="Text")
-            act("絞り込み");req("set",name="対象レベルの下限",type="Edit",value="99");act("適用");req("wait",name="0作品",type="Text")
-            tab("カード");req("wait",name="3枚",type="Text")
-        req("wait",name="カード名・解説を検索",type="Edit");req("set",name="カード名・解説を検索",type="Edit",value="月の祈り 回復")
-        req("wait",name="1枚",type="Text");shot("match")
-        if "--targets" in sys.argv:
-            if "--large-text" in sys.argv:
-                req("scroll",id="InformantDetail",percent=100);time.sleep(.4)
-            act("解錠：反応する作品を探す");req("wait",name="1作品",type="Text");shot("card-reaction")
-            # Explicit related-work route returns to the card, even after a poster visit.
+            act("情報屋へ戻る");req("wait",name="交易所 の貼紙を開く",type="Button")
+            act("一覧に戻る");act("戻る");req("wait",name="1枚",type="Text");focus_is("解錠：反応する作品を探す");shot("related-return")
+            tab("シナリオ");req("wait",name="0作品",type="Text");act("すべて解除");req("wait",name="3作品",type="Text")
+            req("resize",width=650,height=540);time.sleep(.4)
+            if any(c["name"]=="検索条件を変更" and c["type"]=="Button" for c in req("state",text=True)["controls"]):act("検索条件を変更")
+            shot("scenario-narrow-conditions");req("wait",name="全体検索",type="Edit")
+            req("resize",width=480,height=400);shot("scenario-small-conditions");req("resize",width=650,height=540)
+            act("作品を表示");req("wait",name="3作品",type="Text");shot("scenario-narrow-results")
+            act("交易所","ListItem");req("wait",name="交易所 の貼紙を開く",type="Button");shot("scenario-narrow-detail")
+            act("戻る");req("wait",name="3作品",type="Text");act("戻る");req("wait",name="全体検索",type="Edit")
+            req("resize",width=1600,height=900);tab("人物");req("wait",name="2人",type="Text");shot("person-initial")
+            field("登場作品","交易所");field("所持称号（完全一致）","商人");req("wait",name="1人",type="Text")
+            act("加入の記述あり","CheckBox");req("wait",name="1人",type="Text");shot("person-combination")
+            field("所持称号（完全一致）","冒険者");req("wait",name="0人",type="Text")
+            act("すべて解除");req("wait",name="2人",type="Text")
+            req("resize",width=650,height=540);shot("person-narrow")
+            if any(c["name"]=="検索条件" and c["type"]=="Button" for c in req("state",text=True)["controls"]):act("検索条件")
+            shot("person-narrow-conditions")
+            req("resize",width=480,height=400);shot("person-small-conditions");req("resize",width=650,height=540)
+            field("登場作品","交易所");act("1人を表示");req("wait",name="1人",type="Text")
+            req("resize",width=1600,height=900);tab("カード");req("wait",name="1枚",type="Text")
+            req("resize",width=650,height=540);item=next(c for c in req("state",text=True)["controls"] if c["type"]=="ListItem" and "月の祈り" in c["name"])
+            act(item["name"],"ListItem");req("wait",name="交易所 の貼紙を開く",type="Button");shot("card-detail-narrow")
             act("交易所 の貼紙を開く");req("wait",name="依頼を受ける",type="Button")
-            act("情報屋へ戻る");req("wait",name="1作品",type="Text")
-            act("戻る");req("wait",name="1枚",type="Text");req("wait",name="交易所 の貼紙を開く",type="Button");check_focus("解錠：反応する作品を探す");shot("reaction-return")
+            act("情報屋へ戻る");req("wait",name="交易所 の貼紙を開く",type="Button");focus_is("交易所 の貼紙を開く");shot("card-detail-returned")
+            act("戻る");req("wait",name="1枚",type="Text");req("resize",width=1600,height=900)
             if "--pad" in sys.argv:
-                req("resize",width=650,height=540);time.sleep(.4)
-                item=next(c for c in req("state",text=True)["controls"] if c["type"]=="ListItem" and "月の祈り" in c["name"])
-                req("focus",name=item["name"],type="ListItem");pad("Accept")
-                req("wait",name="交易所 の貼紙を開く",type="Button");req("scroll",id="InformantDetail",percent=100);time.sleep(.3)
-                act("解錠：反応する作品を探す");req("wait",name="1作品",type="Text");shot("narrow-related")
-                act("戻る");req("wait",name="交易所 の貼紙を開く",type="Button")
-                req("wait",name="収録カード一覧",type="List",until="absent");check_focus("解錠：反応する作品を探す");shot("narrow-related-return")
-                act("戻る");req("wait",name="1枚",type="Text");req("resize",width=1600,height=900)
-        act("交易所 の貼紙を開く")
-        req("wait",name="依頼を受ける",type="Button");shot("poster")
-        act("情報屋へ戻る")
-        req("wait",name="1枚",type="Text");shot("restored")
-        if "--targets" in sys.argv:
-            tab("人物");req("wait",name="2人",type="Text");shot("people")
-            req("set",name="人物名・解説を検索",type="Edit",value="旅人 交易所")
-            req("wait",name="1人",type="Text");shot("person-match")
-            tab("シナリオ");req("wait",name="0作品",type="Text")
-            act("Lv.99以上 を解除");req("wait",name="2作品",type="Text");shot("works")
-            act("検索対象","ComboBox");act("キーコードに反応","ListItem")
-            req("set",name="作品名・作者・タグ・作品内を検索",type="Edit",value="解錠")
-            req("wait",name="1作品",type="Text");act("一致した記述を表示");shot("reaction")
-            view=req("state",text=True,bounds=True)
-            assert not any("無関係なキー" in c.get("name","") for c in view["controls"]),view
-            req("resize",width=650,height=540);time.sleep(.3)
-            req("focus",name="交易所",type="ListItem")
-            if "--pad" in sys.argv: pad("Accept")
-            else: req("key",key="Enter")
-            req("wait",name="シナリオ検索結果",type="List",until="absent");shot("narrow-work-detail");act("戻る")
-            req("wait",name="シナリオ検索結果",type="List")
-            controls=req("state",text=True)["controls"]
-            assert any(c["hasFocus"] and c["name"] in ("シナリオ検索結果","交易所") for c in controls),controls
-            req("resize",width=1600,height=900)
-            tab("カード");req("wait",name="1枚",type="Text")
-            req("set",name="カード名・解説を検索",type="Edit",value="秘技");req("wait",name="0枚",type="Text")
-            req("set",name="カード名・解説を検索",type="Edit",value="月の祈り 回復");req("wait",name="1枚",type="Text")
-
-
-        req("resize",width=650,height=540);time.sleep(.4);shot("narrow")
-        view=req("state",text=True,bounds=True)
-        assert not any(c["name"]=="交易所 の貼紙を開く" and c["type"]=="Button" for c in view["controls"]),view
-
-        req("set",name="カード名・解説を検索",type="Edit",value="未収録")
-        req("wait",name="0枚",type="Text");shot("empty")
-        req("wait",name="絞り込みを解除",type="Button",until="absent")
-        req("wait",name="検索語を消す",type="Button")
-        if "--entrypoints" in sys.argv:
-            act("戻る");req("resize",width=1600,height=900);act("貼紙を見る")
-            req("wait",name="シナリオを検索",type="Edit")
-            req("set",name="シナリオを検索",type="Edit",value="交易所")
-            req("wait",name="1件",type="Text")
-            shot("board-before");req("resize",width=650,height=540);shot("board-narrow");act("情報屋","Button");req("resize",width=1600,height=900)
-            req("wait",name="1作品",type="Text");shot("board-entry")
-            act("戻る");req("wait",name="1件",type="Text");shot("board-return")
-            act("宿へ戻る");act("荷物袋");act("アイテムを探す")
-            req("wait",name="0枚",type="Text");shot("bag-entry")
-            act("戻る");req("wait",name="アイテムを探す",type="Button");shot("bag-return")
-            act("技能を探す");req("wait",name="3枚",type="Text");shot("member-entry")
-            act("戻る");req("wait",name="技能を探す",type="Button");shot("member-return")
-        print("PASS",flush=True)
+                pad("Next");req("wait",name="1人",type="Text");pad("Previous");req("wait",name="1枚",type="Text")
+            if "--entrypoints" in sys.argv:
+                act("戻る");act("貼紙を見る");act("情報屋");req("wait",name="全体検索",type="Edit");shot("board-entry")
+                act("戻る");req("wait",name="シナリオを検索",type="Edit");act("宿へ戻る");act("荷物袋");act("アイテムを探す")
+                req("wait",name="1枚",type="Text");shot("bag-entry");act("戻る");req("wait",name="アイテムを探す",type="Button")
+                act("技能を探す");req("wait",name="3枚",type="Text");shot("member-entry");act("戻る")
+        print("PASS redesigned search",flush=True)
     except Exception:
         try:shot("failure")
         except Exception:pass

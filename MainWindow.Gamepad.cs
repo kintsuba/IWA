@@ -145,6 +145,14 @@ internal sealed partial class MainWindow
         if (_busy || _openingFormation || !_screenHost.IsHitTestVisible || _settingsOpen) return;
         if (screen is ScenarioBoard boardEditing && PadNavigation.Editing(root))
         { boardEditing.HandlePad(action); return; }
+        // Informant search deliberately focuses its text fields from pad shortcuts.
+        // Allow explicit navigation out of them without activating a control behind a popup.
+        if (screen is InformantScreen informantEditing && PadNavigation.Editing(root))
+        {
+            if (action is PadAction.Back or PadAction.ToggleCamp or PadAction.Search or PadAction.Previous or PadAction.Next or PadAction.Left or PadAction.Right or PadAction.Up or PadAction.Down)
+                informantEditing.HandlePad(action);
+            return;
+        }
         if (PadNavigation.Editing(root))
         {
             if (screen == _pickerScreen && _padPickerSelecting?.Invoke() == false && action == PadAction.Back && string.IsNullOrEmpty(_innName.Text))
