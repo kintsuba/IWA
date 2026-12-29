@@ -250,24 +250,21 @@ internal static class SettingsDialog
         var mode = new ComboBox
         {
             ItemsSource = new[] { "ライト", "ダーク" },
-            SelectedIndex = original.DarkMode ? 1 : 0,
-            MinWidth = 110
+            SelectedIndex = original.DarkMode ? 1 : 0
         };
         StylePaperComboBox(mode, standardSize: true);
         AutomationProperties.SetName(mode, "表示モード");
         var adventureLayout = new ComboBox
         {
             ItemsSource = new[] { "通常レイアウト", "互換レイアウト" },
-            SelectedIndex = original.DefaultClassicLayout ? 1 : 0,
-            HorizontalAlignment = HorizontalAlignment.Stretch
+            SelectedIndex = original.DefaultClassicLayout ? 1 : 0
         };
         StylePaperComboBox(adventureLayout, standardSize: true);
         AutomationProperties.SetName(adventureLayout, "冒険のレイアウト");
         var numericDisplay = new ComboBox
         {
             ItemsSource = new[] { "標準（数値を隠す）", "数値表示", "デバッグ表示" },
-            SelectedIndex = (int)original.NumericDisplay,
-            HorizontalAlignment = HorizontalAlignment.Stretch
+            SelectedIndex = (int)original.NumericDisplay
         };
         StylePaperComboBox(numericDisplay, standardSize: true);
         AutomationProperties.SetName(numericDisplay, "ゲーム内の数値表示");
@@ -316,8 +313,7 @@ internal static class SettingsDialog
         {
             ItemsSource = new[] { "暗いグラデーション", "明るいグラデーション", "半透明の墨色", "半透明の生成り",
                 "白文字に濃い縁取り", "黒文字に白い影" },
-            SelectedIndex = (int)original.NameStyle,
-            HorizontalAlignment = HorizontalAlignment.Stretch
+            SelectedIndex = (int)original.NameStyle
         };
         StylePaperComboBox(nameStyle, standardSize: true);
         AutomationProperties.SetName(nameStyle, "カード名の装飾");
@@ -333,8 +329,7 @@ internal static class SettingsDialog
         var gauge = new ComboBox
         {
             ItemsSource = new[] { "A1　細め", "A2　標準", "A3　短い目盛り", "A4　グラデーション" },
-            SelectedIndex = (int)original.PartyGauge,
-            HorizontalAlignment = HorizontalAlignment.Stretch
+            SelectedIndex = (int)original.PartyGauge
         };
         StylePaperComboBox(gauge, standardSize: true);
         AutomationProperties.SetName(gauge, "冒険者の体力ゲージ");
@@ -358,20 +353,38 @@ internal static class SettingsDialog
         }
         gauge.SelectionChanged += (_, _) => PreviewGauge();
         PreviewGauge();
-        var displaySettings = new StackPanel
+        // Keep the pickers and their live previews aligned across rows, including wrapped labels.
+        var settingsRows = new List<(Grid Row, FrameworkElement Caption, FrameworkElement Input)>();
+        Grid OptionRow(string label, FrameworkElement control, UIElement? detail = null)
         {
-            Spacing = 8,
-            Children =
+            var text = Text(label, BodySize, role: FontRole.FieldLabel);
+            FrameworkElement caption = detail is null ? text : SettingsRow(text, detail);
+            control.HorizontalAlignment = HorizontalAlignment.Stretch;
+            var row = new Grid
             {
-                SettingsRow(Text("表示モード", BodySize, role: FontRole.FieldLabel), mode),
-                Text("冒険のレイアウト", BodySize, role: FontRole.FieldLabel), adventureLayout,
-                Text("ゲーム内の数値表示", BodySize, role: FontRole.FieldLabel), numericDisplay, numericHint,
-                Text("冒険者の体力ゲージ", BodySize, role: FontRole.FieldLabel), gauge, preview,
-                SettingsRow(Text("テーマカラー", BodySize, role: FontRole.FieldLabel), swatch, colorCode),
-                SettingsRow(colorButton, resetColor),
-                Text("カード名の装飾", BodySize, role: FontRole.FieldLabel), nameStyle, sampleFrame
-            }
-        };
+                ColumnSpacing = 16, RowSpacing = 8,
+                ColumnDefinitions = { new ColumnDefinition(), new ColumnDefinition() },
+                RowDefinitions = { new RowDefinition { Height = GridLength.Auto }, new RowDefinition { Height = GridLength.Auto } },
+                Children = { caption, control }
+            };
+            settingsRows.Add((row, caption, control));
+            return row;
+        }
+        StackPanel Section(string label, params UIElement[] rows)
+        {
+            var heading = Heading(label, 18);
+            AutomationProperties.SetHeadingLevel(heading, AutomationHeadingLevel.Level2);
+            return Stack(12, heading, Stack(16, rows));
+        }
+        var colors = SettingsRow(swatch, colorCode);
+        var colorActions = SettingsRow(colorButton, resetColor);
+        var theme = OptionRow("テーマカラー", colorActions, colors);
+        var displaySettings = Stack(24,
+            Section("ウィンドウと配色", fullScreen, OptionRow("表示モード", mode), theme),
+            Section("ゲームの表示", OptionRow("冒険のレイアウト", adventureLayout),
+                Stack(8, OptionRow("ゲーム内の数値表示", numericDisplay), numericHint)),
+            Section("カードの表示", Stack(8, OptionRow("冒険者の体力ゲージ", gauge), preview),
+                Stack(12, OptionRow("カード名の装飾", nameStyle), sampleFrame)));
         var innAutoSave = Check("宿のオートセーブ", original.InnAutoSave);
         innAutoSave.Visibility = editSupported ? Visibility.Visible : Visibility.Collapsed;
         var rebootAutoSelection = Check("Py式の自動選択（試験的）", original.RebootAutoSelection);
@@ -465,18 +478,16 @@ internal static class SettingsDialog
             var item = new SelectorBarItem { Text = title, FontFamily = UiFonts.For(FontRole.Body),
                 FontSize = UiFonts.Size(FontRole.Body, 17) };
             categories.Items.Add(item);
-            var panel = new StackPanel { Spacing = 4, Padding = new Thickness(0, 4, 4, 4) };
+            var panel = new StackPanel { Spacing = 8, Padding = new Thickness(4, 16, 16, 12) };
             foreach (var control in controls) panel.Children.Add(control);
             pages.Children.Add(new ScrollViewer { Content = panel, Visibility = Visibility.Collapsed,
                 VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
         }
         AddPage("一般", lastInn, innAutoSave, rebootSettings, discordActivity, statusBar, rootSettings, folderHint,
             copy, copyHint, details, materialFolder, materialHint);
-        AddPage("画面", fullScreen, displaySettings);
-        AddPage("会話",
-            Text("会話の表示方針", BodySize, role: FontRole.FieldLabel), dialogueMode,
-            Text("通常フォント", BodySize, role: FontRole.FieldLabel), dialogueFont,
-            Text("等幅フォント", BodySize, role: FontRole.FieldLabel), monospaceFont);
+        AddPage("画面", displaySettings);
+        AddPage("会話", Stack(16, OptionRow("会話の表示方針", dialogueMode),
+            OptionRow("通常フォント", dialogueFont), OptionRow("等幅フォント", monospaceFont)));
         AddPage("サウンド", soundSettings);
         categories.SelectionChanged += (_, _) =>
         {
@@ -504,6 +515,7 @@ internal static class SettingsDialog
             Children = { tabs, pickerPage, status }
         };
         AutomationProperties.SetName(dialog, "設定");
+        dialog.Resources["ContentDialogMaxWidth"] = 736d;
         if (!UseContrastTheme)
         {
             dialog.Background = PopupPaper;
@@ -713,8 +725,17 @@ internal static class SettingsDialog
         void FitSettings()
         {
             // Keep the selector and dialog actions stationary when the page changes.
-            tabs.Width = Math.Clamp(root.Size.Width - 96, 268, 486);
-            tabs.Height = Math.Clamp(root.Size.Height - 210, 160, 420);
+            tabs.Width = Math.Clamp(root.Size.Width - 96, 268, 680);
+            tabs.Height = Math.Clamp(root.Size.Height - 230, 160, 560);
+            bool compact = tabs.Width < 600;
+            foreach (var (row, caption, input) in settingsRows)
+            {
+                Grid.SetColumn(input, compact ? 0 : 1);
+                Grid.SetRow(input, compact ? 1 : 0);
+                Grid.SetColumnSpan(input, compact ? 2 : 1);
+                Grid.SetColumnSpan(caption, compact ? 2 : 1);
+                row.RowSpacing = compact ? 8 : 0;
+            }
         }
         void OnRootChanged(XamlRoot sender, XamlRootChangedEventArgs args) => FitSettings();
         FitSettings();
