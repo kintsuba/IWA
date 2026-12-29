@@ -98,6 +98,7 @@ internal sealed partial class MainWindow : WindowEx
                 _screenHost.Child is not AdventureScreen);
             var previous = DataFolders.Current;
             CardFace.SetNameStyle(_settings.NameStyle);
+            PartyHealthTrack.Apply(_settings.PartyGauge);
             NumericDisplay.Apply(_settings.NumericDisplay);
             EngineConnection.RebootAutoSelection = _settings.RebootAutoSelection;
             DataFolders.Current = DataFolders.Resolve(_settings);
@@ -187,6 +188,7 @@ internal sealed partial class MainWindow : WindowEx
     {
         DataFolders.Current = DataFolders.Resolve(_settings);
         CardFace.SetNameStyle(_settings.NameStyle);
+        PartyHealthTrack.Apply(_settings.PartyGauge);
         NumericDisplay.Apply(_settings.NumericDisplay);
         EngineConnection.RebootAutoSelection = _settings.RebootAutoSelection;
         ApplyTheme(_settings.ThemeColor, _settings.DarkMode);

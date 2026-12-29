@@ -26,7 +26,7 @@ internal sealed record ClientSettings(int Music = 30, int Effects = 30, bool Pla
     string? ImportedPortraitFolder = null, bool HasFolderSettings = false, CardNameStyle NameStyle = CardFace.DefaultNameStyle,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? OriginalAudioFolder = null,
     string? MaterialFolder = null, bool DefaultClassicLayout = false, NumericDisplayMode NumericDisplay = NumericDisplayMode.Standard, int ThemePaletteVersion = 1,
-    bool RebootAutoSelection = false)
+    bool RebootAutoSelection = false, GaugeStyle PartyGauge = GaugeStyle.Thin)
 {
     internal static string DirectoryPath
     {
@@ -55,6 +55,7 @@ internal sealed record ClientSettings(int Music = 30, int Effects = 30, bool Pla
                 bool oldPalette = !raw.RootElement.TryGetProperty(nameof(ThemePaletteVersion), out _);
                 return saved with
                 {
+                    PartyGauge = Enum.IsDefined(saved.PartyGauge) ? saved.PartyGauge : GaugeStyle.Thin,
                     NameStyle = Enum.IsDefined(saved.NameStyle) ? saved.NameStyle : CardFace.DefaultNameStyle,
                     NumericDisplay = Enum.IsDefined(saved.NumericDisplay) ? saved.NumericDisplay : NumericDisplayMode.Standard,
                     Music = Math.Clamp(saved.Music, 0, 100),
@@ -329,6 +330,34 @@ internal static class SettingsDialog
         {
             if (nameStyle.SelectedIndex >= 0) sample.ApplyNameStyle((CardNameStyle)nameStyle.SelectedIndex);
         };
+        var gauge = new ComboBox
+        {
+            ItemsSource = new[] { "A1　細め", "A2　標準", "A3　短い目盛り", "A4　グラデーション" },
+            SelectedIndex = (int)original.PartyGauge,
+            HorizontalAlignment = HorizontalAlignment.Stretch
+        };
+        StylePaperComboBox(gauge, standardSize: true);
+        AutomationProperties.SetName(gauge, "冒険者の体力ゲージ");
+        var preview = new Grid { ColumnSpacing = 8, Height = 18, MaxWidth = 480, IsHitTestVisible = false };
+        void PreviewGauge()
+        {
+            if (gauge.SelectedIndex < 0) return;
+            preview.Children.Clear();
+            preview.ColumnDefinitions.Clear();
+            foreach (var (label, count) in new[] { ("", 5), ("負傷", 3), ("重傷", 1) })
+            {
+                var health = HealthPresentation.Create(label, null, null, count, false, false, false)!.Value;
+                var track = new PartyHealthTrack(health, (GaugeStyle)gauge.SelectedIndex);
+                track.Fit(128);
+                var frame = new Border { Background = Brush(0x242527), Padding = new Thickness(1),
+                    Child = track, VerticalAlignment = VerticalAlignment.Center };
+                Grid.SetColumn(frame, preview.ColumnDefinitions.Count);
+                preview.ColumnDefinitions.Add(new());
+                preview.Children.Add(frame);
+            }
+        }
+        gauge.SelectionChanged += (_, _) => PreviewGauge();
+        PreviewGauge();
         var displaySettings = new StackPanel
         {
             Spacing = 8,
@@ -337,6 +366,7 @@ internal static class SettingsDialog
                 SettingsRow(Text("表示モード", BodySize, role: FontRole.FieldLabel), mode),
                 Text("冒険のレイアウト", BodySize, role: FontRole.FieldLabel), adventureLayout,
                 Text("ゲーム内の数値表示", BodySize, role: FontRole.FieldLabel), numericDisplay, numericHint,
+                Text("冒険者の体力ゲージ", BodySize, role: FontRole.FieldLabel), gauge, preview,
                 SettingsRow(Text("テーマカラー", BodySize, role: FontRole.FieldLabel), swatch, colorCode),
                 SettingsRow(colorButton, resetColor),
                 Text("カード名の装飾", BodySize, role: FontRole.FieldLabel), nameStyle, sampleFrame
@@ -525,7 +555,7 @@ internal static class SettingsDialog
             folders.PortraitFolder, folders.ImportedPortraitFolder, true, (CardNameStyle)nameStyle.SelectedIndex,
             OriginalAudioFolder: null, MaterialFolder: folders.MaterialFolder,
             DefaultClassicLayout: adventureLayout.SelectedIndex == 1, NumericDisplay: (NumericDisplayMode)numericDisplay.SelectedIndex,
-            RebootAutoSelection: rebootAutoSelection.IsChecked == true);
+            RebootAutoSelection: rebootAutoSelection.IsChecked == true, PartyGauge: (GaugeStyle)gauge.SelectedIndex);
 
         resetSoundFont.Click += (_, _) =>
         {

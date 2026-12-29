@@ -43,6 +43,8 @@ internal sealed partial class CardFace : Grid
     private SolidColorBrush? _injuryPaper;
     private readonly List<FrameworkElement> _healthLayers = [];
     private Border? _healthStrip;
+    private Viewbox? _healthReadout;
+    private bool _partyHealth;
     private (string Injury, int? Hp, int? Maximum, int? Segments, bool Numeric, bool HiddenEnemy, bool ExposedEnemy)? _healthView;
     private IReadOnlyList<BattleEffect> _healthEffects = [];
     private FrameworkElement? _reverseLayer;
@@ -211,6 +213,8 @@ internal sealed partial class CardFace : Grid
         foreach (var layer in _healthLayers) Children.Remove(layer);
         _healthLayers.Clear();
         _healthStrip = null;
+        _healthReadout = null;
+        _partyHealth = !hiddenEnemy && !exposedEnemy;
         _healthView = view;
         _healthEffects = effects.ToArray();
 
@@ -228,19 +232,34 @@ internal sealed partial class CardFace : Grid
         UpdateAppearance();
         if (_injuryPaper is not null)
         {
-            AddHealthLayer(new Border { Background = _injuryPaper, Opacity = 0.48, IsHitTestVisible = false }, 1);
-            AddHealthLayer(new Border { Background = Brush(0x000000), Opacity = 0.28, IsHitTestVisible = false }, 1);
+            // A party portrait extends behind both captions. Tint all of it, below the text.
+            void Shade(Border shade)
+            {
+                if (!_partyHealth) { AddHealthLayer(shade, 1); return; }
+                SetRowSpan(shade, 3);
+                Children.Insert(Children.IndexOf(_fade), shade);
+                _healthLayers.Add(shade);
+            }
+            Shade(new Border { Background = _injuryPaper, Opacity = 0.48, IsHitTestVisible = false });
+            Shade(new Border { Background = Brush(0x000000), Opacity = 0.28, IsHitTestVisible = false });
         }
         if (effects.Count > 0) AddHealthLayer(BattleEffect.Row(effects), 1);
 
         if (HealthPresentation.Create(injury, hp, maximum, hpSegments, numeric, hiddenEnemy, exposedEnemy) is not { } health)
             return;
-        _healthStrip = HealthStrip(health);
-        AddHealthLayer(_healthStrip, 2);
+        _healthStrip = HealthStrip(health, _partyHealth, out _healthReadout);
+        if (_partyHealth && _healthReadout is not null)
+        {
+            var stack = new StackPanel { IsHitTestVisible = false };
+            stack.Children.Add(_healthReadout);
+            stack.Children.Add(_healthStrip);
+            AddHealthLayer(stack, 2);
+        }
+        else AddHealthLayer(_healthStrip, 2);
         FitHealthStrip(ActualWidth > 0 ? ActualWidth : DefaultWidth);
     }
 
-    internal static Border HealthStrip(HealthPresentation health)
+    private static Grid EnemyHealthTrack(HealthPresentation health)
     {
         var track = new Grid { Height = 19, Background = Brush(WarmSurfaceDark) };
         track.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(health.Fill, GridUnitType.Star) });
@@ -255,12 +274,26 @@ internal sealed partial class CardFace : Grid
             } };
             track.Children.Add(fill);
         }
+        return track;
+    }
+
+    internal static Border HealthStrip(HealthPresentation health) =>
+        HealthStrip(health, false, out _);
+
+    private static Border HealthStrip(HealthPresentation health, bool separateLabel, out Viewbox? readout)
+    {
+        readout = null;
+        Grid track = separateLabel ? new PartyHealthTrack(health) : EnemyHealthTrack(health);
         if (health.Label.Length != 0)
         {
-            // Outline the readout instead of adding ticks or opaque tooltips.
+            // Outline the readout for contrast against portrait art.
             // Keep every outline copy out of the accessibility tree.
             var labelLayers = new Grid { IsHitTestVisible = false };
-            foreach (var (x, y) in new[] { (-1, 0), (1, 0), (0, -1), (0, 1), (0, 0) })
+            // Against portrait art the diagonal strokes also need a dark edge.
+            (int, int)[] offsets = separateLabel
+                ? [(-1, -1), (-1, 1), (1, -1), (1, 1), (-1, 0), (1, 0), (0, -1), (0, 1), (0, 0)]
+                : [(-1, 0), (1, 0), (0, -1), (0, 1), (0, 0)];
+            foreach (var (x, y) in offsets)
             {
                 var label = Text(health.Label, 13, Brush(x == 0 && y == 0 ? 0xFFFFFFu : 0x17151Au), role: FontRole.Status, compactFont: true);
                 label.TextAlignment = TextAlignment.Center;
@@ -271,14 +304,17 @@ internal sealed partial class CardFace : Grid
                 if (x != 0 || y != 0) AutomationProperties.SetAccessibilityView(label, AccessibilityView.Raw);
                 labelLayers.Children.Add(label);
             }
-            var readout = new Viewbox
+            readout = new Viewbox
             {
                 Height = 17, Margin = new Thickness(2, 0, 2, 0),
                 VerticalAlignment = VerticalAlignment.Center,
                 StretchDirection = StretchDirection.DownOnly, Child = labelLayers
             };
-            SetColumnSpan(readout, 2);
-            track.Children.Add(readout);
+            if (!separateLabel)
+            {
+                SetColumnSpan(readout, 2);
+                track.Children.Add(readout);
+            }
         }
         var strip = new Border
         {
@@ -650,9 +686,16 @@ internal sealed partial class CardFace : Grid
     private void FitHealthStrip(double width)
     {
         if (_healthStrip?.Child is not Grid track) return;
-        track.Height = Math.Clamp(width * .15, 11, 19);
-        foreach (var readout in track.Children.OfType<Viewbox>())
-            readout.Height = Math.Max(9, track.Height - 2);
+        // The party readout sits above the gauge while the portrait still spans all rows.
+        double height = Math.Clamp(width * .15, 11, 19);
+        if (_healthReadout is not null) _healthReadout.Height = _partyHealth ? Math.Clamp(width * .18, 16, 24) : height - 2;
+        if (track is PartyHealthTrack party)
+        {
+            party.Fit(width);
+            double inset = Math.Clamp(Math.Round(width * .035), 2, 6);
+            _healthStrip.Margin = new Thickness(inset, _healthReadout is null ? 0 : 1, inset, inset);
+        }
+        else track.Height = height;
     }
 
     private void FitCaption(double width)

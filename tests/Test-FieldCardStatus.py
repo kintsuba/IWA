@@ -68,14 +68,17 @@ with subprocess.Popen(["powershell.exe","-NoProfile","-File",str(root/"Inspect-I
     def pixels(path, color):
         with Image.open(path) as im:
             return sum(n for n,rgb in im.convert("RGB").getcolors(im.width*im.height) if all(abs(a-b)<=12 for a,b in zip(rgb,color)))
-    def gauge_full(path): return pixels(path, (85,162,183))
-    def gauge_injured(path): return pixels(path, (66,135,93))
+    def gauge_full(path): return pixels(path, (73,211,72))
+    def gauge_injured(path): return sum(pixels(path, c) for c in [(106,201,68), (166,207,58), (245,215,55)])
     def status_ink(path):
-        with Image.open(path) as im:
-            return sum(n for n,rgb in im.convert("RGB").getcolors(im.width*im.height) if rgb==(255,228,184))
+        # Scaled strokes are antialiased on the adventure stage.
+        return pixels(path, (255,228,184))
     def mode(label):
         act("設定");act("画面","ListItem");act("ゲーム内の数値表示","ComboBox")
         act(label,"ListItem");act("保存");time.sleep(.8)
+    def choose_first():
+        req("wait", id="AdventureChoice-0")
+        req("activate", id="AdventureChoice-0")
     def message():
         req("wait",name="OK",type="Button");time.sleep(.5)
     try:
@@ -85,13 +88,10 @@ with subprocess.Popen(["powershell.exe","-NoProfile","-File",str(root/"Inspect-I
         base=shot("standard-healthy");assert not numbers(),numbers()
         assert gauge_full(base)>0,base
         def card_bounds():
-            # The UIA control view exposes stable caption bounds, rather
-            # than the WinUI Grid that hosts each face. Compare those in
-            # settled area states (not dialogue, which can change layout).
-            snapshot = state()
+            # Party cards are focusable buttons. Match their stable slot IDs.
             cards = {}
-            for c in snapshot["controls"]:
-                if c.get("name") in ("検証者", "仲間") and c["type"] == "Text" and c.get("bounds"):
+            for c in state()["controls"]:
+                if c.get("name") in ("検証者", "仲間") and c["id"].startswith("AdventurePartyMember") and c.get("bounds"):
                     b = c["bounds"]
                     cards[c["name"]] = (b["x"], b["y"], b["width"], b["height"])
             return cards
@@ -115,7 +115,7 @@ with subprocess.Popen(["powershell.exe","-NoProfile","-File",str(root/"Inspect-I
         assert any(x.split("/")[0].replace("HP ","").isdigit() and 0<int(x.split("/")[0].replace("HP ",""))<24 for x in numbers()),numbers()
         act("意識不明")
         # Member selection cards have the party member names; invoke via actual button.
-        act("検証者");message();shot("numeric-ko-dialogue")
+        choose_first();message();shot("numeric-ko-dialogue")
         assert any("0/24" in x for x in numbers()) and any(x.split("/")[0].replace("HP ","").isdigit() and 0<int(x.split("/")[0].replace("HP ",""))<=24 for x in numbers()),numbers()
         act("OK");shot("numeric-ko-area");same_cards()
         mode("標準（数値を隠す）");shot("standard-ko");assert not numbers(),numbers()
@@ -130,7 +130,7 @@ with subprocess.Popen(["powershell.exe","-NoProfile","-File",str(root/"Inspect-I
         mode("デバッグ表示");same_cards()
         before_reverse = sum("24/24" in x for x in numbers())
         assert before_reverse >= 2, numbers()
-        act("裏返す");act("検証者");message();shot("debug-reversed-dialogue")
+        act("裏返す");choose_first();message();shot("debug-reversed-dialogue")
         assert 0 < sum("24/24" in x for x in numbers()) < before_reverse, numbers()
         act("OK");same_cards("検証者")
         mode("標準（数値を隠す）");same_cards("検証者");assert not numbers(),numbers()
@@ -141,7 +141,7 @@ with subprocess.Popen(["powershell.exe","-NoProfile","-File",str(root/"Inspect-I
         narrow=card_bounds()
         assert len(narrow) == 2 and narrow["検証者"][0] < narrow["仲間"][0], narrow
         req("resize",width=1100,height=760);time.sleep(.7);same_cards()
-        mode("デバッグ表示");act("消去");act("検証者");message();shot("debug-vanished-dialogue")
+        mode("デバッグ表示");act("消去");choose_first();message();shot("debug-vanished-dialogue")
         assert 0 < sum("24/24" in x for x in numbers()) < before_reverse, numbers()
         act("OK");same_cards("検証者");shot("debug-vanished-area")
         print("field persistent health, KO, healing, mode refresh, reversal, vanished slot, stable geometry, narrow display passed",flush=True)
