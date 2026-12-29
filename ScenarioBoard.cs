@@ -73,6 +73,7 @@ internal sealed partial class ScenarioBoard : Grid
         double Offset, uint? Min, uint? Max, bool Unspecified);
     private ReturnState? _returnState;
     private readonly Action<InformantScreen.State, ReturnState>? _openInformant;
+    private readonly Button _informantButton = Button("情報屋", ButtonRole.Standard);
     private ScenarioView? _initialWork;
     private Action? _arrangePanes;
 
@@ -161,6 +162,10 @@ internal sealed partial class ScenarioBoard : Grid
         toolbar.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
         Put(toolbar, searchField, 0);
         Put(toolbar, _filterButton, 0, 1);
+        if (_openInformant is not null) {
+            toolbar.ColumnDefinitions.Add(new() { Width=GridLength.Auto });
+            PadNavigation.Bind(_informantButton,()=>SwitchScope(Advanced)); Put(toolbar,_informantButton,0,2);
+        }
         var index = new Grid { RowSpacing = 5 };
         index.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         index.RowDefinitions.Add(new RowDefinition());

@@ -252,7 +252,7 @@ internal sealed partial class ScenarioBoard
 
     private Grid SetupBoardHeader(Button back, StackPanel actions)
     {
-        string[] labels = ["一覧", "お気に入り", "履歴", "情報屋"];
+        string[] labels = InformantScreen.Enabled ? ["一覧", "お気に入り", "履歴"] : ["一覧", "お気に入り", "履歴", "情報屋"];
         string[] ids = ["ScenarioFolderTab", "ScenarioFavoritesTab", "ScenarioHistoryTab", "ScenarioSearchTab"];
         for (int i = 0; i < labels.Length; i++)
         {
@@ -470,7 +470,7 @@ internal sealed partial class ScenarioBoard
     {
         bool enabled = BoardControlsEnabled;
         _entries.IsEnabled = _search.IsEnabled = _sort.IsEnabled = _collection.IsEnabled =
-            _scopeTabs.IsEnabled = _searchTarget.IsEnabled = _moreActions.IsEnabled =
+            _scopeTabs.IsEnabled = _searchTarget.IsEnabled = _moreActions.IsEnabled = _informantButton.IsEnabled =
             _compactSort.IsEnabled = _filterButton.IsEnabled = _refreshCatalog.IsEnabled = enabled;
         _up.IsEnabled = enabled && _scope == 0 && _folder?.Parent is not null;
         if (!enabled && _filterOpen) _levelFlyout.Hide();
