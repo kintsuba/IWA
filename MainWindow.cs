@@ -75,7 +75,7 @@ internal sealed partial class MainWindow : WindowEx
         _screenHost.Child = screen;
         if (screen is ScenarioBoard board) board.PadInitialFocus = _padUsed;
         var settingsButton = showStatusBar && bottomBar is null ? StatusBar.SettingsButton(ShowSettingsAsync) : null;
-        _padPickerSettings = (screen == _pickerScreen || screen is ScenarioBoard) && settingsButton is not null ? new PadPrompt(settingsButton, PadAction.Menu) : null;
+        _padPickerSettings = (screen == _pickerScreen || screen is ScenarioBoard || screen is InformantScreen) && settingsButton is not null ? new PadPrompt(settingsButton, PadAction.Menu) : null;
         _statusHost.Child = showStatusBar
             ? bottomBar ?? StatusBar.Create(null, inn is null ? null : StatusBar.InnBalances(inn), settingsButton!)
             : null;
@@ -83,6 +83,8 @@ internal sealed partial class MainWindow : WindowEx
     }
 
     private FrameworkElement? _pickerScreen;
+    private InformantScreen.State? _informantState;
+    private string? _informantInn;
 
     private async Task ShowSettingsAsync()
     {
@@ -681,14 +683,32 @@ internal sealed partial class MainWindow : WindowEx
             }
             if (_screenHost.Child == previousScreen) OpenFormation(confirmation: errorMessage, severity: InfoBarSeverity.Error);
         }
-        void OpenScenarioBoard(bool informant = false)
+        void OpenScenarioBoard(bool informant = false, ScenarioView? initialWork = null, Action? back = null, ScenarioBoard.ReturnState? returnState = null)
         {
             if (SelectedInn is not { } inn) return;
+            if (informant && InformantScreen.Enabled) { OpenInformant(); return; }
             Title = "CardWirth REIWA · 貼紙";
             string? startProblem = inn.View.HasCheckpoint ? "この宿には中断中の冒険があります。"
                 : inn.View.Members.Length == 0 ? "「パーティ編成」で冒険者を編入してください。" : null;
-            ShowScreen(new ScenarioBoard(OpenInn, (work, cancellation) => OpenAdventureAsync(inn, work, cancellation),
-                startProblem, _statusHost, inn.Path, EditIdFor(inn.Path), inn.View, informant), inn.View);
+            ShowScreen(new ScenarioBoard(back ?? OpenInn, (work, cancellation) => OpenAdventureAsync(inn, work, cancellation),
+                startProblem, _statusHost, inn.Path, EditIdFor(inn.Path), inn.View, informant, initialWork, returnState,
+                InformantScreen.Enabled && initialWork is null ? (state,saved) => OpenInformant(state, () => OpenScenarioBoard(returnState:saved)) : null), inn.View);
+        }
+
+        void OpenInformant(InformantScreen.State? state = null, Action? back = null)
+        {
+            if (SelectedInn is not { } inn) return;
+            Title = "CardWirth REIWA · 情報屋";
+            if (state is null)
+            {
+                if (_informantInn == inn.Path) state = _informantState;
+                state ??= new();
+                state.Cards = null; state.Scenarios = null;
+                _informantState = state; _informantInn = inn.Path;
+            }
+            ShowScreen(new InformantScreen(back ?? OpenInn, (work, saved) =>
+                OpenScenarioBoard(initialWork: work, back: () => OpenInformant(saved,back)), _statusHost,
+                inn.Path, EditIdFor(inn.Path), inn.View, state), inn.View);
         }
 
         void OpenGuild()
@@ -829,12 +849,17 @@ internal sealed partial class MainWindow : WindowEx
             finally { _busy = false; UpdateControls(); }
         }
 
-        void OpenInventory(bool storage = false, int? member = null)
+        void OpenInventory(bool storage = false, int? member = null, int? startKind = null)
         {
             if (SelectedInn is not { } inn) return;
             Title = "CardWirth REIWA · " + (storage ? "カード置場" : "荷物袋");
             ShowScreen(new InventoryScreen(inn.Path, inn.View, () => ReloadAndOpenInnAsync(inn), storage, EditIdFor(inn.Path),
-                heading => Title = "CardWirth REIWA · " + heading, startMember: member), showStatusBar: false);
+                heading => Title = "CardWirth REIWA · " + heading, startMember: member, startKind: startKind,
+                openInformant: InformantScreen.Enabled ? (slot,kind) =>
+                {
+                    var state = new InformantScreen.State { Kind = slot.HasValue ? 1 : 2, User = slot.HasValue ? slot.Value + 1 : 0, Sort = slot.HasValue ? 3 : 0 };
+                    OpenInformant(state, () => OpenInventory(member:slot,startKind:kind));
+                } : null), showStatusBar: false);
         }
 
         async Task EditInnFundsAsync()
@@ -882,7 +907,7 @@ internal sealed partial class MainWindow : WindowEx
         async void LeaveInn()
         {
             if (_busy || openingInn || _settingsOpen) return;
-            if (await FinishEditingForExitAsync()) OpenPicker();
+            if (await FinishEditingForExitAsync()) { _informantState = null; _informantInn = null; OpenPicker(); }
         }
 
         async void OpenAlbum()

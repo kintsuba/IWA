@@ -69,10 +69,17 @@ internal sealed partial class ScenarioBoard : Grid
     private readonly string? _startProblem;
     private readonly string _innPath;
     private readonly string? _editId;
+    internal sealed record ReturnState(string Folder, int Scope, int Sort, string Query, string? Selected,
+        double Offset, uint? Min, uint? Max, bool Unspecified);
+    private ReturnState? _returnState;
+    private readonly Action<InformantScreen.State, ReturnState>? _openInformant;
+    private ScenarioView? _initialWork;
+    private Action? _arrangePanes;
 
 
-    internal ScenarioBoard(Action back, Func<ScenarioView, CancellationToken, Task> start, string? startProblem, FrameworkElement statusBar, string innPath, string? editId, InnView inn, bool informant)
+    internal ScenarioBoard(Action back, Func<ScenarioView, CancellationToken, Task> start, string? startProblem, FrameworkElement statusBar, string innPath, string? editId, InnView inn, bool informant, ScenarioView? initialWork = null, ReturnState? returnState = null, Action<InformantScreen.State, ReturnState>? openInformant = null)
     {
+        _initialWork = initialWork; _returnState = returnState; _openInformant = openInformant;
         _innPath = innPath;
         _editId = editId;
         _startProblem = startProblem;
@@ -215,6 +222,7 @@ internal sealed partial class ScenarioBoard : Grid
             UpdateEntryAction();
             UpdateBoardBackPrompts();
         }
+        _arrangePanes = ArrangePanes;
         void OpenEntry(object? entry)
         {
             if (_searchPending) return;
@@ -307,7 +315,7 @@ internal sealed partial class ScenarioBoard : Grid
         };
         spread.SizeChanged += (_, _) => ArrangePanes();
         _partyCheck.SizeChanged += (_, _) => _partyCheck.RevealSelection();
-        var backButton = CompactIconButton(Symbol.Back, "宿へ戻る", () => { if (!_starting && !_importing) back(); });
+        var backButton = CompactIconButton(Symbol.Back, initialWork is null ? "宿へ戻る" : "情報屋へ戻る", () => { if (!_starting && !_importing) back(); });
         _backPrompt = new BoardPadPrompt(backButton, PadAction.Back);
         _entryAction.HorizontalAlignment = HorizontalAlignment.Right;
         _entryPrompt = new BoardPadPrompt(_entryAction, PadAction.Accept);
@@ -596,7 +604,48 @@ internal sealed partial class ScenarioBoard : Grid
             _missingWorks = _library.Entries.Where(b => !_knownWorks.ContainsKey(b.Identity) && !File.Exists(b.Path)).Select(b => b.Identity).ToHashSet(StringComparer.OrdinalIgnoreCase);
         InvalidateRowCandidates();
         _folder = initial ? folder : FindFolder(folder, folderPath) ?? folder;
-        if (initial) OpenFolder(folder);
+        if (initial && complete && _returnState is { } saved)
+        {
+            _returnState = null;
+            _folder = FindFolder(folder, saved.Folder) ?? folder;
+            _scope = Math.Clamp(saved.Scope,0,2);
+            _appliedLevel = new(saved.Unspecified ? LevelMode.Unspecified :
+                saved.Min.HasValue || saved.Max.HasValue ? LevelMode.Range : LevelMode.Any, saved.Min,saved.Max);
+            _syncScope = true;
+            _scopeTabs.SelectedItem = _scopeTabs.Items[_scope]; _collection.SelectedIndex = _scope;
+            _sort.SelectedIndex = Math.Clamp(saved.Sort,0,2); _search.Text = saved.Query;
+            _syncScope = false;
+            object? preferred = saved.Selected is null ? null :
+                saved.Selected.StartsWith("folder:",StringComparison.Ordinal) ? FindFolder(folder,saved.Selected[7..]) :
+                _knownWorks.Values.FirstOrDefault(w => "work:" + w.Identity == saved.Selected);
+            RefreshRows(preferred,preserveViewport:false);
+            UpdateFilterIndicator();
+            DispatcherQueue.TryEnqueue(()=>EntriesScroll()?.ChangeView(null,saved.Offset,null,true));
+        }
+        else if (initial && complete && _initialWork is { } requested)
+        {
+            _initialWork = null;
+            ScenarioFolder? FindContaining(ScenarioFolder candidate)
+            {
+                if (candidate.Scenarios.Any(w => w.Identity == requested.Identity && w.ArchiveRevision == requested.ArchiveRevision)) return candidate;
+                return candidate.Folders.Values.Select(FindContaining).FirstOrDefault(f => f is not null);
+            }
+            var containing = FindContaining(folder);
+            if (containing is not null)
+            {
+                var work = containing.Scenarios.First(w => w.Identity == requested.Identity);
+                OpenFolder(containing, work);
+                _readingCompact = true;
+                _arrangePanes?.Invoke();
+            }
+            else
+            {
+                _folder = folder;
+                RefreshRows(selectFirstWhenMissing: false);
+                NotificationHost.Report(this, "収録作品の移動・更新、または閲覧条件を確認してください。", InfoBarSeverity.Warning);
+            }
+        }
+        else if (initial) OpenFolder(folder);
         else RefreshRows(selected, redraw: redraw, preserveViewport: true, selectFirstWhenMissing: allowFirst);
         UpdateScanStatus();
     }

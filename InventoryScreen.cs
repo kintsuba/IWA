@@ -95,11 +95,11 @@ internal sealed partial class InventoryScreen : Grid
         _status.Visibility = value.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
-    public InventoryScreen(string path, InnView inn, Func<Task> leave, bool startStorage = false, string? editId = null, Action<string>? updateTitle = null, int? startMember = null)
+    public InventoryScreen(string path, InnView inn, Func<Task> leave, bool startStorage = false, string? editId = null, Action<string>? updateTitle = null, int? startMember = null, int? startKind = null, Action<int?,int?>? openInformant = null)
         : this(inn, leave, () => EngineClient.GetInnInventoryAsync(path, editId),
             (source, slot) => EngineClient.MoveCardAsync(path, source.Revision, source.Card, source.Owner, slot, editId),
             "宿へ戻る", startStorage, source => EngineClient.MoveStorageCardAsync(path, source.Revision, source.Card, source.FromStorage, editId),
-            (revision, money) => EngineClient.SetPartyMoneyAsync(path, revision, money, editId), updateTitle: updateTitle, startMember: startMember,
+            (revision, money) => EngineClient.SetPartyMoneyAsync(path, revision, money, editId), updateTitle: updateTitle, startMember: startMember, startKind: startKind, openInformant: openInformant,
             moveMany: (sources, slot) => EngineClient.MoveCardsAsync(path, sources[0].Revision,
                 sources.Select(source => source.Card).ToArray(), sources[0].Owner, slot, editId),
             moveStorageMany: sources => EngineClient.MoveStorageCardsAsync(path, sources[0].Revision,
@@ -115,7 +115,7 @@ internal sealed partial class InventoryScreen : Grid
         Func<DraggedCard, Task<InventoryView>>? moveStorage = null, Func<string, int, Task<InnView>>? setMoney = null,
         Func<FrameworkElement, int, bool>? inspectMember = null, Action<string>? updateTitle = null, int? startMember = null,
         Func<DraggedCard[], int, Task<InventoryView>>? moveMany = null,
-        Func<DraggedCard[], Task<InventoryView>>? moveStorageMany = null)
+        Func<DraggedCard[], Task<InventoryView>>? moveStorageMany = null, int? startKind = null, Action<int?,int?>? openInformant = null)
     {
         _read = read;
         _inspectMember = inspectMember;
@@ -159,11 +159,21 @@ internal sealed partial class InventoryScreen : Grid
         bagTitle.Children.Add(_bagCount);
         SetColumn(_bagCount, 1);
         _bag.Header.Children.Add(bagTitle);
+        if (openInformant is not null)
+            _bag.Header.Children.Add(Button("アイテムを探す", ButtonRole.Standard, () =>
+            {
+                if (!_busy && _inventory is not null && _batch.Count == 0) openInformant(null,null);
+            }));
         var pocketTitle = Text("仲間の所有カード", 22, AccentText, role: FontRole.Heading);
         _pocket.Header.Children.Add(pocketTitle);
         for (int column = 0; column < MemberColumns; column++) _members.ColumnDefinitions.Add(new());
         _pocket.Header.Children.Add(_members);
         _pocket.Header.Children.Add(_kinds);
+        if (openInformant is not null)
+            _pocket.Header.Children.Add(Button("技能を探す", ButtonRole.Standard, () =>
+            {
+                if (!_busy && _inventory is not null && _batch.Count == 0 && _inn.Members.Length > 0) openInformant(_member,_kind);
+            }));
         _members.AddHandler(PointerWheelChangedEvent, new PointerEventHandler((_, args) => WheelMember(args)), true);
         _pocket.Cards.AddHandler(PointerWheelChangedEvent, new PointerEventHandler((_, args) =>
         {
@@ -292,7 +302,7 @@ internal sealed partial class InventoryScreen : Grid
         Loaded += async (_, _) =>
         {
             _back.IsEnabled = false;
-            await ReloadAsync(preferredMember: startMember);
+            await ReloadAsync(preferredMember: startMember, preferredKind: startKind);
             _back.IsEnabled = true;
         };
         AddHandler(PointerMovedEvent, new PointerEventHandler((_, args) => TrackDrag(args)), true);
@@ -321,7 +331,7 @@ internal sealed partial class InventoryScreen : Grid
         }
     }
 
-    private async Task ReloadAsync(string? notice = null, bool resetMember = true, int? preferredMember = null)
+    private async Task ReloadAsync(string? notice = null, bool resetMember = true, int? preferredMember = null, int? preferredKind = null)
     {
         try
         {
@@ -332,8 +342,8 @@ internal sealed partial class InventoryScreen : Grid
             _inn = inn;
             _member = Math.Clamp(resetMember ? preferredMember ?? 0 : _member, 0, Math.Max(0, inn.Members.Length - 1));
             if (resetMember)
-                _kind = inventory.Pockets.ElementAtOrDefault(_member) is { Length: > 0 } pocket
-                    ? Math.Max(0, Array.IndexOf(Kinds, pocket[0].Kind)) : 0;
+                _kind = preferredKind ?? (inventory.Pockets.ElementAtOrDefault(_member) is { Length: > 0 } pocket
+                    ? Math.Max(0, Array.IndexOf(Kinds, pocket[0].Kind)) : 0);
             Apply(inventory);
             var availability = _move is null ? "冒険中のカード移動には未対応です。"
                 : inventory.HasCheckpoint ? "冒険を中断している間はカードや資金を移せません。"

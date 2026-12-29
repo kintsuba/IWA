@@ -427,6 +427,16 @@ internal sealed partial class ScenarioBoard
     private void SwitchScope(int scope)
     {
         if (!BoardControlsEnabled || scope == _scope) return;
+        if (scope == Advanced && _openInformant is not null)
+        {
+            var saved = new ReturnState(_folder?.DirectoryPath ?? _directory, _scope,_sort.SelectedIndex,_search.Text,
+                RowIdentity((_entries.SelectedItem as BoardEntry)?.Value),EntriesScroll()?.VerticalOffset ?? 0,
+                _appliedLevel.Min,_appliedLevel.Max,_appliedLevel.Mode == LevelMode.Unspecified);
+            var state = new InformantScreen.State { Target = 0, ScenarioMin = _appliedLevel.Min, ScenarioMax = _appliedLevel.Max };
+            state.Queries[0] = _search.Text;
+            _syncScope = true; _scopeTabs.SelectedItem = _scopeTabs.Items[_scope]; _collection.SelectedIndex = _scope; _syncScope = false;
+            DispatcherQueue.TryEnqueue(() => { if (!_lifetime.IsCancellationRequested) _openInformant(state,saved); }); return;
+        }
         if (_compact && _readingCompact) _returnToList();
         _scopeSelections[_scope] = (_entries.SelectedItem as BoardEntry)?.Value;
         _scopeOffsets[_scope] = EntriesScroll()?.VerticalOffset ?? 0;

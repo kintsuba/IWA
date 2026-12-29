@@ -29,6 +29,7 @@ internal sealed partial class MainWindow
             _padPickerSettings?.SetProfile(boardProfile);
         }
         else _padPickerSettings?.SetProfile(profile);
+        if (_screenHost.Child is InformantScreen informant) informant.SetPadProfile(_padUsed ? _padProfile : null);
         if (_screenHost.Child is AdventureScreen adventure)
             adventure.SetPadProfile(_padUsed ? _padProfile : null);
     }
@@ -162,6 +163,7 @@ internal sealed partial class MainWindow
             else board.HandlePad(action);
             return;
         }
+        if (screen is InformantScreen informant) { if (action == PadAction.Menu) _ = ShowSettingsAsync(); else informant.HandlePad(action); return; }
         if (screen is InventoryScreen inventory) { inventory.HandlePad(action); return; }
         if (screen is PartyFormationScreen formation) { formation.HandlePad(action); return; }
         // Screens requiring text editing or OS dialogs retain their existing controls.
