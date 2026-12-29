@@ -332,7 +332,7 @@ internal sealed class RegistrationScreen : Grid
 
     private FrameworkElement AptitudePage() =>
         Options("素質", Aptitudes.Select(a => Option(a.Name, a.Description)), _aptitude,
-            index => { _aptitude = index; UpdatePreview(); });
+            index => { _aptitude = index; UpdatePreview(); }, descriptions: true);
 
     private FrameworkElement TraitPage()
     {
@@ -343,15 +343,15 @@ internal sealed class RegistrationScreen : Grid
         {
             int group = index;
             var pair = Traits[index];
-            var left = new TraitButton(pair.Left);
-            var right = pair.Right is null ? null : new TraitButton(pair.Right);
-            left.SetSelected(_traits[index] == pair.Left);
-            right?.SetSelected(_traits[index] == pair.Right);
+            var left = TraitButton(pair.Left);
+            var right = pair.Right is null ? null : TraitButton(pair.Right);
+            left.IsChecked = _traits[index] == pair.Left;
+            if (right is not null) right.IsChecked = _traits[index] == pair.Right;
             void Choose(string name)
             {
                 _traits[group] = _traits[group] == name ? null : name;
-                left.SetSelected(_traits[group] == pair.Left);
-                right?.SetSelected(_traits[group] == pair.Right);
+                left.IsChecked = _traits[group] == pair.Left;
+                if (right is not null) right.IsChecked = _traits[group] == pair.Right;
                 UpdatePreview();
             }
             left.Click += (_, _) => Choose(pair.Left);
@@ -695,37 +695,71 @@ internal sealed class RegistrationScreen : Grid
         return bitmap;
     }
 
-    private static RadioButtons Options(string label, IEnumerable<RadioButton> items, int selected, Action<int> changed)
+    private static Grid Options(string label, IEnumerable<RadioButton> items, int selected, Action<int> changed,
+        bool descriptions = false)
     {
-        var group = new RadioButtons { MaxColumns = 2 };
-        group.Resources["RadioButtonsTopHeaderMargin"] = new Thickness(0);
-        AutomationProperties.SetName(group, label);
-        foreach (var item in items) group.Items.Add(item);
-        group.SelectedIndex = selected;
-        group.SelectionChanged += (_, _) =>
+        var buttons = items.ToArray();
+        var grid = descriptions ? AptitudeGrid(buttons) :
+            new CommunityToolkit.WinUI.Controls.UniformGrid { Columns = 2, ColumnSpacing = 8, RowSpacing = 7 };
+        AutomationProperties.SetName(grid, label);
+        for (int i = 0; i < buttons.Length; i++)
         {
-            if (group.SelectedIndex >= 0) changed(group.SelectedIndex);
-        };
-        return group;
+            int index = i;
+            var button = buttons[i];
+            grid.Children.Add(button);
+            button.IsChecked = index == selected;
+            button.Checked += (_, _) => changed(index);
+        }
+        return grid;
+    }
+
+    // Description lengths vary by skin. Keep each row only as tall as its longer description.
+    private static Grid AptitudeGrid(RadioButton[] buttons)
+    {
+        var grid = Columns(new GridLength(0), 8);
+        grid.RowSpacing = 3;
+        int columns = 0;
+        void Arrange(int count)
+        {
+            if (columns == count) return;
+            columns = count;
+            grid.ColumnDefinitions[1].Width = count == 2 ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
+            grid.RowDefinitions.Clear();
+            for (int i = 0; i < buttons.Length; i++)
+            {
+                if (i % count == 0) grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+                Grid.SetRow(buttons[i], i / count);
+                Grid.SetColumn(buttons[i], i % count);
+            }
+        }
+        Arrange(1);
+        grid.SizeChanged += (_, args) => Arrange(args.NewSize.Width >= 375 ? 2 : 1);
+        return grid;
+    }
+
+    // RadioButton handles mutual exclusion among siblings. Use the same paper surface as traits.
+    private sealed class PaperRadioButton : RadioButton
+    {
+        internal PaperRadioButton()
+        {
+            Style = (Style)Application.Current.Resources["DefaultToggleButtonStyle"];
+            ProtectedCursor = ClickableCursor.For(IsEnabled);
+            IsEnabledChanged += (_, _) => ProtectedCursor = ClickableCursor.For(IsEnabled);
+        }
     }
 
     private static RadioButton Option(string label, string? description = null)
     {
-        var title = Text(label, 18, role: FontRole.Choice);
-        title.FontWeight = FontWeights.SemiBold;
-        // The native radio glyph occupies the first 32 DIPs even for multiline content.
-        title.TextLineBounds = TextLineBounds.Tight;
-        var caption = new Grid { MinHeight = 32, Children = { title } };
-        var option = new RadioButton
-        {
-            Padding = new Thickness(8, 0, 0, 0),
-            Content = description is null ? caption : Stack(3, caption, Text(description, 16, Muted)),
-            HorizontalAlignment = HorizontalAlignment.Stretch,
-            HorizontalContentAlignment = HorizontalAlignment.Stretch
-        };
-        AutomationProperties.SetName(option, label);
-        if (description is not null) AutomationProperties.SetHelpText(option, description);
-        return option;
+        var button = new PaperRadioButton();
+        StyleChoice(button, label, description);
+        return button;
+    }
+
+    private static ToggleButton TraitButton(string label)
+    {
+        var button = new PointerToggleButton();
+        StyleChoice(button, label, null);
+        return button;
     }
 
     private static Grid Columns(GridLength second, double spacing)
@@ -743,44 +777,39 @@ internal sealed class RegistrationScreen : Grid
         parent.Children.Add(child);
     }
 
-    private sealed class TraitButton : PointerToggleButton
+    private static void StyleChoice(ToggleButton button, string label, string? description)
     {
-        private readonly SymbolIcon _mark = Icon(Symbol.Accept);
-
-        public TraitButton(string label)
-        {
-            HorizontalAlignment = HorizontalAlignment.Stretch;
-            HorizontalContentAlignment = HorizontalAlignment.Stretch;
-            VerticalAlignment = VerticalAlignment.Stretch;
-            MinHeight = 36;
-            Padding = new Thickness(6, 3, 6, 3);
-            CornerRadius = new CornerRadius(0);
-            BorderThickness = new Thickness(0);
-            Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent);
-            UseSystemFocusVisuals = true;
-            ApplyFocusPalette(this);
-            IsThreeState = false;
-            var content = Columns(new GridLength(1, GridUnitType.Star), 6);
-            content.ColumnDefinitions[0].Width = GridLength.Auto;
-            _mark.Width = 20;
-            _mark.Foreground = AccentText;
-            var title = Text(label, 18, role: FontRole.Choice);
-            title.FontWeight = FontWeights.SemiBold;
-            Add(content, _mark, 0, 0);
-            Add(content, title, 0, 1);
-            Content = content;
-            AutomationProperties.SetName(this, label);
-            Resources["ToggleButtonBackgroundPointerOver"] = PaperHover;
-            Resources["ToggleButtonBackgroundPressed"] = PaperPressed;
-            Resources["ToggleButtonBackgroundChecked"] = Selection;
-            Resources["ToggleButtonBackgroundCheckedPointerOver"] = SelectionHover;
-            Resources["ToggleButtonBackgroundCheckedPressed"] = SelectionPressed;
-        }
-
-        public void SetSelected(bool isSelected)
-        {
-            IsChecked = isSelected;
-            _mark.Opacity = isSelected ? 1 : 0;
-        }
+        button.HorizontalAlignment = HorizontalAlignment.Stretch;
+        button.HorizontalContentAlignment = HorizontalAlignment.Stretch;
+        button.VerticalAlignment = VerticalAlignment.Stretch;
+        button.VerticalContentAlignment = VerticalAlignment.Center;
+        button.MinWidth = 0;
+        button.MinHeight = 36;
+        button.Padding = new Thickness(6, 3, 6, 3);
+        button.CornerRadius = new CornerRadius(0);
+        button.BorderThickness = new Thickness(0);
+        button.Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent);
+        button.UseSystemFocusVisuals = true;
+        ApplyFocusPalette(button);
+        var content = Columns(new GridLength(1, GridUnitType.Star), 6);
+        content.ColumnDefinitions[0].Width = GridLength.Auto;
+        var mark = Icon(Symbol.Accept);
+        mark.Width = 20;
+        mark.Foreground = AccentText;
+        mark.Opacity = 0;
+        button.Checked += (_, _) => mark.Opacity = 1;
+        button.Unchecked += (_, _) => mark.Opacity = 0;
+        var title = Text(label, 18, role: FontRole.Choice);
+        title.FontWeight = FontWeights.SemiBold;
+        Add(content, mark, 0, 0);
+        Add(content, description is null ? title : Stack(3, title, Text(description, 16, Muted)), 0, 1);
+        button.Content = content;
+        AutomationProperties.SetName(button, label);
+        if (description is not null) AutomationProperties.SetHelpText(button, description);
+        button.Resources["ToggleButtonBackgroundPointerOver"] = PaperHover;
+        button.Resources["ToggleButtonBackgroundPressed"] = PaperPressed;
+        button.Resources["ToggleButtonBackgroundChecked"] = Selection;
+        button.Resources["ToggleButtonBackgroundCheckedPointerOver"] = SelectionHover;
+        button.Resources["ToggleButtonBackgroundCheckedPressed"] = SelectionPressed;
     }
 }
