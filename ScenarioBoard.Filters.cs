@@ -51,18 +51,19 @@ internal sealed partial class ScenarioBoard
     private bool _editingLevel;
 
     private readonly ComboBox _collection = PaperSelector("表示する作品");
-    private readonly ComboBoxItem _folderChoice = new();
-    private readonly Button _folderTab = Button("", ButtonRole.Subtle);
-    private readonly Button _favoriteTab = CompactIconButton(Symbol.Favorite, "お気に入り");
-    private readonly Button _historyTab = CompactIconButton(Symbol.Clock, "最近遊んだ作品");
+    private readonly SelectorBar _scopeTabs = new() { HorizontalAlignment = HorizontalAlignment.Left };
     private readonly TextBlock _folderLabel = Line("", 15, FontRole.Tab, Ink);
-    private readonly Grid _scopeTabs = new() { ColumnSpacing = 2 };
+    private readonly ComboBox _searchTarget = PaperSelector("検索対象", ["すべて", "作品名", "作者", "タグ", "貼紙の解説"]);
+    private readonly Action _returnToList;
+    private const int Advanced = 3;
+    private string _otherQuery = "";
+    private LevelFilter _otherLevel;
     private readonly Border _upSlot = new();
     private readonly Button _compactSort = CompactIconButton(Symbol.Sort, "並び順");
     private readonly MenuFlyout _sortMenu = new();
-    private readonly int[] _sortByScope = [0, 0, 2];
-    private readonly object?[] _scopeSelections = new object?[3];
-    private readonly double[] _scopeOffsets = new double[3];
+    private readonly int[] _sortByScope = [0, 0, 2, 0];
+    private readonly object?[] _scopeSelections = new object?[4];
+    private readonly double[] _scopeOffsets = new double[4];
     private bool _syncScope;
     private int _scope;
     private bool _wideToolbar;
@@ -247,49 +248,98 @@ internal sealed partial class ScenarioBoard
         AutomationProperties.SetItemStatus(_filterButton, applied ? _appliedLevel.Label : "指定なし");
     }
 
-    private Grid SetupScopeToolbar()
+    private readonly Button _moreActions = CompactIconButton(Symbol.More, "シナリオの管理");
+
+    private Grid SetupBoardHeader(Button back, StackPanel actions)
     {
-        _folderChoice.Content = "シナリオ一覧";
-        _collection.Items.Add(_folderChoice);
-        _collection.Items.Add("お気に入り");
-        _collection.Items.Add("最近遊んだ作品");
+        string[] labels = ["一覧", "お気に入り", "履歴", "詳細検索"];
+        string[] ids = ["ScenarioFolderTab", "ScenarioFavoritesTab", "ScenarioHistoryTab", "ScenarioSearchTab"];
+        for (int i = 0; i < labels.Length; i++)
+        {
+            var tab = new SelectorBarItem
+            {
+                Text = labels[i], FontFamily = UiFonts.For(FontRole.Tab),
+                FontSize = UiFonts.Size(FontRole.Tab, 17), Foreground = Ink
+            };
+            AutomationProperties.SetAutomationId(tab, ids[i]);
+            AutomationProperties.SetName(tab, labels[i]);
+            _scopeTabs.Items.Add(tab);
+        }
+        _scopeTabs.SelectedItem = _scopeTabs.Items[0];
+        _scopeTabs.SelectionChanged += (_, _) =>
+        {
+            if (!_syncScope && _scopeTabs.SelectedItem is { } tab) SwitchScope(_scopeTabs.Items.IndexOf(tab));
+        };
+        _collection.ItemsSource = labels;
         _collection.SelectedIndex = 0;
         _collection.MinWidth = 0;
         _collection.HorizontalAlignment = HorizontalAlignment.Stretch;
-        _collection.Background = CaptionPaper;
+        _collection.Visibility = Visibility.Collapsed;
         _collection.SelectionChanged += (_, _) =>
         {
             if (!_syncScope && _collection.SelectedIndex >= 0) SwitchScope(_collection.SelectedIndex);
         };
-        _folderTab.Content = _folderLabel;
-        _folderTab.HorizontalContentAlignment = HorizontalAlignment.Stretch;
-        _folderTab.Padding = new Thickness(6, 3, 6, 2);
-        _folderTab.MinWidth = 0;
-        foreach (var tab in new[] { _folderTab, _favoriteTab, _historyTab })
+        var refresh = new MenuFlyoutItem { Text = "シナリオを再確認", Icon = new SymbolIcon(Symbol.Refresh) };
+        refresh.Click += async (_, _) => { if (BoardControlsEnabled) await LoadAsync(preserveFolder: true, force: true); };
+        var add = new MenuFlyoutItem { Text = "シナリオを追加", Icon = new SymbolIcon(Symbol.Add) };
+        add.Click += async (_, _) => await ChooseImportAsync();
+        foreach (var command in new[] { refresh, add })
         {
-            tab.MinHeight = 36;
-            tab.CornerRadius = new CornerRadius(0);
-            tab.BorderThickness = new Thickness(0, 0, 0, 2);
-            tab.VerticalAlignment = VerticalAlignment.Center;
+            command.FontFamily = UiFonts.For(FontRole.Button);
+            command.FontSize = UiFonts.Size(FontRole.Button, 16);
         }
-        PadNavigation.Bind(_folderTab, () => SwitchScope(0));
-        PadNavigation.Bind(_favoriteTab, () => SwitchScope(1));
-        PadNavigation.Bind(_historyTab, () => SwitchScope(2));
-        _scopeTabs.HorizontalAlignment = HorizontalAlignment.Left;
-        _scopeTabs.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
-        _scopeTabs.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
-        _scopeTabs.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
-        Put(_scopeTabs, _folderTab, 0);
-        Put(_scopeTabs, _favoriteTab, 0, 1);
-        Put(_scopeTabs, _historyTab, 0, 2);
-        var scopeOptions = new Grid();
-        scopeOptions.Children.Add(_collection);
-        scopeOptions.Children.Add(_scopeTabs);
-        var scopes = new Grid();
-        scopes.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
-        scopes.ColumnDefinitions.Add(new());
-        Put(scopes, _scopePadHint, 0);
-        Put(scopes, scopeOptions, 0, 1);
+        _moreActions.Flyout = new MenuFlyout
+        {
+            Placement = FlyoutPlacementMode.BottomEdgeAlignedRight, Items = { refresh, add }
+        };
+        _moreActions.Visibility = Visibility.Collapsed;
+
+        var options = new Grid { Children = { _scopeTabs, _collection } };
+        var navigation = new Grid { VerticalAlignment = VerticalAlignment.Center };
+        navigation.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
+        navigation.ColumnDefinitions.Add(new());
+        Put(navigation, _scopePadHint, 0);
+        Put(navigation, options, 0, 1);
+        var header = Row(back, navigation, new Grid { Children = { actions, _moreActions } });
+        // Keep navigation visible in preference to management commands.
+        double tabsWidth = 0, actionsWidth = 0;
+        void Arrange()
+        {
+            if (header.ActualWidth <= 0) return;
+            var unbounded = new Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity);
+            if (_scopeTabs.Visibility == Visibility.Visible)
+            {
+                _scopeTabs.Measure(unbounded);
+                tabsWidth = _scopeTabs.DesiredSize.Width;
+            }
+            if (actions.Visibility == Visibility.Visible)
+            {
+                actions.Measure(unbounded);
+                actionsWidth = actions.DesiredSize.Width;
+            }
+            double room = header.ActualWidth - back.ActualWidth - 2 * header.ColumnSpacing
+                - (_scopePadHint.Visibility == Visibility.Visible ? _scopePadHint.Width : 0);
+            bool full = room >= tabsWidth + actionsWidth;
+            bool tabs = full || room >= tabsWidth + _moreActions.Width;
+            actions.Visibility = full ? Visibility.Visible : Visibility.Collapsed;
+            _moreActions.Visibility = full ? Visibility.Collapsed : Visibility.Visible;
+            _scopeTabs.Visibility = tabs ? Visibility.Visible : Visibility.Collapsed;
+            _collection.Visibility = tabs ? Visibility.Collapsed : Visibility.Visible;
+        }
+        header.SizeChanged += (_, _) => Arrange();
+        back.SizeChanged += (_, _) => Arrange();
+        return header;
+    }
+
+    private Grid SetupScopeToolbar()
+    {
+        _folderLabel.Margin = new Thickness(4, 0, 4, 0);
+        _folderLabel.VerticalAlignment = VerticalAlignment.Center;
+        _searchTarget.Background = CaptionPaper;
+        ReserveCompactSelectorWidth(_searchTarget);
+        _searchTarget.HorizontalAlignment = HorizontalAlignment.Left;
+        _searchTarget.SelectionChanged += (_, _) => RefreshRows();
+        var location = new Grid { Children = { _folderLabel, _searchTarget } };
         _sort.Background = CaptionPaper;
         _padSortMenu = new PadFlyoutMenu(_sortMenu, _compactSort, UpdateBoardBackPrompts);
         for (int i = 0; i < _sort.Items.Count; i++)
@@ -329,7 +379,8 @@ internal sealed partial class ScenarioBoard
         right.Orientation = Orientation.Horizontal;
         _count.VerticalAlignment = VerticalAlignment.Center;
         _upSlot.Child = _up;
-        var bar = Row(_upSlot, scopes, right);
+        var bar = Row(_upSlot, location, right);
+        bar.ColumnSpacing = 0;
         _scopeToolbar = bar;
         bar.SizeChanged += (_, _) => ArrangeScopeToolbar(bar.ActualWidth);
         ArrangeScopeToolbar(0);
@@ -339,37 +390,25 @@ internal sealed partial class ScenarioBoard
 
     private void ArrangeScopeToolbar(double width)
     {
-        // The left pane is the limiting dimension, not the complete window. Reserve
-        // an actual current-folder label, the parent button, both shortcuts, sort and count.
         double chars = UiFonts.Size(FontRole.Button, 16);
-        double hintWidth = _boardPadProfile is null ? 0 : _scopePadHint.Width + _sortPadHint.Width;
-        double minimum = hintWidth + 2 * 44 + 44 + _sort.MinWidth + Math.Max(62, chars * 3.2)
-            + Math.Max(90, chars * 5.5) + 24;
-        _wideToolbar = !_compact && width >= minimum;
-        _folderTab.MaxWidth = Math.Max(80, width - (hintWidth + _sort.MinWidth + 2 * 44 + 44 + Math.Max(62, chars * 3.2) + 24));
-        _scopeTabs.Visibility = _sort.Visibility = _wideToolbar ? Visibility.Visible : Visibility.Collapsed;
-        _collection.Visibility = _compactSort.Visibility = _wideToolbar ? Visibility.Collapsed : Visibility.Visible;
-        _upSlot.Width = _scope == 0 || _wideToolbar ? _up.Width : 0;
+        double hint = _boardPadProfile is null ? 0 : _sortPadHint.Width;
+        _wideToolbar = !_compact && width >= hint + _sort.MinWidth + Math.Max(62, chars * 3.2) + chars * 6 + 100;
+        _sort.Visibility = _wideToolbar ? Visibility.Visible : Visibility.Collapsed;
+        _compactSort.Visibility = _wideToolbar ? Visibility.Collapsed : Visibility.Visible;
         ArrangeLevelFlyout();
     }
 
     private void UpdateScopeIndicator()
     {
-        string label = _folder?.Name ?? "シナリオ一覧";
-        if (_folder is not null && _folder.Parent is null) label = new DirectoryInfo(_directory).Name;
-        _folderChoice.Content = _folderLabel.Text = label;
-        AutomationProperties.SetName(_folderTab, "シナリオ一覧：" + label);
-        AutomationProperties.SetAutomationId(_folderTab, "ScenarioFolderTab");
-        AutomationProperties.SetAutomationId(_favoriteTab, "ScenarioFavoritesTab");
-        AutomationProperties.SetAutomationId(_historyTab, "ScenarioHistoryTab");
-        var tabs = new[] { _folderTab, _favoriteTab, _historyTab };
-        for (int i = 0; i < tabs.Length; i++)
+        _folderLabel.Text = _scope switch
         {
-            ApplySelectionPalette(tabs[i], i == _scope, tab: true);
-            AutomationProperties.SetItemStatus(tabs[i], i == _scope ? "表示中" : "");
-        }
-        _up.Visibility = _scope == 0 ? Visibility.Visible : Visibility.Collapsed;
-        _upSlot.Width = _scope == 0 || _wideToolbar ? _up.Width : 0;
+            0 => _folder is null ? "シナリオ一覧" : _folder.Parent is null ? new DirectoryInfo(_directory).Name : _folder.Name,
+            1 => "お気に入り",
+            _ => "最近遊んだ作品"
+        };
+        _folderLabel.Visibility = _scope == Advanced ? Visibility.Collapsed : Visibility.Visible;
+        _searchTarget.Visibility = _scope == Advanced ? Visibility.Visible : Visibility.Collapsed;
+        _upSlot.Visibility = _scope == 0 ? Visibility.Visible : Visibility.Collapsed;
         _up.IsEnabled = BoardControlsEnabled && _scope == 0 && _folder?.Parent is not null;
         UpdateSortIndicator();
     }
@@ -388,12 +427,24 @@ internal sealed partial class ScenarioBoard
     private void SwitchScope(int scope)
     {
         if (!BoardControlsEnabled || scope == _scope) return;
+        if (_compact && _readingCompact) _returnToList();
         _scopeSelections[_scope] = (_entries.SelectedItem as BoardEntry)?.Value;
         _scopeOffsets[_scope] = EntriesScroll()?.VerticalOffset ?? 0;
         _sortByScope[_scope] = _sort.SelectedIndex;
         var previous = (_entries.SelectedItem as BoardEntry)?.Value;
-        _scope = scope;
         _syncScope = true;
+        if ((_scope == Advanced) != (scope == Advanced))
+        {
+            // The three browsing views share filters. Keep the cross-folder search independent.
+            (_otherQuery, _search.Text) = (_search.Text, _otherQuery);
+            (_otherLevel, _appliedLevel) = (_appliedLevel, _otherLevel);
+            _search.PlaceholderText = scope == Advanced ? "全フォルダーを検索" : "作品を検索";
+            AutomationProperties.SetHelpText(_search, scope == Advanced
+                ? "選んだ項目を全フォルダーから検索。空白で区切って複数の語を指定" : "作品名・作者・タグで検索");
+            UpdateFilterIndicator();
+        }
+        _scope = scope;
+        _scopeTabs.SelectedItem = _scopeTabs.Items[scope];
         _collection.SelectedIndex = scope;
         _sort.SelectedIndex = _sortByScope[scope];
         _syncScope = false;
@@ -409,7 +460,7 @@ internal sealed partial class ScenarioBoard
     {
         bool enabled = BoardControlsEnabled;
         _entries.IsEnabled = _search.IsEnabled = _sort.IsEnabled = _collection.IsEnabled =
-            _folderTab.IsEnabled = _favoriteTab.IsEnabled = _historyTab.IsEnabled =
+            _scopeTabs.IsEnabled = _searchTarget.IsEnabled = _moreActions.IsEnabled =
             _compactSort.IsEnabled = _filterButton.IsEnabled = _refreshCatalog.IsEnabled = enabled;
         _up.IsEnabled = enabled && _scope == 0 && _folder?.Parent is not null;
         if (!enabled && _filterOpen) _levelFlyout.Hide();

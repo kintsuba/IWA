@@ -78,23 +78,23 @@ internal sealed partial class ScenarioBoard
         else FocusPadList();
     }
 
-    private void QueueBoardPadFocus() => DispatcherQueue.TryEnqueue(() =>
+    private void QueueBoardPadFocus() => DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
     {
         if (!_lifetime.IsCancellationRequested && !PadBusy && !_filterOpen && !_partyCheck.IsOpen)
             RestoreBoardPadFocus();
     });
 
-    private Control ScopeControl(int index) => !_wideToolbar ? _collection :
-        index switch { 1 => _favoriteTab, 2 => _historyTab, _ => _folderTab };
+    private Control ScopeControl(int index) => _scopeTabs.Visibility == Visibility.Visible
+        ? _scopeTabs.Items[index] : _collection;
 
     private void HandlePadScope(PadAction action)
     {
         if (action is PadAction.Left or PadAction.Right)
         {
-            _padScopeIndex = (_padScopeIndex + (action == PadAction.Left ? 2 : 1)) % 3;
+            _padScopeIndex = (_padScopeIndex + (action == PadAction.Left ? -1 : 1) + _scopeTabs.Items.Count) % _scopeTabs.Items.Count;
             // The compact ComboBox can show only one choice at a time.
             // Preview the scope immediately, rather than opening a native popup.
-            if (!_wideToolbar) SwitchScope(_padScopeIndex);
+            if (_collection.Visibility == Visibility.Visible) SwitchScope(_padScopeIndex);
             PadNavigation.Focus(ScopeControl(_padScopeIndex));
         }
         else if (action == PadAction.Accept)

@@ -214,7 +214,7 @@ try:
             check_board_prompts(run,profile,args.narrow)
         pad("profile:xbox")
         pad("Inspect")
-        if args.narrow:
+        if any(c["name"]=="表示する作品" for c in views["xbox"]["controls"]):
             assert focused(name="表示する作品"),focus()
             pad("Right"); pad("Accept")
         else:
@@ -225,6 +225,10 @@ try:
         pad("Inspect"); pad("Left"); pad("Accept")
         wait("選択肢試験",kind="ListItem")
         assert focused(name="選択肢試験"),focus()
+        pad("Inspect");pad("Left");pad("Accept")
+        wait("検索対象",kind="ComboBox")
+        pad("Inspect");pad("Right");pad("Accept")
+        wait("検索対象",kind="ComboBox",until="absent")
         def order():
             rows=[c for c in req("state",bounds=True)["controls"] if c["type"]=="ListItem" and c["name"].startswith("選択肢試験")]
             return [c["name"] for c in sorted(rows,key=lambda c:c["bounds"]["y"])]

@@ -284,6 +284,7 @@ internal sealed partial class ScenarioBoard : Grid
             ArrangePanes();
             _entries.Focus(FocusState.Programmatic);
         }
+        _returnToList = ReturnToList;
         PadNavigation.Bind(backToList, ReturnToList);
         _entries.IsTabStop = true;
         PadNavigation.Register(_entries, () =>
@@ -301,6 +302,7 @@ internal sealed partial class ScenarioBoard : Grid
         {
             if (_starting || _importing) return;
             if (_padSortMenu?.IsOpen == true) { _sortMenu.Hide(); return; }
+            if (_moreActions.Flyout.IsOpen) { _moreActions.Flyout.Hide(); return; }
             if (_filterOpen) { _levelFlyout.Hide(); return; }
             if (_markFlyout is { } mark) { mark.Hide(); return; }
             if (_partyCheck.IsOpen) { TogglePartyCheck(false); return; }
@@ -309,7 +311,6 @@ internal sealed partial class ScenarioBoard : Grid
         };
         spread.SizeChanged += (_, _) => ArrangePanes();
         _partyCheck.SizeChanged += (_, _) => _partyCheck.RevealSelection();
-        var title = Text("貼紙", 23, Ink, role: FontRole.Heading);
         var backButton = CompactIconButton(Symbol.Back, "宿へ戻る", () => { if (!_starting && !_importing) back(); });
         _backPrompt = new BoardPadPrompt(backButton, PadAction.Back);
         _entryAction.HorizontalAlignment = HorizontalAlignment.Right;
@@ -329,12 +330,11 @@ internal sealed partial class ScenarioBoard : Grid
         PadNavigation.Bind(_refreshCatalog, async () => await LoadAsync(preserveFolder: true, force: true));
         var headerActions = Stack(6, _refreshCatalog, _importButton);
         headerActions.Orientation = Orientation.Horizontal;
-        var refreshLabel = SetHeaderActionContent(_refreshCatalog, Symbol.Refresh, "シナリオを再確認");
-        var importLabel = SetHeaderActionContent(_importButton, Symbol.Add, "シナリオを追加");
-        var header = NavigationHeader(backButton, title, headerActions);
-        ArrangeHeaderActions(header, backButton, title, refreshLabel, importLabel);
+        SetHeaderActionContent(_refreshCatalog, Symbol.Refresh, "シナリオを再確認");
+        SetHeaderActionContent(_importButton, Symbol.Add, "シナリオを追加");
+        var header = SetupBoardHeader(backButton, headerActions);
         Put(board, new Border { Background = PlainSurface, BorderBrush = Edge, BorderThickness = new Thickness(0, 0, 0, 1),
-            Padding = new Thickness(20, 10, 20, 10), Child = header }, 0);
+            Padding = new Thickness(20, 3, 20, 3), Child = header }, 0);
         Put(board, spread, 1);
         Put(board, footer, 2);
         Children.Add(new PageViewport(new Border { Background = PlainSurface, BorderBrush = Edge,
@@ -347,6 +347,7 @@ internal sealed partial class ScenarioBoard : Grid
             args.Handled = true;
             if (_importing) return;
             if (_padSortMenu?.IsOpen == true) { _sortMenu.Hide(); return; }
+            if (_moreActions.Flyout.IsOpen) { _moreActions.Flyout.Hide(); return; }
             if (_filterOpen) { _levelFlyout.Hide(); return; }
             if (_markFlyout is { } mark) { mark.Hide(); return; }
             if (_partyCheck.IsOpen) { TogglePartyCheck(false); return; }
@@ -373,7 +374,7 @@ internal sealed partial class ScenarioBoard : Grid
         };
     }
 
-    private static TextBlock SetHeaderActionContent(Button button, Symbol symbol, string label)
+    private static void SetHeaderActionContent(Button button, Symbol symbol, string label)
     {
         var text = new TextBlock { Text = label, FontFamily = button.FontFamily, FontSize = button.FontSize,
             TextWrapping = TextWrapping.NoWrap, VerticalAlignment = VerticalAlignment.Center };
@@ -386,33 +387,6 @@ internal sealed partial class ScenarioBoard : Grid
             Orientation = Orientation.Horizontal, Spacing = 6,
             VerticalAlignment = VerticalAlignment.Center, Children = { glyph, text }
         };
-        return text;
-    }
-
-    private void ArrangeHeaderActions(Grid header, Button back, TextBlock title, TextBlock refresh, TextBlock import)
-    {
-        // Both actions retain text even in narrow windows. Measure rather than using a fixed width
-        // so increasing the UI font size cannot squeeze the page title out of the header.
-        static double Width(TextBlock sample, string label)
-        {
-            var text = new TextBlock { Text = label, FontFamily = sample.FontFamily, FontSize = sample.FontSize };
-            text.Measure(new Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity));
-            return Math.Ceiling(text.DesiredSize.Width);
-        }
-        static double Chrome(Button button) =>
-            18 + 6 + button.Padding.Left + button.Padding.Right + button.BorderThickness.Left + button.BorderThickness.Right;
-        void UpdateHeaderLabels()
-        {
-            double fixedWidth = back.Width + Width(title, title.Text) + 2 * header.ColumnSpacing + 6
-                + Chrome(_refreshCatalog) + Chrome(_importButton) + 8;
-            double full = fixedWidth + Width(refresh, "シナリオを再確認") + Width(import, "シナリオを追加");
-            double shortRefresh = fixedWidth + Width(refresh, "再確認") + Width(import, "シナリオを追加");
-            double width = header.ActualWidth;
-            refresh.Text = width >= full ? "シナリオを再確認" : "再確認";
-            import.Text = width >= shortRefresh ? "シナリオを追加" : "追加";
-        }
-        header.SizeChanged += (_, _) => UpdateHeaderLabels();
-        back.SizeChanged += (_, _) => UpdateHeaderLabels();
     }
 
     private void TogglePartyCheck(bool open)
@@ -707,7 +681,15 @@ internal sealed partial class ScenarioBoard : Grid
             if (folderView && !filtered)
                 foreach (var subfolder in folder.Folders.Values.OrderBy(item => item.Name, StringComparer.CurrentCultureIgnoreCase))
                     rows.Add(new(subfolder, Symbol.Folder, subfolder.Name, $"{subfolder.Count}件"));
-            rows.AddRange(GetCandidates(folder, filtered).Where(item => item.Matches(query, _appliedLevel)).Select(item => item.Row));
+            var candidates = GetCandidates(folder, filtered);
+            if (_scope == Advanced)
+            {
+                var words = query.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+                int target = _searchTarget.SelectedIndex;
+                foreach (var item in candidates)
+                    if (item.MatchesAll(words, target, _appliedLevel)) rows.Add(item.Row);
+            }
+            else rows.AddRange(candidates.Where(item => item.Matches(query, _appliedLevel)).Select(item => item.Row));
             _count.Text = $"{rows.Count}件";
             _status.Text = rows.Count == 0
                 ? filtered ? "条件に一致するシナリオがありません。" : "表示するシナリオがありません。"

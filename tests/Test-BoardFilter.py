@@ -79,13 +79,34 @@ with subprocess.Popen(["powershell.exe","-NoProfile","-File",str(root/"Inspect-I
     def clear():
         open_level();act("指定なし","RadioButton");apply()
     def scope(name):
-        if find(name,"Button"): act(name)
+        if find(name,"ListItem"): act(name,"ListItem")
         else: choose("表示する作品",name)
     try:
         req("resize",width=1600,height=900)
         act("スタート");act("絞り込み検証の宿","ListItem");act("入る");act("貼紙を見る")
         count(17);shot("01-wide")
         assert not find("シナリオフォルダーを選択")
+        if "--advanced" in sys.argv:
+            act("森のシナリオ","ListItem");act("開く");count(16)
+            search("確認用");count(8)
+            scope("詳細検索");count(32);shot("02-advanced")
+            search("商人　確認用");count(16)
+            choose("検索対象","作者");count(0)
+            search("確認用");count(16)
+            choose("検索対象","貼紙の解説");count(0)
+            search("商人");count(32);shot("03-description")
+            scope("一覧");count(8)
+            scope("詳細検索");count(32)
+            choose("検索対象","タグ");count(0)
+            search("短編");count(11)
+            for width in [650,550,480]:
+                req("resize",width=width,height=600);time.sleep(.4)
+                shot("04-"+str(width))
+                scope("一覧");count(8);scope("詳細検索");count(11)
+            act("シナリオの管理");shot("05-menu")
+            act("シナリオを再確認","MenuItem");count(11)
+            print("PASS advanced",flush=True)
+            sys.exit(0)
         if "--sort-header-only" in sys.argv:
             # The fixture contains old Position values in reverse order. Reading it
             # must not revive the discontinued sort or damage the other data.
@@ -98,6 +119,9 @@ with subprocess.Popen(["powershell.exe","-NoProfile","-File",str(root/"Inspect-I
                 if capture:shot(capture)
                 act(label,typ)
             def check_header():
+                if find("シナリオの管理","Button"):
+                    assert not find("シナリオを追加","Button")
+                    return
                 refresh=find("シナリオを再確認","Button")[0]["bounds"]
                 add=find("シナリオを追加","Button")[0]["bounds"]
                 assert refresh["x"]+refresh["width"] <= add["x"]+1
@@ -111,16 +135,17 @@ with subprocess.Popen(["powershell.exe","-NoProfile","-File",str(root/"Inspect-I
             assert not find("手動順で前へ") and not find("手動順で後ろへ")
             scope("お気に入り");count(7)
             check_sort_menu(False,"作品名順")
-            scope("最近遊んだ作品");count(8)
+            scope("履歴");count(8)
             check_sort_menu(False,"最近遊んだ順")
             shot("03-history")
-            scope("シナリオ一覧：Scenario");count(17)
+            scope("一覧");count(17)
             req("resize",width=650,height=540);time.sleep(.4);check_header()
             check_sort_menu(True,"作品名順","04-sort-narrow")
             shot("05-header-narrow")
             req("resize",width=550,height=500);time.sleep(.4);check_header()
             shot("06-header-small")
-            act("シナリオを再確認");count(17)
+            act("シナリオの管理");shot("06-management")
+            act("シナリオを再確認","MenuItem");count(17)
             req("wait",name="街道の依頼",type="ListItem")
             shot("07-refresh-small")
             req("resize",width=1600,height=900);time.sleep(.4);check_header()
@@ -130,10 +155,10 @@ with subprocess.Popen(["powershell.exe","-NoProfile","-File",str(root/"Inspect-I
             sys.exit(0)
         if "--interaction-only" in sys.argv:
             choose("並び順","対象レベル順")
-            scope("最近遊んだ作品");count(8)
+            scope("履歴");count(8)
             req("resize",width=650,height=540);time.sleep(.4)
             assert find("並び順","Button")[0]["itemStatus"]=="最近遊んだ順"
-            choose("表示する作品","Scenario");count(17)
+            scope("一覧");count(17)
             assert find("並び順","Button")[0]["itemStatus"]=="対象レベル順"
             # Optional physical keyboard check: some remote desktop sessions disallow
             # foreground/mouse input. The regular UI Automation test still exercises apply/cancel.
@@ -159,9 +184,9 @@ with subprocess.Popen(["powershell.exe","-NoProfile","-File",str(root/"Inspect-I
             print("PASS interaction",flush=True)
             sys.exit(0)
         act("森のシナリオ","ListItem");act("開く");count(16)
-        req("wait",name="シナリオ一覧：森のシナリオ",type="Button")
-        scope("お気に入り");count(7);scope("最近遊んだ作品");count(8)
-        act("シナリオ一覧：森のシナリオ");count(16);act("上のフォルダーへ");count(17)
+        req("wait",name="森のシナリオ",type="Text")
+        scope("お気に入り");count(7);scope("履歴");count(8)
+        scope("一覧");count(16);act("上のフォルダーへ");count(17)
         range_draft(2,4);count(17);shot("02-draft");apply();count(16);shot("03-range")
         range_draft(7,2);count(16);req("wait",name="下限は上限以下にしてください。",type="Text");shot("04-invalid")
         act("キャンセル");count(16)
@@ -183,17 +208,16 @@ with subprocess.Popen(["powershell.exe","-NoProfile","-File",str(root/"Inspect-I
         search("")
         range_draft(2,4);apply();count(16)
         scope("お気に入り");count(4);shot("06-favorites")
-        scope("最近遊んだ作品");count(8);shot("07-history")
-        if find("シナリオ一覧：Scenario","Button"):act("シナリオ一覧：Scenario")
-        else:choose("表示する作品","Scenario")
+        scope("履歴");count(8);shot("07-history")
+        scope("一覧")
         count(16)
         req("resize",width=650,height=540);time.sleep(.4);shot("08-narrow")
-        assert find("表示する作品","ComboBox") and not find("お気に入り","Button")
-        scope("お気に入り");count(4);scope("最近遊んだ作品");count(8)
-        choose("表示する作品","Scenario");count(16)
+        assert find("表示する作品","ComboBox") or find("お気に入り","ListItem")
+        scope("お気に入り");count(4);scope("履歴");count(8)
+        scope("一覧");count(16)
         range_draft(2,5);count(16);shot("09-narrow-draft");apply();count(24)
         req("resize",width=550,height=500);time.sleep(.4);shot("10-small")
-        assert find("表示する作品","ComboBox")
+        assert find("表示する作品","ComboBox") or find("一覧","ListItem")
         open_level();act("範囲指定","RadioButton");set_level(2,4);count(24);shot("11-small-draft");act("キャンセル");count(24)
         clear();count(17)
         print("PASS",flush=True)

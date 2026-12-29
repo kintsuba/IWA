@@ -135,7 +135,7 @@ def launch(restart=False):
             req("set",name="任意色のカラーコード",type="Edit",value="#34857F")
             shot("04-custom");act("決定");assert status("任意色を指定")=="#34857F";save();check("shield","#34857F")
             # Reopen via favorites, and edit tags without changing the mark.
-            if find("お気に入り","Button"):act("お気に入り")
+            if find("お気に入り","ListItem"):act("お気に入り","ListItem")
             else:
                 act("表示する作品","ComboBox");act("お気に入り","ListItem")
             select();mark();assert status("任意色を指定")=="#34857F";act("キャンセル")

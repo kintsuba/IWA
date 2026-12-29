@@ -35,7 +35,7 @@ def check_board_prompts(directory, profile, dark):
     search=center((x+33,y+3,x+64,b-3),dark)
     assert abs(stick-search)<=2.5,(profile,"search hint",stick,search)
 
-    scope=next(c for c in view["controls"] if c.get("id")=="ScenarioFolderTab") if not dark else control("表示する作品","ComboBox")
+    scope=next((c for c in view["controls"] if c.get("id")=="ScenarioFolderTab"),None) or control("表示する作品","ComboBox")
     x,y,r,b=rect(scope)
     scope_hint=center((x-28,y+2,x-1,b-2),dark)
     assert abs(scope_hint-(y+b-1)/2)<=2.5,(profile,"scope hint",scope_hint,(y+b-1)/2)

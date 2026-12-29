@@ -20,6 +20,23 @@ internal sealed partial class ScenarioBoard
         DateTimeOffset? LastPlayed)
     {
         internal ScenarioView Work => (ScenarioView)Row.Value;
+        internal bool MatchesAll(string[] words, int target, LevelFilter level)
+        {
+            if (!level.Matches(Work)) return false;
+            foreach (var word in words)
+                if (!MatchesField(word, target)) return false;
+            return true;
+        }
+
+        private bool MatchesField(string word, int target)
+        {
+            bool Contains(string? value) => value?.Contains(word, StringComparison.CurrentCultureIgnoreCase) == true;
+            return ((target is 0 or 1) && Contains(Row.Name)) ||
+                ((target is 0 or 2) && Contains(Author)) ||
+                ((target is 0 or 3) && Tags?.Any(Contains) == true) ||
+                ((target is 0 or 4) && Contains(Work.Description));
+        }
+
         internal bool Matches(string query, LevelFilter level) => level.Matches(Work) &&
             (query.Length == 0 || Row.Name.Contains(query, StringComparison.CurrentCultureIgnoreCase) ||
                 Author?.Contains(query, StringComparison.CurrentCultureIgnoreCase) == true ||
@@ -120,7 +137,12 @@ internal sealed partial class ScenarioBoard
 
     private Candidate[] GetCandidates(ScenarioFolder folder, bool recursive)
     {
-        bool folderView = _scope == 0;
+        if (_scope == Advanced)
+        {
+            while (folder.Parent is { } parent) folder = parent;
+            recursive = true;
+        }
+        bool folderView = _scope is 0 or Advanced;
         recursive &= folder.Folders.Count > 0;
         // All other scopes use the same candidate set with or without search.
         var key = new CandidateKey(folder, folderView && recursive, _scope, _sort.SelectedIndex,
