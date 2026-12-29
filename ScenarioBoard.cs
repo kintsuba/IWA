@@ -1,3 +1,4 @@
+using CommunityToolkit.WinUI;
 using System.Text.Json.Nodes;
 using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
@@ -232,16 +233,11 @@ internal sealed partial class ScenarioBoard : Grid
         }
         _entries.AddHandler(DoubleTappedEvent, new DoubleTappedEventHandler((_, args) =>
         {
-            for (var element = args.OriginalSource as DependencyObject;
-                element is not null && element != _entries; element = VisualTreeHelper.GetParent(element))
-            {
-                if (element is not ListViewItem item) continue;
-                args.Handled = true;
-                var entry = (BoardEntry)_entries.ItemFromContainer(item);
-                _entries.SelectedItem = entry;
-                OpenEntry(entry.Value);
-                break;
-            }
+            if ((args.OriginalSource as DependencyObject)?.FindAscendantOrSelf<ListViewItem>() is not { } item ||
+                _entries.ItemFromContainer(item) is not BoardEntry entry) return;
+            args.Handled = true;
+            _entries.SelectedItem = entry;
+            OpenEntry(entry.Value);
         }), handledEventsToo: true);
         _entries.AddHandler(KeyDownEvent, new KeyEventHandler((_, args) =>
         {

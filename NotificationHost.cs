@@ -97,15 +97,10 @@ internal sealed class NotificationHost : Canvas
     internal static void Report(FrameworkElement source, string message, InfoBarSeverity severity,
         string title = "", Exception? error = null, string? onceKey = null)
     {
-        for (DependencyObject? element = source; element is not null; element = VisualTreeHelper.GetParent(element))
-        {
-            if (element is FrameworkElement candidate && Hosts.TryGetValue(candidate, out var host)
-                && ReferenceEquals(host._screen, candidate))
-            {
-                host.Show(message, severity, title, error, onceKey);
-                return;
-            }
-        }
+        var screen = source.FindAscendantOrSelf<FrameworkElement>(static candidate =>
+            Hosts.TryGetValue(candidate, out var host) && ReferenceEquals(host._screen, candidate));
+        if (screen is not null && Hosts.TryGetValue(screen, out var current))
+            current.Show(message, severity, title, error, onceKey);
     }
 
     internal void Show(string message, InfoBarSeverity severity, string title = "",

@@ -1,3 +1,4 @@
+using CommunityToolkit.WinUI;
 using System.Runtime.CompilerServices;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
@@ -28,13 +29,9 @@ internal static class PadNavigation
         Targets.Add(control, new(action, key));
     }
 
-    internal static bool Within(DependencyObject? node, DependencyObject? root)
-    {
-        if (root is null) return false;
-        for (; node is not null; node = VisualTreeHelper.GetParent(node))
-            if (ReferenceEquals(node, root)) return true;
-        return false;
-    }
+    internal static bool Within(DependencyObject? node, DependencyObject? root) =>
+        root is not null && node?.FindAscendantOrSelf<DependencyObject, DependencyObject>(
+            root, static (element, owner) => ReferenceEquals(element, owner)) is not null;
 
     internal static bool Available(Control control)
     {

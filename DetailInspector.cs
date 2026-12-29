@@ -164,10 +164,8 @@ internal sealed partial class DetailInspector : Grid
 
     internal static bool TryInspect(DependencyObject? focused)
     {
-        for (var node = focused; node is not null; node = VisualTreeHelper.GetParent(node))
-            if (node is FrameworkElement element && _inspectionActions.TryGetValue(element, out var open))
-                return open();
-        return false;
+        var target = focused?.FindAscendantOrSelf<FrameworkElement>(static element => _inspectionActions.TryGetValue(element, out _));
+        return target is not null && _inspectionActions.TryGetValue(target, out var open) && open();
     }
 
     internal object? PadScope => _tooltipCards is not null ? _tooltipOverlay :

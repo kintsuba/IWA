@@ -1,3 +1,4 @@
+using CommunityToolkit.WinUI;
 using System.Runtime.InteropServices.WindowsRuntime;
 using System.Text.Json.Nodes;
 using Microsoft.UI.Xaml;
@@ -1492,19 +1493,9 @@ internal sealed partial class AdventureScreen : Grid
 
     private bool KeyboardBlocked => !_active || _disconnected || _closing is not null || GameOverlayOpen;
 
-    private static bool InTree(DependencyObject? source, DependencyObject owner)
-    {
-        for (; source is not null; source = VisualTreeHelper.GetParent(source))
-            if (ReferenceEquals(source, owner)) return true;
-        return false;
-    }
-
-    private static bool IsEditing(DependencyObject? source)
-    {
-        for (; source is not null; source = VisualTreeHelper.GetParent(source))
-            if (source is TextBox or RichEditBox or PasswordBox or ComboBox or ListViewBase) return true;
-        return false;
-    }
+    private static bool IsEditing(DependencyObject? source) =>
+        source?.FindAscendantOrSelf<DependencyObject>(static node =>
+            node is TextBox or RichEditBox or PasswordBox or ComboBox or ListViewBase) is not null;
 
     private void OnAdventureKeyDown(object sender, KeyRoutedEventArgs args)
     {
@@ -1557,8 +1548,8 @@ internal sealed partial class AdventureScreen : Grid
                 break;
             case VirtualKey.Space when _messageChoice:
                 var source = args.OriginalSource as DependencyObject;
-                if (_advanceMessage is null && !InTree(source, _choices)) break;
-                if (_advanceMessage is not null && source is ButtonBase && !InTree(source, _choices)) break;
+                if (_advanceMessage is null && !PadNavigation.Within(source, _choices)) break;
+                if (_advanceMessage is not null && source is ButtonBase && !PadNavigation.Within(source, _choices)) break;
                 args.Handled = _captureSpace = true;
                 if (!repeat) _advanceMessage?.Invoke();
                 break;

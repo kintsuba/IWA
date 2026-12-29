@@ -270,8 +270,10 @@ internal sealed class RegistrationScreen : Grid
         });
         randomize.VerticalAlignment = VerticalAlignment.Center;
         Add(nameRow, randomize, 0, 1);
-        var age = Options(Ages, _age, index => { _age = index; RefreshPortraitForProfile(); }, out _);
-        var sex = Options(Sexes, _sex, index => { _sex = index; RefreshPortraitForProfile(); }, out _);
+        var age = Options("年代", Ages.Select(name => Option(name)), _age,
+            index => { _age = index; RefreshPortraitForProfile(); });
+        var sex = Options("性別", Sexes.Select(name => Option(name)), _sex,
+            index => { _sex = index; RefreshPortraitForProfile(); });
         var jump = Button("顔画像の選択・プレビュー ↓", ButtonRole.Standard, () =>
         {
             // Bring the complete preview into view before choosing, not only the picker button.
@@ -328,35 +330,21 @@ internal sealed class RegistrationScreen : Grid
         };
     }
 
-    private FrameworkElement AptitudePage()
-    {
-        var choices = new List<ChoiceButton>();
-        for (int index = 0; index < Aptitudes.Length; index++)
-        {
-            int value = index;
-            var aptitude = Aptitudes[index];
-            var choice = new ChoiceButton(aptitude.Name, aptitude.Description);
-            choice.SetSelected(index == _aptitude);
-            choice.Click += (_, _) =>
-            {
-                _aptitude = value;
-                SelectOnly(choices, value);
-                UpdatePreview();
-            };
-            choices.Add(choice);
-        }
-        return ResponsiveGrid(choices, 375, rowSpacing: 3);
-    }
+    private FrameworkElement AptitudePage() =>
+        Options("素質", Aptitudes.Select(a => Option(a.Name, a.Description)), _aptitude,
+            index => { _aptitude = index; UpdatePreview(); });
 
     private FrameworkElement TraitPage()
     {
-        var pairs = new List<FrameworkElement>();
+        // A second click clears a trait, so these pairs must allow no selection.
+        var pairs = new CommunityToolkit.WinUI.Controls.UniformGrid { Columns = 1, ColumnSpacing = 8 };
+        pairs.SizeChanged += (_, args) => pairs.Columns = args.NewSize.Width >= 385 ? 2 : 1;
         for (int index = 0; index < Traits.Length; index++)
         {
             int group = index;
             var pair = Traits[index];
-            var left = new ChoiceButton(pair.Left);
-            var right = pair.Right is null ? null : new ChoiceButton(pair.Right);
+            var left = new TraitButton(pair.Left);
+            var right = pair.Right is null ? null : new TraitButton(pair.Right);
             left.SetSelected(_traits[index] == pair.Left);
             right?.SetSelected(_traits[index] == pair.Right);
             void Choose(string name)
@@ -372,9 +360,9 @@ internal sealed class RegistrationScreen : Grid
             Add(buttons, left, 0, 0);
             if (right is not null) Add(buttons, right, 0, 1);
             var frame = new Border { Child = buttons, BorderBrush = Edge, BorderThickness = new Thickness(0, 0, 0, 1) };
-            pairs.Add(frame);
+            pairs.Children.Add(frame);
         }
-        return ResponsiveGrid(pairs, 385, rowSpacing: 0);
+        return pairs;
     }
 
     private FrameworkElement BuildPreview()
@@ -707,53 +695,37 @@ internal sealed class RegistrationScreen : Grid
         return bitmap;
     }
 
-    private static FrameworkElement Options(string[] names, int selected, Action<int> changed, out Action<int> select)
+    private static RadioButtons Options(string label, IEnumerable<RadioButton> items, int selected, Action<int> changed)
     {
-        var buttons = new List<ChoiceButton>();
-        for (int index = 0; index < names.Length; index++)
+        var group = new RadioButtons { MaxColumns = 2 };
+        group.Resources["RadioButtonsTopHeaderMargin"] = new Thickness(0);
+        AutomationProperties.SetName(group, label);
+        foreach (var item in items) group.Items.Add(item);
+        group.SelectedIndex = selected;
+        group.SelectionChanged += (_, _) =>
         {
-            int value = index;
-            var button = new ChoiceButton(names[index]);
-            button.SetSelected(index == selected);
-            button.Click += (_, _) => { SelectOnly(buttons, value); changed(value); };
-            buttons.Add(button);
-        }
-        select = value => SelectOnly(buttons, value);
-        return ResponsiveGrid(buttons, 0);
-    }
-
-    private static void SelectOnly(List<ChoiceButton> choices, int selected)
-    {
-        for (int i = 0; i < choices.Count; i++) choices[i].SetSelected(i == selected);
-    }
-
-    private static Grid ResponsiveGrid(IReadOnlyList<FrameworkElement> elements, double twoColumnWidth, double rowSpacing = 7)
-    {
-        var grid = Columns(new GridLength(0), 8);
-        grid.RowSpacing = rowSpacing;
-        void Layout(int columns)
-        {
-            int rows = (elements.Count + columns - 1) / columns;
-            grid.ColumnDefinitions[1].Width = columns == 2 ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
-            grid.RowDefinitions.Clear();
-            for (int row = 0; row < rows; row++) grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            for (int i = 0; i < elements.Count; i++)
-            {
-                Grid.SetRow(elements[i], i / columns);
-                Grid.SetColumn(elements[i], i % columns);
-            }
-        }
-        foreach (var element in elements) grid.Children.Add(element);
-        int currentColumns = twoColumnWidth == 0 ? 2 : 1;
-        Layout(currentColumns);
-        grid.SizeChanged += (_, args) =>
-        {
-            int columns = args.NewSize.Width >= twoColumnWidth ? 2 : 1;
-            if (columns == currentColumns) return;
-            currentColumns = columns;
-            Layout(columns);
+            if (group.SelectedIndex >= 0) changed(group.SelectedIndex);
         };
-        return grid;
+        return group;
+    }
+
+    private static RadioButton Option(string label, string? description = null)
+    {
+        var title = Text(label, 18, role: FontRole.Choice);
+        title.FontWeight = FontWeights.SemiBold;
+        // The native radio glyph occupies the first 32 DIPs even for multiline content.
+        title.TextLineBounds = TextLineBounds.Tight;
+        var caption = new Grid { MinHeight = 32, Children = { title } };
+        var option = new RadioButton
+        {
+            Padding = new Thickness(8, 0, 0, 0),
+            Content = description is null ? caption : Stack(3, caption, Text(description, 16, Muted)),
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            HorizontalContentAlignment = HorizontalAlignment.Stretch
+        };
+        AutomationProperties.SetName(option, label);
+        if (description is not null) AutomationProperties.SetHelpText(option, description);
+        return option;
     }
 
     private static Grid Columns(GridLength second, double spacing)
@@ -771,11 +743,11 @@ internal sealed class RegistrationScreen : Grid
         parent.Children.Add(child);
     }
 
-    private sealed class ChoiceButton : PointerToggleButton
+    private sealed class TraitButton : PointerToggleButton
     {
         private readonly SymbolIcon _mark = Icon(Symbol.Accept);
 
-        public ChoiceButton(string label, string? description = null)
+        public TraitButton(string label)
         {
             HorizontalAlignment = HorizontalAlignment.Stretch;
             HorizontalContentAlignment = HorizontalAlignment.Stretch;
@@ -795,10 +767,9 @@ internal sealed class RegistrationScreen : Grid
             var title = Text(label, 18, role: FontRole.Choice);
             title.FontWeight = FontWeights.SemiBold;
             Add(content, _mark, 0, 0);
-            Add(content, description is null ? title : Stack(3, title, Text(description, 16, Muted)), 0, 1);
+            Add(content, title, 0, 1);
             Content = content;
             AutomationProperties.SetName(this, label);
-            if (description is not null) AutomationProperties.SetHelpText(this, description);
             Resources["ToggleButtonBackgroundPointerOver"] = PaperHover;
             Resources["ToggleButtonBackgroundPressed"] = PaperPressed;
             Resources["ToggleButtonBackgroundChecked"] = Selection;

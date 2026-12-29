@@ -1,3 +1,4 @@
+using CommunityToolkit.WinUI;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
@@ -92,16 +93,11 @@ internal sealed class InnSnapshotScreen : Grid
         _list.AddHandler(DoubleTappedEvent, new Microsoft.UI.Xaml.Input.DoubleTappedEventHandler(async (_, args) =>
         {
             if (_loading || _busy) return;
-            for (var source = args.OriginalSource as DependencyObject; source is not null && source != _list;
-                source = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetParent(source))
-            {
-                if (source is not ListViewItem row) continue;
-                if (row.Tag is not InnSnapshot slot || !CanUse(slot)) return;
-                args.Handled = true;
-                _list.SelectedItem = row;
-                await ExecuteSelectedAsync();
-                return;
-            }
+            if ((args.OriginalSource as DependencyObject)?.FindAscendantOrSelf<ListViewItem>() is not { } row ||
+                row.Tag is not InnSnapshot slot || !CanUse(slot) || _list.IndexFromContainer(row) < 0) return;
+            args.Handled = true;
+            _list.SelectedItem = row;
+            await ExecuteSelectedAsync();
         }), handledEventsToo: true);
         Fill();
         Loaded += (_, _) => BringSelectionIntoView();

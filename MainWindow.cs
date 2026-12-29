@@ -210,10 +210,7 @@ internal sealed partial class MainWindow : WindowEx
         _layout.Children.Add(_statusHost);
         _layout.Children.Add(_layout.CardNames);
         _layout.Children.Add(_notifications);
-        AppWindow.Changed += (_, _) =>
-        {
-            _notifications.SetMinimized(AppWindow.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Minimized });
-        };
+        WindowStateChanged += (_, state) => _notifications.SetMinimized(state == WinUIEx.WindowState.Minimized);
         _layout.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((_, _) => _layout.CardNames.Clear()), true);
         Grid.SetRow(_statusHost, 1);
         _layout.KeyboardAcceleratorPlacementMode = KeyboardAcceleratorPlacementMode.Hidden;

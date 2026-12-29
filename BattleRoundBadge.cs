@@ -101,12 +101,7 @@ internal sealed class BattleRoundBadge : Grid
         UpdateControl();
     }
 
-    internal bool IsToggleSource(DependencyObject? source)
-    {
-        for (; source is not null && source != this; source = VisualTreeHelper.GetParent(source))
-            if (source == _toggle) return true;
-        return false;
-    }
+    internal bool IsToggleSource(DependencyObject? source) => PadNavigation.Within(source, _toggle);
 
     internal void SetPadProfile(PadButtonProfile? profile) => _padPrompt.SetProfile(profile);
     internal void ToggleFromPad() { if (Visibility == Visibility.Visible) Toggle(); }
