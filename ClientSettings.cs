@@ -256,7 +256,7 @@ internal static class SettingsDialog
         AutomationProperties.SetName(mode, "表示モード");
         var adventureLayout = new ComboBox
         {
-            ItemsSource = new[] { "レスポンシブレイアウト", "互換レイアウト" },
+            ItemsSource = new[] { "通常レイアウト", "互換レイアウト" },
             SelectedIndex = original.DefaultClassicLayout ? 1 : 0,
             HorizontalAlignment = HorizontalAlignment.Stretch
         };

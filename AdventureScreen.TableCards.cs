@@ -43,26 +43,6 @@ internal sealed partial class AdventureScreen
     internal static int SceneLayerZ(int layer, bool card) =>
         (int)Math.Clamp((long)layer * 2 + (card ? 1 : 0), int.MinValue, int.MaxValue);
 
-    // Use one coordinate system when a scenario places labels or artwork across the party.
-    private bool OverlapsParty(JsonNode scene)
-    {
-        if (scene["battle"] is JsonObject || scene["party_visible"]?.GetValue<bool>() == false ||
-            (scene["cards"] ?? scene["scene_cards"]) is not JsonArray cards) return false;
-        foreach (var item in cards.OfType<JsonObject>())
-        {
-            var card = new TableCard(item);
-            if (card.Position is not Point p) continue;
-            double scale = card.LivePercentage / 100;
-            if (p.Y >= PartyRow.ClassicTop + 130 || p.Y + TableCardHeight * scale <= PartyRow.ClassicTop) continue;
-            for (int slot = 0; slot < Math.Min(_inn.Members.Length, 6); slot++)
-            {
-                double left = PartyRow.ClassicLeft + PartyRow.ClassicStep * slot;
-                if (p.X < left + PartyRow.ClassicWidth && p.X + TableCardWidth * scale > left) return true;
-            }
-        }
-        return false;
-    }
-
     private static FrameworkElement TableCardArt(ImageSource? source, Symbol placeholder, bool withMargin, bool adaptive = true) =>
         source is null ? Icon(placeholder) :
         (placeholder == Symbol.Flag ? ScenarioArtViewport.Cast(source, adaptive) : ScenarioArtViewport.Menu(source, adaptive)) is { } legacy

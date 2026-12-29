@@ -141,10 +141,11 @@ internal sealed partial class AdventureScreen : Grid
     private bool _dialogueOverPositionedCards;
     private bool? _sceneFrameRequired;
     private double _sceneViewportHeight;
-    private readonly Canvas _viewport = new();
+    private readonly Canvas _viewport = new() { Background = new SolidColorBrush(Windows.UI.Color.FromArgb(0, 0, 0, 0)) };
     private bool _temporaryClassicLayout;
-    private bool _overlapsParty;
-    private bool SharedTable => ClassicLayout || _overlapsParty;
+    // All exploration scenes use the authored 632x420 coordinate system.
+    // Only battles use the dedicated responsive field and hand layout.
+    private bool SharedTable => _inspectView?["battle"] is not JsonObject;
     private bool ClassicLayout => _temporaryClassicLayout && _inspectView?["battle"] is not JsonObject;
     private bool _campAllowed;
     private bool _camping;
@@ -261,16 +262,22 @@ internal sealed partial class AdventureScreen : Grid
         // Uniform scene-wide effects cover the actual game layout, not the footer or dialogue.
         Grid.SetRowSpan(_effectBoosterScreenTint, 2);
         _scene.Children.Add(_effectBoosterScreenTint);
-        _scene.AddHandler(PointerPressedEvent, new PointerEventHandler((_, args) =>
+        _viewport.AddHandler(PointerPressedEvent, new PointerEventHandler((_, args) =>
         {
             if (_menuPlayback is null) return;
             _menuPlayback.Cancel();
             args.Handled = true;
         }), handledEventsToo: true);
-        _scene.Tapped += (_, args) =>
+        _viewport.Tapped += (_, args) =>
         {
+            // Preserve clicks in the letterbox as well as the authored stage.
+            if (ReferenceEquals(args.OriginalSource, _viewport) && AcknowledgeEffectBoosterFrame(userClick: true))
+            {
+                args.Handled = true;
+                return;
+            }
             if (_advanceMessage is not { } advance || _busy || _disconnected || _closing is not null) return;
-            for (var source = args.OriginalSource as DependencyObject; source is not null && source != _scene;
+            for (var source = args.OriginalSource as DependencyObject; source is not null && source != _viewport;
                 source = VisualTreeHelper.GetParent(source))
             {
                 if (source is ButtonBase or ScrollBar) return;
@@ -278,7 +285,7 @@ internal sealed partial class AdventureScreen : Grid
             args.Handled = true;
             advance();
         };
-        _scene.RightTapped += (_, args) =>
+        _viewport.RightTapped += (_, args) =>
         {
             if (AcknowledgeEffectBoosterFrame(userClick: true))
             {
@@ -303,7 +310,7 @@ internal sealed partial class AdventureScreen : Grid
                     if (bounds.Contains(position)) return;
                 }
             }
-            for (var source = args.OriginalSource as DependencyObject; source is not null && source != _scene;
+            for (var source = args.OriginalSource as DependencyObject; source is not null && source != _viewport;
                 source = VisualTreeHelper.GetParent(source))
             {
                 if (source is ButtonBase or ScrollBar ||
@@ -314,7 +321,7 @@ internal sealed partial class AdventureScreen : Grid
             if (skinBack) RunInput(new JsonObject { ["command"] = "skin_background" });
             else RunCamp(!_camping);
         };
-        _scene.AddHandler(PointerWheelChangedEvent, new PointerEventHandler(OpenLogFromWheel), handledEventsToo: true);
+        _viewport.AddHandler(PointerWheelChangedEvent, new PointerEventHandler(OpenLogFromWheel), handledEventsToo: true);
         _messageScroll.AddHandler(PointerWheelChangedEvent, new PointerEventHandler(OpenLogFromWheel), handledEventsToo: true);
         PreviewKeyDown += OnAdventureKeyDown;
         PreviewKeyUp += OnAdventureKeyUp;
@@ -1000,7 +1007,7 @@ internal sealed partial class AdventureScreen : Grid
         }
         if (SharedTable)
         {
-            // The background lives outside the scene so it can also cover the footer in normal mode.
+            // Anchor every field layer to the same aspect-ratio-preserving logical stage.
             double zoom = Math.Min(_viewport.ActualWidth / SceneWidth, _viewport.ActualHeight / SceneHeight);
             _background.RenderTransform = _scene.RenderTransform = new CompositeTransform
             {
@@ -1014,8 +1021,7 @@ internal sealed partial class AdventureScreen : Grid
             return;
         }
         _scene.RenderTransform = null;
-        // Keep the authored area frame stable even while its menu cards are hidden.
-        // Older engines have no hint: use the previous visible-card heuristic for those.
+        // Keep the existing responsive battle framing, including legacy engine hints.
         bool legacyCardFrame = _dialogueOverPositionedCards || _menuPlaybackHost.Visibility == Visibility.Visible ||
             ((_inArea || _waitingForScenario) && HasPositionedCards);
         bool screenTint = _inspectView is { } tintView && UsesScreenEffectBoosterDisplay(tintView);
@@ -1291,17 +1297,14 @@ internal sealed partial class AdventureScreen : Grid
     private async Task DisplayAsync(JsonNode result, AdventureMessage message, CancellationToken cancellation, bool resumed = false)
     {
         cancellation.ThrowIfCancellationRequested();
+        bool wasShared = SharedTable;
         bool wasClassic = ClassicLayout;
         ReadSceneFraming(result);
         _inspectView = result;
         // Do this even for pending dialogue and EffectBooster frames; the
         // party faces are retained between all non-battle adventure replies.
         _party.ApplyAdventureStatus(result);
-        bool overlap = OverlapsParty(result) ||
-            (_overlapsParty && String(result["phase"]) == "message" && result["battle"] is not JsonObject);
-        bool resize = wasClassic != ClassicLayout || overlap != _overlapsParty;
-        _overlapsParty = overlap;
-        if (resize) ResizeScene();
+        if (wasShared != SharedTable || wasClassic != ClassicLayout) ResizeScene();
         _advanceMessage = _autoAdvanceMessage = null;
         _messageChoice = false;
         _scenarioWaitTimer.Stop();
@@ -1608,7 +1611,7 @@ internal sealed partial class AdventureScreen : Grid
             Math.Max(_messageScroll.VerticalOffset, _messageScrollTarget) > 1 ||
             args.GetCurrentPoint(_scene).Properties is not { MouseWheelDelta: > 0, IsHorizontalMouseWheel: false })
             return;
-        for (var source = args.OriginalSource as DependencyObject; source is not null && source != _scene;
+        for (var source = args.OriginalSource as DependencyObject; source is not null && source != _viewport;
             source = VisualTreeHelper.GetParent(source))
             if (source is ScrollBar or ListViewBase || source is ScrollViewer scroll && scroll != _messageScroll)
                 return;

@@ -57,38 +57,55 @@ for width, height in ((1600, 900), (1000, 720)):
         act('冒険を中断');act('中断して宿へ戻る');req('wait',name='冒険の再開',type='Button')
     with client() as (req,act,shot):
         act('スタート');act('入る');act('冒険の再開');req('wait',name='演出を続ける',type='Button');resumed,_=shot('resumed')
-        # Use actual pointer input, not the automation InvokePattern: the upper
-        # corner and the party row must both work without a visible button.
-        req('left-click' if width == 1600 else 'right-click',x=50,y=90)
-        req('wait',name='演出を続ける',type='Button');flash,_=shot('flash')
-        if width == 1600:
-            req('left-click',x=350,y=740)
+        # Real pointer input also covers the newly letterboxed margin; opt in
+        # when Windows permits moving the pointer. Otherwise use the accessible
+        # action without disturbing the user's physical inputs.
+        pointer = '--pointer' in sys.argv
+        if pointer:
+            req('left-click' if width == 1600 else 'right-click',x=50,y=90)
         else:
-            req('key',key='Space')
+            act('演出を続ける')
+        req('wait',name='演出を続ける',type='Button');flash,_=shot('flash')
+        if pointer:
+            if width == 1600: req('left-click',x=350,y=740)
+            else: req('key',key='Space')
+        else:
+            act('演出を続ける')
         req('wait',name='OK',type='Button');req('wait',name='演出を続ける',type='Button',until='absent');after,_=shot('after')
         act('OK');req('wait',name='OK',type='Button');pattern,_=shot('pattern')
     print(width,height,scratch, before.size,flush=True)
     assert before.size == (width,height), before.size
-    points=[(meta['clientLeft']+12,meta['clientTop']+25),(width-meta['clientLeft']-12,meta['clientTop']+25),
-            (meta['clientLeft']+12,height-90),(width-meta['clientLeft']-12,height-90)]
+    bands = [ch.point(lambda value, wanted=wanted: 255 if abs(value-wanted)<=2 else 0)
+             for ch,wanted in zip(before.split(),base)]
+    box=ImageChops.multiply(ImageChops.multiply(bands[0],bands[1]),bands[2]).getbbox()
+    assert box, scratch
+    x,y,x2,y2=box
+    zoom=(x2-x)/632
+    assert abs(y2-y-420*zoom)<=3,(box,zoom)
+    # All fills cover the authored stage, including the space beside the party,
+    # while the aspect-ratio letterbox remains unchanged.
+    points=[(x+12,y+25),(x2-12,y+25),(x+6,y2-12),(x2-6,y2-12)]
     for pt in points:
         assert before.getpixel(pt)==base,(pt,before.getpixel(pt))
         assert dark.getpixel(pt)==resumed.getpixel(pt),(pt,dark.getpixel(pt),resumed.getpixel(pt))
         assert all(abs(d-b*127/255)<=2 for b,d in zip(base,dark.getpixel(pt)))
         assert all(abs(f-(b*191+255*64)/255)<=2 for b,f in zip(base,flash.getpixel(pt)))
         assert after.getpixel(pt)==before.getpixel(pt),(pt,after.getpixel(pt),before.getpixel(pt))
-    assert pattern.getpixel(points[0])==(20,22,21),pattern.getpixel(points[0])
+    outside=(meta['clientLeft']+12,meta['clientTop']+25)
+    if outside[0]<x or outside[1]<y:
+        assert all(im.getpixel(outside)==(20,22,21) for im in (before,dark,resumed,flash,after,pattern))
     # The former button occupied the center of the upper stage near its bottom.
-    # Every pixel in this band must now be the unbroken effect color.
+    # Use the logical coordinates; this band lies above the fixed party row.
     for im in (dark,resumed,flash):
-        color=im.getpixel(points[0]); band=im.crop((width//2-65, height//2, width//2+65,height-260))
+        color=im.getpixel(points[0]); band=im.crop((width//2-65,round(y+210*zoom),width//2+65,round(y+270*zoom)))
         assert band.getextrema()==tuple((c,c) for c in color),band.getextrema()
-    def card_bounds(im,color):
-        roi=im.crop((0,height-280,width,height-48));delta=ImageChops.difference(roi,Image.new('RGB',roi.size,color))
-        return delta.point(lambda n:0 if n==0 else 255).convert('L').point(lambda n:255 if n==0 else 0).getbbox()
-    face=(210,209,203)
-    assert card_bounds(before,face) is not None
-    assert card_bounds(before,face)==card_bounds(after,face)
+    face=before.getpixel((round(x+30*zoom),round(y+340*zoom)))
+    def card_bounds(im):
+        area=im.crop((x,round(y+285*zoom),x2,y2))
+        mask=[ch.point(lambda value, wanted=wanted: 255 if abs(value-wanted)<=3 else 0) for ch,wanted in zip(area.split(),face)]
+        return ImageChops.multiply(ImageChops.multiply(mask[0],mask[1]),mask[2]).getbbox()
+    assert card_bounds(before) is not None
+    assert card_bounds(before)==card_bounds(after),(card_bounds(before),card_bounds(after))
     footer=(200,height-25)
     assert len({im.getpixel(footer) for im in (before,dark,resumed,flash,after)})==1
-    print('full-screen color and card bounds preserved; non-uniform background still framed',flush=True)
+    print('authored stage color and card bounds preserved, letterbox unchanged',flush=True)

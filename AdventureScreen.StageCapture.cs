@@ -123,7 +123,7 @@ internal sealed partial class AdventureScreen
             (snapshot["scene_cards"] ?? snapshot["cards"]) is JsonArray scenery)
             await AddStageCardsAsync(stage, front, scenery, cancellation, battlefield: false, layered: layered, live: liveBlends is not null);
 
-        bool sharedTable = authoredBattle || !inBattle && (_temporaryClassicLayout || OverlapsParty(snapshot));
+        bool sharedTable = authoredBattle || !inBattle;
         if (inBattle || snapshot["party_visible"]?.GetValue<bool>() != false && (liveBlends is null || sharedTable))
         {
             for (int slot = 0; slot < Math.Min(_inn.Members.Length, 6); slot++)
