@@ -184,6 +184,45 @@ internal sealed partial class MainWindow : WindowEx
         AppWindow.SetPresenter(AppWindowPresenterKind.FullScreen);
     }
 
+    private bool ConfigureWindowPersistence()
+    {
+        // 非パッケージ版では WinUIEx の保存先をアプリ側で用意する。
+        var path = Path.Combine(ClientSettings.DirectoryPath, "window.json");
+        var storage = new Dictionary<string, object>();
+        try
+        {
+            if (File.Exists(path) && JsonNode.Parse(File.ReadAllText(path)) is JsonObject saved)
+                foreach (var (key, node) in saved)
+                    if (node is JsonValue value && value.TryGetValue<string>(out var text))
+                        storage[key] = text;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
+        {
+            System.Diagnostics.Trace.TraceWarning("Could not load window placement: {0}", error);
+        }
+
+        WindowManager.PersistenceStorage = storage;
+        PersistenceId = "MainWindow";
+        // WinUIEx が Closed で通常時の配置を更新した後に、F11 の状態も保存する。
+        Closed += (_, _) =>
+        {
+            if (AppWindow.Presenter.Kind == AppWindowPresenterKind.FullScreen)
+                storage["FullScreen"] = "true";
+            else
+                storage.Remove("FullScreen");
+            try
+            {
+                Directory.CreateDirectory(ClientSettings.DirectoryPath);
+                File.WriteAllText(path, System.Text.Json.JsonSerializer.Serialize(storage));
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            {
+                System.Diagnostics.Trace.TraceWarning("Could not save window placement: {0}", error);
+            }
+        };
+        return storage.GetValueOrDefault("FullScreen") is "true";
+    }
+
     public MainWindow()
     {
         DataFolders.Current = DataFolders.Resolve(_settings);
@@ -199,6 +238,7 @@ internal sealed partial class MainWindow : WindowEx
         MinWidth = 480;
         MinHeight = 320;
         this.CenterOnScreen();
+        var restoreFullScreen = ConfigureWindowPersistence();
         ConfigureTitleBar();
         var windowIcon = System.IO.Path.Combine(AppContext.BaseDirectory, "REIWA.ico");
         if (System.IO.File.Exists(windowIcon)) AppWindow.SetIcon(windowIcon);
@@ -1016,7 +1056,7 @@ internal sealed partial class MainWindow : WindowEx
 
         async void ApplyStartupSettings()
         {
-            if (_settings.StartFullScreen && AppWindow.Presenter.Kind != AppWindowPresenterKind.FullScreen)
+            if ((_settings.StartFullScreen || restoreFullScreen) && AppWindow.Presenter.Kind != AppWindowPresenterKind.FullScreen)
                 ToggleFullScreen();
             if (!_settings.OpenLastInn || _screenHost.Child is not TitleScreen title) return;
             title.LastInnLoading.SetMessage("前回の宿を読み込んでいます…");
