@@ -113,7 +113,7 @@ internal sealed class InformantScreen : Grid
     private bool _switchingTarget, _scanningScenarios, _loadingCards;
     private readonly CenteredEntry _search = new() { PlaceholderText = "カード名・解説を検索" };
     private readonly ComboBox _kind = PaperSelector("カードの種類", ["すべて", "技能", "アイテム", "召喚獣"]);
-    private readonly ComboBox _sort = PaperSelector("カードの並び順", ["名前順", "技能レベル順", "収録作品順", "適性順"]);
+    private readonly ComboBox _sort = PaperSelector("カードの並び順", ["名前順", "技能レベル順", "収録作品順", "適性順"], compact:true, controlHeight:IconSize, fontSize:14);
     private readonly ComboBox _user;
     private readonly Button _filter = Button("絞り込み", ButtonRole.Standard);
     private readonly BoardPadPrompt _filterPrompt;
@@ -1131,7 +1131,7 @@ internal sealed class InformantScreen : Grid
             2=>["名前順","レベル順","登場作品順"],
             _=>_user.SelectedIndex>0?["名前順","技能レベル順","収録作品順","適性順"]:["名前順","技能レベル順","収録作品順"]
         };
-        _sort.ItemsSource=choices; _sort.SelectedIndex=selected>=0&&selected<choices.Length?selected:0;
+        _sort.ItemsSource=choices; ReserveCompactSelectorWidth(_sort,choices); _sort.SelectedIndex=selected>=0&&selected<choices.Length?selected:0;
         _switchingTarget=was;
     }
 

@@ -157,6 +157,55 @@ with subprocess.Popen(["powershell.exe","-NoProfile","-File",str(root/"Inspect-I
             print("PASS real Ryune",flush=True)
             sys.exit(0)
         req("wait",name="3枚",type="Text");shot("wide")
+        def check_sort_toolbar(name):
+            from PIL import Image
+            state=json.loads((run/(name+'.json')).read_text(encoding='utf8'))
+            fields=[next(c['bounds'] for c in state['controls'] if c['type']=='ComboBox' and c['name']==label) for label in ('カードの大きさ','カードの並び順')]
+            assert abs(fields[0]['height']-fields[1]['height'])<=1 and abs(fields[0]['y']-fields[1]['y'])<=1,fields
+            # Inspect the rendered text, not the ComboBox focus bounds.
+            win=state['window']
+            centers=[]
+            with Image.open(run/(name+'.png')) as frame:
+                gray=frame.convert('L')
+                for q in fields:
+                    x,y=q['x']-win['x'],q['y']-win['y']
+                    region=gray.crop((x+10,y+7,x+q['width']-37,y+q['height']-7))
+                    mask=region.point(lambda p:255 if (p>150 if '--dark' in sys.argv else p<130) else 0)
+                    box=mask.getbbox()
+                    assert box is not None,(name,q)
+                    centers.append(y+7+(box[1]+box[3]-1)/2)
+            assert abs(centers[0]-centers[1])<=3,(name,centers)
+        def shot_sort_popup(name,labels):
+            # PrintWindow omits native ComboBox popups. Capture only their own
+            # visible screen rectangle, and only if the test app owns it.
+            import ctypes
+            from ctypes import wintypes
+            from PIL import ImageGrab
+            state=req('state',text=True,bounds=True)
+            items=[next(c['bounds'] for c in state['controls'] if c['type']=='ListItem' and c['name']==label) for label in labels]
+            x=min(q['x'] for q in items); y=min(q['y'] for q in items)
+            right=max(q['x']+q['width'] for q in items); bottom=max(q['y']+q['height'] for q in items)
+            u=ctypes.windll.user32
+            u.GetForegroundWindow.restype=wintypes.HWND
+            u.WindowFromPoint.argtypes=[wintypes.POINT]
+            u.WindowFromPoint.restype=wintypes.HWND
+            u.GetWindowThreadProcessId.argtypes=[wintypes.HWND,ctypes.POINTER(wintypes.DWORD)]
+            def owner(h):
+                pid=wintypes.DWORD()
+                u.GetWindowThreadProcessId(h,ctypes.byref(pid))
+                return pid.value
+            if owner(u.GetForegroundWindow())!=ready['pid'] or any(owner(u.WindowFromPoint(wintypes.POINT(px,py)))!=ready['pid'] for px,py in ((x+2,y+2),(right-2,y+2),(x+2,bottom-2),(right-2,bottom-2))):
+                print('Popup visual capture skipped: test window is not foreground',flush=True)
+                return
+            ImageGrab.grab(bbox=(x,y,right,bottom),all_screens=True).save(run/(name+'.png'))
+        if '--sort-toolbar-only' in sys.argv:
+            check_sort_toolbar('wide')
+            act('カードの大きさ','ComboBox');shot('size-dropdown');shot_sort_popup('size-options',['カード 小','カード 中','カード 大']);act('カード 大','ListItem');shot('size-selected');check_sort_toolbar('size-selected')
+            act('カードの並び順','ComboBox');shot('sort-dropdown');shot_sort_popup('sort-options',['名前順','技能レベル順','収録作品順']);act('技能レベル順','ListItem');shot('sort-selected');check_sort_toolbar('sort-selected')
+            req('resize',width=650,height=540);shot('sort-toolbar-narrow');check_sort_toolbar('sort-toolbar-narrow')
+            act('カードの並び順','ComboBox');shot('sort-dropdown-narrow');shot_sort_popup('sort-options-narrow',['名前順','技能レベル順','収録作品順']);act('名前順','ListItem');shot('sort-narrow-selected');check_sort_toolbar('sort-narrow-selected')
+            print('PASS uniform sort toolbar',flush=True)
+            sys.exit(0)
         def check_header_alignment(name):
             from PIL import Image
             state=json.loads((run/(name+'.json')).read_text(encoding='utf8'))
