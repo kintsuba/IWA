@@ -12,6 +12,7 @@ internal static class CardDisplaySize
     private static int _index;
     internal static int Index { get=>_index; set=>_index=Math.Clamp(value,0,Widths.Length-1); }
     internal static double Width=>Widths[Index];
+    internal static double SmallWidth=>Widths[0];
     internal static ComboBox Selector()
     {
         var selector=PaperSelector("カードの大きさ",Labels,compact:true,controlHeight:IconSize,fontSize:14);

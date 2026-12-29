@@ -12,6 +12,8 @@ fonts.write_text(json.dumps({role:{"scale":1.5} for role in ("heading","input","
 inn=inns/"test.json"
 inn.write_text(json.dumps(dict(format="reiwa-cardwirth-inn",version=7,name="情報屋検証の宿",party=dict(money=0,backpack=[],members=[dict(name="検証者",coupons={},level=3,aptitudes=dict(physical=[7,6,5,4,3,2],mental=[1,0,-1,0,1]))]),adventurers=[],gossips=[],completion_stamps=[],last_adventurer_id=1)),encoding="utf8")
 for name,card,desc in [("交易所","月の祈り","旅人を回復する"),("青の森","月の祈り","敵を攻撃する"),("青の森","森の祈り","味方を回復する")]:
+    if "--third-review" in sys.argv and name=="交易所":
+        desc += "。検証用の長い解説です。" * 40
     d=scenarios/name; (d/"SkillCard").mkdir(parents=True,exist_ok=True);(d/"Area").mkdir(exist_ok=True)
     (d/"Summary.xml").write_text(f'<Summary dataVersion="4"><Property><Name>{name}</Name><Author>検証作者</Author><Description>検証作品</Description><StartAreaId>1</StartAreaId></Property></Summary>',encoding="utf8")
     (d/"Area/01.xml").write_text('<Area><Property><Id>1</Id><Name>街道</Name></Property></Area>',encoding="utf8")
@@ -152,6 +154,11 @@ with subprocess.Popen(["powershell.exe","-NoProfile","-File",str(root/"Inspect-I
             req("wait",name="1枚",type="Text")
             act("効果（検索）","ComboBox");act("回復","ListItem");req("wait",name="1枚",type="Text")
             time.sleep(1);shot("ryune")
+            req("resize",width=820,height=540);time.sleep(.4);shot("ryune-short")
+            req("wait",name="効果（検索）",type="ComboBox",until="absent")
+            req("wait",name="効果：回復 を解除",type="Button")
+            req("wait",name="交易都市リューン の貼紙を開く",type="Button")
+            req("resize",width=1600,height=900);req("wait",name="効果（検索）",type="ComboBox")
             act("交易都市リューン の貼紙を開く");req("wait",name="依頼を受ける",type="Button");shot("ryune-poster")
             act("情報屋へ戻る");req("wait",name="1枚",type="Text");time.sleep(1);shot("ryune-restored")
             print("PASS real Ryune",flush=True)
@@ -247,6 +254,55 @@ with subprocess.Popen(["powershell.exe","-NoProfile","-File",str(root/"Inspect-I
             view=req("state",text=True,bounds=True)
             item=next(c for c in view["controls"] if c["name"]==name and c["type"] in ("ListItem","TabItem","Button"))
             act(name,item["type"])
+        def check_focus(name):
+            for _ in range(20):
+                controls=req("state",text=True)["controls"]
+                if any(c["hasFocus"] and c["name"]==name for c in controls):return
+                time.sleep(.1)
+            raise AssertionError((name,[c for c in controls if c["hasFocus"]]))
+        def detail_percent():
+            return next(c["scrollPercent"] for c in req("state",text=True,scrolls=True)["controls"] if c["id"]=="InformantDetail" and "scrollPercent" in c)
+        if "--third-review" in sys.argv:
+            act("カードの種類","ComboBox");act("技能","ListItem")
+            act("使用者","ComboBox");act("検証者","ListItem")
+            req("resize",width=820,height=540);time.sleep(.4);shot("short-with-filters")
+            req("wait",name="カードの種類",type="ComboBox",until="absent")
+            req("wait",name="使用者",type="ComboBox",until="absent")
+            req("wait",name="種類：技能 を解除",type="Button")
+            req("wait",name="使用者：検証者 を解除",type="Button")
+            req("resize",width=1600,height=900);req("wait",name="カードの種類",type="ComboBox")
+            act("絞り込みを全解除");req("wait",name="3枚",type="Text")
+            req("resize",width=650,height=540);time.sleep(.4)
+            item=next(c for c in req("state",text=True)["controls"] if c["type"]=="ListItem" and "月の祈り" in c["name"] and "交易所" in c["name"])
+            act(item["name"],"ListItem");req("wait",name="交易所 の貼紙を開く",type="Button")
+            req("scroll",id="InformantDetail",percent=100);time.sleep(.4);before=detail_percent();assert before>90,before
+            shot("poster-before-narrow")
+            act("交易所 の貼紙を開く");req("wait",name="依頼を受ける",type="Button")
+            act("情報屋へ戻る");req("wait",name="交易所 の貼紙を開く",type="Button")
+            check_focus("交易所 の貼紙を開く");time.sleep(.4)
+            req("wait",name="収録カード一覧",type="List",until="absent");shot("poster-return-narrow")
+            assert abs(detail_percent()-before)<=5,(detail_percent(),before)
+            act("戻る");req("wait",name="収録カード一覧",type="List")
+            req("resize",width=1600,height=900);req("wait",name="交易所 の貼紙を開く",type="Button")
+            act("交易所 の貼紙を開く");req("wait",name="依頼を受ける",type="Button")
+            act("情報屋へ戻る");req("wait",name="3枚",type="Text");check_focus("交易所 の貼紙を開く");shot("poster-return-wide")
+            tab("人物");req("wait",name="2人",type="Text")
+            req("set",name="人物名・解説を検索",type="Edit",value="旅人 交易所");req("wait",name="1人",type="Text")
+            act("所持称号・加入の記述を表示");act("交易所 の貼紙を開く");req("wait",name="依頼を受ける",type="Button")
+            act("情報屋へ戻る");req("wait",name="1人",type="Text");check_focus("交易所 の貼紙を開く")
+            req("wait",name="所持称号・加入の記述を表示",type="Button",until="absent");shot("person-detail-returned")
+            tab("シナリオ");req("wait",name="2作品",type="Text")
+            act("検索対象","ComboBox");act("キーコードに反応","ListItem")
+            req("set",name="作品名・作者・タグ・作品内を検索",type="Edit",value="解錠");req("wait",name="1作品",type="Text")
+            act("一致した記述を表示")
+            req("resize",width=650,height=540);time.sleep(.4)
+            act("交易所","ListItem");req("wait",name="交易所 の貼紙を開く",type="Button")
+            act("交易所 の貼紙を開く");req("wait",name="依頼を受ける",type="Button")
+            act("情報屋へ戻る");req("wait",name="交易所 の貼紙を開く",type="Button");check_focus("交易所 の貼紙を開く")
+            req("wait",name="シナリオ検索結果",type="List",until="absent")
+            req("wait",name="一致した記述を表示",type="Button",until="absent");shot("work-detail-returned")
+            print("PASS short height and direct poster returns",flush=True)
+            sys.exit(0)
         def card_width():
             view=req("state",text=True,bounds=True)
             return next(c["bounds"]["width"] for c in view["controls"] if c["type"]=="ListItem" and "月の祈り" in c["name"])
@@ -303,7 +359,7 @@ with subprocess.Popen(["powershell.exe","-NoProfile","-File",str(root/"Inspect-I
             # Explicit related-work route returns to the card, even after a poster visit.
             act("交易所 の貼紙を開く");req("wait",name="依頼を受ける",type="Button")
             act("情報屋へ戻る");req("wait",name="1作品",type="Text")
-            act("戻る");req("wait",name="1枚",type="Text");req("wait",name="交易所 の貼紙を開く",type="Button");shot("reaction-return")
+            act("戻る");req("wait",name="1枚",type="Text");req("wait",name="交易所 の貼紙を開く",type="Button");check_focus("解錠：反応する作品を探す");shot("reaction-return")
             if "--pad" in sys.argv:
                 req("resize",width=650,height=540);time.sleep(.4)
                 item=next(c for c in req("state",text=True)["controls"] if c["type"]=="ListItem" and "月の祈り" in c["name"])
@@ -311,7 +367,7 @@ with subprocess.Popen(["powershell.exe","-NoProfile","-File",str(root/"Inspect-I
                 req("wait",name="交易所 の貼紙を開く",type="Button");req("scroll",id="InformantDetail",percent=100);time.sleep(.3)
                 act("解錠：反応する作品を探す");req("wait",name="1作品",type="Text");shot("narrow-related")
                 act("戻る");req("wait",name="交易所 の貼紙を開く",type="Button")
-                req("wait",name="収録カード一覧",type="List",until="absent");shot("narrow-related-return")
+                req("wait",name="収録カード一覧",type="List",until="absent");check_focus("解錠：反応する作品を探す");shot("narrow-related-return")
                 act("戻る");req("wait",name="1枚",type="Text");req("resize",width=1600,height=900)
         act("交易所 の貼紙を開く")
         req("wait",name="依頼を受ける",type="Button");shot("poster")
