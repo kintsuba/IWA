@@ -30,8 +30,8 @@ internal sealed class AdventureGuildScreen : Grid
     private readonly ScrollViewer _detail = new() { VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
     private readonly Button _returnToList = Button("一覧に戻る", ButtonRole.Subtle);
     private readonly Grid _spread = new() { ColumnSpacing = 8 };
-    private LedgerPage? _listPage;
-    private LedgerPage? _detailPage;
+    private Border? _listPage;
+    private Border? _detailPage;
     private bool _reading;
     private bool _compact;
     private readonly Action _back;
@@ -113,7 +113,7 @@ internal sealed class AdventureGuildScreen : Grid
         Put(resultArea, _resultNotice, 1);
         Put(list, resultArea, 1);
         Put(list, BuildPagination(), 2);
-        _listPage = Page(list);
+        _listPage = new Border { Child = list, Padding = new Thickness(16, 12, 16, 12) };
         var detail = new Grid { RowSpacing = 6 };
         detail.RowDefinitions.Add(new() { Height = GridLength.Auto });
         detail.RowDefinitions.Add(new());
@@ -124,7 +124,7 @@ internal sealed class AdventureGuildScreen : Grid
         Put(detail, _workHeader, 1);
         Put(detail, _detail, 2);
         ShowDetailPlaceholder();
-        _detailPage = Page(detail, right: true);
+        _detailPage = new Border { Child = detail, Padding = new Thickness(12, 10, 12, 10), BorderBrush = Edge };
         Put(_spread, _listPage, 0);
         Put(_spread, _detailPage, 0, 1);
         _spread.SizeChanged += (_, _) => Arrange();
@@ -136,10 +136,10 @@ internal sealed class AdventureGuildScreen : Grid
         board.RowDefinitions.Add(new() { Height = GridLength.Auto });
         board.RowDefinitions.Add(new());
         AutomationProperties.SetName(originalSite, "ギルドの公式サイトを開く");
-        var title = Text("冒険者のギルド", 23, Ink, role: FontRole.Heading);
-        Put(board, Page(NavigationHeader(backButton, title, originalSite)), 0);
+        var title = Heading("冒険者のギルド", PageTitleSize);
+        Put(board, IndexHeader(NavigationHeader(backButton, title, originalSite)), 0);
         Put(board, _spread, 1);
-        Children.Add(new PageViewport(Cover(board, width: 1440, height: 1120), statusBar));
+        Children.Add(new PageViewport(IndexPage(board, height: 1120), statusBar));
 
         var escape = new KeyboardAccelerator { Key = VirtualKey.Escape };
         escape.Invoked += (_, args) =>
@@ -165,7 +165,7 @@ internal sealed class AdventureGuildScreen : Grid
         _compact = _spread.ActualWidth < 720;
         _spread.ColumnDefinitions[1].Width = _compact ? new GridLength(0) : new GridLength(1, GridUnitType.Star);
         SetColumn(_detailPage, _compact ? 0 : 1);
-        _detailPage.SetGutter(_compact);
+        _detailPage.BorderThickness = _compact ? new Thickness(0) : new Thickness(1, 0, 0, 0);
         _listPage.Visibility = _compact && _reading ? Visibility.Collapsed : Visibility.Visible;
         _detailPage.Visibility = !_compact || _reading ? Visibility.Visible : Visibility.Collapsed;
         _returnToList.Visibility = _compact ? Visibility.Visible : Visibility.Collapsed;

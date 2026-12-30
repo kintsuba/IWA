@@ -78,12 +78,13 @@ internal sealed partial class InformantScreen
         var e=new Expander
         {
             Header=Text(name,16),IsExpanded=open,HorizontalAlignment=HorizontalAlignment.Stretch,HorizontalContentAlignment=HorizontalAlignment.Stretch,
-            Background=PopupPaper,Foreground=Ink,BorderBrush=Edge,FontFamily=UiFonts.For(FontRole.Button),FontSize=UiFonts.Size(FontRole.Button,16)
+            Foreground=Ink,FontFamily=UiFonts.For(FontRole.Button),FontSize=UiFonts.Size(FontRole.Button,16)
         };
         AutomationProperties.SetName(e,name);
         if(!UseContrastTheme)
         {
-            e.Resources["ExpanderHeaderBackground"]=CaptionPaper;e.Resources["ExpanderHeaderBorderBrush"]=Edge;
+            e.Background=Clear;e.BorderBrush=Edge;
+            e.Resources["ExpanderHeaderBackground"]=Clear;e.Resources["ExpanderHeaderBorderBrush"]=Edge;
             e.Resources["ExpanderHeaderBorderPointerOverBrush"]=Edge;e.Resources["ExpanderHeaderBorderPressedBrush"]=AccentText;
             e.Resources["ToggleButtonBackgroundPointerOver"]=PaperHover;e.Resources["ToggleButtonBackgroundPressed"]=PaperPressed;
         }

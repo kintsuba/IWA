@@ -148,9 +148,9 @@ internal sealed partial class InformantScreen : Grid
     private readonly GridView _cards = new() { SelectionMode = ListViewSelectionMode.Single, IsItemClickEnabled = true, IsTabStop = true };
     private readonly Grid _panes = new();
     private readonly Grid _header = new() { ColumnSpacing = 10, RowSpacing = 4 };
-    private readonly Border _detailPane = new() { BorderBrush = Edge, Background = CaptionPaper };
+    private readonly Border _detailPane = new() { BorderBrush = Edge };
     private readonly Border _detailFooter = new() { BorderBrush = Edge, BorderThickness = new Thickness(0,1,0,0), Background = FooterPaper, Padding = new Thickness(12,8,12,8), Visibility = Visibility.Collapsed };
-    private readonly Border _searchBand = new() { BorderBrush = Edge, BorderThickness = new Thickness(0,0,0,1), Padding = new Thickness(12,8,12,8) };
+    private readonly Border _searchBand = new() { BorderBrush = Edge, BorderThickness = new Thickness(0,0,0,1), Padding = new Thickness(16,8,16,8) };
     private readonly ComboBox _cardSize = CardDisplaySize.Selector();
     private DetailReturn? _pendingDetailReturn;
     private double? _returnListOffset;
@@ -189,7 +189,7 @@ internal sealed partial class InformantScreen : Grid
         header.RowDefinitions.Add(new() { Height = GridLength.Auto });header.RowDefinitions.Add(new() { Height = GridLength.Auto });
         var backButton=CompactIconButton(Symbol.Back,"戻る",Back); _backPrompt=new(backButton,PadAction.Back);
         Put(header,backButton,0,0);
-        var title=Heading("情報屋",22); AlignNavigationTitle(title); Put(header,title,0,1);
+        var title=Heading("情報屋",PageTitleSize); AlignNavigationTitle(title); Put(header,title,0,1);
         _refresh = Button("情報を再確認",ButtonRole.Standard,async () =>
         {
             if (_loadingCards || _scanningScenarios) return;
@@ -207,6 +207,7 @@ internal sealed partial class InformantScreen : Grid
             AutomationProperties.SetName(item,names[i]); AutomationProperties.SetAutomationId(item,"InformantTarget"+i);
             _targets.Items.Add(item);
         }
+        StyleIndexTabs(_targets);
         _targets.SelectedItem = _targets.Items[_state.Target];
         _targets.SelectionChanged += (_,_) => { if (!_switchingTarget && _targets.SelectedItem is { } item && _targets.Items.IndexOf(item) is int next && next != _state.Target) SwitchTarget(next); };
         Put(header,_targets,0,2);
@@ -313,7 +314,7 @@ internal sealed partial class InformantScreen : Grid
         AutomationProperties.SetName(_works, "シナリオ検索結果");
         _listPanel.RowDefinitions.Add(new() { Height = GridLength.Auto });
         _listPanel.RowDefinitions.Add(new());
-        _listPanel.Padding=new Thickness(12,8,12,8);
+        _listPanel.Padding=new Thickness(16,8,16,8);
         Put(_listPanel, sortRow, 0); Put(_listPanel, _cards, 1); Put(_listPanel, _works, 1); Put(_listPanel,_empty,1); _empty.Visibility=Visibility.Collapsed;
         _panes.ColumnDefinitions.Add(new()); _panes.ColumnDefinitions.Add(new());
         _detailHost.RowDefinitions.Add(new()); _detailHost.RowDefinitions.Add(new() { Height = GridLength.Auto });
@@ -325,7 +326,7 @@ internal sealed partial class InformantScreen : Grid
         content.RowDefinitions.Add(new() { Height = GridLength.Auto });
         content.RowDefinitions.Add(new() { Height = GridLength.Auto });
         content.RowDefinitions.Add(new());
-        Put(content,new Border { Background=PlainSurface, BorderBrush=Edge,BorderThickness=new Thickness(0,0,0,1),Padding=new Thickness(12,4,12,4),Child=header },0);
+        Put(content,IndexHeader(header),0);
         _searchControls.RowDefinitions.Add(new(){Height=GridLength.Auto});
         _searchControls.RowDefinitions.Add(new(){Height=GridLength.Auto});
         _searchControls.RowDefinitions.Add(new(){Height=GridLength.Auto});
@@ -333,8 +334,7 @@ internal sealed partial class InformantScreen : Grid
         _searchBand.Child=_searchControls;Put(content,_searchBand,1);
         Put(content,_scenarioSummaryBar,1);_scenarioSummaryBar.Padding=new Thickness(12,6,12,6);_scenarioSummaryBar.Visibility=Visibility.Collapsed;
         Put(content,_panes,2);content.RowDefinitions.Add(new(){Height=GridLength.Auto});Put(content,_conditionFooter,3);
-        Children.Add(new PageViewport(new Border { Background = PlainSurface, BorderBrush = Edge,
-            BorderThickness = new Thickness(1), Margin = new Thickness(12), MaxWidth = 1440, Child = content }, statusBar));
+        Children.Add(new PageViewport(IndexPage(content), statusBar));
         _timer = DispatcherQueue.CreateTimer(); _timer.Interval=TimeSpan.FromMilliseconds(120); _timer.IsRepeating=false;
         _timer.Tick+=(_,_)=>{if(!_composing)ApplyInputs();};
         _sort.SelectionChanged+=(_,_)=>{if(!_switchingTarget)Refresh();};

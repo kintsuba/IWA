@@ -155,7 +155,7 @@ internal sealed partial class InventoryScreen : Grid
         var bagTitle = new Grid { ColumnSpacing = 8 };
         bagTitle.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
         bagTitle.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
-        bagTitle.Children.Add(Text("共有の荷物袋", 22, AccentText, role: FontRole.Heading));
+        bagTitle.Children.Add(Text("共有の荷物袋", SectionTitleSize, Ink, role: FontRole.Heading));
         bagTitle.Children.Add(_bagCount);
         SetColumn(_bagCount, 1);
         _bag.Header.Children.Add(bagTitle);
@@ -167,7 +167,7 @@ internal sealed partial class InventoryScreen : Grid
             });
             _findItem.IsEnabled=false;_bag.Header.Children.Add(_findItem);
         }
-        var pocketTitle = Text("仲間の所有カード", 22, AccentText, role: FontRole.Heading);
+        var pocketTitle = Text("仲間の所有カード", SectionTitleSize, Ink, role: FontRole.Heading);
         _pocket.Header.Children.Add(pocketTitle);
         for (int column = 0; column < MemberColumns; column++) _members.ColumnDefinitions.Add(new());
         _pocket.Header.Children.Add(_members);
@@ -187,7 +187,7 @@ internal sealed partial class InventoryScreen : Grid
         }), true);
 
         var storageTitle = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8,
-            Children = { Text("宿のカード置場", 22, AccentText, role: FontRole.Heading), _storageCount } };
+            Children = { Text("宿のカード置場", SectionTitleSize, Ink, role: FontRole.Heading), _storageCount } };
         _storage.Header.Children.Add(storageTitle);
         var rightTabs = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
         var rightPane = new Grid();
@@ -199,14 +199,14 @@ internal sealed partial class InventoryScreen : Grid
         var divider = new Border { Width = 1, Background = Edge, Opacity = .65, HorizontalAlignment = HorizontalAlignment.Center };
         SetColumnSpan(divider, 2);
         panes.Children.Add(divider);
-        var body = new Grid { RowSpacing = 6 };
+        var body = new Grid { RowSpacing = 8, Padding = new Thickness(16, 6, 16, 8) };
         body.RowDefinitions.Add(new() { Height = GridLength.Auto }); // heading
         body.RowDefinitions.Add(new() { Height = GridLength.Auto }); // narrow tabs
         body.RowDefinitions.Add(new() { Height = GridLength.Auto }); // funds
         body.RowDefinitions.Add(new()); // cards
         body.RowDefinitions.Add(new() { Height = GridLength.Auto }); // batch selection
         body.RowDefinitions.Add(new() { Height = GridLength.Auto }); // feedback
-        var title = Heading(startStorage ? "カード置場" : "荷物袋", 28);
+        var title = Heading(startStorage ? "カード置場" : "荷物袋", PageTitleSize);
         var size = CardDisplaySize.Selector();
         var heading = NavigationHeader(_back, title, size);
         size.SelectionChanged += (_, _) =>
@@ -304,7 +304,7 @@ internal sealed partial class InventoryScreen : Grid
         _arrange = () => ArrangePanes(body.ActualWidth);
         body.SizeChanged += (_, args) => ArrangePanes(args.NewSize.Width);
         ArrangePanes(0);
-        Children.Add(Cover(Page(body), width: 1420, height: double.PositiveInfinity));
+        Children.Add(IndexPage(body, width: 1420));
         Loaded += async (_, _) =>
         {
             _back.IsEnabled = false;
@@ -1317,7 +1317,7 @@ internal sealed partial class InventoryScreen : Grid
             Rarity = Selector($"{name}のレア度", ["すべてのレア度", .. RarityNames, "レア度不明"]);
             Rarity.Visibility = Visibility.Collapsed;
             if (shared) Kind = Selector($"{name}の種類", ["すべての種類", .. KindNames]);
-            var basic = new Grid { ColumnSpacing = 5 };
+            var basic = new Grid { ColumnSpacing = 8 };
             basic.ColumnDefinitions.Add(new());
             basic.ColumnDefinitions.Add(new() { Width = new GridLength(128) });
             basic.ColumnDefinitions.Add(new() { Width = GridLength.Auto });

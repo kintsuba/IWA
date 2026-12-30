@@ -245,6 +245,13 @@ internal static class LedgerTheme
         return cover;
     }
 
+    // SelectorBar keeps its native selection, keyboard and automation behavior.
+    // This resource is the WinUI 2.7 SelectorBarItemPill fill, not a focus color.
+    internal static void StyleIndexTabs(SelectorBar tabs)
+    {
+        if (!UseContrastTheme) tabs.Resources["SelectorBarItemPillFill"] = SelectionOutline;
+    }
+
     internal static Border IndexHeader(UIElement child) => new()
     {
         Child = child, BorderBrush = Edge, BorderThickness = new Thickness(0, 0, 0, 1),

@@ -265,6 +265,7 @@ internal sealed partial class ScenarioBoard
             AutomationProperties.SetName(tab, labels[i]);
             _scopeTabs.Items.Add(tab);
         }
+        StyleIndexTabs(_scopeTabs);
         _scopeTabs.SelectedItem = _scopeTabs.Items[0];
         _scopeTabs.SelectionChanged += (_, _) =>
         {
