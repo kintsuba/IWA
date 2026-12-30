@@ -237,7 +237,10 @@ internal sealed class AdventureGuildScreen : Grid
     {
         StyleEntry(_title, 16);
         StyleEntry(_author, 16);
-        foreach (var entry in new[] { _tags, _excludedTags, _keywords }) StyleEntry(entry, 16);
+        FormSizing.Entry(_title,"長いシナリオの作品名で検索する");
+        FormSizing.Entry(_author,"サークル名や作者名で検索");
+        foreach (var entry in new[] { _tags, _excludedTags, _keywords })
+        { StyleEntry(entry, 16); FormSizing.Entry(entry,"複数のタグや紹介文のキーワード"); }
         AutomationProperties.SetName(_tags, "含めるタグ");
         AutomationProperties.SetName(_excludedTags, "除外するタグ");
         AutomationProperties.SetName(_keywords, "紹介文のキーワード");
@@ -251,8 +254,8 @@ internal sealed class AdventureGuildScreen : Grid
         AutomationProperties.SetName(_title, "ギルドの作品名");
         AutomationProperties.SetName(_author, "ギルドの作者名");
         var fields = new Grid { ColumnSpacing = 8 };
-        fields.ColumnDefinitions.Add(new());
-        fields.ColumnDefinitions.Add(new());
+        fields.ColumnDefinitions.Add(new() { MaxWidth=_title.MaxWidth });
+        fields.ColumnDefinitions.Add(new() { MaxWidth=_author.MaxWidth });
         fields.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
         Put(fields, _title, 0);
         Put(fields, _author, 0, 1);
@@ -313,6 +316,7 @@ internal sealed class AdventureGuildScreen : Grid
     private static FrameworkElement Choice(ComboBox combo, string name)
     {
         StylePaperComboBox(combo);
+        FormSizing.Selector(combo,combo.Items.Select(i=>i?.ToString()??""));
         AutomationProperties.SetName(combo, name);
         combo.HorizontalAlignment = HorizontalAlignment.Stretch;
         combo.MinWidth = 0;

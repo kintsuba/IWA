@@ -70,7 +70,10 @@ internal sealed partial class InformantScreen
     private static double FilterControlHeight=>Math.Max(44,Math.Ceiling(Math.Max(UiFonts.Size(FontRole.Input,16),UiFonts.Size(FontRole.Button,16))*1.7+12));
     private static CenteredEntry Field(string name)
     {
-        var e=new CenteredEntry(); StyleEntry(e,16,FilterControlHeight);e.Height=FilterControlHeight;AutomationProperties.SetName(e,name); return e;
+        var e=new CenteredEntry(); StyleEntry(e,16,FilterControlHeight);e.Height=FilterControlHeight;AutomationProperties.SetName(e,name);
+        bool numeric=name.Contains("レベル");
+        FormSizing.Entry(e,numeric?"4294967295":name.Contains("全体")||name.Contains("解説")||name.Contains("会話")?"作品名・作者名・会話や選択肢の内容を検索":"長い作品名や称号・キーコードを入力",numeric);
+        return e;
     }
     private static CheckBox Check(string name)=>new(){Content=name,MinHeight=FilterControlHeight,VerticalAlignment=VerticalAlignment.Center,FontFamily=UiFonts.For(FontRole.Button),FontSize=UiFonts.Size(FontRole.Button,16),Foreground=Ink};
     private static Expander Expand(string name,bool open=false)
@@ -94,31 +97,63 @@ internal sealed partial class InformantScreen
     {
         content.HorizontalAlignment=HorizontalAlignment.Stretch;
         content.MinWidth=0;
-        return Stack(3,Text(title,14,Muted,role:FontRole.Status),content);
+        var caption=Text(title,14,Muted,role:FontRole.Status);
+        var group=Stack(3,caption,content);
+        double preferred=PreferredWidth(content,180);
+        preferred=Math.Max(preferred,FormSizing.TextWidth(title,caption.FontFamily,caption.FontSize));
+        // A capped column leaves the unused space to the right rather than
+        // centering a short input within the full-width form.
+        return new Grid{Tag=preferred,ColumnDefinitions={new ColumnDefinition{MaxWidth=preferred}},Children={group}};
     }
+    private static double PreferredWidth(FrameworkElement control,double fallback)=>
+        control.Tag is double preferred?preferred:double.IsFinite(control.MaxWidth)?control.MaxWidth:fallback;
     private static Grid AdaptiveFields(int maxColumns,double minimum,params FrameworkElement[] children)
     {
-        var grid=new Grid{ColumnSpacing=8,RowSpacing=6};
-        void Layout()
+        // Toolkit WrapPanel keeps related controls together and does not distribute
+        // surplus width to equal columns. Each group's width comes from its field.
+        var wrap=new CommunityToolkit.WinUI.Controls.WrapPanel{HorizontalSpacing=8,VerticalSpacing=6};
+        var grid=new Grid{HorizontalAlignment=HorizontalAlignment.Left,Children={wrap}};
+        var widths=children.Select(c=>PreferredWidth(c,minimum)).ToArray();
+        grid.MaxWidth=widths.Take(maxColumns).Sum()+8*Math.Max(0,Math.Min(maxColumns,widths.Length)-1);
+        void Layout(double available)
         {
-            var visible=children.Where(c=>c.Visibility==Visibility.Visible).ToArray();
-            int columns=Math.Clamp((int)Math.Max(1,(grid.ActualWidth+8)/(minimum+8)),1,Math.Min(maxColumns,Math.Max(1,visible.Length)));
-            int rows=(visible.Length+columns-1)/columns;
-            if(grid.ColumnDefinitions.Count!=columns||grid.RowDefinitions.Count!=rows)
-            {
-                grid.ColumnDefinitions.Clear();grid.RowDefinitions.Clear();
-                for(int i=0;i<columns;i++)grid.ColumnDefinitions.Add(new());
-                for(int i=0;i<rows;i++)grid.RowDefinitions.Add(new(){Height=GridLength.Auto});
-            }
-            for(int i=0;i<visible.Length;i++){Grid.SetRow(visible[i],i/columns);Grid.SetColumn(visible[i],i%columns);}
+            for(int i=0;i<children.Length;i++)
+                children[i].Width=Math.Min(widths[i],Math.Max(1,available));
         }
-        foreach(var child in children){child.HorizontalAlignment=HorizontalAlignment.Stretch;grid.Children.Add(child);child.RegisterPropertyChangedCallback(VisibilityProperty,(_,_)=>Layout());}
-        grid.SizeChanged+=(_,_)=>Layout();Layout();return grid;
+        foreach(var child in children){child.HorizontalAlignment=HorizontalAlignment.Left;wrap.Children.Add(child);}
+        grid.SizeChanged+=(_,args)=>Layout(args.NewSize.Width);
+        Layout(grid.MaxWidth);return grid;
+    }
+    private static Grid FitPair(FrameworkElement first,FrameworkElement second,bool secondIsSelector=false)
+    {
+        var row=new Grid{ColumnSpacing=8,RowSpacing=6};
+        double firstWidth=PreferredWidth(first,280);
+        double secondWidth=PreferredWidth(second,280);
+        row.MaxWidth=firstWidth+secondWidth+8;
+        row.ColumnDefinitions.Add(new());row.ColumnDefinitions.Add(new());
+        row.RowDefinitions.Add(new(){Height=GridLength.Auto});row.RowDefinitions.Add(new(){Height=GridLength.Auto});
+        Put(row,first,0,0);Put(row,second,0,1);
+        void Layout(double available)
+        {
+            // Short free-text fields may shrink before separate related controls
+            // onto another row. Keep the selector's complete label when possible.
+            double minimumText=ResponsiveLayout.TextWidth(FontRole.Input,16)*8;
+            bool stacked=available<minimumText+(secondIsSelector?secondWidth:minimumText)+8;
+            row.ColumnDefinitions[0].MaxWidth=stacked?row.MaxWidth:firstWidth;
+            row.ColumnDefinitions[1].MaxWidth=stacked?0:secondWidth;
+            row.ColumnDefinitions[1].Width=stacked?new GridLength(0):secondIsSelector?new GridLength(Math.Min(secondWidth,available)):new GridLength(1,GridUnitType.Star);
+            Grid.SetColumnSpan(first,stacked?2:1);Grid.SetColumnSpan(second,stacked?2:1);
+            Grid.SetColumn(second,stacked?0:1);Grid.SetRow(second,stacked?1:0);
+        }
+        row.SizeChanged+=(_,args)=>Layout(args.NewSize.Width);
+        Layout(row.MaxWidth);
+        return new Grid{Tag=row.MaxWidth,ColumnDefinitions={new ColumnDefinition{MaxWidth=row.MaxWidth}},Children={row}};
     }
     private void BuildSearchForms()
     {
         foreach(var selector in new[]{_scenarioKeyRelation,_scenarioCouponRelation,_scenarioFormat,_scenarioPlayed,_kind,_user,_quickEffect,_cardPhysical,_cardMental,_cardTarget})
-        { selector.MinHeight=FilterControlHeight;selector.Height=FilterControlHeight; }
+        { selector.MinHeight=FilterControlHeight;selector.Height=FilterControlHeight;
+          FormSizing.Selector(selector, variableExample:selector==_user?"長い冒険者の名前を選択":null); }
         var sceneHeading=new Grid{ColumnSpacing=8};
         sceneHeading.ColumnDefinitions.Add(new());sceneHeading.ColumnDefinitions.Add(new(){Width=GridLength.Auto});
         var sceneTitle=new StackPanel{Orientation=Orientation.Horizontal,Spacing=4,Children={_scenarioConditionGlyph,Heading("検索条件",21)}};Put(sceneHeading,sceneTitle,0);Put(sceneHeading,_scenarioClear,0,1);
@@ -128,8 +163,8 @@ internal sealed partial class InformantScreen
         _scenarioChangePrompt=new(_scenarioChange,PadAction.ToggleCamp);
         AutomationProperties.SetName(_scenarioResults,"作品を表示");
         AutomationProperties.SetName(_scenarioChange,"検索条件を変更");
-        var keyPair=AdaptiveFields(2,140,_scenarioKey,_scenarioKeyRelation);
-        var couponPair=AdaptiveFields(2,140,_scenarioCoupon,_scenarioCouponRelation);
+        var keyPair=FitPair(_scenarioKey,_scenarioKeyRelation,true);
+        var couponPair=FitPair(_scenarioCoupon,_scenarioCouponRelation,true);
         _scenarioInternal.Content=Stack(6,Labeled("キーコード（完全一致）",keyPair),Labeled("称号（完全一致）",couponPair),
             FilterPair("収録カード名",_scenarioCard,"会話・選択肢",_scenarioDialogue));
         _scenarioProperties.Content=Stack(6,Labeled("貼紙の解説",_scenarioDescription),
@@ -170,9 +205,15 @@ internal sealed partial class InformantScreen
                 if(_cardDetails.IsExpanded&&_conditionsNeedPage&&!_conditionPage&&_state.Target==1)OpenConditions();
             });
         });
+        _cardForm.MaxWidth=basic.MaxWidth;
+        _cardForm.HorizontalAlignment=HorizontalAlignment.Left;
+        _cardDetails.MaxWidth=basic.MaxWidth;
         _cardForm.Children.Add(basic);_cardForm.Children.Add(_cardError);_cardForm.Children.Add(_cardDetails);
         var personLabel=new StackPanel{Orientation=Orientation.Horizontal,Spacing=4,Children={_personConditionGlyph,Text("登場作品",14,Muted,role:FontRole.Status)}};
-        _personForm.Children.Add(AdaptiveFields(3,180,Stack(3,personLabel,_personWork),Labeled("所持称号（完全一致）",_personCoupon),Labeled("加入条件",_personJoin)));
+        var personWork=Stack(3,personLabel,_personWork);personWork.MaxWidth=_personWork.MaxWidth;
+        var personFields=AdaptiveFields(3,180,personWork,Labeled("所持称号（完全一致）",_personCoupon),Labeled("加入条件",_personJoin));
+        _personForm.MaxWidth=personFields.MaxWidth;_personForm.HorizontalAlignment=HorizontalAlignment.Left;
+        _personForm.Children.Add(personFields);
         _conditionHeading.Visibility=Visibility.Collapsed;
         _inlineForms.Children.Add(_conditionHeading);_inlineForms.Children.Add(_cardForm);_inlineForms.Children.Add(_personForm);
         // Controls stay in the same automation tree when switching between inline

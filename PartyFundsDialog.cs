@@ -31,6 +31,8 @@ internal static class PartyFundsDialog
             }
         };
         StyleEntry(amount, 21);
+        double amountWidth=FormSizing.Entry(amount,upper.ToString(CultureInfo.InvariantCulture),shortValue:true);
+        amount.Width=amountWidth;amount.HorizontalAlignment=HorizontalAlignment.Left;
         amount.Background = CaptionPaper;
         amount.Resources["TextControlBackgroundPointerOver"] = PaperHover;
         amount.Resources["TextControlBackgroundFocused"] = CaptionPaper;

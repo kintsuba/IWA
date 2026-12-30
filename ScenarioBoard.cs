@@ -158,7 +158,7 @@ internal sealed partial class ScenarioBoard : Grid
         AutomationProperties.SetName(this, "貼紙");
         var location = SetupScopeToolbar();
         var toolbar = new Grid { ColumnSpacing = 5 };
-        toolbar.ColumnDefinitions.Add(new());
+        toolbar.ColumnDefinitions.Add(new() { MaxWidth = FormSizing.Entry(_search,"作品名・作者名・タグなど長めの検索語を入力") });
         toolbar.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
         Put(toolbar, searchField, 0);
         Put(toolbar, _filterButton, 0, 1);
@@ -1026,6 +1026,8 @@ internal sealed partial class ScenarioBoard : Grid
         var tagActions = Stack(5, saveTags, cancelTags);
         tagActions.Orientation = Orientation.Horizontal;
         var tagPanel = Stack(4, tags, tagActions);
+        tagPanel.MaxWidth=FormSizing.Entry(tags,"タグを複数入力するための十分な横幅を取る");
+        tagPanel.HorizontalAlignment=HorizontalAlignment.Stretch;
         tagPanel.Visibility = Visibility.Collapsed;
         void ToggleTags(bool show)
         {
@@ -1079,7 +1081,7 @@ internal sealed partial class ScenarioBoard : Grid
             Tags = tags.Text.Split(['、', ',', '，'], StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
                 .Distinct(StringComparer.CurrentCultureIgnoreCase).ToArray()
         });
-        return Stack(4, tagPanel, notice);
+        return Stack(4, FormSizing.LeftField(tagPanel), notice);
     }
 
     private async Task LoadOverviewAsync(ScenarioView work, ScrollViewer reader, StackPanel overview,

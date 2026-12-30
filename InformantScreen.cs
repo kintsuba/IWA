@@ -214,6 +214,7 @@ internal sealed partial class InformantScreen : Grid
         var searchRow = new Grid { ColumnSpacing = 6 };
         searchRow.ColumnDefinitions.Add(new()); searchRow.ColumnDefinitions.Add(new() { Width = GridLength.Auto });searchRow.ColumnDefinitions.Add(new(){Width=GridLength.Auto});
         StyleEntry(_search, 19); AutomationProperties.SetName(_search, "カード名・解説を検索");
+        searchRow.ColumnDefinitions[0].MaxWidth=FormSizing.Entry(_search,"カード名や解説・作品名など長めの検索語を入力して探す");
         Put(searchRow, _search, 0); Put(searchRow, _filter, 0, 1);
         _clearAll=Button("すべて解除",ButtonRole.Standard,ClearConditions,accessibleName:"すべて解除");_clearAll.Visibility=Visibility.Collapsed;Put(searchRow,_clearAll,0,2);
         AutomationProperties.SetName(_filter,"検索条件");
@@ -1229,6 +1230,8 @@ internal sealed partial class InformantScreen : Grid
         lv.VerticalAlignment=above.VerticalAlignment=below.VerticalAlignment=VerticalAlignment.Center;
         foreach(var label in new[]{lv,above,below})
             if(label.FontFamily.Source=="Yu Mincho")label.RenderTransform=new TranslateTransform{Y=Math.Round(label.FontSize*.10,1)};
+        row.ColumnDefinitions[1].MaxWidth=low.MaxWidth;row.ColumnDefinitions[3].MaxWidth=high.MaxWidth;
+        row.MaxWidth=low.MaxWidth+high.MaxWidth+20+new[]{lv,above,below}.Sum(l=>FormSizing.TextWidth(l.Text,l.FontFamily,l.FontSize));
         Put(row,lv,0,0);Put(row,low,0,1);Put(row,above,0,2);Put(row,high,0,3);Put(row,below,0,4);return row;
     }
 
@@ -1236,14 +1239,7 @@ internal sealed partial class InformantScreen : Grid
     {
         a.HorizontalAlignment=b.HorizontalAlignment=HorizontalAlignment.Stretch;
         a.MinWidth=b.MinWidth=0;
-        var left=Stack(3,Text(first,16),a);var right=Stack(3,Text(second,16),b);
-        var row=new Grid{ColumnSpacing=12,RowSpacing=6};row.ColumnDefinitions.Add(new());row.ColumnDefinitions.Add(new());row.RowDefinitions.Add(new(){Height=GridLength.Auto});row.RowDefinitions.Add(new(){Height=GridLength.Auto});
-        Put(row,left,0,0);Put(row,right,0,1);
-        row.SizeChanged+=(_,_)=>{
-            bool narrow=row.ActualWidth<460;
-            Grid.SetColumnSpan(left,narrow?2:1);Grid.SetColumnSpan(right,narrow?2:1);Grid.SetColumn(right,narrow?0:1);Grid.SetRow(right,narrow?1:0);
-        };
-        return row;
+        return FitPair(Labeled(first,a),Labeled(second,b),b is ComboBox);
     }
 
     private static string EffectDetails(Card card)

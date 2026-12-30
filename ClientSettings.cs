@@ -132,6 +132,7 @@ internal static class SettingsDialog
         var midiDestination = audio.MidiDestination;
         var midiOutputs = new ComboBox { HorizontalAlignment = HorizontalAlignment.Stretch };
         StylePaperComboBox(midiOutputs, standardSize: true);
+        FormSizing.Selector(midiOutputs,variableExample:"Windows MIDI Services Virtual MIDI Port (長い機器名)");
         AutomationProperties.SetName(midiOutputs, "MIDI出力先");
         var midiFallback = Text("出力先を選ばず保存すると、次の曲はアプリ内音源で再生します。",
             NoteSize, Muted, role: FontRole.Status);
@@ -162,7 +163,7 @@ internal static class SettingsDialog
         StyleExpander(midiHelp);
         var midiOutputSettings = Stack(6, Text("MIDI 1.0互換ポート",
                 BodySize, role: FontRole.FieldLabel),
-            midiOutputs, midiFallback, findMidiOutputs, midiOutputStatus,
+            FormSizing.LeftField(midiOutputs), midiFallback, findMidiOutputs, midiOutputStatus,
             Text("外部出力はフェード指定のない主BGMのみです。",
                 NoteSize, Muted, role: FontRole.Status), midiHelp);
         var noMidiEndpoint = new WindowsMidiDestination(null, "出力先未選択");
@@ -232,6 +233,7 @@ internal static class SettingsDialog
             HorizontalAlignment = HorizontalAlignment.Stretch
         };
         StylePaperComboBox(midiMode, standardSize: true);
+        FormSizing.Selector(midiMode,midiMode.Items.OfType<string>());
         AutomationProperties.SetName(midiMode, "MIDIの再生方法");
         void ShowMidiMode()
         {
@@ -242,7 +244,7 @@ internal static class SettingsDialog
         midiMode.SelectionChanged += (_, _) => ShowMidiMode();
         ShowMidiMode();
         var midiSettings = SettingsGroup("MIDIの詳細設定",
-            Setting("MIDIの再生方法", Stack(9, midiMode, soundFontSettings, midiOutputSettings)));
+            Setting("MIDIの再生方法", Stack(9, FormSizing.LeftField(midiMode), soundFontSettings, midiOutputSettings)));
         midiSettings.Margin = new Thickness(0, 12, 0, 0);
         // Discover ports only when the user asks, not when opening the dialog or this section.
         var soundSettings = Stack(10, musicRow, effectsRow, midiSettings);
@@ -360,6 +362,7 @@ internal static class SettingsDialog
             var text = Text(label, BodySize, role: FontRole.FieldLabel);
             FrameworkElement caption = detail is null ? text : SettingsRow(text, detail);
             control.HorizontalAlignment = HorizontalAlignment.Stretch;
+            if(control is ComboBox combo) FormSizing.Selector(combo,combo.Items.Select(i=>i?.ToString()??""),"長いフォント名や表示方式の選択肢を確認");
             var row = new Grid
             {
                 ColumnSpacing = 16, RowSpacing = 8,
@@ -367,6 +370,8 @@ internal static class SettingsDialog
                 RowDefinitions = { new RowDefinition { Height = GridLength.Auto }, new RowDefinition { Height = GridLength.Auto } },
                 Children = { caption, control }
             };
+            row.ColumnDefinitions[0].MaxWidth=FormSizing.TextWidth("冒険者の体力ゲージを表示",text.FontFamily,text.FontSize)+16;
+            if(double.IsFinite(control.MaxWidth))row.ColumnDefinitions[1].MaxWidth=control.MaxWidth;
             settingsRows.Add((row, caption, control));
             return row;
         }
@@ -867,6 +872,7 @@ internal static class SettingsDialog
             RowDefinitions = { new RowDefinition { Height = GridLength.Auto }, new RowDefinition { Height = GridLength.Auto } },
             Children = { enabled, percentage, slider }
         };
+        row.ColumnDefinitions[0].MaxWidth=FormSizing.TextWidth("音量を調整するための操作領域を確保する",percentage.FontFamily,percentage.FontSize);
         Grid.SetColumn(percentage, 1);
         Grid.SetRow(slider, 1);
         Grid.SetColumnSpan(slider, 2);

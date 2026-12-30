@@ -233,6 +233,11 @@ with subprocess.Popen(["powershell.exe","-NoProfile","-File",str(root/"Inspect-I
         choose("カードの並び順","適性順");field("技能レベルの下限","2");req("wait",name="0枚",type="Text")
         field("技能レベルの上限","1");req("wait",name="レベルの範囲を確認してください。直前の条件で表示中。",type="Text")
         req("wait",name="0枚",type="Text");field("技能レベルの下限","1");req("wait",name="2枚",type="Text")
+        if "--form-widths" in sys.argv:
+            field("技能レベルの上限","2147483647");field("技能レベルの下限","2147483647")
+            req("wait",name="0枚",type="Text");shot("card-max-levels")
+            field("技能レベルの上限","4294967295");req("wait",name="レベルの範囲を確認してください。直前の条件で表示中。",type="Text")
+            field("技能レベルの下限","1");field("技能レベルの上限","1");req("wait",name="2枚",type="Text")
         if "--targets" in sys.argv:
             choose("カードの種類","アイテム");absent("技能レベルの下限","Edit")
             field("カード名・解説を検索","");field("キーコード（完全一致）","解錠");req("wait",name="1枚",type="Text");shot("card-keycode")

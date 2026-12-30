@@ -98,6 +98,10 @@ def launch(restart=False):
         def status(name):
             return find(name,"Button")[0].get("itemStatus")
         def select():
+            # Narrow layout retains the selected detail when resizing from a
+            # document or mark operation; do not force a nonexistent list row.
+            if not find("廃墟の調査","ListItem") and find("マーク・タグを編集","Button") and find("廃墟の調査","Text"):
+                return
             act("廃墟の調査","ListItem")
             if find("詳細","Button"):act("詳細")
             req("wait",name="マーク・タグを編集",type="Button")

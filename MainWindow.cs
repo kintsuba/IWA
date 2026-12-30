@@ -328,6 +328,7 @@ internal sealed partial class MainWindow : WindowEx
         };
         StyleList(_partyList);
         StyleEntry(_innName, 20);
+        FormSizing.Entry(_innName,"長い宿の名前を入力するための幅");
         var returnToInn = CompactIconButton(Symbol.Back, "宿画面へ戻る");
 
         var moveControls = new StackPanel
@@ -459,7 +460,7 @@ internal sealed partial class MainWindow : WindowEx
         }));
         var header = NavigationHeader(pickBack, Heading("宿の選択", 26), spacing: 10);
         var createRow = new Grid { ColumnSpacing = 8 };
-        createRow.ColumnDefinitions.Add(new ColumnDefinition());
+        createRow.ColumnDefinitions.Add(new ColumnDefinition { MaxWidth=_innName.MaxWidth });
         createRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         createRow.Children.Add(_innName);
         createRow.Children.Add(_create);
@@ -508,6 +509,7 @@ internal sealed partial class MainWindow : WindowEx
         var labeledCreateRow = Stack(Text("宿の名前", 17, role: FontRole.FieldLabel), createRow);
         labeledCreateRow.Spacing = 4;
         _skinPicker.HorizontalAlignment = HorizontalAlignment.Stretch;
+        FormSizing.Selector(_skinPicker,variableExample:"標準（中世ファンタジーⅠ型）・長いスキン名");
         _skinPicker.DisplayMemberPath = nameof(SkinChoice.Label);
         _skinPicker.ItemsSource = new[] { new SkinChoice(null, "標準（中世ファンタジーⅠ型）") };
         _skinPicker.SelectedIndex = 0;
@@ -549,7 +551,7 @@ internal sealed partial class MainWindow : WindowEx
         AutomationProperties.SetName(skinManagement, "スキンの管理（試験的）");
         AutomationProperties.SetAutomationId(skinManagement, "InnSkinManagement");
         var creation = Stack(createHeading, labeledCreateRow,
-            Text("スキン", 17, role: FontRole.FieldLabel), _skinPicker, _skinNotice, skinManagement);
+            Text("スキン", 17, role: FontRole.FieldLabel), FormSizing.LeftField(_skinPicker), _skinNotice, skinManagement);
         var pageContent = new Border { Child = selection };
         var paper = Cover(Page(pageContent), width: 760, height: double.PositiveInfinity);
         picker.SizeChanged += (_, args) => _innList.MaxHeight = Math.Clamp(args.NewSize.Height * .50, 132, 900);
@@ -1431,6 +1433,7 @@ internal sealed partial class MainWindow : WindowEx
         var entry = new CenteredEntry { PlaceholderText = "ZIP・Skin.xml・フォルダーのパス",
             FontFamily = UiFonts.For(FontRole.Input), AlignMinchoEntry = true };
         ApplyEntryPalette(entry);
+        FormSizing.Entry(entry,@"C:\Users\Player\Documents\CardWirthPy\Data\Skin\長いスキン名");
         AutomationProperties.SetName(entry, "取り込み元のパス");
         var files = Button("ZIP・Skin.xmlを選ぶ", ButtonRole.Standard);
         files.Click += async (_, _) =>

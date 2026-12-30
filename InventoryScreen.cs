@@ -1312,6 +1312,7 @@ internal sealed partial class InventoryScreen : Grid
                 FontSize = UiFonts.Size(FontRole.Body, 15), MinWidth = 0, Padding = new Thickness(10, 6, 10, 2),
                 EditorOpticalOffset = -1.5 };
             ApplyEntryPalette(Search);
+            FormSizing.Entry(Search,"長いカード名やカードの一部で検索");
             AutomationProperties.SetName(Search, $"{name}を検索");
             _sortOptions = shared ? ["入手順", "名前順", "種類順"] : ["入手順", "名前順"];
             Sort = Selector($"{name}の並べ替え", _sortOptions);
@@ -1319,8 +1320,10 @@ internal sealed partial class InventoryScreen : Grid
             Rarity.Visibility = Visibility.Collapsed;
             if (shared) Kind = Selector($"{name}の種類", ["すべての種類", .. KindNames]);
             var basic = new Grid { ColumnSpacing = 8 };
-            basic.ColumnDefinitions.Add(new());
-            basic.ColumnDefinitions.Add(new() { Width = new GridLength(128) });
+            basic.ColumnDefinitions.Add(new() { MaxWidth=Search.MaxWidth });
+            double sortWidth=FormSizing.Selector(Sort,_sortOptions);
+            basic.ColumnDefinitions.Add(new() { Width = new GridLength(sortWidth) });
+            basic.SizeChanged+=(_,args)=>basic.ColumnDefinitions[1].Width=new GridLength(Math.Min(sortWidth,Math.Max(80,args.NewSize.Width*.38)));
             basic.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
             basic.Children.Add(Search);
             AddOption(basic, Sort, 1);
@@ -1338,8 +1341,8 @@ internal sealed partial class InventoryScreen : Grid
             SetColumn(_toggleDetails, 2);
             basic.Children.Add(_toggleDetails);
             _toolbar.Children.Add(basic);
-            _details.ColumnDefinitions.Add(new() { Width = shared ? new GridLength(1, GridUnitType.Star) : new GridLength(0) });
-            _details.ColumnDefinitions.Add(new());
+            _details.ColumnDefinitions.Add(new() { Width = shared ? new GridLength(1, GridUnitType.Star) : new GridLength(0), MaxWidth=Kind is null?0:FormSizing.Selector(Kind) });
+            _details.ColumnDefinitions.Add(new() { MaxWidth=FormSizing.Selector(Rarity) });
             _details.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
             if (Kind is not null) AddOption(_details, Kind, 0);
             AddOption(_details, Rarity, 1);

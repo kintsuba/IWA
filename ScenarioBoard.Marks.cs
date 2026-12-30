@@ -258,6 +258,7 @@ internal sealed partial class ScenarioBoard
             AutomationProperties.SetName(picker, "任意色のカラーピッカー");
             var hex = new CenteredEntry { Text = ScenarioMarks.Hex(ScenarioMarks.Rgb(picker.Color)), MinWidth = 0 };
             StyleEntry(hex, 16);
+            FormSizing.Entry(hex,"#FFFFFF",shortValue:true);
             AutomationProperties.SetName(hex, "任意色のカラーコード");
             const string format = "「#」の後に半角の16進数を6桁入力\n例：#52614D";
             var invalid = Text(format, 14, ErrorText, role: FontRole.Status);

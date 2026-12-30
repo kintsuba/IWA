@@ -5,6 +5,7 @@ root=Path(__file__).resolve().parents[1]; app=Path(sys.argv[1]).resolve(); outpu
 inns=output/'Inns'; scenarios=output/'Scenario';inns.mkdir(exist_ok=True);scenarios.mkdir(exist_ok=True)
 dark='--dark' in sys.argv; large='--large-text' in sys.argv
 only=set(sys.argv[sys.argv.index('--only')+1].split(',')) if '--only' in sys.argv else None
+check_form_widths='--form-widths' in sys.argv
 (output/'settings.json').write_text(json.dumps(dict(PlayMusic=False,PlayEffects=False,InnAutoSave=False,OpenLastInn=False,ShareDiscordActivity=False,DarkMode=dark)),encoding='utf8')
 fonts=output/'fonts.json';fonts.write_text(json.dumps({r:{'scale':1.5} for r in ('heading','input','status','button','listDetail','listItem','tab','body','fieldLabel')} if large else {}),encoding='utf8')
 (inns/'test.json').write_text(json.dumps(dict(format='reiwa-cardwirth-inn',version=8,name='配置検証の宿',party=dict(money=123,backpack=[],members=[dict(name='冒険者',level=3,coupons={})]),shared_money=4321,adventurers=[],gossips=[],completion_stamps=[],last_adventurer_id=1)),encoding='utf8')
@@ -26,10 +27,20 @@ with subprocess.Popen(['powershell.exe','-NoProfile','-File',str(root/'Inspect-I
   time.sleep(.3);capture=req('screenshot',path=str(output/(name+'.png')));state=req('state',text=True,bounds=True);state['capture']=capture;(output/(name+'.json')).write_text(json.dumps(state,ensure_ascii=False),encoding='utf8');print(name,flush=True);return state
  def matrix(name):
   if only is not None and name not in only:return
-  initial=None
-  sizes=[(1600,900),(650,540),(480,320),(960,540),(1280,720),(720,1200),(1920,1080),(2560,1080),(3840,2160),(1600,900)]
+  initial=None; wide_form=None
+  sizes=[(1600,900),(650,540),(480,320),(960,540),(1280,720),(720,1200),(1920,1080),(2560,1080),(2560,1032),(3840,2160),(1600,900)]
   for i,(w,h) in enumerate(sizes):
    req('resize',width=w,height=h);state=shot(f'{name}-{w}x{h}'+('-restored' if i==len(sizes)-1 else ''))
+   if check_form_widths and name=='cards' and w>=1920 and h>=1000:
+    fields=['カード名・解説を検索','カードの種類','使用者','技能レベルの下限','技能レベルの上限','効果（検索）','キーコード（完全一致）']
+    bounds={c['name']:c['bounds'] for c in state['controls'] if c['name'] in fields and c['type'] in ('Edit','ComboBox')}
+    assert set(bounds)==set(fields),bounds
+    widths=[bounds[n]['width'] for n in fields]
+    if wide_form is None:wide_form=widths
+    else:assert all(abs(a-b)<=2 for a,b in zip(wide_form,widths)),(wide_form,widths)
+    assert max(bounds[n]['y'] for n in fields[1:])-min(bounds[n]['y'] for n in fields[1:])<=8,bounds
+    assert widths[0]<w*.6 and max(widths[3:5])<widths[0]*.5,bounds
+    print('bounded form widths',widths,flush=True)
    if name in ('cards','people'):
     selected=[c['name'] for c in state['controls'] if c['type']=='Button' and '貼紙を開く' in c['name']]
     if i==0: initial=selected

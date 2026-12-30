@@ -304,28 +304,31 @@ internal sealed partial class PartyFormationScreen : Grid
 
             var search = new CenteredEntry { PlaceholderText = "冒険者名で検索", MinWidth = 0 };
             StyleEntry(search, BodySize, FieldHeight);
+            FormSizing.Entry(search,"長い冒険者名で検索する");
             AutomationProperties.SetName(search, "冒険者名で検索");
             var levelOptions = inn.Adventurers.Select(adventurer => adventurer.Level).Distinct().Order().ToArray();
             var levelFilter = Menu("レベルで絞り込み", ["すべてのレベル", .. levelOptions.Select(level => $"レベル {level}")]);
             var sort = Menu("宿帳の並べ替え", ["登録順", "名前順", "レベルが低い順", "レベルが高い順"]);
             var filters = new Grid { ColumnSpacing = 7, VerticalAlignment = VerticalAlignment.Center };
-            filters.ColumnDefinitions.Add(new ColumnDefinition());
-            filters.ColumnDefinitions.Add(new ColumnDefinition());
+            double levelWidth=FormSizing.Selector(levelFilter), sortWidth=FormSizing.Selector(sort);
+            filters.ColumnDefinitions.Add(new ColumnDefinition { MaxWidth=levelWidth });
+            filters.ColumnDefinitions.Add(new ColumnDefinition { MaxWidth=sortWidth });
             filters.Children.Add(levelFilter);
             filters.Children.Add(sort);
             Grid.SetColumn(sort, 1);
-            var toolbar = new Grid { ColumnSpacing = 7, Children = { search, filters } };
-            toolbar.ColumnDefinitions.Add(new ColumnDefinition());
-            toolbar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(2.5, GridUnitType.Star) });
+            var searchHost=new Grid { Children={search},ColumnDefinitions={new ColumnDefinition { MaxWidth=search.MaxWidth }} };
+            var toolbar = new Grid { ColumnSpacing = 7, Children = { searchHost, filters } };
+            toolbar.ColumnDefinitions.Add(new ColumnDefinition { MaxWidth=search.MaxWidth });
+            toolbar.ColumnDefinitions.Add(new ColumnDefinition { Width=new GridLength(1,GridUnitType.Star), MaxWidth=levelWidth+sortWidth+7 });
             toolbar.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             toolbar.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             void ArrangeToolbar(double width)
             {
                 var probe = new TextBlock { Text = search.PlaceholderText, FontFamily = search.FontFamily, FontSize = search.FontSize };
                 probe.Measure(new Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity));
-                bool stacked = width < Math.Max(440, (probe.DesiredSize.Width + 30) * 3.5);
+                bool stacked = width < probe.DesiredSize.Width+30+levelWidth+sortWidth+14;
                 toolbar.RowSpacing = stacked ? 7 : 0;
-                Grid.SetColumnSpan(search, stacked ? 2 : 1);
+                Grid.SetColumnSpan(searchHost, stacked ? 2 : 1);
                 Grid.SetColumnSpan(filters, stacked ? 2 : 1);
                 Grid.SetColumn(filters, stacked ? 0 : 1);
                 Grid.SetRow(filters, stacked ? 1 : 0);

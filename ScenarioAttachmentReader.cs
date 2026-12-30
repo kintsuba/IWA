@@ -27,8 +27,10 @@ internal sealed class ScenarioAttachmentReader : Grid
 
         StylePaperComboBox(_files);
         AutomationProperties.SetName(_files, "添付文書を選ぶ");
-        _files.ItemsSource = paths.Select(path => Path.GetFileName(path)).ToArray();
-        Children.Add(_files);
+        var fileNames=paths.Select(path=>Path.GetFileName(path)).ToArray();
+        _files.ItemsSource=fileNames;
+        FormSizing.Selector(_files,fileNames,"長めの添付文書のファイル名を確認する.txt");
+        Children.Add(FormSizing.LeftField(_files));
         int generation = 0;
         _files.SelectionChanged += async (_, _) =>
         {

@@ -1116,6 +1116,7 @@ internal sealed partial class AdventureScreen : Grid
             var nameEntry = new CenteredEntry { Text = current, MaxLength = 18, PlaceholderText = "パーティ名" };
             entry = nameEntry;
             StyleEntry(nameEntry, 18);
+            FormSizing.Entry(nameEntry,new string('名',18));
             AutomationProperties.SetName(nameEntry, "パーティ名");
             AutomationProperties.SetAutomationId(nameEntry, "AdventurePartyName");
             var apply = Button("変更する", primary: true);
@@ -1147,7 +1148,7 @@ internal sealed partial class AdventureScreen : Grid
                 }
             };
             detail.Children.Add(nameLabel);
-            detail.Children.Add(nameEntry);
+            detail.Children.Add(FormSizing.LeftField(nameEntry));
             detail.Children.Add(apply);
         }
         if (_money.Text.Length > 0)

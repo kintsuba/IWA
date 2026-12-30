@@ -37,7 +37,19 @@ with subprocess.Popen(['powershell.exe','-NoProfile','-File',str(root/'Inspect-I
   act('アルバム');both('album');act('宿へ戻る')
   act('セーブ');req('wait',name='セーブする',type='Button');both('snapshot');act('宿へ戻る')
   act('設定');req('wait',name='保存',type='Button');both('settings')
-  act('画面','ListItem');both('settings-display');act('一般','ListItem');act('キャンセル')
+  act('画面','ListItem');both('settings-display')
+  if '--sound' in sys.argv:
+   act('サウンド','ListItem');both('settings-sound')
+   groups=[c for c in req('state',text=True,bounds=True)['controls'] if c['name']=='MIDIの詳細設定']
+   for group in groups:
+    try:
+     req('activate',name=group['name'],type=group['type']);time.sleep(.3)
+     if any(c['name']=='MIDIの再生方法' and c['type']=='ComboBox' for c in req('state',text=True)['controls']):break
+    except AssertionError:pass
+   req('wait',name='MIDIの再生方法',type='ComboBox');both('settings-midi')
+   act('MIDIの再生方法','ComboBox');act('Windows MIDI Services（外部出力）','ListItem');shot('settings-midi-output-wide')
+   req('resize',width=650,height=540);shot('settings-midi-output-narrow');req('resize',width=1600,height=900)
+  act('一般','ListItem');act('キャンセル')
   print('PASS visual pages',flush=True)
  except Exception:
   try:shot('failure')

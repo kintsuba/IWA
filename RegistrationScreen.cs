@@ -146,6 +146,7 @@ internal sealed class RegistrationScreen : Grid
         AutomationProperties.SetName(_nameBox, "名前");
         _nameBox.TextChanged += (_, _) => { UpdatePreview(); UpdateActions(); };
         StyleEntry(_nameBox, 22);
+        FormSizing.Entry(_nameBox,"長い冒険者の名前を入力する");
         AutomationProperties.SetLiveSetting(_error, AutomationLiveSetting.Polite);
 
         for (int i = 0; i < Steps.Length; i++)
@@ -263,6 +264,7 @@ internal sealed class RegistrationScreen : Grid
     private FrameworkElement BasicInformation()
     {
         var nameRow = Columns(GridLength.Auto, 8);
+        nameRow.ColumnDefinitions[0].MaxWidth=_nameBox.MaxWidth;
         Add(nameRow, _nameBox, 0, 0);
         var randomize = IconButton(Dice(), "名前を自動で選ぶ", () =>
         {
@@ -293,6 +295,7 @@ internal sealed class RegistrationScreen : Grid
         {
             var races = Races.Append("未指定").ToArray();
             var list = new ComboBox { ItemsSource = races, SelectedIndex = _race, HorizontalAlignment = HorizontalAlignment.Stretch };
+            FormSizing.Selector(list,races,"長い種族名を指定する");
             AutomationProperties.SetName(list, "種族");
             list.SelectionChanged += (_, _) => { if (list.SelectedIndex >= 0) { _race = list.SelectedIndex; UpdatePreview(); } };
             fields.Children.Add(IdentityRow("種族", list));
@@ -304,6 +307,7 @@ internal sealed class RegistrationScreen : Grid
                 if (candidates.Length == 0) return;
                 var list = new ComboBox { ItemsSource = new[] { "親なし" }.Concat(candidates.Select(p => p.Label)).ToArray(),
                     SelectedIndex = 0, HorizontalAlignment = HorizontalAlignment.Stretch };
+                FormSizing.Selector(list,variableExample:"長い冒険者の名前と能力・特性を指定する");
                 AutomationProperties.SetName(list, caption);
                 list.SelectionChanged += (_, _) => set(list.SelectedIndex > 0 ? candidates[list.SelectedIndex - 1] : null);
                 fields.Children.Add(IdentityRow(caption, list));
@@ -317,6 +321,7 @@ internal sealed class RegistrationScreen : Grid
 
     private static Border IdentityRow(string label, FrameworkElement entry)
     {
+        entry=FormSizing.LeftField(entry);
         var row = new Grid { ColumnSpacing = 10 };
         var caption = Text(label, 18, role: FontRole.FieldLabel);
         caption.FontWeight = FontWeights.SemiBold;

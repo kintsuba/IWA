@@ -78,6 +78,7 @@ internal sealed partial class ScenarioBoard
             InputScope = new InputScope { Names = { new InputScopeName { NameValue = InputScopeNameValue.Number } } }
         };
         StyleEntry(input, 16);
+        FormSizing.Entry(input,"4294967295",shortValue:true);
         AutomationProperties.SetName(input, name);
         return input;
     }
@@ -95,9 +96,9 @@ internal sealed partial class ScenarioBoard
         }
         _bounds.ColumnSpacing = 5;
         _bounds.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
-        _bounds.ColumnDefinitions.Add(new());
+        _bounds.ColumnDefinitions.Add(new() { MaxWidth=_minimumLevel.MaxWidth });
         _bounds.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
-        _bounds.ColumnDefinitions.Add(new());
+        _bounds.ColumnDefinitions.Add(new() { MaxWidth=_maximumLevel.MaxWidth });
         _bounds.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
         var lv = Text("Lv.", 16, Ink, role: FontRole.Button);
         var above = Text("以上", 16, Ink, role: FontRole.Button);
@@ -122,7 +123,8 @@ internal sealed partial class ScenarioBoard
         buttons.HorizontalAlignment = HorizontalAlignment.Right;
         var panel = Stack(6, Heading("対象レベル", 20), _anyLevel, _unsetLevel, _rangeLevel,
             _bounds, _levelError, _currentLevel, buttons);
-        panel.Width = 320;
+        double rangeWidth=_minimumLevel.MaxWidth+_maximumLevel.MaxWidth+20+new[]{lv,above,below}.Sum(l=>FormSizing.TextWidth(l.Text,l.FontFamily,l.FontSize));
+        panel.Width = Math.Max(320,rangeWidth);
         var style = new Style(typeof(FlyoutPresenter));
         style.Setters.Add(new Setter(Control.BackgroundProperty, PopupPaper));
         style.Setters.Add(new Setter(Control.BorderBrushProperty, Edge));
@@ -133,6 +135,7 @@ internal sealed partial class ScenarioBoard
         _levelFlyout.Placement = FlyoutPlacementMode.Bottom;
         _levelFlyout.Opening += (_, _) =>
         {
+            panel.Width=Math.Min(Math.Max(320,rangeWidth),Math.Max(240,(XamlRoot?.Size.Width??480)-40));
             _editingLevel = false;
             _anyLevel.IsChecked = _appliedLevel.Mode == LevelMode.Any;
             _unsetLevel.IsChecked = _appliedLevel.Mode == LevelMode.Unspecified;

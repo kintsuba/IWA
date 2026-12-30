@@ -21,6 +21,7 @@ internal sealed partial class MainWindow
             throw new LocalizedException("宿の名前をWindowsのフォルダー名に使える名前に変更してから書き出してください。");
         var path = new CenteredEntry { PlaceholderText = @"例　C:\Transfer\風の宿" };
         StyleEntry(path, 16);
+        FormSizing.Entry(path,@"C:\Users\Player\Documents\CardWirthPy\Yado\長い宿の名前");
         AutomationProperties.SetName(path, "書き出し先の新しい宿フォルダー");
         var browse = Button("保存先の親フォルダーを選択", ButtonRole.Standard);
         var note = Text(forNext
