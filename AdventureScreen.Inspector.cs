@@ -129,6 +129,14 @@ internal sealed partial class AdventureScreen
             if (member?["details"] is not null)
                 person = person with
                 {
+                    LoadDebugHistory = async () =>
+                    {
+                        var result = await _engine.RequestAsync(new()
+                        {
+                            ["command"] = "inspect_member", ["member_slot"] = requestSlot,
+                        }, _lifetime.Token);
+                        return InspectorData.ReadDebugHistory(result["details"]);
+                    },
                     LoadCards = async () =>
                     {
                         var result = await _engine.RequestAsync(new()

@@ -18,7 +18,8 @@ internal sealed record InspectorPerson(string Name, int? Level, string Descripti
     string? Notes = null, Func<Task<InspectorCard[]>>? LoadCards = null, bool LoadingCards = false, bool CardsFailed = false, JsonObject? Numeric = null,
     Func<Task<JsonObject?>>? LoadNumeric = null, bool LoadingNumeric = false, bool NumericOnly = false,
     Func<FrameworkElement>? EnemyArt = null, HealthPresentation? EnemyHealth = null, bool EnemyDetails = false,
-    string? Aptitude = null, string[]? TraitNames = null, Func<Task>? EditDescription = null, bool DescriptionKnown = false);
+    string? Aptitude = null, string[]? TraitNames = null, Func<Task>? EditDescription = null, bool DescriptionKnown = false,
+    Func<Task>? EditCoupons = null, string[]? DebugHistory = null, Func<Task<string[]?>>? LoadDebugHistory = null);
 
 internal sealed partial class DetailInspector : Grid
 {
@@ -221,6 +222,7 @@ internal sealed partial class DetailInspector : Grid
             selected < 0 || selected >= people.Count || host._person != selected) return false;
         host._people = people.ToArray();
         host.Render();
+        if (host._tab == 1) host.FetchDebugHistory();
         if (host._tab == 2) host.FetchCards();
         if (host._tab == 3) host.FetchNumeric();
         return true;
@@ -325,6 +327,7 @@ internal sealed partial class DetailInspector : Grid
         if (_links.Children.Contains(focus) && focus.IsEnabled) focus.Focus(FocusState.Programmatic);
         else if (_links.Children.Contains(alternative) && alternative.IsEnabled) alternative.Focus(FocusState.Programmatic);
         else _close.Focus(FocusState.Programmatic);
+        if (_tab == 1) FetchDebugHistory();
         if (_tab == 2) FetchCards();
         if (_tab == 3) FetchNumeric();
     }
@@ -371,6 +374,46 @@ internal sealed partial class DetailInspector : Grid
         // Do not replace concurrently loaded card information.
         people[index] = people[index] with { Numeric = numeric, LoadingNumeric = false, LoadNumeric = null };
         if (!_closingPerson && ReferenceEquals(_people, people) && _person == index && _tab == 3) Render();
+    }
+
+    private async Task EditCouponsAsync(Button button, Func<Task> edit)
+    {
+        if (_editingPerson || _closingPerson || !NumericDisplay.UtilityEnabled) return;
+        _editingPerson = true;
+        button.IsEnabled = false;
+        SetEditControls();
+        try { await edit(); }
+        catch (Exception error)
+        {
+            NotificationHost.Report(this, "称号を変更できませんでした。 " + ErrorMessages.Describe(error), InfoBarSeverity.Error, error: error);
+        }
+        finally
+        {
+            _editingPerson = false;
+            if (_people is not null && _overlay.Visibility == Visibility.Visible)
+            {
+                Render();
+                if (_tab == 1 && _scroll.Content is StackPanel body)
+                    body.Children.OfType<Button>().FirstOrDefault(b => AutomationProperties.GetAutomationId(b) == "InspectorCouponEdit")?.Focus(FocusState.Programmatic);
+            }
+            else _close.IsEnabled = true;
+        }
+    }
+
+    private async void FetchDebugHistory()
+    {
+        if (!NumericDisplay.Debug || _people is not { } people ||
+            people[_person].DebugHistory is not null || people[_person].LoadDebugHistory is not { } load) return;
+        int index = _person;
+        long modeVersion = NumericDisplay.ModeVersion;
+        // Consume the optional callback once while the asynchronous read runs.
+        people[index] = people[index] with { LoadDebugHistory = null };
+        string[]? history = null;
+        try { history = await load(); }
+        catch (Exception error) { System.Diagnostics.Trace.TraceWarning("Inspector debug titles: {0}", error.Message); }
+        if (!NumericDisplay.Debug || modeVersion != NumericDisplay.ModeVersion || !ReferenceEquals(_people, people)) return;
+        people[index] = people[index] with { DebugHistory = history };
+        if (!_closingPerson && _person == index && _tab == 1) Render();
     }
 
     private void Render()
@@ -432,6 +475,7 @@ internal sealed partial class DetailInspector : Grid
                 _tab = index;
                 Render();
                 _tabs[index].Focus(FocusState.Programmatic);
+                if (index == 1) FetchDebugHistory();
                 if (index == 2) FetchCards();
                 if (index == 3) FetchNumeric();
             });
@@ -465,8 +509,17 @@ internal sealed partial class DetailInspector : Grid
         }
         else if (_tab == 1)
         {
-            if (person.History.Length == 0) body.Children.Add(Line("表示できる称号はありません。", 15, Muted));
-            foreach (var title in person.History) body.Children.Add(Line(title, 16, Ink));
+            if (NumericDisplay.UtilityEnabled && person.EditCoupons is { } edit)
+            {
+                var button = Button("称号を編集", ButtonRole.Standard);
+                AutomationProperties.SetAutomationId(button, "InspectorCouponEdit");
+                button.IsEnabled = !_editingPerson;
+                PadNavigation.Bind(button, async () => await EditCouponsAsync(button, edit));
+                body.Children.Add(button);
+            }
+            var titles = NumericDisplay.Debug ? person.DebugHistory ?? person.History : person.History;
+            if (titles.Length == 0) body.Children.Add(Line("表示できる称号はありません。", 15, Muted));
+            foreach (var title in titles) body.Children.Add(Line(title, 16, Ink));
         }
         else if (_tab == 3)
         {

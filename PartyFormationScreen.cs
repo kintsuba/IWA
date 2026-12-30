@@ -47,7 +47,7 @@ internal sealed partial class PartyFormationScreen : Grid
         Func<long, Task<InspectorCard[]>>? inspectAdventurer = null,
         Func<AdventurerView, Task>? grow = null, RosterState? restore = null,
         Func<long?, int, string, Task>? saveDescription = null, Func<InnView>? currentInn = null,
-        Func<bool, Task>? setLevelupSuspended = null)
+        Func<bool, Task>? setLevelupSuspended = null, CouponEditorAccess? couponEditor = null)
     {
         StyleList(_roster);
         _roster.IsTabStop = true;
@@ -173,9 +173,32 @@ internal sealed partial class PartyFormationScreen : Grid
                 }
             }, UpdateControls);
 
+        bool canEditCoupons = canEdit && couponEditor is not null && couponEditor.Available(inn);
+        async Task EditCoupons(string revision, string name, long? id, int memberSlot)
+        {
+            if (_busy || !NumericDisplay.UtilityEnabled || couponEditor is null || XamlRoot is not { } root) return;
+            _busy = true;
+            UpdateControls();
+            _restoreInspector = (id, memberSlot);
+            try
+            {
+                var latest = currentInn?.Invoke() ?? inn;
+                if (latest.Revision != revision) throw new InnConflictException("編集対象の冒険者が更新されています。");
+                if (couponEditor.Available(latest))
+                    await couponEditor.EditAsync(root, name, revision, id, memberSlot);
+            }
+            catch (Exception error)
+            {
+                NotificationHost.Report(this, "称号を変更できませんでした。 " + ErrorMessages.Describe(error),
+                    InfoBarSeverity.Error, error: error);
+            }
+            finally { _restoreInspector = null; _busy = false; UpdateControls(); }
+        }
+
         bool InspectMember(FrameworkElement anchor, int selected) =>
             !_busy && InspectorData.ShowInn(anchor, inn, selected, loadInventory,
-                editDescription: canDescribe ? (i, p) => EditDescription(p.Name, null, i, p.Description, inspector: true) : null);
+                editDescription: canDescribe ? (i, p) => EditDescription(p.Name, null, i, p.Description, inspector: true) : null,
+                editCoupons: canEditCoupons ? (revision, i, p) => EditCoupons(revision, p.Name, null, i) : null);
         var row = new PartyRow(inn, memberSlot =>
         {
             slot = memberSlot;
@@ -588,9 +611,16 @@ internal sealed partial class PartyFormationScreen : Grid
                 bool InspectWaiting() => !_busy && DetailInspector.ShowPeople(this,
                     inn.Adventurers.Select(a =>
                     {
+                        string openedRevision = inn.Revision;
                         var person = a.Inspector ?? InspectorData.ReadPerson(null, a.Name, a.Portrait);
                         person = person with { EditDescription = canDescribe && (a.Inspector?.DescriptionKnown == true || a.Description is not null)
-                            ? () => EditDescription(a.Name, a.Id, slot, a.Inspector is { DescriptionKnown: true } known ? known.Description : a.Description ?? "", inspector: true) : null };
+                            ? () => EditDescription(a.Name, a.Id, slot, a.Inspector is { DescriptionKnown: true } known ? known.Description : a.Description ?? "", inspector: true) : null,
+                            EditCoupons = canEditCoupons ? () => EditCoupons(openedRevision, a.Name, a.Id, slot) : null,
+                            LoadDebugHistory = loadInventory is null ? null : async () =>
+                            {
+                                var latest = await loadInventory();
+                                return latest.Inn.Revision == inn.Revision ? latest.Inn.Adventurers.FirstOrDefault(x => x.Id == a.Id)?.Inspector?.DebugHistory : null;
+                            } };
                         return inspectAdventurer is null ? person : person with { LoadCards = () => inspectAdventurer(a.Id) };
                     }).ToArray(),
                     Array.FindIndex(inn.Adventurers, a => a.Id == adventurer.Id));

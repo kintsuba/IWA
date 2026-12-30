@@ -6,7 +6,7 @@ namespace IWA;
 internal sealed record InnView(string Name, string[] Members, bool HasCheckpoint, string Revision,
     AdventurerView[] Adventurers, bool SupportsRoster, string?[] MemberPortraits, int SharedMoney, int PartyMoney,
     bool SupportsDismissAdventurer, bool SupportsSharedStorage = false, int? MaxMoney = null, bool SupportsDissolveParty = false, bool SupportsInnSnapshots = false, bool SupportsInnSnapshotSlots = false, bool SupportsInnEditSessions = false, bool SupportsInnAlbum = false,
-    WaitingParty[]? WaitingParties = null, InspectorPerson[]? InspectorMembers = null, bool SupportsSnapshotDelete = false, InnSkin? Skin = null, bool SupportsSetDescription = false, bool SupportsLevelupSuspend = false, bool LevelupSuspended = false);
+    WaitingParty[]? WaitingParties = null, InspectorPerson[]? InspectorMembers = null, bool SupportsSnapshotDelete = false, InnSkin? Skin = null, bool SupportsSetDescription = false, bool SupportsLevelupSuspend = false, bool LevelupSuspended = false, bool SupportsCouponEditor = false);
 internal sealed record WaitingParty(string? Name, string[] Members, int Money);
 internal sealed record InnEditStatus(InnView? Inn, bool Dirty, bool Conflict, bool Closed, bool Committed);
 internal sealed record AlbumEntry(string Name, int Level, AdventurerDraft? Profile, IReadOnlyDictionary<string, int> Coupons, string? SourcePortrait = null);
@@ -114,6 +114,38 @@ internal static class EngineClient
         string revision, string? editId = null)
     {
         var request = new JsonObject { ["command"] = "inn_set_description", ["revision"] = revision, ["description"] = description };
+        if (adventurerId is long id) request["adventurer_id"] = id;
+        else request["member_slot"] = slot;
+        return SendAsync(path, request, editId);
+    }
+
+    internal static async Task<CouponEditorSnapshot> CouponListAsync(string path, string revision,
+        long? adventurerId, int slot, string? editId)
+    {
+        if (!NumericDisplay.UtilityEnabled) throw new LocalizedException("ユーティリティモードが有効ではありません。");
+        var request = new JsonObject
+        {
+            ["command"] = "inn_coupon_list", ["inn_path"] = path, ["revision"] = revision, ["utility_mode"] = true
+        };
+        if (adventurerId is long id) request["adventurer_id"] = id;
+        else request["member_slot"] = slot;
+        var result = await RequestAsync(WithEdit(request, editId)).ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
+        return new(result["name"]?.GetValue<string>(), result["revision"]!.GetValue<string>(),
+            result["coupons"]!.AsArray().Select(row => new EditableCoupon(row!["name"]!.GetValue<string>(),
+                row["value"]!.GetValue<int>(), row["hidden"]!.GetValue<bool>(), row["count"]!.GetValue<int>())).ToArray());
+    }
+
+    internal static Task<InnView> EditCouponAsync(string path, string revision, long? adventurerId,
+        int slot, long modeVersion, CouponEdit edit, string? editId)
+    {
+        if (!NumericDisplay.UtilityEnabled || NumericDisplay.ModeVersion != modeVersion)
+            throw new LocalizedException("モードが切り替わったため、称号を変更しませんでした。");
+        var request = new JsonObject
+        {
+            ["command"] = "inn_edit_coupon", ["revision"] = revision, ["utility_mode"] = true,
+            ["coupon_action"] = edit.Action, ["coupon_name"] = edit.Name
+        };
+        if (edit.Value is int value) request["coupon_value"] = value;
         if (adventurerId is long id) request["adventurer_id"] = id;
         else request["member_slot"] = slot;
         return SendAsync(path, request, editId);
@@ -512,7 +544,8 @@ internal static class EngineClient
                 member?["profile"]?["portrait"]?.GetValue<string>() ?? CachePortrait(member?["portrait_image"]))).ToArray(),
             result["supports_snapshot_delete"]?.GetValue<bool>() ?? false, InnSkin.Read(result["skin"]),
             result["supports_set_description"]?.GetValue<bool>() ?? false,
-            result["supports_levelup_suspend"]?.GetValue<bool>() ?? false, result["levelup_suspended"]?.GetValue<bool>() ?? false);
+            result["supports_levelup_suspend"]?.GetValue<bool>() ?? false, result["levelup_suspended"]?.GetValue<bool>() ?? false,
+            result["supports_coupon_editor"]?.GetValue<bool>() ?? false);
     }
 
     private static async Task<JsonNode> RequestAsync(JsonObject request, CancellationToken cancellation = default, TimeSpan? operationTimeout = null)

@@ -21,7 +21,7 @@ internal sealed class InnScreen : Grid
 
     public InnScreen(InnView? inn, bool camping, Action<bool> changeMode,
         Action openFormation, Action<int> openMemberCards, Action openBoard, Action openInformant, Action openGuild, Action openInventory, Action openStorage,
-        Action resume, Action leave, Action save, Func<Task> showSettings, Func<Task> editFunds, Action? discardCheckpoint = null, Action? openAlbum = null, Func<Task<(InnView Inn, InventoryView Inventory)>>? loadInventory = null, Action? openSkinSystem = null, Func<string, int, string, Task<InnView?>>? saveMemberDescription = null, Action? toggleUtility = null, Action? toggleDebug = null)
+        Action resume, Action leave, Action save, Func<Task> showSettings, Func<Task> editFunds, Action? discardCheckpoint = null, Action? openAlbum = null, Func<Task<(InnView Inn, InventoryView Inventory)>>? loadInventory = null, Action? openSkinSystem = null, Func<string, int, string, Task<InnView?>>? saveMemberDescription = null, Action? toggleUtility = null, Action? toggleDebug = null, CouponEditorAccess? couponEditor = null)
     {
         bool party = inn?.Members.Length > 0;
         camping &= party;
@@ -119,6 +119,7 @@ internal sealed class InnScreen : Grid
             RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             _currentInn = inn;
             Func<int, InspectorPerson, Task>? editDescription = null;
+            Func<string, int, InspectorPerson, Task>? editCoupons = null;
             if (!inn.HasCheckpoint && inn.SupportsSetDescription && saveMemberDescription is not null)
             {
                 editDescription = async (slot, person) =>
@@ -130,11 +131,24 @@ internal sealed class InnScreen : Grid
                     if (await saveMemberDescription(revision, slot, value) is not { } updated) return;
                     _currentInn = updated;
                     // A description-only edit leaves the inn cards and the currently open drawer in place.
-                    InspectorData.ShowInn(this, _currentInn!, slot, loadInventory, editDescription: editDescription, refresh: true);
+                    InspectorData.ShowInn(this, _currentInn!, slot, loadInventory, editDescription: editDescription, refresh: true, editCoupons: editCoupons);
+                };
+            }
+            if (couponEditor is not null && couponEditor.Available(_currentInn!))
+            {
+                editCoupons = async (revision, slot, person) =>
+                {
+                    if (XamlRoot is not { } root || slot < 0 || slot >= _currentInn!.Members.Length || !couponEditor.Available(_currentInn!)) return;
+                    if (_currentInn!.Revision != revision) throw new InnConflictException("編集対象の冒険者が更新されています。");
+                    var updated = await couponEditor.EditAsync(root, person.Name, revision, null, slot);
+                    if (updated is null) return;
+                    _currentInn = updated;
+                    InspectorData.ShowInn(this, _currentInn!, slot, loadInventory,
+                        editDescription: editDescription, refresh: true, editCoupons: editCoupons);
                 };
             }
             var members = _members = new PartyRow(inn, openMemberCards, inspectMember: (anchor, slot) =>
-                InspectorData.ShowInn(anchor, _currentInn!, slot, loadInventory, editDescription: editDescription), reserveEmptySpace: true);
+                InspectorData.ShowInn(anchor, _currentInn!, slot, loadInventory, editDescription: editDescription, editCoupons: editCoupons), reserveEmptySpace: true);
             SetRow(members, 1);
             Children.Add(members);
         }

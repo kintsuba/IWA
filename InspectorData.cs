@@ -22,7 +22,7 @@ internal static class InspectorData
             Text(details?["sex"]) ?? Text(profile?["sex"]),
             Text(details?["aptitude"]) ?? Text(profile?["aptitude"]),
         }.Where(s => !string.IsNullOrWhiteSpace(s)));
-        var titles = Strings(details?["titles"]).Where(t => t.Length > 0 && t[0] is not ('＠' or '＿' or '：' or '；' or '@' or '_')).ToArray();
+        var titles = Strings(details?["titles"]).Where(t => t.Length > 0 && t[0] is not ('＠' or '＿' or '：' or '；' or '@' or '_' or ':' or ';')).ToArray();
         string? injury = Text(member?["injury"]) switch
         {
             "unconscious" => "意識不明", "heavy" => "重傷", "injured" => "負傷", _ => null,
@@ -36,8 +36,13 @@ internal static class InspectorData
             Numeric: NumericInspector.Read(details?["numeric_details"]),
             Aptitude: Text(profile?["aptitude"]) ?? Text(details?["aptitude"]),
             TraitNames: profile?["traits"] is JsonArray ? Strings(profile["traits"]).ToArray() : null,
-            DescriptionKnown: details is JsonObject || Text(member?["description"]) is not null);
+            DescriptionKnown: details is JsonObject || Text(member?["description"]) is not null,
+            DebugHistory: ReadDebugHistory(details));
     }
+
+    internal static string[]? ReadDebugHistory(JsonNode? details) =>
+        NumericDisplay.Debug && details?["debug_details"]?["titles"] is JsonArray titles
+            ? Strings(titles).Where(t => !t.StartsWith('＠') && !t.StartsWith('@')).ToArray() : null;
 
     private static string? Condition(string key) => key switch
     {
@@ -76,14 +81,21 @@ internal static class InspectorData
         raw["recycle"] is JsonValue b && b.TryGetValue<bool>(out bool recycle) && recycle);
 
     internal static bool ShowInn(FrameworkElement anchor, InnView inn, int slot,
-        Func<Task<(InnView Inn, InventoryView Inventory)>>? load = null, InventoryView? existing = null, Func<int, InspectorPerson, Task>? editDescription = null, bool refresh = false)
+        Func<Task<(InnView Inn, InventoryView Inventory)>>? load = null, InventoryView? existing = null, Func<int, InspectorPerson, Task>? editDescription = null, bool refresh = false, Func<string, int, InspectorPerson, Task>? editCoupons = null)
     {
         var people = inn.Members.Select((name, index) =>
         {
             var person = inn.InspectorMembers?.ElementAtOrDefault(index) ??
                 ReadPerson(null, name, inn.MemberPortraits.ElementAtOrDefault(index));
             person = person with { EditDescription = editDescription is not null && inn.InspectorMembers?.ElementAtOrDefault(index) is { DescriptionKnown: true } loaded
-                    ? () => editDescription(index, loaded) : null };
+                    ? () => editDescription(index, loaded) : null,
+                EditCoupons = editCoupons is null ? null : () => editCoupons(inn.Revision, index, person),
+                LoadDebugHistory = load is null ? null : async () =>
+                {
+                    var current = await load();
+                    return current.Inn.Revision == inn.Revision
+                        ? current.Inn.InspectorMembers?.ElementAtOrDefault(index)?.DebugHistory : null;
+                } };
             if (existing is not null)
                 return person with { Cards = (existing.Pockets.ElementAtOrDefault(index) ?? []).Select(c => Card(c, index)).ToArray() };
             return load is null ? person : person with

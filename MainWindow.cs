@@ -650,6 +650,19 @@ internal sealed partial class MainWindow : WindowEx
                 return true;
             }
 
+            string? couponEditSession = EditIdFor(inn.Path);
+            var couponAccess = new CouponEditorAccess(
+                (revision, id, slot) => EngineClient.CouponListAsync(inn.Path, revision, id, slot, couponEditSession),
+                async (revision, id, slot, modeVersion, edit) =>
+                {
+                    if (couponEditSession != EditIdFor(inn.Path))
+                        throw new InnConflictException("宿の編集中の状態が変わりました。");
+                    await UpdateFormation(
+                        () => EngineClient.EditCouponAsync(inn.Path, revision, id, slot, modeVersion, edit, couponEditSession),
+                        slot, _ => (_screenHost.Child as PartyFormationScreen)?.CaptureState().SelectedId ?? id, "称号を更新しました。");
+                    return null; // The formation screen was rebuilt with the current record.
+                });
+
             ShowScreen(new PartyFormationScreen(inn.View, selectedId, selectedSlot,
                 OpenInn, OpenRegistration,
                 adventurer => UpdateFormation(
@@ -678,7 +691,7 @@ internal sealed partial class MainWindow : WindowEx
                     slot, _ => (_screenHost.Child as PartyFormationScreen)?.CaptureState().SelectedId ?? id, "解説を更新しました。"), () => inn.View,
                 stopped => UpdateFormation(
                     () => EngineClient.SetLevelupSuspendedAsync(inn.Path, inn.View.Revision, stopped, EditIdFor(inn.Path)),
-                    selectedSlot, _ => (_screenHost.Child as PartyFormationScreen)?.CaptureState().SelectedId ?? selectedId, "パーティ設定を更新しました。")),
+                    selectedSlot, _ => (_screenHost.Child as PartyFormationScreen)?.CaptureState().SelectedId ?? selectedId, "パーティ設定を更新しました。"), couponEditor: couponAccess),
                 inn.View);
             if (confirmation is not null) ShowNotice(confirmation, severity);
         }
@@ -1100,6 +1113,32 @@ internal sealed partial class MainWindow : WindowEx
             _audio.SelectSystemSkin(SelectedInn?.View.Skin);
             _audio.PlaySystemMusic("DefInn");
             Title = "CardWirth REIWA · " + (SelectedInn?.View.Name ?? "冒険者の宿");
+            CouponEditorAccess? couponAccess = null;
+            if (SelectedInn is { } couponInn)
+            {
+                string? couponSession = EditIdFor(couponInn.Path);
+                couponAccess = new(
+                    (revision, id, slot) => EngineClient.CouponListAsync(couponInn.Path, revision, id, slot, couponSession),
+                    async (revision, id, slot, modeVersion, edit) =>
+                    {
+                        if (couponSession != EditIdFor(couponInn.Path))
+                            throw new InnConflictException("宿の編集中の状態が変わりました。");
+                        try
+                        {
+                            var updated = await UpdateInnAsync(couponInn.Path,
+                                _ => EngineClient.EditCouponAsync(couponInn.Path, revision, id, slot, modeVersion, edit, couponSession));
+                            ReplaceInn(couponInn, updated, slot);
+                            ShowNotice("称号を更新しました。", InfoBarSeverity.Success);
+                            return updated;
+                        }
+                        catch (InnConflictException error)
+                        {
+                            OpenInn();
+                            ShowNotice(L.Get("Error.EditTitle"), ErrorMessages.Describe(error), InfoBarSeverity.Error, error);
+                            return null;
+                        }
+                    });
+            }
             var screen = new InnScreen(SelectedInn?.View, innCamp, showCamp => innCamp = showCamp,
                 WithCardSound(OpenFormationFromInn), slot => { _audio.PlaySystemEffect("Click"); OpenInventory(member: slot); },
                 WithCardSound(() => OpenScenarioBoard()), WithCardSound(() => OpenInformant()),
@@ -1125,7 +1164,7 @@ internal sealed partial class MainWindow : WindowEx
                         ShowNotice(L.Get("Error.EditTitle"), ErrorMessages.Describe(error), InfoBarSeverity.Error, error);
                         return null;
                     }
-                } : null, toggleUtility: ToggleUtilityFromInn, toggleDebug: ToggleDebugFromMenu);
+                } : null, toggleUtility: ToggleUtilityFromInn, toggleDebug: ToggleDebugFromMenu, couponEditor: couponAccess);
             ShowScreen(screen, bottomBar: screen.BottomBar);
         }
         void OpenTitle()
