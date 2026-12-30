@@ -15,46 +15,18 @@ internal static class AdventureBackgroundPortrait
     internal static async Task<Image> CreateAsync(string path, double width, double height, bool expand, bool smooth)
     {
         using var file = File.OpenRead(path);
-        bool colorKey = path.EndsWith(".cwkey", StringComparison.Ordinal)
-            || (file.ReadByte() == 'B' && file.ReadByte() == 'M');
-        file.Position = 0;
-        using var stream = file.AsRandomAccessStream();
-        var decoder = await BitmapDecoder.CreateAsync(stream);
-        if ((ulong)decoder.PixelWidth * decoder.PixelHeight > 8_000_000)
-            throw new IOException("The background portrait is too large.");
-
         // With expand disabled Py keeps the native image at (0, 0) and clips
         // it to the cell. With expand enabled it clips to the Classic portrait
         // area instead, scales that transparent canvas, then draws the cell.
-        uint cropWidth = Math.Min(decoder.PixelWidth, expand ? PortraitWidth : (uint)Math.Min(width, uint.MaxValue));
-        uint cropHeight = Math.Min(decoder.PixelHeight, expand ? PortraitHeight : (uint)Math.Min(height, uint.MaxValue));
-        var transform = new BitmapTransform { Bounds = new BitmapBounds { Width = cropWidth, Height = cropHeight } };
-        var data = await decoder.GetPixelDataAsync(BitmapPixelFormat.Bgra8,
-            colorKey ? BitmapAlphaMode.Ignore : BitmapAlphaMode.Premultiplied, transform,
-            ExifOrientationMode.IgnoreExifOrientation, ColorManagementMode.DoNotColorManage);
-        byte[] pixels = data.DetachPixelData();
-
-        // Match IWA card art's top-left transparency key for BMP portraits.
-        if (colorKey)
-        {
-            byte blue = pixels[0], green = pixels[1], red = pixels[2];
-            for (int index = 0; index < pixels.Length; index += 4)
-                if (pixels[index] == blue && pixels[index + 1] == green && pixels[index + 2] == red)
-                    Array.Clear(pixels, index, 4);
-                else pixels[index + 3] = 255;
-        }
-
+        var cropped = await PortraitImages.ReadAsync(file,
+            expand ? PortraitWidth : (uint)Math.Min(width, uint.MaxValue),
+            expand ? PortraitHeight : (uint)Math.Min(height, uint.MaxValue));
+        uint cropWidth = (uint)cropped.PixelWidth, cropHeight = (uint)cropped.PixelHeight;
         if (!expand)
-        {
-            var bitmap = new WriteableBitmap((int)cropWidth, (int)cropHeight);
-            using var bitmapPixels = bitmap.PixelBuffer.AsStream();
-            bitmapPixels.Write(pixels);
-            bitmap.Invalidate();
-            return new Image
-            {
-                Source = bitmap, Width = cropWidth, Height = cropHeight, Stretch = Stretch.Fill
-            };
-        }
+            return new Image { Source = cropped, Width = cropWidth, Height = cropHeight, Stretch = Stretch.Fill };
+
+        var pixels = new byte[checked((int)(cropWidth * cropHeight * 4))];
+        using (var buffer = cropped.PixelBuffer.AsStream()) buffer.ReadExactly(pixels);
 
         var framed = new byte[PortraitWidth * PortraitHeight * 4];
         for (int row = 0; row < cropHeight; row++)

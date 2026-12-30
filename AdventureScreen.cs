@@ -1821,7 +1821,7 @@ internal sealed partial class AdventureScreen : Grid
         try
         {
             using var file = File.OpenRead(RegistrationScreen.PortraitFile(portrait));
-            return await ScenarioImages.ReadCardArtAsync(file, 0, preservePixelSize: true);
+            return await PortraitImages.ReadAsync(file);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Runtime.InteropServices.COMException
             or ArgumentException or InvalidOperationException)
@@ -1837,25 +1837,23 @@ internal sealed partial class AdventureScreen : Grid
         {
             string? asset = String(result["portrait"]);
             bool nativeSize = IsNativeDialogueArt(result);
-            if (result["portrait_layers"] is JsonArray { Count: > 0 } layers &&
-                await ScenarioImageLayers.ComposeDialogueAsync(layers, ReadLayerPartyPortraitAsync) is { } composite)
-                return composite;
+            if (result["portrait_layers"] is JsonArray { Count: > 0 } layers)
+                return await ScenarioImageLayers.ComposeDialogueAsync(layers, ReadLayerPartyPortraitAsync);
             using var embedded = EmbeddedImage(result["portrait_image"]);
             if (embedded is not null)
-                return await ScenarioImages.ReadCardArtAsync(embedded, 264, preservePixelSize: nativeSize,
-                    cardMask: result["speaker_slot"] is null);
+                return result["speaker_slot"] is not null
+                    ? await PortraitImages.ReadAsync(embedded)
+                    : await ScenarioImages.ReadCardArtAsync(embedded, 264, preservePixelSize: nativeSize, cardMask: true);
             if (result["speaker_slot"] is null && IsEffectBoosterAlias(asset))
                 return await ReadEffectBoosterAsync(asset!, mask: false, _lifetime.Token);
 
             // A selected member uses a managed inn portrait, never the original-engine
             // material lookup (which accepts scenario-relative names only).
-            using Stream? file = result["speaker_slot"]?.GetValue<int>() is int slot &&
-                _inn.MemberPortraits.ElementAtOrDefault(slot) is { Length: > 0 } memberPortrait
-                ? File.OpenRead(RegistrationScreen.PortraitFile(memberPortrait))
-                : await OpenScenarioMaterialAsync(asset, _lifetime.Token);
+            if (result["speaker_slot"]?.GetValue<int>() is int slot)
+                return await ReadLayerPartyPortraitAsync(slot);
+            using Stream? file = await OpenScenarioMaterialAsync(asset, _lifetime.Token);
             if (file is null) return null;
-            return await ScenarioImages.ReadCardArtAsync(file, 264, preservePixelSize: nativeSize,
-                cardMask: result["speaker_slot"] is null);
+            return await ScenarioImages.ReadCardArtAsync(file, 264, preservePixelSize: nativeSize, cardMask: true);
         }
         catch (Exception error) when (error is not EngineDisconnectedException &&
             (error is IOException or UnauthorizedAccessException or System.Runtime.InteropServices.COMException

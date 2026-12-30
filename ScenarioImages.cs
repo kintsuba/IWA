@@ -63,11 +63,7 @@ internal static class ScenarioImages
             }
             if (colorKey)
             {
-                byte blue = pixels[0], green = pixels[1], red = pixels[2];
-                for (int index = 0; index < pixels.Length; index += 4)
-                    if (pixels[index] == blue && pixels[index + 1] == green && pixels[index + 2] == red)
-                        Array.Clear(pixels, index, 4);
-                    else pixels[index + 3] = 255;
+                ApplyCornerKey(pixels);
             }
             var art = new WriteableBitmap((int)decoder.PixelWidth, (int)decoder.PixelHeight);
             using var buffer = art.PixelBuffer.AsStream();
@@ -99,7 +95,16 @@ internal static class ScenarioImages
         return bitmap;
     }
 
-    private static bool HasPngAlpha(Stream stream)
+    internal static void ApplyCornerKey(byte[] pixels)
+    {
+        byte blue = pixels[0], green = pixels[1], red = pixels[2];
+        for (int index = 0; index < pixels.Length; index += 4)
+            if (pixels[index] == blue && pixels[index + 1] == green && pixels[index + 2] == red)
+                Array.Clear(pixels, index, 4);
+            else pixels[index + 3] = 255;
+    }
+
+    internal static bool HasPngAlpha(Stream stream)
     {
         try
         {

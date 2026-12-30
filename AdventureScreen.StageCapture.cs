@@ -298,7 +298,7 @@ internal sealed partial class AdventureScreen
                 System.Diagnostics.Trace.TraceWarning("Could not load game stage portrait for slot {0}.", slot);
             }
         }
-        return Icon(Symbol.Contact);
+        return new Grid();
     }
 
     private static void AddStageCard(Canvas stage, string label, FrameworkElement art,

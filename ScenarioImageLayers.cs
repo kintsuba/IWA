@@ -12,7 +12,7 @@ internal static class ScenarioImageLayers
 {
     internal sealed record Variant(int Density, byte[] Image);
     internal sealed record Layer(byte[] Image, string Position, int Density, int? PcNumber,
-        string? BaseCardType = null, Variant[]? Variants = null);
+        string? BaseCardType = null, Variant[]? Variants = null, bool PartyPortrait = false);
     private sealed class Marker { }
     private static readonly ConditionalWeakTable<ImageSource, Marker> Composites = new();
     private static readonly ConditionalWeakTable<ImageSource, Marker> FullDialogueComposites = new();
@@ -74,8 +74,11 @@ internal static class ScenarioImageLayers
             try
             {
                 using var stream = new MemoryStream(candidate.Image, writable: false);
-                if (await ScenarioImages.ReadCardArtAsync(stream, 0, maxEdge: 8192,
-                    preservePixelSize: true, cardMask: true) is WriteableBitmap bitmap)
+                var source = layer.PartyPortrait
+                    ? await PortraitImages.ReadAsync(stream, maxEdge: 8192)
+                    : await ScenarioImages.ReadCardArtAsync(stream, 0, maxEdge: 8192,
+                        preservePixelSize: true, cardMask: true);
+                if (source is WriteableBitmap bitmap)
                     return (bitmap, candidate.Density);
             }
             catch (Exception error) when (error is IOException or ArgumentException or InvalidOperationException
@@ -117,7 +120,7 @@ internal static class ScenarioImageLayers
                 baseCardType = entry["path"]?.GetValue<string>()?.EndsWith("??Card", StringComparison.Ordinal) == true
                     ? "normal" : "large";
             result.Add(new(image, position, density, pc is >= 1 and <= 6 ? pc : null, baseCardType,
-                ReadVariants(entry["variants"], ref total)));
+                ReadVariants(entry["variants"], ref total), entry["party_portrait"]?.GetValue<bool>() == true));
         }
         return result.ToArray();
     }

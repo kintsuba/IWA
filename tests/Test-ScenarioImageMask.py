@@ -100,34 +100,36 @@ with subprocess.Popen(["powershell.exe", "-NoProfile", "-File", str(root / "Insp
         req("screenshot", path=str(file))
         with Image.open(file) as image:
             return dict((rgb, count) for count, rgb in image.convert("RGB").getcolors(20_000_000))
-    req("resize", width=1200, height=800)
-    activate("スタート")
-    activate("画像試験の宿", "ListItem")
-    activate("入る")
-    activate("貼紙を見る")
-    activate("依頼を受ける")
-    req("wait", name="不透明PNG", type="Button")
-    colors = take("cards")
-    assert colors.get(GREEN,0) == 0, ("opaque menu card must mask", colors.get(GREEN))
-    assert colors.get(ORANGE,0) > 100, "RGBA corner disappeared"
-    assert colors.get(YELLOW,0) > 100, "tRNS opaque corner disappeared"
-    assert colors.get(PINK,0) == 0, "intrinsic transparent pixels became opaque"
-    assert colors.get(BACKGROUND,0) > 10000, "unmasked background disappeared"
-    for name, color, expected in (("不透明PNG",GREEN,False), ("RGBA",ORANGE,True), ("tRNS",YELLOW,True),
-                                 ("部分透過RGBA",ORANGE,True), ("冒険者画像",CYAN,True)):
-        activate(name)
-        req("wait", name="OK", type="Button")
-        colors = take(name)
-        # Menu cards hide during dialogue. The user portrait also appears on the party row,
-        # so its case is checked in the screen region above the character row below.
-        if name == "冒険者画像":
-            with Image.open(scratch / (name + ".png")) as im:
-                head = im.convert("RGB").crop((0, 0, im.width, int(im.height * .62)))
-                colors = dict((rgb,count) for count,rgb in head.getcolors(20_000_000))
-        assert (colors.get(color,0)>100) == expected, (name, color, colors.get(color,0))
-        assert colors.get(PINK,0)==0, (name, "intrinsic transparency changed")
-        assert colors.get(MARKER,0)>100, (name, "art not rendered")
-        activate("OK")
-        req("wait", name=name, type="Button")
-    req("quit")
+    try:
+        req("resize", width=1200, height=800)
+        activate("スタート")
+        activate("画像試験の宿", "ListItem")
+        activate("入る")
+        activate("貼紙を見る")
+        activate("依頼を受ける")
+        req("wait", name="不透明PNG", type="Button")
+        colors = take("cards")
+        assert colors.get(GREEN,0) == 0, ("opaque menu card must mask", colors.get(GREEN))
+        assert colors.get(ORANGE,0) > 100, "RGBA corner disappeared"
+        assert colors.get(YELLOW,0) > 100, "tRNS opaque corner disappeared"
+        assert colors.get(PINK,0) == 0, "intrinsic transparent pixels became opaque"
+        assert colors.get(BACKGROUND,0) > 10000, "unmasked background disappeared"
+        for name, color, expected in (("不透明PNG",GREEN,False), ("RGBA",ORANGE,True), ("tRNS",YELLOW,True),
+                                     ("部分透過RGBA",ORANGE,True), ("冒険者画像",CYAN,False)):
+            activate(name)
+            req("wait", name="OK", type="Button")
+            colors = take(name)
+            # Menu cards hide during dialogue. The user portrait also appears on the party row,
+            # so its case is checked in the screen region above the character row below.
+            if name == "冒険者画像":
+                with Image.open(scratch / (name + ".png")) as im:
+                    head = im.convert("RGB").crop((0, 0, im.width, int(im.height * .62)))
+                    colors = dict((rgb,count) for count,rgb in head.getcolors(20_000_000))
+            assert (colors.get(color,0)>100) == expected, (name, color, colors.get(color,0))
+            assert colors.get(PINK,0)==0, (name, "intrinsic transparency changed")
+            assert colors.get(MARKER,0)>100, (name, "art not rendered")
+            activate("OK")
+            req("wait", name=name, type="Button")
+    finally:
+        assert req("force-quit")["exited"];p.wait(timeout=15)
 print(f"Scenario image masks verified: {scratch}")

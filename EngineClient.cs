@@ -197,10 +197,10 @@ internal static class EngineClient
         byte[] data = ScenarioImageLayers.ReadBytes(pixels);
         string key = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(data));
         string directory = DataFolders.Current.ImportedPortraits;
-        // Py uses a color key on images without their own transparency.
-        bool mask = data.AsSpan().StartsWith("BM"u8) ||
-            (data.Length > 25 && data[0] == 137 && data.AsSpan(1).StartsWith("PNG"u8)
-                && data[25] is 0 or 2 or 3 && data.AsSpan().IndexOf("tRNS"u8) < 0);
+        // Keep the existing cache naming convention, but classify the actual
+        // PNG chunks (not a coincidental byte sequence in compressed data).
+        using var imageStream = new MemoryStream(data, writable: false);
+        bool mask = PortraitImages.UsesCornerKey(imageStream);
         string file = Path.Combine(directory, key + (mask ? ".cwkey" : ".img"));
         try
         {

@@ -1,6 +1,5 @@
 using System.Security.Cryptography;
 using System.Text.Json.Nodes;
-using System.Runtime.InteropServices.WindowsRuntime;
 using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
@@ -8,7 +7,6 @@ using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Media;
-using Microsoft.UI.Xaml.Media.Imaging;
 using Windows.Storage.Pickers;
 using static IWA.LedgerTheme;
 
@@ -231,7 +229,8 @@ internal sealed class RegistrationScreen : Grid
         };
         Children.Add(new PageViewport(Cover(spread, width: 1440, height: double.PositiveInfinity), statusBar));
         ReloadPortraits();
-        SetPortrait(_portraits.FirstOrDefault());
+        SetPortrait(null);
+        if (_portraits.FirstOrDefault() is { } first) _ = ChoosePortraitAsync(first);
         ShowStep(0);
     }
 
@@ -446,7 +445,7 @@ internal sealed class RegistrationScreen : Grid
     {
         _back.Visibility = _step == 0 ? Visibility.Collapsed : Visibility.Visible;
         _next.Content = _step < Steps.Length - 1 ? "次へ" : "登録";
-        _next.IsEnabled = !_saving && !string.IsNullOrWhiteSpace(_nameBox.Text);
+        _next.IsEnabled = !_saving && !_portraitLoading && !string.IsNullOrWhiteSpace(_nameBox.Text);
         _back.IsEnabled = !_saving;
         _cancel.IsEnabled = !_saving;
         _error.Visibility = _error.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
@@ -454,13 +453,16 @@ internal sealed class RegistrationScreen : Grid
 
     private async Task RegisterAsync()
     {
+        ++_portraitSelection;
         _saving = true;
         _scroll.IsEnabled = false;
         _error.Text = "";
         UpdateActions();
         try
         {
-            string? portrait = _portrait is null ? null : await SavePortraitAsync(_portrait);
+            string? selectedPortrait = _portrait;
+            if (selectedPortrait is not null) _ = await LoadPortraitAsync(selectedPortrait);
+            string? portrait = selectedPortrait is null ? null : await SavePortraitAsync(selectedPortrait);
             await _register(new AdventurerDraft(_nameBox.Text.Trim(), Sexes[_sex], Ages[_age],
                 Aptitudes[_aptitude].Name, _traits.OfType<string>().ToArray(), portrait,
                 _race < Races.Length ? Races[_race] : null, _father?.Reference, _mother?.Reference));
@@ -601,7 +603,9 @@ internal sealed class RegistrationScreen : Grid
     {
         bool selectedFromCatalog = _portrait is null || _portraits.Contains(_portrait);
         ReloadPortraits();
-        SetPortrait(selectedFromCatalog ? _portraits.FirstOrDefault() : _portrait);
+        if (!selectedFromCatalog) return;
+        if (_portraits.FirstOrDefault() is { } first) _ = ChoosePortraitAsync(first);
+        else SetPortrait(null);
     }
 
     private void ChangePortrait(int direction)
@@ -610,20 +614,51 @@ internal sealed class RegistrationScreen : Grid
         int index = _portrait is null ? -1 : _portraits.IndexOf(_portrait);
         int next = index < 0 ? (direction < 0 ? _portraits.Count - 1 : 0)
             : (index + direction + _portraits.Count) % _portraits.Count;
-        SetPortrait(_portraits[next]);
+        _ = ChoosePortraitAsync(_portraits[next]);
     }
 
-    private void SetPortrait(string? path)
+    private int _portraitSelection;
+    private bool _portraitLoading;
+
+    // Validate catalog choices as well as file-picker choices. Only the latest
+    // completed request can replace the previous preview/selection.
+    private async Task ChoosePortraitAsync(string path)
     {
+        int request = ++_portraitSelection;
+        _portraitLoading = true;
+        UpdateActions();
+        try
+        {
+            var image = await LoadPortraitAsync(path);
+            if (request != _portraitSelection) return;
+            SetPortrait(path, image);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or
+            ArgumentException or InvalidOperationException or System.Runtime.InteropServices.COMException)
+        {
+            if (request != _portraitSelection) return;
+            _error.Text = "顔画像を読み込めませんでした。PNG、BMP、JPEGの画像を選んでください。";
+        }
+        _portraitLoading = false;
+        UpdateActions();
+    }
+
+    private void SetPortrait(string? path, ImageSource? decoded = null)
+    {
+        ++_portraitSelection;
+        _portraitLoading = false;
+        _error.Text = "";
         _portrait = path;
         _portraitHost.Children.Clear();
-        _portraitHost.Children.Add(PortraitPicture(path));
+        _portraitHost.Children.Add(decoded is null ? PortraitPicture(path) : new Image { Source = decoded, Stretch = Stretch.Uniform });
+        AutomationProperties.SetName(_portraitHost, path is null ? "顔画像未設定" : "顔画像設定済み");
         bool canChange = _portraits.Count > 1 || (_portraits.Count == 1 && !_portraits.Contains(path ?? ""));
         _previousPortrait.IsEnabled = canChange;
         _nextPortrait.IsEnabled = canChange;
         _clearPortrait.IsEnabled = path is not null;
         _portraitList.IsEnabled = _portraits.Count > 0;
         UpdatePreview();
+        UpdateActions();
     }
 
     private void ShowPortraitList(Button anchor)
@@ -643,7 +678,7 @@ internal sealed class RegistrationScreen : Grid
             picture.Width = 48;
             picture.Height = 56;
             picture.IsHitTestVisible = false;
-            var button = Button(name, () => { SetPortrait(path); picker.Hide(); }, primary: path == _portrait, accessibleName: name);
+            var button = Button(name, () => { picker.Hide(); _ = ChoosePortraitAsync(path); }, primary: path == _portrait, accessibleName: name);
             button.Content = picture;
             button.Padding = new Thickness(5);
             if (index % columns == 0) pictures.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
@@ -662,9 +697,7 @@ internal sealed class RegistrationScreen : Grid
             foreach (string extension in new[] { ".png", ".bmp", ".jpg", ".jpeg" }) picker.FileTypeFilter.Add(extension);
             var file = await picker.PickSingleFileAsync();
             if (file is null) return;
-            _ = await LoadPortraitAsync(file.Path);
-            SetPortrait(file.Path);
-            _error.Text = "";
+            await ChoosePortraitAsync(file.Path);
         }
         catch (Exception)
         {
@@ -675,10 +708,9 @@ internal sealed class RegistrationScreen : Grid
 
     internal static FrameworkElement PortraitPicture(string? portrait, Stretch stretch = Stretch.Uniform)
     {
-        var placeholder = Icon(Symbol.Contact);
-        placeholder.Foreground = Brush(0x625E56);
-        var picture = new Grid { Background = CharacterCardPaper };
-        picture.Children.Add(placeholder);
+        // The underlying card/frame supplies its own paper. No placeholder
+        // or opaque rectangle should cover that texture, even during loading.
+        var picture = new Grid();
         if (string.IsNullOrEmpty(portrait)) return picture;
         picture.Loaded += async (_, _) =>
         {
@@ -688,9 +720,10 @@ internal sealed class RegistrationScreen : Grid
                 picture.Children.Clear();
                 picture.Children.Add(new Image { Source = source, Stretch = stretch });
             }
-            catch (Exception)
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or
+                ArgumentException or InvalidOperationException or System.Runtime.InteropServices.COMException)
             {
-                // A missing or unreadable portrait leaves the generic image visible.
+                System.Diagnostics.Trace.TraceWarning("Could not load a referenced portrait: {0}", error.Message);
             }
         };
         return picture;
@@ -707,12 +740,7 @@ internal sealed class RegistrationScreen : Grid
     private static async Task<ImageSource> LoadPortraitAsync(string path)
     {
         using var file = File.OpenRead(path);
-        if (path.EndsWith(".cwkey", StringComparison.Ordinal))
-            return await ScenarioImages.ReadCardArtAsync(file, 264);
-        using var stream = file.AsRandomAccessStream();
-        var bitmap = new BitmapImage();
-        await bitmap.SetSourceAsync(stream);
-        return bitmap;
+        return await PortraitImages.ReadAsync(file);
     }
 
     private static Grid Options(string label, IEnumerable<RadioButton> items, int selected, Action<int> changed,

@@ -155,24 +155,24 @@ with subprocess.Popen(["powershell.exe","-NoProfile","-File",str(ROOT/"Inspect-I
                 req("focus",name=LONG,type="Button")
                 for _ in range(35):
                     req("key",key="Tab");time.sleep(.12)
-                    if any(c["name"]=="後ろへ" and c.get("hasFocus") for c in state()["controls"]):break
+                    if any(c["id"]=="FormationMemberNext" and c.get("hasFocus") for c in state()["controls"]):break
                 else:raise AssertionError("Keyboard did not reach move-next")
                 req("key",key="Space");time.sleep(.8)
-                assert any(c["name"]=="後ろへ" and c.get("hasFocus") for c in state()["controls"])
+                assert any(c["id"]=="FormationMemberNext" and c.get("hasFocus") for c in state()["controls"])
                 req("key",key="Space");time.sleep(.8)
             else:
-                act("後ろへ");act("後ろへ")
+                act(id="FormationMemberNext");act(id="FormationMemberNext")
             moved=json.loads(save.read_text(encoding="utf8"))["party"]["members"]
             assert moved[3]["name"]==LONG,[m["name"] for m in moved]
-            act("前へ");act("前へ")
+            act(id="FormationMemberPrevious");act(id="FormationMemberPrevious")
             if args.physical:
                 v=state();start=center(get(LONG,kind="Button",view=v),v);end=center(get(NAMES[3],kind="Button",view=v),v)
                 req("drag",**start,endX=end["x"],endY=end["y"]);time.sleep(.6)
                 moved=json.loads(save.read_text(encoding="utf8"))["party"]["members"]
                 assert moved[3]["name"]==LONG,[m["name"] for m in moved]
-                act("前へ");act("前へ")
+                act(id="FormationMemberPrevious");act(id="FormationMemberPrevious")
             # Remove/re-enlist the same member, preserving all six for the later screens.
-            act("待機に戻す");time.sleep(.7)
+            act(id="FormationMemberRemove");time.sleep(.7)
             v=state()
             enlist=next(c for c in v["controls"] if c["name"]==LONG+"を編入" and c["type"]=="Button")
             shot("formation-removed")
@@ -190,8 +190,14 @@ with subprocess.Popen(["powershell.exe","-NoProfile","-File",str(ROOT/"Inspect-I
                 fund_widths.append(button["bounds"]["width"]/get(id="inventory-bag-item-0",view=view)["bounds"]["width"])
             assert min(fund_widths)>0 and max(fund_widths)-min(fund_widths)<=0.04,(fund_widths,args.large_text)
             resize(955,700)
+            if not any(c["id"]=="inventory-member-0-item-0" and c["type"]=="Button" for c in state()["controls"]):
+                act("仲間の所有カード")
             shot("inventory-owned-955",[check(None,id="inventory-member-0-item-0")])
-            resize(500,600);act("仲間の所有カード")
+            # A shorter window at 150% deliberately clips the scrollable
+            # item; use enough height to measure the complete card.
+            resize(500,680)
+            if not any(c["id"]=="inventory-member-0-item-0" and c["type"]=="Button" for c in state()["controls"]):
+                act("仲間の所有カード")
             shot("inventory-owned-500",[check(None,id="inventory-member-0-item-0")])
             act("共有の荷物袋")
             resize(955,700)
@@ -217,7 +223,10 @@ with subprocess.Popen(["powershell.exe","-NoProfile","-File",str(ROOT/"Inspect-I
             act("宿へ戻る")
         if args.only == 'inventory':
             print("PASS inventory",flush=True);sys.exit(0)
-        act("貼紙を見る");act("共通カード確認",kind="ListItem");act("依頼を受ける")
+        act("貼紙を見る");act("共通カード確認",kind="ListItem")
+        if not any(c["name"]=="依頼を受ける" and c["type"]=="Button" and c["enabled"] for c in state()["controls"]):
+            act("詳細")
+        act("依頼を受ける")
         pair("adventure",[check("戦闘へ"),check("長い旅路を記した遠くの街への道ABCDEFGHIJKLM")])
         resize(955,700);act(id="AdventureCamp")
         pair("camp",[check("パーティ情報")])
