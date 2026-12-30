@@ -148,16 +148,23 @@ with subprocess.Popen(["powershell.exe","-NoProfile","-File",str(root/"Inspect-I
             if args.in_place and not args.baseline and not args.old_engine:
                 act("荷物袋");wait(id="inventory-bag-item-0")
                 search("荷物袋を検索","薬草")
-                def toggle_debug():
+                wait(id="inventory-bag-item-1",until="absent")
+                def pad(action):
                     for _ in range(30):
                         try:
-                            with padfile.open("a",encoding="utf8") as stream:stream.write("Menu\n")
+                            with padfile.open("a",encoding="utf8") as stream:stream.write(action+"\n")
                             break
                         except PermissionError:time.sleep(.05)
+                    time.sleep(.4)
+                def toggle_debug():
+                    req("focus",id="inventory-bag-item-0")
+                    time.sleep(.25)
+                    pad("Menu")
                     wait(id="DebugModeToggle")
                     act(id="DebugModeToggle")
                     act("保存")
                     wait(id="DebugModeToggle",until="absent")
+                    time.sleep(2) # settings continuation applies the operation mode
                 toggle_debug()
                 search("荷物袋を検索","解錠");wait(id="inventory-bag-item-0")
                 shot("debug-keycode")
@@ -167,7 +174,7 @@ with subprocess.Popen(["powershell.exe","-NoProfile","-File",str(root/"Inspect-I
                 act(id="inventory-bag-item-0")
                 wait("カード性能",kind="Text",until="visible")
                 shot("debug-refreshed-card")
-                req("key",key="Escape");wait("カード性能",kind="Text",until="absent")
+                pad("Back");wait("カード性能",kind="Text",until="absent")
                 toggle_debug()
                 wait(id="inventory-bag-item-0")
                 wait(id="inventory-bag-item-1",until="absent")
@@ -177,7 +184,7 @@ with subprocess.Popen(["powershell.exe","-NoProfile","-File",str(root/"Inspect-I
                 act(id="inventory-bag-item-0")
                 wait("カード性能",kind="Text",until="absent")
                 shot("normal-card-after-debug")
-                req("key",key="Escape")
+                pad("Back")
                 act("宿へ戻る");wait("貼紙を見る")
             if not args.baseline:
                 toggle()
