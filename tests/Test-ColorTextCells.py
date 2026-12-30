@@ -57,7 +57,9 @@ def main():
         print(name,pts,'outline dark pixels',dark,flush=True);return pts,dark,covered
     try:
         assert json.loads(p.stdout.readline())['ready'];print(run,flush=True);req('resize',width=650 if args.narrow else 1600,height=540 if args.narrow else 900)
-        act('スタート');act('Cell test','ListItem');act('入る');act('貼紙を見る');act('依頼を受ける')
+        act('スタート');act('Cell test','ListItem');act('入る');act('貼紙を見る')
+        if args.narrow: act('詳細')
+        act('依頼を受ける')
         pts,dark,blended_card=shot('combined'); expected={50:(140,130,130),150:(70,33,130),250:(20,20,120),350:(30,60,80),500:(140,130,120),610:BASE}
         for x,rgb in expected.items():assert all(abs(a-b)<=4 for a,b in zip(pts[x],rgb)),(x,pts[x],rgb)
         assert dark>20,dark

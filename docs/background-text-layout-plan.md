@@ -32,3 +32,26 @@
 - `python tests/Test-ColorTextCells.py <IWA.exe>` を通常と `--narrow` で実行する。実作品は上記2幅で再撮影し、ライト／ダーク、表示倍率100%／150%、標準文字／文字拡大を確認する。文字拡大と表示倍率は別に記録する。
 - `tests/Test-GamepadScreens.py` の `--case inn` と `--case flow` を通常幅・狭幅で実行し、資金欄の描画位置を確認する。
 - 全画像と文字部分の拡大を目視比較する。検証用 IWA は `force-quit` で終了し、`exited: true` を確認する。未確認条件を明記し、[背景セルの描画](background-cell-rendering.md) に確定した処理とテスト方法を追記する。
+
+## 実装結果と実測
+
+IWAの背景文字セルだけに指定文字サイズを論理ピクセルの行送りとして適用し、WinUIの BaselineToBaseline を採用した。BlockLineHeight では代替書体の最初の字面の上端が切れたため不採用。BaselineToBaseline は最初のベースラインを維持し、以降の行のベースライン間を指定サイズにする。セルの座標・寸法・クリップ、文字のサイズ・書体の優先順、縁取り、明示改行と空行、全角空白、折返しなし・アプリの文字倍率除外を維持する。REは変更していない。
+
+Py-Rebootの draw_textcell は各行を独立して描画し、get_textcellfont で得た字面高から行送りを算出する。今回のWinUI処理はその行送りを著者指定の論理サイズで表し、WinUIの書体メトリクスに依存する過分な行間を取り除く。フォント固有のPy/GDIピクセル描画との完全一致は対象外である。
+
+| 合成セル | 修正前（短いセル／切れていない対照） | 修正後（短いセル／対照） |
+| --- | ---: | ---: |
+| 1300×900、ライト、標準文字 | 7,466／11,360画素 | 11,360／11,360画素 |
+| 650×540、ダーク、アプリ内文字150% | 2,015／3,053画素 | 3,053／3,053画素 |
+
+修正前の対照と修正後の各行の字面の高さ・明るい画素数が完全一致した。意図的に高さ23へ狭めた別セルは領域外へ文字が出ない。単行、空行、Arialと存在しないフォント、Outline・Inlineも確認。背景の合成や戦闘等の既存検査と独立させるため、新しい合成試験は tests/Test-BackgroundTextLayout.py に作成した。
+
+- 修正前：out/text-layout-ee752db8、out/text-layout-1c699c7a
+- BlockLineHeightの比較：out/text-layout-fdb61449、out/text-layout-a744e908
+- 最終案：out/text-layout-a2039508、out/text-layout-878c7f17
+- 実作品：out/wolfcheck（変更前の調査）、out/wolf-title-8d9483aa（1300×900・ライト）、out/wolf-title-14d4953f（700×560・ダーク・アプリ内文字150%）。日本語タイトルが末尾の「？」まで表示され、次の場面へ進んだ。HG行書体は検証PCのシステム登録で確認できず、Arial・游明朝は登録済み。作品データは同梱しない。
+- OSの表示倍率は変更せず検証したため、OSとしての150%表示倍率は未計測。フォント系統による置換は #72 の別件のまま。
+- 最終案の再試験（先頭行の上端も検査）は out/text-layout-282ceb53、out/text-layout-f32c7c28 で合格。単行の明るい画素も旧版と一致（通常1,938、狭幅496）。
+- 既存 Test-ColorTextCells.py は通常幅・狭幅で色合成、フラグ切替、文字の縁取り、戦闘のカードとの重なりに合格（out/cell-blend-2c7d6815、out/cell-blend-c50dd5b5）。狭幅では貼紙から「詳細」へ進んで依頼を受けるようテストの古い導線を修正した。
+- Test-GamepadScreens.py の inn と flow、両幅の資金欄位置の画素検査に合格（out/gamepad-screen-inn-2e6c4220、out/gamepad-screen-inn-8ba559c6、out/gamepad-screen-flow-99b01868、out/gamepad-screen-flow-70b78bd5）。
+- WSNの背景レイヤー、覆われたカードの入力・再描画・移動は Test-WsnBackgroundLayers.py の通常幅と狭幅・ダーク・拡大文字で合格（out/wsn-bg-layers-1907ceb8、out/wsn-bg-layers-3249337d）。こちらも狭幅の貼紙詳細経由にテストを更新した。

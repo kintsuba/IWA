@@ -21,11 +21,20 @@ internal static class AdventureBackgroundText
         int style = layer["style"]?.GetValue<int>() ?? 0;
         string? family = layer["font"]?.GetValue<string>();
         var fallback = UiFonts.For(FontRole.Dialog);
+        double fontSize = Math.Clamp(layer["font_size"]?.GetValue<double>() ?? 14, 1, 2048);
         TextBlock Block(Color color) => new TextBlock
         {
             Text = text,
             FontFamily = string.IsNullOrWhiteSpace(family) ? fallback : new FontFamily($"{family}, {fallback.Source}"),
-            FontSize = Math.Clamp(layer["font_size"]?.GetValue<double>() ?? 14, 1, 2048),
+            FontSize = fontSize,
+            // Text cells use authored logical pixels and explicit line
+            // breaks. WinUI's natural line box can be much taller than the
+            // original font's line advance, especially after font fallback.
+            LineHeight = fontSize,
+            // Preserve the native first-line baseline; only the distance to
+            // each subsequent baseline is fixed. BlockLineHeight cuts off
+            // the top of tall fallback glyphs when its box is compressed.
+            LineStackingStrategy = LineStackingStrategy.BaselineToBaseline,
             Foreground = new SolidColorBrush(color),
             FontWeight = (style & 1) != 0 ? FontWeights.Bold : FontWeights.Normal,
             FontStyle = (style & 2) != 0 ? Windows.UI.Text.FontStyle.Italic : Windows.UI.Text.FontStyle.Normal,

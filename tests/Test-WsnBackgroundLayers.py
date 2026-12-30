@@ -76,7 +76,9 @@ def main():
                 return good/(crop.width*crop.height)
         try:
             req("resize",width=650 if args.narrow else 1600,height=540 if args.narrow else 900)
-            act("スタート");act("Layer test","ListItem");act("入る");act("貼紙を見る");act("依頼を受ける")
+            act("スタート");act("Layer test","ListItem");act("入る");act("貼紙を見る")
+            if args.narrow: act("詳細")
+            act("依頼を受ける")
             req("wait",name="Lower",type="Button");time.sleep(.8)
             before=shot("before")
             for name,rgb,covered in [("Lower",COVER,True),("Same",COVER,False),("Above",COVER,False),("Front lower",FRONT,True),("Front upper",FRONT,False)]:
