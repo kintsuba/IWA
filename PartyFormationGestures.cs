@@ -20,6 +20,7 @@ internal sealed class PartyFormationGestures
     private readonly Func<AdventurerView, Task>? _enlist;
     private readonly Func<int, int, Task>? _move;
     private readonly Func<int, Task>? _dismiss;
+    private readonly Action<ListViewItem>? _openWaiting;
     private readonly DispatcherTimer _autoScroll = new() { Interval = TimeSpan.FromMilliseconds(30) };
     private Press? _press;
     private FrameworkElement? _target;
@@ -30,7 +31,7 @@ internal sealed class PartyFormationGestures
 
     internal PartyFormationGestures(FrameworkElement screen, Canvas overlay, ScrollViewer scroll,
         FrameworkElement party, FrameworkElement roster, PartyRow members,
-        Func<AdventurerView, Task>? enlist, Func<int, int, Task>? move, Func<int, Task>? dismiss)
+        Func<AdventurerView, Task>? enlist, Func<int, int, Task>? move, Func<int, Task>? dismiss, Action<ListViewItem>? openWaiting = null)
     {
         _screen = screen;
         _overlay = overlay;
@@ -41,6 +42,7 @@ internal sealed class PartyFormationGestures
         _enlist = enlist;
         _move = move;
         _dismiss = dismiss;
+        _openWaiting = openWaiting;
         _autoScroll.Tick += (_, _) => ScrollAtEdge();
         _screen.Unloaded += (_, _) => FinishPress();
         _screen.SizeChanged += (_, _) => { if (_press?.Dragging == true) FinishPress(); };
@@ -53,7 +55,7 @@ internal sealed class PartyFormationGestures
 
     internal void AttachWaiting(ListViewItem item, AdventurerView adventurer)
     {
-        if (_enlist is not null)
+        if (_enlist is not null || _openWaiting is not null)
             Attach(new Source(item, adventurer), null); // A row opens details; enlist is always explicit or a drag.
     }
 
@@ -153,7 +155,12 @@ internal sealed class PartyFormationGestures
         var target = _target;
         if(press.Dragging){_suppressClick=true;_screen.DispatcherQueue.TryEnqueue(()=>_suppressClick=false);}
         FinishPress();
-        if (!press.Dragging) return;
+        if (!press.Dragging)
+        {
+            // Capturing the pointer for a possible drag can prevent ListView.ItemClick.
+            if (press.Source.Element is ListViewItem item && Bounds(item).Contains(_position)) _openWaiting?.Invoke(item);
+            return;
+        }
         args.Handled = true;
         if (target is null) return;
         if (target == _party && press.Source.Adventurer is { } adventurer)
@@ -170,7 +177,7 @@ internal sealed class PartyFormationGestures
 
     private FrameworkElement? TargetAt(Source source)
     {
-        if (source.Adventurer is not null) return _party.Visibility==Visibility.Visible&&Bounds(_party).Contains(_position) ? _party : null;
+        if (source.Adventurer is not null) return _enlist is not null && _party.Visibility==Visibility.Visible&&Bounds(_party).Contains(_position) ? _party : null;
         if (_dismiss is not null && _roster.Visibility==Visibility.Visible && Bounds(_scroll).Contains(_position) && Bounds(_roster).Contains(_position)) return _roster;
         return _move is null ? null : _members.MemberButtons.FirstOrDefault(member =>
             member != source.Element && Bounds(member).Contains(_position));

@@ -611,7 +611,8 @@ internal sealed partial class MainWindow : WindowEx
                 }
                 catch (InnConflictException error)
                 {
-                    OpenFormation(selectedId, slotOnConflict ?? selectedSlot, ErrorMessages.Describe(error), InfoBarSeverity.Error, rosterState);
+                    OpenFormation(selectedId, slotOnConflict ?? selectedSlot, ErrorMessages.Describe(error), InfoBarSeverity.Error,
+                        rosterState is null ? null : rosterState with { InspectorId = null, InspectorSlot = null });
                     return;
                 }
                 int slot = Math.Min(slotAfter, view.Members.Length - 1);
@@ -655,7 +656,7 @@ internal sealed partial class MainWindow : WindowEx
                     -1, _ => null, "パーティを解散しました。"),
                 index => UpdateFormation(
                     () => EngineClient.SwitchPartyAsync(inn.Path, index, inn.View.Revision, EditIdFor(inn.Path)),
-                    -1, _ => null, index is null ? "パーティを待機させました。別のパーティを編成できます。" : "パーティを切り替えました。"),
+                    -1, _ => null, index is null ? "別のパーティを編成できます。元のパーティはパーティ切替から呼び出せます。" : "パーティを切り替えました。"),
                 () => EngineClient.GetInnInventoryAsync(inn.Path, EditIdFor(inn.Path)),
                 id => EngineClient.InspectInnAdventurerAsync(inn.Path, id, EditIdFor(inn.Path)),
                 adventurer => UpdateFormation(
@@ -664,7 +665,7 @@ internal sealed partial class MainWindow : WindowEx
                     adventurer.Age!.Retiring ? $"「{adventurer.Name}」は永眠しました。" : $"「{adventurer.Name}」の年代を変更しました。"), restore,
                 (id, slot, text) => UpdateFormation(
                     () => EngineClient.SetDescriptionAsync(inn.Path, id, slot, text, inn.View.Revision, EditIdFor(inn.Path)),
-                    slot, _ => id, "解説を更新しました。")),
+                    slot, _ => (_screenHost.Child as PartyFormationScreen)?.CaptureState().SelectedId ?? id, "解説を更新しました。"), () => inn.View),
                 inn.View);
             if (confirmation is not null) ShowNotice(confirmation, severity);
         }

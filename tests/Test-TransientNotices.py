@@ -90,12 +90,12 @@ with subprocess.Popen(["powershell.exe","-NoProfile","-File",str(root/"Inspect-I
         act("入る")
         if "--adventure-only" not in sys.argv:
             act("パーティ編成");time.sleep(.4);act("リサ")
-            names=("戻る","新規登録","設定","パーティ所持金","パーティ操作")
-            req("wait",name="後ろへ",type="Button")
+            names=("戻る","新規登録","設定","パーティ所持金","別のパーティを編成")
+            req("wait",name="リサを後ろへ",type="Button")
             for width,height in ((1600,900),(650,540),(550,500)):
                 req("resize",width=width,height=height);time.sleep(.4)
                 initial=state();before=bounds(initial,names);shot(f"party-{width}-before",initial)
-                act("後ろへ");req("wait",name=message,type="Text")
+                act("リサを後ろへ");req("wait",name=message,type="Text")
                 during=state();shot(f"party-{width}-shown",during);same(before,bounds(during,names))
                 notice=toast(during) or controls(during,message,"Text")[0]
                 for name,box in before.items():
@@ -105,13 +105,13 @@ with subprocess.Popen(["powershell.exe","-NoProfile","-File",str(root/"Inspect-I
                     if large and width<=650 and name=="新規登録": continue
                     assert nonoverlap(notice["bounds"],box),(notice,box)
                 # Identical success notifications while visible are coalesced.
-                act("前へ")
+                act("リサを前へ")
                 if width==1600 or (large and width<=650): close_notice(state())
                 wait_hidden(message)
                 after=state();shot(f"party-{width}-hidden",after);same(before,bounds(after,names))
                 assert controls(after,"新規登録","Button")[0]["enabled"]
 
-            act("後ろへ");req("wait",name=message,type="Text");act("戻る")
+            act("リサを後ろへ");req("wait",name=message,type="Text");act("戻る")
             req("wait",name="貼紙を見る",type="Button");wait_hidden(message)
         act("貼紙を見る");req("wait",name="通知確認",type="ListItem")
         req("resize",width=1600,height=900);act("通知確認","ListItem");act("依頼を受ける")

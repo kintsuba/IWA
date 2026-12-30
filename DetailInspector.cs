@@ -17,7 +17,8 @@ internal sealed record InspectorPerson(string Name, int? Level, string Descripti
     string? Portrait, string[] History, string[] Conditions, InspectorCard[] Cards, int? Ep = null,
     string? Notes = null, Func<Task<InspectorCard[]>>? LoadCards = null, bool LoadingCards = false, bool CardsFailed = false, JsonObject? Numeric = null,
     Func<Task<JsonObject?>>? LoadNumeric = null, bool LoadingNumeric = false, bool NumericOnly = false,
-    Func<FrameworkElement>? EnemyArt = null, HealthPresentation? EnemyHealth = null, bool EnemyDetails = false);
+    Func<FrameworkElement>? EnemyArt = null, HealthPresentation? EnemyHealth = null, bool EnemyDetails = false,
+    string? Aptitude = null, string[]? TraitNames = null, bool Formation = false, Func<Task>? EditDescription = null, bool DescriptionKnown = false);
 
 internal sealed partial class DetailInspector : Grid
 {
@@ -391,8 +392,18 @@ internal sealed partial class DetailInspector : Grid
         body.Children.Add(tabGrid);
         if (_tab == 0)
         {
-            if (person.Description.Length > 0) body.Children.Add(Line(person.Description, 16, Ink));
-            if (!string.IsNullOrEmpty(person.Notes)) body.Children.Add(Line(person.Notes, 15, Muted));
+            if (person.EditDescription is { } edit)
+            {
+                var button = Button("編集", ButtonRole.Subtle, accessibleName: "解説を編集");
+                AutomationProperties.SetAutomationId(button, "InspectorEditDescription");
+                button.HorizontalAlignment = HorizontalAlignment.Right;
+                PadNavigation.Bind(button, async () => await edit());
+                body.Children.Add(button);
+            }
+            bool generated = person.Formation && FormationDescription.IsGenerated(person.Description, person.Aptitude, person.TraitNames);
+            string description = generated ? FormationDescription.TraitsOnly(person.Description) : person.Description;
+            if (description.Length > 0) body.Children.Add(Line(description, 16, Ink));
+            if (!generated && !string.IsNullOrEmpty(person.Notes)) body.Children.Add(Line(person.Notes, 15, Muted));
         }
         else if (_tab == 1)
         {

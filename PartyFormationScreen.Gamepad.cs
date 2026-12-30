@@ -1,3 +1,4 @@
+using CommunityToolkit.WinUI;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
@@ -24,7 +25,12 @@ internal sealed partial class PartyFormationScreen
         }
         if (action is PadAction.ScrollUp or PadAction.ScrollDown)
         {
-            if(!_compact||_reading)PadNavigation.Scroll(_detailScroll,action==PadAction.ScrollUp?-1:1);
+            int direction = action == PadAction.ScrollUp ? -1 : 1;
+            if (!_compact || _reading) PadNavigation.Scroll(_detailScroll, direction);
+            else if (_waitingScroll is { } outer && (direction < 0 && outer.VerticalOffset > 0 ||
+                direction > 0 && outer.VerticalOffset < outer.ScrollableHeight))
+                PadNavigation.Scroll(outer, direction);
+            else if (_roster.FindDescendant<ScrollViewer>() is { } rosterScroll) PadNavigation.Scroll(rosterScroll, direction);
             return;
         }
         var candidates = PadNavigation.Candidates(this);

@@ -1,4 +1,4 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param(
     [Parameter(Mandatory)][string]$Executable,
     [ValidateSet('Formation','Settings','Appearance','Input','Tabs','Enlist','Description','Funds','Toolbar')]
@@ -36,6 +36,12 @@ $waiting = @(
     format = 'reiwa-cardwirth-inn'; version = 7; name = 'パーティ編成の検証'; last_adventurer_id = 2
     party = @{ money = 0; backpack = @(); members = $party }; adventurers = $waiting
 } | ConvertTo-Json -Depth 8), $utf8)
+if ($Case -eq 'Description') {
+    $fixture = Get-Content -Raw -LiteralPath $save -Encoding UTF8 | ConvertFrom-Json
+    $fixture.party.money = 1200
+    $fixture | Add-Member -NotePropertyName shared_money -NotePropertyValue 9999500
+    [IO.File]::WriteAllText($save, ($fixture | ConvertTo-Json -Depth 10), $utf8)
+}
 if ($Case -eq 'Toolbar') {
     # A Classic item is needed because a completely empty pane hides its toolbar.
     $fixture = Get-Content -Raw -LiteralPath $save -Encoding UTF8 | ConvertFrom-Json
@@ -444,7 +450,7 @@ function Test-Formation {
     $entry = Wait-For 'first roster entry' { Find-Element $automationId 'roster-adventurer-1' }
     $before = $entry.GetRuntimeId() -join '.'
     Push-Button 'リサ'
-    Push-Button '後ろへ'
+    Push-Button 'リサを後ろへ'
     Wait-Party
     $null = Request wait @{ name = 'リサ'; type = 'Button' }
     $after = Wait-For 'first roster entry after reorder' { Find-Element $automationId 'roster-adventurer-1' }
@@ -467,52 +473,36 @@ function Test-Appearance($page, $beforeSelection) {
     $controls = (Request state @{ bounds = $true }).controls
     $scale = $shot.dpi / 96
     if ($page -eq 'Formation') {
-        $card = ($controls | Where-Object name -EQ 'ロアン').bounds
+        $card = ($controls | Where-Object { $_.name -eq 'ロアン' -and $_.type -eq 'Button' }).bounds
         if (!$card.height -or [Math]::Abs($card.width / $card.height - 8/11) -gt 0.025) {
             throw 'Unexpected party card aspect ratio.'
         }
         foreach ($name in 'リサ', 'ロアン', 'ミナ', '戻る') {
-            $before = ($beforeSelection | Where-Object name -EQ $name).bounds
-            $after = ($controls | Where-Object name -EQ $name).bounds
+            $before = ($beforeSelection | Where-Object { $_.name -eq $name -and $_.type -eq 'Button' }).bounds
+            $after = ($controls | Where-Object { $_.name -eq $name -and $_.type -eq 'Button' }).bounds
             if (!$before -or !$after -or $before.x -ne $after.x -or $before.y -ne $after.y -or
                 $before.width -ne $after.width -or $before.height -ne $after.height) {
                 throw "Selecting a member moved or resized $name."
             }
         }
-        $below = $Width -in 500, 760
-        $cards = ($controls | Where-Object name -In @('リサ', 'ロアン', 'ミナ')).bounds
-        $sizes = @{ '前へ' = 36; '後ろへ' = 36; '待機に戻す' = 36 }
-        $arrows = @('前へ', '後ろへ' | ForEach-Object { ($controls | Where-Object name -CEQ $_).bounds })
-        $remove = ($controls | Where-Object name -CEQ '待機に戻す').bounds
-        $arrowCenter = $arrows[0].y + $arrows[0].height / 2
-        if ([Math]::Abs($arrowCenter - ($arrows[1].y + $arrows[1].height / 2)) -gt 1 -or
-            (!$below -and [Math]::Abs($arrowCenter - ($card.y + $card.height / 2)) -gt 1)) {
-            throw 'Party action buttons are not vertically centered.'
+        $below = $true
+        $sizes = @{}
+        # All member controls belong in a row underneath the cards.
+        $actions = @()
+        foreach ($name in '詳細','ロアンを前へ','ロアンを後ろへ','ロアンを外す') {
+            $box = ($controls | Where-Object { $_.name -ceq $name -and $_.type -eq 'Button' }).bounds
+            if (!$box -or $box.y -lt $card.y + $card.height) { throw "Missing or overlapping member action: $name" }
+            $actions += $box
         }
-        $right = $card.x + $card.width
-        $next = $arrows[1]
-        if ($below) {
-            if ([Math]::Abs($remove.x + $remove.width / 2 - ($card.x + $card.width / 2)) -gt 1 -or
-                [Math]::Abs($remove.y + $remove.height / 2 - $arrowCenter) -gt 1 -or
-                $remove.y -lt $card.y + $card.height -or $arrows[0].x -ge $remove.x -or $next.x -le $remove.x) {
-                throw 'Remove must be centered below the selected member between the arrows.'
-            }
-        } elseif ([Math]::Abs($remove.x + $remove.width / 2 - ($next.x + $next.width / 2)) -gt 1 -or
-            $remove.y + $remove.height -gt $next.y -or $remove.x -le $right -or
-            [Math]::Abs($remove.y - $card.y) -gt 6 * $scale) {
-            throw 'Remove button must stay outside and align above the next button.'
-        }
-        foreach ($arrow in $arrows) {
-            if ($arrow.x -lt $remove.x + $remove.width -and $arrow.x + $arrow.width -gt $remove.x -and
-                $arrow.y -lt $remove.y + $remove.height -and $arrow.y + $arrow.height -gt $remove.y) {
-                throw 'Remove button overlaps a move button.'
-            }
+        $center = $actions[0].y + $actions[0].height/2
+        foreach ($box in $actions) {
+            if ([Math]::Abs($box.y + $box.height/2 - $center) -gt 2 * $scale) { throw 'Member actions are not vertically aligned.' }
         }
     } else {
         $sizes = @{ '保存' = 40; 'キャンセル' = 40; 'データの保存先を選択' = 36; 'データの保存先を既定に戻す' = 32 }
     }
     foreach ($name in $sizes.Keys) {
-        $bounds = ($controls | Where-Object name -EQ $name).bounds
+        $bounds = ($controls | Where-Object { $_.name -eq $name -and $_.type -eq 'Button' }).bounds
         $expected = $sizes[$name] * $scale
         if (!$bounds -or [Math]::Abs($bounds.height - $expected) -gt 1) {
             throw "$name height $($bounds.height) px, expected $expected px."
@@ -567,15 +557,26 @@ try {
     switch ($Case) {
         Formation { Test-Formation }
         Description {
-            Resize-Window 1600 900
+            $null = Request screenshot @{ path = (Join-Path $run 'formation.png') }
             $null = Request set @{ name = '冒険者名で検索'; type = 'Edit'; value = 'レン' }
-            $null = Request wait @{ name = ('　' * 8 + '標準型'); type = 'Text' }
+            if ($Width -lt 760) {
+                $null = Request wait @{ id = 'roster-adventurer-2' }
+                $state = Request state @{ bounds = $true }
+                $b = ($state.controls | Where-Object id -eq 'roster-adventurer-2').bounds
+                $null = Request left-click @{ x = [int]($b.x + 85 - $state.window.x); y = [int]($b.y + $b.height / 2 - $state.window.y) }
+            }
+            $null = Request wait @{ id = 'EditDescription' }
+            Start-Sleep -Milliseconds 220
+            $null = Request screenshot @{ path = (Join-Path $run 'waiting-profile.png') }
             $before = [IO.File]::ReadAllText($save)
             foreach ($action in 'キャンセル','保存') {
                 Write-Output "Testing $action"
-                $null = Request wait @{ id = 'roster-adventurer-2' }
+                if ($Width -ge 760) { $null = Request wait @{ name = '新規登録'; type = 'Button' ; until = 'enabled' } }
+                $null = Request wait @{ id = 'EditDescription' }
+                Start-Sleep -Milliseconds 300
                 $null = Request activate @{ id = 'EditDescription' }
                 $null = Request wait @{ id = 'DescriptionText' }
+                $null = Request screenshot @{ path = (Join-Path $run "edit-$action.png") }
                 $null = Request set @{ id = 'DescriptionText'; value = "　北の街の出身。`r旅の剣士。" }
                 Push-Button $action
                 $null = Request wait @{ id = 'DescriptionText'; until = 'absent' }
@@ -587,6 +588,80 @@ try {
                 $data = [IO.File]::ReadAllText($save) | ConvertFrom-Json
                 $data.adventurers[1].source_profile.description -ceq "　北の街の出身。`n旅の剣士。" -and
                     !$data.adventurers[0].source_profile
+            }
+            if ($Width -lt 760) { $null = Request activate @{ id = 'FormationDetailBack' } }
+            $null = Request wait @{ name = 'ロアン'; type = 'Button' }
+            Push-Button 'ロアン'
+            Push-Button 'ロアンを前へ'
+            Wait-Party
+            $null = Request activate @{ id = 'FormationMemberDetail' }
+            $null = Request wait @{ id = 'InspectorEditDescription' }
+            Start-Sleep -Milliseconds 350
+            $null = Request screenshot @{ path = (Join-Path $run 'member-profile.png') }
+            $null = Request activate @{ id = 'InspectorNext' }
+            $null = Request activate @{ id = 'InspectorEditDescription' }
+            $null = Request wait @{ id = 'DescriptionText' }
+            $null = Request set @{ id = 'DescriptionText'; value = "リサだけの解説。`r二行目。" }
+            Push-Button '保存'
+            $null = Wait-For 'reordered member description' {
+                $data = [IO.File]::ReadAllText($save) | ConvertFrom-Json
+                $data.party.members[1].source_profile.description -ceq "リサだけの解説。`n二行目。" -and
+                    !$data.party.members[0].source_profile
+            }
+            $null = Request wait @{ id = 'InspectorEditDescription' }
+            Start-Sleep -Milliseconds 300
+            $null = Request screenshot @{ path = (Join-Path $run 'member-saved.png') }
+            $null = Request activate @{ id = 'InspectorEditDescription' }
+            $null = Request wait @{ id = 'DescriptionText' }
+            $null = Request set @{ id = 'DescriptionText'; value = '' }
+            Push-Button '保存'
+            $null = Wait-For 'cleared description' {
+                $data = [IO.File]::ReadAllText($save) | ConvertFrom-Json
+                $null -ne $data.party.members[1].source_profile -and !$data.party.members[1].source_profile.description
+            }
+            $null = Request wait @{ id = 'InspectorClose' }
+            $null = Request activate @{ id = 'InspectorClose' }
+            $null = Request wait @{ id = 'InspectorClose'; until = 'absent' }
+            # Switching parks the active party instead of disbanding it.
+            $null = Request activate @{ id = 'PartyActions' }
+            $null = Request wait @{ id = 'ParkParty' }
+            $null = Request screenshot @{ path = (Join-Path $run 'switch-new.png') }
+            $null = Request activate @{ id = 'ParkParty' }
+            $null = Request wait @{ id = 'DissolveParty'; until = 'absent' }
+            $null = Request activate @{ id = 'PartyActions' }
+            $null = Request wait @{ id = 'SwitchParty0' }
+            $null = Request screenshot @{ path = (Join-Path $run 'switch-existing.png') }
+            $null = Request activate @{ id = 'SwitchParty0' }
+            Wait-Party
+            $restored = [IO.File]::ReadAllText($save) | ConvertFrom-Json
+            if ($restored.party.money -ne 1200 -or $restored.shared_money -ne 9999500) { throw 'Switching lost party funds.' }
+            # Two removals leave the last member; the explicit disband action must be safe.
+            foreach ($member in 'ロアン','リサ') {
+                Push-Button $member
+                Push-Button ($member + 'を外す')
+                $null = Request wait @{ name = $member; type = 'Button'; until = 'absent' }
+            }
+            $beforeDissolve = [IO.File]::ReadAllText($save)
+            if ($Width -ge 760) {
+                $state = Request state @{ bounds = $true }
+                $member = ($state.controls | Where-Object { $_.name -eq 'ミナ' -and $_.type -eq 'Button' }).bounds
+                $target = ($state.controls | Where-Object id -eq 'roster-adventurer-2').bounds
+                $null = Request drag @{ x = [int]($member.x + $member.width/2 - $state.window.x); y = [int]($member.y + $member.height/2 - $state.window.y); endX = [int]($target.x + 80 - $state.window.x); endY = [int]($target.y + $target.height/2 - $state.window.y) }
+            } else {
+                $null = Request activate @{ id = 'DissolveParty' }
+            }
+            $null = Request wait @{ name = '解散する'; type = 'Button' }
+            $null = Request screenshot @{ path = (Join-Path $run 'dissolve.png') }
+            Push-Button 'キャンセル'
+            $null = Request wait @{ name = '解散する'; type = 'Button'; until = 'absent' }
+            if ([IO.File]::ReadAllText($save) -cne $beforeDissolve) { throw 'Cancelled dissolution changed the inn.' }
+            Start-Sleep -Milliseconds 300
+            $null = Request activate @{ id = 'DissolveParty' }
+            Push-Button '解散する'
+            $null = Request wait @{ id = 'DissolveParty'; until = 'absent' }
+            $null = Wait-For 'party dissolved' {
+                $data = [IO.File]::ReadAllText($save) | ConvertFrom-Json
+                !$data.party.members -and $data.adventurers.name -contains 'ミナ' -and $data.shared_money -eq 9999999 -and $data.party.money -eq 0
             }
         }
         Settings { Test-Settings }
@@ -611,14 +686,14 @@ try {
         }
         Input {
             Click-Control 'ロアン'
-            Press-Button '前へ'
+            Press-Button 'ロアンを前へ'
             Wait-Party
         }
         Appearance {
             if ($Screen -ne 'Settings') {
                 $beforeSelection = (Request state @{ bounds = $true }).controls
                 Push-Button 'ロアン'
-                $null = Request wait @{ name = '前へ' }
+                $null = Request wait @{ name = 'ロアンを前へ' }
                 Test-Appearance Formation $beforeSelection
                 if ($Screen -eq 'Both') { Push-Button '戻る' }
             }
@@ -641,6 +716,9 @@ try {
     Write-Warning "$Case failed. $run"
     throw
 } finally {
+    if ($ready.ready -and !$KeepOpen) {
+        try { $result = Request 'force-quit'; if (!$result.exited) { Write-Warning 'Test app did not exit.' } } catch { Write-Warning $_ }
+    }
     $process.StandardInput.Close()
     $null = $process.WaitForExit(5000)
     $process.Dispose()

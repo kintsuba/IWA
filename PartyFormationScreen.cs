@@ -23,6 +23,7 @@ internal sealed partial class PartyFormationScreen : Grid
     private readonly Button _new;
     private readonly Button _detailBack = CompactIconButton(Symbol.Back, "待機中に戻る");
     private readonly Button _detailEnlist = Button("編入", ButtonRole.Primary);
+    private ScrollViewer? _waitingScroll;
     private readonly ScrollViewer _detailScroll = new() { VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
         HorizontalScrollMode = ScrollMode.Disabled, HorizontalContentAlignment = HorizontalAlignment.Stretch };
     private Action? _openProfile, _closeProfile;
@@ -31,11 +32,13 @@ internal sealed partial class PartyFormationScreen : Grid
     private CenteredEntry? _search;
     private ComboBox? _levelFilter, _sort;
     private int[] _levelOptions = [];
-    internal sealed record RosterState(string Query, int? Level, int Sort, long? SelectedId, int Index, double Offset, bool Reading, double DetailOffset);
+    internal sealed record RosterState(string Query, int? Level, int Sort, long? SelectedId, int Index, double Offset, bool Reading, double DetailOffset, long? InspectorId = null, int? InspectorSlot = null);
     internal RosterState CaptureState() => new(_search?.Text ?? "", _levelFilter?.SelectedIndex > 0 ? _levelOptions[_levelFilter.SelectedIndex - 1] : null,
-        _sort?.SelectedIndex ?? 0, Selected?.Id, Math.Max(0, _roster.SelectedIndex), _roster.FindDescendant<ScrollViewer>()?.VerticalOffset ?? 0, _compact && _reading, _detailScroll.VerticalOffset);
+        _sort?.SelectedIndex ?? 0, Selected?.Id, Math.Max(0, _roster.SelectedIndex), _roster.FindDescendant<ScrollViewer>()?.VerticalOffset ?? 0, _compact && _reading, _detailScroll.VerticalOffset, _restoreInspector?.Id, _restoreInspector?.Slot);
     private bool _busy;
     private readonly Func<AdventurerView, Task>? _editDescription;
+    private Button? _growButton;
+    private (long? Id, int Slot)? _restoreInspector;
 
     public PartyFormationScreen(InnView inn, long? selectedId, int selectedSlot,
         Action back, Action<long?, int> create, Func<AdventurerView, Task> enlist,
@@ -43,7 +46,7 @@ internal sealed partial class PartyFormationScreen : Grid
         Func<Task<(InnView Inn, InventoryView Inventory)>>? loadInventory = null,
         Func<long, Task<InspectorCard[]>>? inspectAdventurer = null,
         Func<AdventurerView, Task>? grow = null, RosterState? restore = null,
-        Func<long?, int, string, Task>? saveDescription = null)
+        Func<long?, int, string, Task>? saveDescription = null, Func<InnView>? currentInn = null)
     {
         StyleList(_roster);
         _roster.IsTabStop = true;
@@ -57,10 +60,10 @@ internal sealed partial class PartyFormationScreen : Grid
         PadNavigation.Register(_roster, () => { if (SelectedEnlistButton() is { } enlistAction) PadNavigation.Focus(enlistAction); }, "formation-roster");
 
         bool hasEntries = inn.SupportsRoster && inn.Adventurers.Length > 0;
-        _new = Button("新規", ButtonRole.Primary, accessibleName: "新規登録");
+        _new = Button("新規登録", ButtonRole.Primary);
         var index = new Grid { RowSpacing = 6 };
         index.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        var scroll = new ScrollViewer
+        var scroll = _waitingScroll = new ScrollViewer
         {
             HorizontalContentAlignment = HorizontalAlignment.Stretch,
             HorizontalScrollMode = ScrollMode.Disabled,
@@ -108,22 +111,40 @@ internal sealed partial class PartyFormationScreen : Grid
 
         var up = MemberAction(Symbol.Back, "前へ");
         var down = MemberAction(Symbol.Forward, "後ろへ");
-        var remove = MemberAction(Symbol.Cancel, "待機に戻す");
+        AutomationProperties.SetAutomationId(up, "FormationMemberPrevious");
+        AutomationProperties.SetAutomationId(down, "FormationMemberNext");
+        var remove = Button("外す", ButtonRole.Standard);
+        AutomationProperties.SetAutomationId(remove, "FormationMemberRemove");
+        var memberDetail = Button("詳細", ButtonRole.Standard);
+        AutomationProperties.SetAutomationId(memberDetail, "FormationMemberDetail");
         if (!UseContrastTheme) remove.Resources["ButtonForegroundPointerOver"] = Brush(0xE13B38);
         var enlistButtons = new List<Button>();
-        var growButton = Button("年代変更", ButtonRole.Subtle);
+        var growButton = _growButton = Button("年代変更", ButtonRole.Subtle);
         growButton.Visibility = Visibility.Collapsed;
         AutomationProperties.SetAutomationId(growButton, "GrowAdventurer");
         var partyHeader = NavigationHeader(_back, heading, spacing: 10);
-        var partyActions = Button("パーティを解散", ButtonRole.Subtle);
-        AutomationProperties.SetAutomationId(partyActions, "DissolveParty");
         bool hasParty = inn.Members.Length > 0;
         bool canSwitch = inn.WaitingParties is { } && (hasParty || inn.WaitingParties.Length > 0);
-        if (canSwitch)
-            partyActions.Content = !hasParty ? "パーティ切替" :
-                inn.WaitingParties!.Length == 0 ? "待機・解散" : "待機・切替・解散";
-        party.Children.Add(!inn.HasCheckpoint && (canSwitch || inn.SupportsDissolveParty && hasParty)
-            ? Header(partyHeader, partyActions) : partyHeader);
+        var partyActions = Button(hasParty && inn.WaitingParties?.Length == 0 ? "別のパーティを編成" : "パーティ切替", ButtonRole.Standard);
+        AutomationProperties.SetAutomationId(partyActions, "PartyActions");
+        var dissolveButton = Button("解散", ButtonRole.Subtle, accessibleName: "パーティを解散");
+        AutomationProperties.SetAutomationId(dissolveButton, "DissolveParty");
+        var headerActions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, HorizontalAlignment = HorizontalAlignment.Right };
+        if (!inn.HasCheckpoint && canSwitch) headerActions.Children.Add(partyActions);
+        if (!inn.HasCheckpoint && hasParty && inn.SupportsDissolveParty) headerActions.Children.Add(dissolveButton);
+        var fullHeader = Header(partyHeader, headerActions);
+        fullHeader.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        fullHeader.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        fullHeader.SizeChanged += (_, e) =>
+        {
+            bool stacked = headerActions.Children.Count == 0 || e.NewSize.Width < partyHeader.DesiredSize.Width + headerActions.DesiredSize.Width + 12 ||
+                e.NewSize.Width < 560;
+            Grid.SetColumnSpan(partyHeader, stacked ? 2 : 1);
+            Grid.SetColumn(headerActions, stacked ? 0 : 1);
+            Grid.SetColumnSpan(headerActions, stacked ? 2 : 1);
+            Grid.SetRow(headerActions, stacked ? 1 : 0);
+        };
+        party.Children.Add(fullHeader);
         bool canEdit = !inn.HasCheckpoint;
         bool canDescribe = canEdit && inn.SupportsSetDescription && saveDescription is not null;
         bool canEnlist = canEdit && inn.SupportsRoster && inn.Members.Length < 6;
@@ -131,9 +152,9 @@ internal sealed partial class PartyFormationScreen : Grid
         int slot = Math.Clamp(selectedSlot, -1, inn.Members.Length - 1);
         if (canDescribe)
             _editDescription = adventurer => EditDescription(adventurer.Name, adventurer.Id, slot,
-                adventurer.Inspector?.Description ?? adventurer.Description ?? "");
+                adventurer.Inspector is { DescriptionKnown: true } known ? known.Description : adventurer.Description ?? "");
 
-        Task EditDescription(string name, long? id, int memberSlot, string initial) =>
+        Task EditDescription(string name, long? id, int memberSlot, string initial, bool inspector = false) =>
             ChangeAsync("Error.Description", async () =>
             {
                 if (XamlRoot is not { } root || saveDescription is null) return;
@@ -156,20 +177,38 @@ internal sealed partial class PartyFormationScreen : Grid
                 if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
                 string value = input.Text.ReplaceLineEndings("\n");
                 if (value != initial.ReplaceLineEndings("\n"))
-                    await saveDescription(id, memberSlot, value);
+                {
+                    if (inspector) _restoreInspector = (id, memberSlot);
+                    try { await saveDescription(id, id is null ? memberSlot : slot, value); }
+                    finally { _restoreInspector = null; }
+                }
             }, UpdateControls);
 
+        bool InspectMember(FrameworkElement anchor, int selected) =>
+            !_busy && InspectorData.ShowInn(anchor, inn, selected, loadInventory,
+                editDescription: canDescribe ? (i, p) => EditDescription(p.Name, null, i, p.Description, inspector: true) : null,
+                formation: true);
         var row = new PartyRow(inn, memberSlot =>
         {
             slot = memberSlot;
             UpdateControls();
-        }, (up, down, remove), (anchor, selected) => !_busy && InspectorData.ShowInn(anchor, inn, selected, loadInventory));
+        }, (up, down, remove), InspectMember, details: memberDetail);
+        PadNavigation.Bind(memberDetail, () => InspectMember(memberDetail, slot));
         row.SelectSlot(slot);
+        if (restore?.InspectorSlot is int reopen && restore.InspectorId is null)
+            Loaded += (_, _) => DispatcherQueue.TryEnqueue(() =>
+            {
+                if (row.MemberButtons.FirstOrDefault(b => row.SlotOf(b) == reopen) is { } anchor)
+                    InspectMember(anchor, reopen);
+            });
         void UpdateControls()
         {
             up.IsEnabled = !_busy && canEdit && slot > 0;
             down.IsEnabled = !_busy && canEdit && slot >= 0 && slot < inn.Members.Length - 1;
             remove.IsEnabled = !_busy && canDismiss && slot >= 0;
+            remove.Visibility = slot >= 0 && (inn.Members.Length > 1 || !inn.SupportsDissolveParty) ? Visibility.Visible : Visibility.Collapsed;
+            memberDetail.IsEnabled = !_busy && slot >= 0;
+            dissolveButton.IsEnabled = !_busy && canEdit && hasParty && inn.SupportsDissolveParty;
             partyActions.IsEnabled = !_busy && canEdit && (canSwitch || inn.SupportsDissolveParty && hasParty);
             _back.IsEnabled = !_busy;
             _new.IsEnabled = !_busy && canEdit && inn.SupportsRoster;
@@ -193,6 +232,7 @@ internal sealed partial class PartyFormationScreen : Grid
             await ChangeAsync("Error.Reorder", async () =>
             {
                 if (!await move(from, to)) return;
+                inn = currentInn?.Invoke() ?? inn;
                 row.MoveMember(from, to);
                 slot = to;
                 row.SelectSlot(slot);
@@ -203,31 +243,34 @@ internal sealed partial class PartyFormationScreen : Grid
                 target.Focus(FocusState.Keyboard);
             }
         }
-        Task Dismiss(int memberSlot) =>
-            ChangeAsync("Error.Dismiss", () => dismiss(memberSlot), UpdateControls);
-
-        async Task ConfirmDissolve()
+        Task Dismiss(int memberSlot)
         {
-            if (!partyActions.IsEnabled || XamlRoot is not { } root) return;
+            if (_busy || !canDismiss || memberSlot < 0 || memberSlot >= inn.Members.Length) return Task.CompletedTask;
+            return inn.Members.Length == 1
+                ? ConfirmDissolve(memberSlot)
+                : ChangeAsync("Error.Dismiss", () => dismiss(memberSlot), UpdateControls);
+        }
+
+        async Task ConfirmDissolve(int? lastSlot = null)
+        {
+            if (_busy || !canEdit || inn.Members.Length == 0 || XamlRoot is not { } root) return;
+            string title = lastSlot is int i ? $"{inn.Members[i]}を外してパーティを解散しますか？" : "パーティを解散しますか？";
             var dialog = new CenteredActionDialog
             {
-                XamlRoot = root,
-                RequestedTheme = DisplayTheme, Background = FooterPaper, BorderBrush = Edge,
-                Title = Text("パーティを解散しますか？", 22, AccentText, role: FontRole.Heading),
+                XamlRoot = root, Title = Text(title, 22, AccentText, role: FontRole.Heading),
                 Content = Text(DissolveDescription(inn), 17, Ink, role: FontRole.Dialog),
-                PrimaryButtonText = "解散する",
-                CloseButtonText = "キャンセル",
-                DefaultButton = ContentDialogButton.Close
+                PrimaryButtonText = "解散する", CloseButtonText = "キャンセル", DefaultButton = ContentDialogButton.Close
             };
-            AutomationProperties.SetName(dialog, "パーティを解散しますか？");
+            AutomationProperties.SetName(dialog, title);
             await ChangeAsync("Error.Disband", async () =>
             {
-                if (await dialog.ShowAsync() == ContentDialogResult.Primary)
-                    await dissolve();
+                if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
+                if (inn.SupportsDissolveParty) await dissolve();
+                else if (lastSlot is int member) await dismiss(member);
             }, UpdateControls);
         }
 
-        growButton.Click += async (_, _) =>
+        PadNavigation.Bind(growButton, async () =>
         {
             if (!growButton.IsEnabled || Selected is not { Age: { } age } adventurer || grow is null || XamlRoot is not { } root) return;
             var dialog = new CenteredActionDialog
@@ -244,53 +287,63 @@ internal sealed partial class PartyFormationScreen : Grid
             {
                 if (await dialog.ShowAsync() == ContentDialogResult.Primary) await grow(adventurer);
             }, UpdateControls);
-        };
+        });
 
-        if (canSwitch)
+        PadNavigation.Bind(dissolveButton, async () => await ConfirmDissolve());
+        PadNavigation.Bind(partyActions, async () =>
         {
-            AutomationProperties.SetAutomationId(partyActions, "PartyActions");
-            var menu = new MenuFlyout();
-            void AddAction(string label, string id, Func<Task> action)
+            if (_busy || XamlRoot is not { } root) return;
+            int? chosen = null;
+            bool confirmed = false;
+            var options = Stack(9);
+            var dialog = new CenteredActionDialog
             {
-                var item = new MenuFlyoutItem { FontFamily = UiFonts.For(FontRole.MenuItem), Text = label };
-                AutomationProperties.SetAutomationId(item, id);
-                item.Click += async (_, _) => await action();
-                menu.Items.Add(item);
-            }
-            if (hasParty && canDescribe && inn.InspectorMembers is { } people)
-            {
-                partyActions.Content = "操作";
-                AutomationProperties.SetName(partyActions, "パーティ操作");
-                var descriptions = new MenuFlyoutSubItem { Text = "解説を編集", FontFamily = UiFonts.For(FontRole.MenuItem) };
-                for (int i = 0; i < people.Length; i++)
-                {
-                    int memberSlot = i;
-                    var person = people[i];
-                    var item = new MenuFlyoutItem { Text = $"{i + 1}. {person.Name}", FontFamily = UiFonts.For(FontRole.MenuItem) };
-                    item.Click += async (_, _) => await EditDescription(person.Name, null, memberSlot, person.Description);
-                    descriptions.Items.Add(item);
-                }
-                menu.Items.Add(descriptions);
-            }
+                XamlRoot = root, Title = Text("パーティ切替", 22, AccentText, role: FontRole.Heading),
+                CloseButtonText = "閉じる", DefaultButton = ContentDialogButton.Close
+            };
+            void Choose(int? index) { chosen = index; confirmed = true; dialog.Hide(); }
             if (hasParty)
-                AddAction("現在のパーティを待機させる", "ParkParty", () =>
-                    ChangeAsync("Error.Standby", () => switchParty(null), UpdateControls));
-            foreach (var (waiting, partyIndex) in inn.WaitingParties!.Select((p, i) => (p, i)))
             {
-                var name = waiting.Name ?? $"{waiting.Members[0]}一行";
-                var label = $"{partyIndex + 1}. {name}に切替（{waiting.Members.Length}人・{waiting.Money:N0} SP）";
-                AddAction(label, $"SwitchParty{partyIndex}", () =>
-                    ChangeAsync("Error.SwitchParty", () => switchParty(partyIndex), UpdateControls));
-                AutomationProperties.SetHelpText(menu.Items.Last(), string.Join("、", waiting.Members));
+                options.Children.Add(Text("現在のパーティはメンバー・隊列・名前・所持金・荷物袋を保ったまま宿に残ります。あとでパーティ切替から呼び出せます。", BodySize));
+                var createParty = Button("新しいパーティを編成", ButtonRole.Primary);
+                AutomationProperties.SetAutomationId(createParty, "ParkParty");
+                PadNavigation.Bind(createParty, () => Choose(null));
+                options.Children.Add(createParty);
             }
-            if (hasParty && inn.SupportsDissolveParty)
+            if (inn.WaitingParties is { Length: > 0 } parties)
             {
-                menu.Items.Add(new MenuFlyoutSeparator());
-                AddAction("パーティを解散…", "DissolveParty", ConfirmDissolve);
+                options.Children.Add(Heading("宿にいるパーティ", SectionTitleSize));
+                foreach (var (waiting, partyIndex) in parties.Select((p, i) => (p, i)))
+                {
+                    var name = string.IsNullOrWhiteSpace(waiting.Name) ? $"{waiting.Members.FirstOrDefault() ?? "冒険者"}一行" : waiting.Name;
+                    var label = Stack(3, Text($"{partyIndex + 1}. {name}　{waiting.Members.Length}人　{waiting.Money:N0} SP", BodySize),
+                        Text(string.Join("、", waiting.Members.Select(n => n ?? "名無し")), NoteSize, Muted));
+                    var choose = Button("切替", ButtonRole.Standard, accessibleName: $"{name}に切替");
+                    AutomationProperties.SetAutomationId(choose, $"SwitchParty{partyIndex}");
+                    PadNavigation.Bind(choose, () => Choose(partyIndex));
+                    options.Children.Add(Header(label, choose));
+                }
             }
-            partyActions.Flyout = menu;
-        }
-        else PadNavigation.Bind(partyActions, async () => await ConfirmDissolve());
+            dialog.Content = new ScrollViewer { Content = options, MaxHeight = Math.Max(150, root.Size.Height * .55),
+                HorizontalScrollMode = ScrollMode.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+            dialog.PadShortcut = action =>
+            {
+                if (action == PadAction.Back) return false;
+                if (FocusManager.GetFocusedElement(root) is DependencyObject focus && PadNavigation.Within(focus, options)
+                    || action is PadAction.Up or PadAction.Down)
+                {
+                    var candidates = PadNavigation.Candidates(dialog);
+                    PadNavigation.Route(action, root, dialog, candidates);
+                    return true;
+                }
+                return false;
+            };
+            await ChangeAsync("Error.SwitchParty", async () =>
+            {
+                await dialog.ShowAsync();
+                if (confirmed) await switchParty(chosen);
+            }, UpdateControls);
+        });
 
         if (inn.Members.Length > 0)
         {
@@ -315,7 +368,8 @@ internal sealed partial class PartyFormationScreen : Grid
         var dragOverlay = new Canvas { IsHitTestVisible = false };
         Children.Add(dragOverlay);
         var gestures = new PartyFormationGestures(this, dragOverlay, scroll, partyPage, hasEntries ? rosterPage : index, row,
-            canEnlist ? Enlist : null, canEdit && inn.Members.Length > 1 ? Move : null, canDismiss ? Dismiss : null);
+            canEnlist ? Enlist : null, canEdit && inn.Members.Length > 1 ? Move : null, canDismiss ? Dismiss : null,
+            item => { if (!_busy && _compact) { _roster.SelectedItem = item; _openProfile?.Invoke(); } });
         // Constrain the lower region so the native ListView scrolls independently
         // of the profile. Only a very short viewport needs the outer scroll.
         FrameworkElement? rosterHeader = null, toolbarBox = null;
@@ -331,7 +385,7 @@ internal sealed partial class PartyFormationScreen : Grid
         {
             if (book.ActualHeight <= 0) return;
             double reserve = hasEntries ? RosterMinimum() : 120;
-            row.FitFormationHeight(book.ActualHeight, reserve + partyHeader.ActualHeight + 52);
+            row.FitFormationHeight(book.ActualHeight, reserve + fullHeader.ActualHeight + 52);
         }
         void ApplyPanes()
         {
@@ -339,7 +393,7 @@ internal sealed partial class PartyFormationScreen : Grid
             rosterPage.Visibility = singleProfile ? Visibility.Collapsed : Visibility.Visible;
             detailPage.Visibility = !_compact || singleProfile ? Visibility.Visible : Visibility.Collapsed;
             detailHeader.Visibility=detailActions.Visibility=singleProfile ? Visibility.Visible : Visibility.Collapsed;
-            partyPage.Visibility = singleProfile && book.ActualHeight < 620 ? Visibility.Collapsed : Visibility.Visible;
+            partyPage.Visibility = singleProfile ? Visibility.Collapsed : Visibility.Visible;
             if (!hasEntries) return;
             spread.ColumnDefinitions[0].Width = _compact ? new GridLength(1,GridUnitType.Star) : new GridLength(Math.Clamp(spread.ActualWidth*.47,350,1000));
             spread.ColumnDefinitions[1].Width = _compact ? new GridLength(0) : new GridLength(1,GridUnitType.Star);
@@ -391,14 +445,15 @@ internal sealed partial class PartyFormationScreen : Grid
         spread.SizeChanged += (_, e) => ArrangeDetails(e.NewSize.Width);
         scroll.SizeChanged += (_, _) => SizeLowerArea();
         book.SizeChanged += (_, _) => {ApplyPanes(); FitParty();};
-        partyHeader.SizeChanged += (_,_)=>FitParty();
+        fullHeader.SizeChanged += (_,_)=>FitParty();
 
         PadNavigation.Bind(_back, back);
         PadNavigation.Bind(_new, () => create(Selected?.Id, slot));
 
         string? status = !inn.SupportsRoster ? "冒険者を登録するには CardWirthRE の更新が必要です。" :
             inn.HasCheckpoint ? "中断中の冒険があります。帰宿後にパーティを編成できます。" :
-            !inn.SupportsDismissAdventurer && inn.Members.Length > 0 ? "仲間を外すには CardWirthRE の更新が必要です。" : null;
+            !inn.SupportsDismissAdventurer && inn.Members.Length > 0 ? "仲間を外すには CardWirthRE の更新が必要です。" :
+            inn.Members.Length == 6 ? "6人編成です。編入するには先に1人外してください。" : null;
         _message.Text = status ?? "";
         AutomationProperties.SetLiveSetting(_message, AutomationLiveSetting.Polite);
         _message.Visibility = _message.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
@@ -410,7 +465,7 @@ internal sealed partial class PartyFormationScreen : Grid
         else
         {
             var waitingHeading=Heading("待機中",SectionTitleSize);
-            rosterHeader=Header(waitingHeading,new StackPanel { Orientation=Orientation.Horizontal,Spacing=6,Children={growButton,_new} });
+            rosterHeader=Header(waitingHeading,_new);
             index.Children.Add(rosterHeader);
             rosterHeader.SizeChanged+=(_,_)=>{FitParty();SizeLowerArea();};
             AutomationProperties.SetName(_roster, "待機中の冒険者");
@@ -451,6 +506,9 @@ internal sealed partial class PartyFormationScreen : Grid
                 probe.Measure(new Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity));
                 bool stacked = width < probe.DesiredSize.Width+30+levelWidth+sortWidth+14;
                 toolbar.RowSpacing = stacked ? 7 : 0;
+                // Keep the full selector labels visible; cap the flexible search column first.
+                toolbar.ColumnDefinitions[0].MaxWidth = stacked ? search.MaxWidth
+                    : Math.Clamp(width - levelWidth - sortWidth - 14, 0, search.MaxWidth);
                 Grid.SetColumnSpan(searchHost, stacked ? 2 : 1);
                 Grid.SetColumnSpan(filters, stacked ? 2 : 1);
                 Grid.SetColumn(filters, stacked ? 0 : 1);
@@ -493,7 +551,7 @@ internal sealed partial class PartyFormationScreen : Grid
                 PadNavigation.Bind(enlistButton, async () => await Enlist(adventurer));
                 enlistButtons.Add(enlistButton);
                 row.ColumnDefinitions.Add(new ColumnDefinition { Width=GridLength.Auto });
-                var chevron=Icon(Symbol.Forward);chevron.Width=16;chevron.IsHitTestVisible=false;chevron.Visibility=Visibility.Collapsed;
+                var chevron=Icon(Symbol.Forward);chevron.Width=24;chevron.IsHitTestVisible=false;chevron.Visibility=Visibility.Collapsed;
                 AutomationProperties.SetAccessibilityView(chevron,AccessibilityView.Raw);
                 row.Children.Add(enlistButton);Grid.SetColumn(enlistButton,3);
                 row.Children.Add(chevron);Grid.SetColumn(chevron,4);
@@ -512,13 +570,18 @@ internal sealed partial class PartyFormationScreen : Grid
                 AutomationProperties.SetItemStatus(item,$"レベル {adventurer.Level}");
                 if(duplicate)AutomationProperties.SetName(enlistButton,$"{accessibleName}を編入");
                 AutomationProperties.SetAutomationId(item, $"roster-adventurer-{adventurer.Id}");
-                DetailInspector.Bind(item, () => !_busy && DetailInspector.ShowPeople(item,
+                bool InspectWaiting() => !_busy && DetailInspector.ShowPeople(this,
                     inn.Adventurers.Select(a =>
                     {
                         var person = a.Inspector ?? InspectorData.ReadPerson(null, a.Name, a.Portrait);
+                        person = person with { Formation = true, EditDescription = canDescribe && (a.Inspector?.DescriptionKnown == true || a.Description is not null)
+                            ? () => EditDescription(a.Name, a.Id, slot, a.Inspector is { DescriptionKnown: true } known ? known.Description : a.Description ?? "", inspector: true) : null };
                         return inspectAdventurer is null ? person : person with { LoadCards = () => inspectAdventurer(a.Id) };
                     }).ToArray(),
-                    Array.FindIndex(inn.Adventurers, a => a.Id == adventurer.Id)));
+                    Array.FindIndex(inn.Adventurers, a => a.Id == adventurer.Id));
+                DetailInspector.Bind(item, InspectWaiting);
+                if (restore?.InspectorId == adventurer.Id)
+                    Loaded += (_, _) => DispatcherQueue.TryEnqueue(() => InspectWaiting());
                 gestures.AttachWaiting(item, adventurer);
                 return item;
             });
@@ -644,6 +707,7 @@ internal sealed partial class PartyFormationScreen : Grid
 
     private void ShowDetail()
     {
+        if (_growButton?.Parent is Panel previousPanel) previousPanel.Children.Remove(_growButton);
         if(Selected is not { } adventurer){_detail.Content=null;return;}
         var name=Heading(adventurer.Name,PageTitleSize);name.TextWrapping=TextWrapping.Wrap;
         var portrait=RegistrationScreen.PortraitPicture(adventurer.Portrait);portrait.Width=112;portrait.Height=126;
@@ -662,20 +726,22 @@ internal sealed partial class PartyFormationScreen : Grid
             AutomationProperties.SetAutomationId(traits,"FormationTraits");
             body.Children.Add(Stack(4,FieldLabel("特性"),traits));
         }
-        string? description=string.IsNullOrWhiteSpace(person?.Description)?adventurer.Description:person.Description;
-        if (_editDescription is not null || !string.IsNullOrWhiteSpace(description))
+        string? description=person is { DescriptionKnown: true } known ? known.Description : adventurer.Description;
+        bool generated = FormationDescription.IsGenerated(description, profile?.Aptitude ?? person?.Aptitude, profile?.Traits ?? person?.TraitNames);
+        bool editable = _editDescription is not null && (person?.DescriptionKnown == true || adventurer.Description is not null);
+        if (editable || !string.IsNullOrWhiteSpace(description))
         {
             var section = Stack(4);
             var label = FieldLabel("解説");
-            if (_editDescription is not null)
+            if (editable && _editDescription is { } editDescription)
             {
                 var edit = Button("編集", ButtonRole.Subtle, accessibleName: "解説を編集");
                 AutomationProperties.SetAutomationId(edit, "EditDescription");
-                PadNavigation.Bind(edit, async () => await _editDescription(adventurer));
+                PadNavigation.Bind(edit, async () => await editDescription(adventurer));
                 section.Children.Add(Header(label, edit));
             }
             else section.Children.Add(label);
-            if (!string.IsNullOrWhiteSpace(description))
+            if (!generated && !string.IsNullOrWhiteSpace(description))
                 section.Children.Add(Text(description, BodySize, role: FontRole.ProfileDetail));
             body.Children.Add(section);
         }
@@ -688,6 +754,7 @@ internal sealed partial class PartyFormationScreen : Grid
         }
         if(NumericDisplay.ShowNumbers && person?.Numeric is { } numeric)Fold("能力値",NumericInspector.Person(numeric));
         if(person?.History is {Length:>0} history)Fold("経歴",Stack(5,history.Select(title=>(UIElement)Text(title,BodySize,role:FontRole.ProfileDetail)).ToArray()));
+        if (_growButton is not null) body.Children.Add(_growButton);
         _detail.Content=new Grid{ColumnDefinitions={new ColumnDefinition{MaxWidth=760}},Children={body}};
         _detailScroll.ChangeView(null,0,null,true);
     }
@@ -717,8 +784,7 @@ internal sealed partial class PartyFormationScreen : Grid
 
     private static string DissolveDescription(InnView inn)
     {
-        string description = "全員が待機中の冒険者に戻ります。パーティの所持金は宿の金庫に戻ります。";
-        if (inn.WaitingParties is not null) description += "荷物袋のカードは宿のカード置場に移ります。";
+        string description = "全員が待機中の冒険者に戻り、パーティ名は解除されます。パーティの所持金は宿の金庫に戻り、荷物袋のカードは宿のカード置場に移ります。";
         long overflow = inn.MaxMoney is { } limit ? (long)inn.SharedMoney + inn.PartyMoney - limit : 0;
         return overflow > 0
             ? $"{description}\n\n金庫の上限を超える {overflow:N0} SP は失われます。"

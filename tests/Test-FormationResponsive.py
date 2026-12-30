@@ -4,12 +4,15 @@ from PIL import Image, ImageDraw
 from pathlib import Path
 root=Path(__file__).resolve().parents[1];app=Path(sys.argv[1]).resolve();out=Path(sys.argv[2]).resolve();out.mkdir(parents=True,exist_ok=True)
 large='--large-text' in sys.argv;dark='--dark' in sys.argv;baseline='--baseline' in sys.argv
+focused='--focused' in sys.argv
+fixtures=[(3,12),(6,60)] if focused else [(0,0),(1,1),(3,12),(6,60)]
+sizes=[(1600,900),(650,540)] if focused else [(1600,900),(1600,700),(650,540),(480,820),(480,320),(2560,1080),(3840,2160)]
 inns=out/'Inns';scenario=out/'Scenario';inns.mkdir(exist_ok=True);scenario.mkdir(exist_ok=True)
 (out/'settings.json').write_text(json.dumps(dict(PlayMusic=False,PlayEffects=False,InnAutoSave=False,OpenLastInn=False,ShareDiscordActivity=False,DarkMode=dark,NumericDisplay=1 if "--numeric" in sys.argv else 0)),encoding='utf8')
 fonts=out/'fonts.json';fonts.write_text(json.dumps({r:{'scale':1.5} for r in ('heading','input','status','button','listDetail','listItem','tab','body','fieldLabel','profileName','profileDetail','rosterName')} if large else {}),encoding='utf8')
 portrait=Image.new('RGB',(96,112),'#d6ccb9');draw=ImageDraw.Draw(portrait);draw.ellipse((26,13,68,57),fill='#9b805e');draw.rounded_rectangle((14,58,82,106),radius=14,fill='#405d67');bio=io.BytesIO();portrait.save(bio,format='PNG');picture=list(bio.getvalue())
 traits=['秀麗','高貴の出','都会育ち','裕福','厚き信仰','誠実','冷静沈着','貪欲','献身的','秩序派','進取派','神経質','好奇心旺盛','過激','楽観的','勤勉','陽気','派手','高慢','上品','武骨','硬派','お人好し','名誉こそ命']
-for members,waiting in [(0,0),(1,1),(3,12),(6,60)]:
+for members,waiting in fixtures:
  name=f'編成検証 {members}-{waiting}'
  roster=[]
  for i in range(waiting):
@@ -30,13 +33,17 @@ with subprocess.Popen(['powershell.exe','-NoProfile','-File',str(root/'Inspect-I
   time.sleep(.55)
  try:
   req('resize',width=1600,height=900);act(name='スタート',type='Button')
-  for members,waiting in [(0,0),(1,1),(3,12),(6,60)]:
+  for members,waiting in fixtures:
    tag=f'{members}-{waiting}';act(name=f'編成検証 {tag}',type='ListItem');act(name='入る',type='Button');act(name='パーティ編成',type='Button')
-   for w,h in [(1600,900),(1600,700),(650,540),(480,820),(480,320),(2560,1080),(3840,2160)]:
+   for w,h in sizes:
     req('resize',width=w,height=h);shot(f'{tag}-{w}x{h}')
    req('resize',width=1600,height=900);time.sleep(.25)
    if waiting and not baseline:
     req('resize',width=650,height=540);time.sleep(.25)
+    # At short height + large text the outer waiting pane must scroll before the row is visible.
+    for _ in range(5):
+     if any(c['id']=='roster-adventurer-1' for c in state()['controls']):break
+     pad('ScrollDown')
     req('focus',id='roster-adventurer-1');time.sleep(.25)
     assert not any(c['id']=='FormationDetailBack' for c in state()['controls']),state()
     if waiting>1:

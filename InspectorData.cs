@@ -33,7 +33,10 @@ internal static class InspectorData
             Text(details?["description"]) ?? Text(member?["description"]) ?? "", traits,
             portrait, titles, conditions, [], Number(details?["ep"]),
             Strings(profile?["traits"]).ToArray() is { Length: > 0 } names ? string.Join(" ・ ", names) : null,
-            Numeric: NumericInspector.Read(details?["numeric_details"]));
+            Numeric: NumericInspector.Read(details?["numeric_details"]),
+            Aptitude: Text(profile?["aptitude"]) ?? Text(details?["aptitude"]),
+            TraitNames: profile?["traits"] is JsonArray ? Strings(profile["traits"]).ToArray() : null,
+            DescriptionKnown: details is JsonObject || Text(member?["description"]) is not null);
     }
 
     private static string? Condition(string key) => key switch
@@ -73,12 +76,15 @@ internal static class InspectorData
         raw["recycle"] is JsonValue b && b.TryGetValue<bool>(out bool recycle) && recycle);
 
     internal static bool ShowInn(FrameworkElement anchor, InnView inn, int slot,
-        Func<Task<(InnView Inn, InventoryView Inventory)>>? load = null, InventoryView? existing = null)
+        Func<Task<(InnView Inn, InventoryView Inventory)>>? load = null, InventoryView? existing = null, Func<int, InspectorPerson, Task>? editDescription = null, bool formation = false)
     {
         var people = inn.Members.Select((name, index) =>
         {
             var person = inn.InspectorMembers?.ElementAtOrDefault(index) ??
                 ReadPerson(null, name, inn.MemberPortraits.ElementAtOrDefault(index));
+            person = person with { Formation = formation,
+                EditDescription = editDescription is not null && inn.InspectorMembers?.ElementAtOrDefault(index) is { DescriptionKnown: true } loaded
+                    ? () => editDescription(index, loaded) : null };
             if (existing is not null)
                 return person with { Cards = (existing.Pockets.ElementAtOrDefault(index) ?? []).Select(c => Card(c, index)).ToArray() };
             return load is null ? person : person with
