@@ -419,11 +419,15 @@ internal sealed partial class InformantScreen : Grid
         if(_layoutRoot.RowDefinitions.Count<4||_searchControls.RowDefinitions.Count<3)return;
         bool wasHidden=_quickControlsHidden,wasSceneCompact=_scenarioCompact,wasPage=_conditionsNeedPage;
         var previousFocus=XamlRoot is { } root?FocusManager.GetFocusedElement(root) as Control:null;
-        double width=Math.Min(_panes.ActualWidth>0?_panes.ActualWidth:ActualWidth,XamlRoot?.Size.Width??double.PositiveInfinity);
-        double height=Math.Min(ActualHeight>0?ActualHeight:double.PositiveInfinity,XamlRoot?.Size.Height??double.PositiveInfinity);
+        double allocatedWidth=_panes.ActualWidth>0?_panes.ActualWidth:ActualWidth;
+        double width=ResponsiveLayout.Width(this,allocatedWidth);
+        double height=ResponsiveLayout.Height(this,ActualHeight>0?ActualHeight:double.PositiveInfinity);
         bool scene=_state.Target==0;
-        _compact=width<800;
-        _scenarioCompact=width<Math.Max(800,UiFonts.Size(FontRole.Input,16)*43);
+        double listMinimum=Math.Max(360,CurrentCardWidth*2+48);
+        double detailMinimum=Math.Max(400,ResponsiveLayout.TextWidth(FontRole.Body,16)*23);
+        _compact=!ResponsiveLayout.CanSplit(this,allocatedWidth,listMinimum,detailMinimum,16);
+        double conditionMinimum=Math.Max(350,ResponsiveLayout.TextWidth(FontRole.Input,16)*22);
+        _scenarioCompact=!ResponsiveLayout.CanSplit(this,allocatedWidth,conditionMinimum,detailMinimum,16);
         // Budget one card row (including its two-line caption) and the selected
         // detail header/body/footer in the measured viewport. Header height is
         // independent of the currently visible search form, so resizing is stable.
@@ -448,8 +452,14 @@ internal sealed partial class InformantScreen : Grid
         bool sceneConditions=scene&&(!_scenarioCompact||!_state.ScenarioShowResults&&!_reading);
         bool sceneResult=scene&&(!_scenarioCompact||_state.ScenarioShowResults||_reading);
         bool split=scene?!_scenarioCompact:!_compact&&!_conditionPage;
-        _panes.ColumnDefinitions[0].Width=new GridLength(scene&&split?4:1,GridUnitType.Star);
-        _panes.ColumnDefinitions[1].Width=split?new GridLength(scene?6:1,GridUnitType.Star):new GridLength(0);
+        // Keep the search form and the reading column at useful line lengths;
+        // the result grid receives all remaining space, including on ultrawide displays.
+        _panes.ColumnDefinitions[0].Width=scene&&split
+            ?new GridLength(Math.Clamp(allocatedWidth*.4,conditionMinimum,
+                Math.Max(conditionMinimum,Math.Min(640,allocatedWidth-detailMinimum-16)))):new GridLength(1,GridUnitType.Star);
+        _panes.ColumnDefinitions[1].Width=!split?new GridLength(0):scene
+            ?new GridLength(1,GridUnitType.Star):new GridLength(Math.Clamp(allocatedWidth*.45,detailMinimum,
+                Math.Max(detailMinimum,Math.Min(900,allocatedWidth-listMinimum-16))));
         Grid.SetColumn(_listPanel,scene&&split?1:0);Grid.SetColumn(_detailPane,split?1:0);
         _detailPane.BorderThickness=split?new Thickness(1,0,0,0):new Thickness(0);
         _scenarioPanel.Visibility=sceneConditions?Visibility.Visible:Visibility.Collapsed;

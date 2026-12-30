@@ -7,6 +7,7 @@ from pathlib import Path
 root=Path(__file__).resolve().parents[1]
 app=Path(sys.argv[1]).resolve(); output=Path(sys.argv[2]).resolve();output.mkdir(parents=True,exist_ok=True)
 dark='--dark' in sys.argv; large='--large-text' in sys.argv
+only=set(sys.argv[sys.argv.index('--only')+1].split(',')) if '--only' in sys.argv else None
 inns=output/'Inns'; scenarios=output/'Scenario';inns.mkdir(exist_ok=True);scenarios.mkdir(exist_ok=True)
 settings=output/'settings.json';fonts=output/'fonts.json'
 settings.write_text(json.dumps(dict(PlayMusic=False,PlayEffects=False,InnAutoSave=False,OpenLastInn=False,ShareDiscordActivity=False,DarkMode=dark)),encoding='utf8')
@@ -19,9 +20,15 @@ with subprocess.Popen(['powershell.exe','-NoProfile','-File',str(root/'Inspect-I
  def act(name,kind='Button'):
   req('wait',name=name,type=kind);req('activate',name=name,type=kind);time.sleep(.3)
  def shot(name):
-  time.sleep(.3);req('screenshot',path=str(output/(name+'.png')));(output/(name+'.json')).write_text(json.dumps(req('state',text=True,bounds=True),ensure_ascii=False),encoding='utf8');print(name,flush=True)
+  time.sleep(.3);capture=req('screenshot',path=str(output/(name+'.png')));state=req('state',text=True,bounds=True);state['capture']=capture;(output/(name+'.json')).write_text(json.dumps(state,ensure_ascii=False),encoding='utf8');print(name,flush=True)
  def both(name):
-  shot(name+'-wide');req('resize',width=650,height=540);shot(name+'-narrow');req('resize',width=1600,height=900);time.sleep(.2)
+  if only is not None and name not in only:return
+  shot(name+'-wide')
+  sizes=[(650,540,'narrow')]
+  if '--responsive' in sys.argv:sizes += [(480,320,'minimum'),(960,540,'short'),(1280,720,'standard'),(720,1200,'portrait'),(1920,1080,'fullhd'),(2560,1080,'ultrawide'),(3840,2160,'4k')]
+  for w,h,label in sizes:
+   req('resize',width=w,height=h);shot(name+'-'+label)
+  req('resize',width=1600,height=900);time.sleep(.2)
  try:
   if '--album-only' in sys.argv:
    req('resize',width=1600,height=900);act('スタート');act('統一デザインの宿','ListItem');act('入る');act('アルバム');req('wait',name='退役者　Lv. 7',type='ListItem');act('退役者　Lv. 7','ListItem');both('album-record');print('PASS populated album',flush=True);sys.exit(0)

@@ -62,7 +62,8 @@ internal sealed partial class MainWindow : WindowEx
         _inspector.Close(restoreFocus: false);
         _layout.CardNames.Clear();
         _notifications.SetScreen(screen);
-        _viewport.SetMinimumHeight(screen is PartyFormationScreen ? PartyFormationScreen.MinimumLayoutHeight : MinimumLayoutHeight);
+        // Keep the original game canvas's geometry independent of list pages.
+        _viewport.SetMinimumHeight(screen is AdventureScreen ? MinimumLayoutHeight : ResponsiveLayout.MinimumPageHeight);
         if (_padUsed && screen is InnScreen innScreen)
         {
             void Restore(object sender, RoutedEventArgs args)
@@ -260,7 +261,7 @@ internal sealed partial class MainWindow : WindowEx
         var fullCardName = new KeyboardAccelerator { Key = Windows.System.VirtualKey.F2 };
         fullCardName.Invoked += (_, args) => _layout.CardNames.ShowFullName(args);
         _layout.KeyboardAccelerators.Add(fullCardName);
-        _viewport = new HeightFitViewport(_layout, minimumHeight: MinimumLayoutHeight);
+        _viewport = new HeightFitViewport(_layout, minimumHeight: ResponsiveLayout.MinimumPageHeight);
         _inspector = new DetailInspector(_viewport);
         Content = _inspector;
         _gamepad = new GamepadSource(this, ObserveGamepad, PadDiagnostic, diagnosticMonitor: true);
@@ -474,14 +475,27 @@ internal sealed partial class MainWindow : WindowEx
         selectedActions.Children.Add(manage);
         selectedActions.Children.Add(enter);
         var actions = new Grid { ColumnSpacing = 8 };
+        actions.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        actions.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         actions.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         actions.ColumnDefinitions.Add(new ColumnDefinition());
         actions.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         var importInn = Button("取込", ButtonRole.Standard, accessibleName: "宿をインポート");
         importInn.MinHeight = newInn.MinHeight;
-        actions.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { newInn, importInn } });
+        var leftActions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { newInn, importInn } };
+        actions.Children.Add(leftActions);
         actions.Children.Add(selectedActions);
         Grid.SetColumn(selectedActions, 2);
+        selectedActions.HorizontalAlignment = HorizontalAlignment.Right;
+        void FitPickerActions()
+        {
+            bool compact = !ResponsiveLayout.FitsRow(actions.ActualWidth, 8, leftActions, selectedActions);
+            Grid.SetColumn(selectedActions, compact ? 0 : 2);
+            Grid.SetColumnSpan(selectedActions, compact ? 3 : 1);
+            Grid.SetRow(selectedActions, compact ? 1 : 0);
+            actions.RowSpacing = compact ? 8 : 0;
+        }
+        actions.SizeChanged += (_, _) => FitPickerActions();
         var choices = Stack(_innEmpty, _innList, details, actions);
         choices.Spacing = 8;
         var pickerLoading = new LoadingIndicator { Margin = new Thickness(0, 16, 0, 16) };
@@ -510,6 +524,8 @@ internal sealed partial class MainWindow : WindowEx
         var skinActions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
         skinActions.Children.Add(skinDirectory);
         skinActions.Children.Add(refreshSkins);
+        skinActions.SizeChanged += (_, args) => skinActions.Orientation =
+            ResponsiveLayout.FitsRow(args.NewSize.Width, 8, skinDirectory, refreshSkins) ? Orientation.Horizontal : Orientation.Vertical;
         _skinNotice.TextWrapping = TextWrapping.Wrap;
         var skinHelp = Text("Py形式のZIP・Skin.xml・スキンフォルダーを取り込めます。直接配置した場合は再読み込みしてください。原作と異なる動作や未対応のイベントがあります。",
             15, Muted, role: FontRole.Status);
@@ -535,7 +551,8 @@ internal sealed partial class MainWindow : WindowEx
         var creation = Stack(createHeading, labeledCreateRow,
             Text("スキン", 17, role: FontRole.FieldLabel), _skinPicker, _skinNotice, skinManagement);
         var pageContent = new Border { Child = selection };
-        var paper = Cover(Page(pageContent), width: 620, height: double.PositiveInfinity);
+        var paper = Cover(Page(pageContent), width: 760, height: double.PositiveInfinity);
+        picker.SizeChanged += (_, args) => _innList.MaxHeight = Math.Clamp(args.NewSize.Height * .50, 132, 900);
         var pickerScroll = ScrollPage(paper);
         picker.Children.Add(new PageViewport(paper, _statusHost, pickerScroll));
         void Preview()
@@ -543,6 +560,7 @@ internal sealed partial class MainWindow : WindowEx
             var inn = SelectedInn?.View;
             details.Visibility = inn is null ? Visibility.Collapsed : Visibility.Visible;
             selectedActions.Visibility = details.Visibility;
+            FitPickerActions();
             previewName.Text = inn?.Name ?? "";
             previewSkin.Text = inn?.Skin is { } skin
                 ? (skin.Available ? $"{skin.Definition?.Name ?? skin.Id}（{skin.Type}・試験的機能）" : $"{skin.Id}（試験的機能・未導入または読み込み不可）")

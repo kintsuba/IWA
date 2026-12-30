@@ -211,6 +211,13 @@ with subprocess.Popen(["powershell.exe", "-NoProfile", "-File", str(root / "Insp
         same_fighters(wide, wide_collapsed)
         act(id="BattleRoundToggle")
         same_fighters(wide, shot("wide-expanded"))
+        if "--responsive" in sys.argv:
+            for w,h in [(960,540),(1280,720),(720,1200),(1920,1080),(2560,1080),(3840,2160)]:
+                req("resize", width=w, height=h)
+                measured=shot(f"responsive-{w}x{h}")
+                card=measured["BattleCard0"]
+                assert abs(card[3]/card[2]-110/80)<.04, measured
+                assert measured["hand_count"]>=6, measured
         req("resize", width=1100, height=760)
         same_fighters(normal, shot("normal-again"))
         # In authored placement the combat report lives outside the stage,

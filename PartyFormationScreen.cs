@@ -230,6 +230,7 @@ internal sealed partial class PartyFormationScreen : Grid
         FrameworkElement waitingArea = hasEntries ? scroll : rosterPage;
         book.Children.Add(waitingArea);
         Grid.SetRow(waitingArea, 1);
+        book.SizeChanged += (_, args) => row.FitFormationHeight(args.NewSize.Height);
         var cover = Cover(book, width: PartyCoverWidth, height: double.PositiveInfinity);
         cover.Margin = new Thickness(4);
         Children.Add(cover);
@@ -245,6 +246,8 @@ internal sealed partial class PartyFormationScreen : Grid
             // even when both pages have little content, but still allow scrolling when needed.
             if (hasEntries && spread.MinHeight != scroll.ActualHeight)
                 spread.MinHeight = scroll.ActualHeight;
+            if (scroll.ActualHeight > 0)
+                _roster.MaxHeight = Math.Max(225, Math.Floor(scroll.ActualHeight - (stacked ? 180 : 135)));
             if (_traits is null || _detail.Content is not FrameworkElement { ActualHeight: > 0 } profileCard ||
                 scroll.ActualHeight <= 0) return;
             double fixedHeight = detailPage.VerticalInsets + profileCard.ActualHeight - _traits.ActualHeight;
@@ -254,7 +257,9 @@ internal sealed partial class PartyFormationScreen : Grid
         }
         void ArrangeDetails(double width)
         {
-            stacked = hasEntries && width < 630;
+            stacked = hasEntries && !ResponsiveLayout.CanSplit(this, width,
+                Math.Max(350, ResponsiveLayout.TextWidth(FontRole.Body, 16) * 20),
+                Math.Max(320, ResponsiveLayout.TextWidth(FontRole.Body, 16) * 18));
             detailPage.SetGutter(stacked);
             spread.ColumnDefinitions[1].Width = stacked || !hasEntries ? new GridLength(0) : new GridLength(1, GridUnitType.Star);
             spread.RowDefinitions[0].Height = stacked ? GridLength.Auto : new GridLength(1, GridUnitType.Star);
@@ -316,7 +321,9 @@ internal sealed partial class PartyFormationScreen : Grid
             toolbar.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             void ArrangeToolbar(double width)
             {
-                bool stacked = width < 440;
+                var probe = new TextBlock { Text = search.PlaceholderText, FontFamily = search.FontFamily, FontSize = search.FontSize };
+                probe.Measure(new Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity));
+                bool stacked = width < Math.Max(440, (probe.DesiredSize.Width + 30) * 3.5);
                 toolbar.RowSpacing = stacked ? 7 : 0;
                 Grid.SetColumnSpan(search, stacked ? 2 : 1);
                 Grid.SetColumnSpan(filters, stacked ? 2 : 1);

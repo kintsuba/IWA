@@ -210,7 +210,7 @@ internal sealed class RegistrationScreen : Grid
         double splitWidth = 700 + Math.Max(0, UiFonts.Size(FontRole.Button, 170) - 170);
         spread.SizeChanged += (_, args) =>
         {
-            bool showSpread = args.NewSize.Width >= splitWidth;
+            bool showSpread = ResponsiveLayout.CanSplit(this, args.NewSize.Width, splitWidth - 300, 300);
             if (showSpread == wide) return;
             wide = showSpread;
             _wideLayout = showSpread;
@@ -228,7 +228,7 @@ internal sealed class RegistrationScreen : Grid
             Grid.SetColumn(cardPage, showSpread ? 1 : 0);
             Grid.SetRow(cardPage, showSpread ? 0 : 1);
         };
-        Children.Add(new PageViewport(Cover(spread), statusBar));
+        Children.Add(new PageViewport(Cover(spread, width: 1440, height: double.PositiveInfinity), statusBar));
         ReloadPortraits();
         SetPortrait(_portraits.FirstOrDefault());
         ShowStep(0);
@@ -318,12 +318,26 @@ internal sealed class RegistrationScreen : Grid
     private static Border IdentityRow(string label, FrameworkElement entry)
     {
         var row = new Grid { ColumnSpacing = 10 };
-        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(Math.Max(58, UiFonts.Size(FontRole.FieldLabel, 40))) });
-        row.ColumnDefinitions.Add(new ColumnDefinition());
         var caption = Text(label, 18, role: FontRole.FieldLabel);
         caption.FontWeight = FontWeights.SemiBold;
+        caption.TextWrapping = TextWrapping.NoWrap;
+        caption.Measure(new Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity));
+        double labelWidth = Math.Max(Math.Max(58, UiFonts.Size(FontRole.FieldLabel, 58)), caption.DesiredSize.Width + 4);
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(labelWidth) });
+        row.ColumnDefinitions.Add(new ColumnDefinition());
+        row.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        row.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         Add(row, caption, 0, 0);
         Add(row, entry, 0, 1);
+        row.SizeChanged += (_, args) =>
+        {
+            bool compact = args.NewSize.Width < labelWidth + 230;
+            Grid.SetColumnSpan(caption, compact ? 2 : 1);
+            Grid.SetColumn(entry, compact ? 0 : 1);
+            Grid.SetColumnSpan(entry, compact ? 2 : 1);
+            Grid.SetRow(entry, compact ? 1 : 0);
+            row.RowSpacing = compact ? 4 : 0;
+        };
         return new Border
         {
             Child = row, BorderBrush = Edge, BorderThickness = new Thickness(0, 0, 0, 1),

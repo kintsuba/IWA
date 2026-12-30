@@ -516,7 +516,11 @@ internal static class SettingsDialog
             Children = { tabs, pickerPage, status }
         };
         AutomationProperties.SetName(dialog, "設定");
-        dialog.Resources["ContentDialogMaxWidth"] = 736d;
+        dialog.Resources["ContentDialogMaxWidth"] = 956d;
+        dialog.Resources["ContentDialogMaxHeight"] = 1100d;
+        // Avoid spending the entire minimum-height viewport on title and footer padding.
+        dialog.Resources["ContentDialogPadding"] = new Thickness(14);
+        dialog.Resources["ContentDialogTitleMargin"] = new Thickness(0, 0, 0, 6);
         if (!UseContrastTheme)
         {
             dialog.Background = PopupPaper;
@@ -531,7 +535,7 @@ internal static class SettingsDialog
 
         void ShowPicker(bool show)
         {
-            dialog.Title = show ? null : title;
+            dialog.Title = show || dialog.XamlRoot?.Size.Height < 400 ? null : title;
             dialog.PrimaryButtonText = show ? "" : "保存";
             dialog.CloseButtonText = show ? "" : "キャンセル";
             tabs.Visibility = show ? Visibility.Collapsed : Visibility.Visible;
@@ -726,9 +730,14 @@ internal static class SettingsDialog
         void FitSettings()
         {
             // Keep the selector and dialog actions stationary when the page changes.
-            tabs.Width = Math.Clamp(root.Size.Width - 96, 268, 680);
-            tabs.Height = Math.Clamp(root.Size.Height - 230, 160, 560);
-            bool compact = tabs.Width < 600;
+            tabs.Width = Math.Clamp(root.Size.Width - 96, 268, 900);
+            bool shortDialog = root.Size.Height < 400;
+            // The categories identify the settings dialog at the minimum height;
+            // omit the redundant visible title to leave usable scroll space.
+            if (tabs.Visibility == Visibility.Visible) dialog.Title = shortDialog ? null : title;
+            double reserve = (shortDialog ? 100 : 156) + Math.Max(0, UiFonts.Size(FontRole.Button, 26) - 26) * 2;
+            tabs.Height = Math.Clamp(root.Size.Height - reserve, 110, 940);
+            bool compact = tabs.Width < 600 + Math.Max(0, UiFonts.Size(FontRole.Body, 200) - 200);
             foreach (var (row, caption, input) in settingsRows)
             {
                 Grid.SetColumn(input, compact ? 0 : 1);

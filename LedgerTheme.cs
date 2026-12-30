@@ -192,7 +192,7 @@ internal static class LedgerTheme
         ImageSource = DisplayTheme == ElementTheme.Dark ? DarkPaper.Value : LightPaper.Value,
         Stretch = Stretch.Fill
     });
-    internal const double PartyCoverWidth = 1100;
+    internal const double PartyCoverWidth = 1440;
     internal const double CoverMargin = 14;
     private const double CoverEdge = 2, CoverPadding = 3, CoverInnerMargin = 5;
     private const double PageInnerMargin = 6, PageHorizontalPadding = 19, FrameRule = 1;
@@ -232,7 +232,7 @@ internal static class LedgerTheme
 
     // Index pages use the same binding and corner marks as the inn, but only
     // one frame and a quiet paper texture behind the lists. No nested page inset.
-    internal static Border IndexPage(UIElement child, double width = 1440, double height = double.PositiveInfinity)
+    internal static Border IndexPage(UIElement child, double width = double.PositiveInfinity, double height = double.PositiveInfinity)
     {
         var page = new Grid { Background = PlainSurface };
         if (!UseContrastTheme)

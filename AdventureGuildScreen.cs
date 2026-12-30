@@ -31,6 +31,7 @@ internal sealed class AdventureGuildScreen : Grid
     private readonly Button _returnToList = Button("一覧に戻る", ButtonRole.Subtle);
     private readonly Grid _spread = new() { ColumnSpacing = 8 };
     private Border? _listPage;
+    private FrameworkElement? _pagination;
     private Border? _detailPage;
     private bool _reading;
     private bool _compact;
@@ -112,7 +113,8 @@ internal sealed class AdventureGuildScreen : Grid
         Put(resultArea, _results, 1);
         Put(resultArea, _resultNotice, 1);
         Put(list, resultArea, 1);
-        Put(list, BuildPagination(), 2);
+        _pagination = BuildPagination();
+        Put(list, _pagination, 2);
         _listPage = new Border { Child = list, Padding = new Thickness(16, 12, 16, 12) };
         var detail = new Grid { RowSpacing = 6 };
         detail.RowDefinitions.Add(new() { Height = GridLength.Auto });
@@ -139,7 +141,7 @@ internal sealed class AdventureGuildScreen : Grid
         var title = Heading("冒険者のギルド", PageTitleSize);
         Put(board, IndexHeader(NavigationHeader(backButton, title, originalSite)), 0);
         Put(board, _spread, 1);
-        Children.Add(new PageViewport(IndexPage(board, height: 1120), statusBar));
+        Children.Add(new PageViewport(IndexPage(board), statusBar));
 
         var escape = new KeyboardAccelerator { Key = VirtualKey.Escape };
         escape.Invoked += (_, args) =>
@@ -162,13 +164,26 @@ internal sealed class AdventureGuildScreen : Grid
     private void Arrange()
     {
         if (_listPage is null || _detailPage is null) return;
-        _compact = _spread.ActualWidth < 720;
+        bool wasCompact = _compact;
+        double listMinimum = Math.Max(350, ResponsiveLayout.TextWidth(FontRole.Input,16)*21);
+        double detailMinimum = Math.Max(340, ResponsiveLayout.TextWidth(FontRole.Body,16)*20);
+        _compact = !ResponsiveLayout.CanSplit(this, _spread.ActualWidth, listMinimum, detailMinimum, _spread.ColumnSpacing);
+        if (!wasCompact && _compact && XamlRoot is { } root)
+        {
+            var focus = FocusManager.GetFocusedElement(root) as DependencyObject;
+            if (focus is not null && PadNavigation.Within(focus, _detailPage)) _reading = true;
+            else if (focus is not null && PadNavigation.Within(focus, _listPage)) _reading = false;
+        }
+        _spread.ColumnDefinitions[0].Width = _compact ? new GridLength(1, GridUnitType.Star)
+            : new GridLength(Math.Clamp(_spread.ActualWidth*.46, listMinimum, Math.Max(listMinimum,1100)));
         _spread.ColumnDefinitions[1].Width = _compact ? new GridLength(0) : new GridLength(1, GridUnitType.Star);
         SetColumn(_detailPage, _compact ? 0 : 1);
         _detailPage.BorderThickness = _compact ? new Thickness(0) : new Thickness(1, 0, 0, 0);
         _listPage.Visibility = _compact && _reading ? Visibility.Collapsed : Visibility.Visible;
         _detailPage.Visibility = !_compact || _reading ? Visibility.Visible : Visibility.Collapsed;
         _returnToList.Visibility = _compact ? Visibility.Visible : Visibility.Collapsed;
+        if (_options is not null)
+            _options.MaxHeight = Math.Clamp(_spread.ActualHeight * .40, 72, 270);
     }
 
     private void ReturnToList()
@@ -428,6 +443,7 @@ internal sealed class AdventureGuildScreen : Grid
     {
         _resultNotice.Visibility = Visibility.Collapsed;
         _results.Visibility = Visibility.Visible;
+        if (_pagination is not null) _pagination.Visibility = Visibility.Visible;
     }
 
     private void ShowResultNotice(string heading, string body, bool failed)
@@ -439,6 +455,7 @@ internal sealed class AdventureGuildScreen : Grid
         _noticeBody.Visibility = body.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
         _retry.Visibility = failed ? Visibility.Visible : Visibility.Collapsed;
         _results.Visibility = hasResults ? Visibility.Visible : Visibility.Collapsed;
+        if (_pagination is not null) _pagination.Visibility = _results.Visibility;
         // Keep successful results usable if a later search or refresh fails.
         SetRow(_resultNotice, hasResults ? 0 : 1);
         _resultNotice.VerticalContentAlignment = hasResults ? VerticalAlignment.Top : VerticalAlignment.Center;

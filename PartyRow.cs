@@ -23,6 +23,7 @@ internal sealed class PartyRow : Grid
     private readonly bool _reserveEmptySpace;
     private readonly (Button Previous, Button Next, Button Remove)? _actions;
     private int _selected = -1;
+    private double _formationCardLimit = WideCardWidth;
     private readonly HashSet<int> _concealed = [];
 
     internal PartyRow(InnView inn, Action<int>? openMember = null,
@@ -35,7 +36,7 @@ internal sealed class PartyRow : Grid
         _selectMember = selectMember;
         if (!selectMember)
         {
-            MaxWidth = LedgerTheme.PartyCoverWidth;
+            MaxWidth = reserveEmptySpace ? LedgerTheme.PartyCoverWidth : 1100;
             Margin = new Thickness(LedgerTheme.CoverMargin, 0, LedgerTheme.CoverMargin, 10);
         }
         ColumnSpacing = selectMember ? 0 : 14;
@@ -136,7 +137,8 @@ internal sealed class PartyRow : Grid
             Padding = new Thickness(inset, 0, inset, 0);
             ColumnSpacing = Math.Clamp(inset / 2, 6, 14);
             double column = (availableSize.Width - 2 * inset - (Columns - 1) * ColumnSpacing) / Columns;
-            double width = Math.Clamp(Math.Floor(column), 64, CardFace.DefaultWidth);
+            double maximum = _reserveEmptySpace ? ResponsiveLayout.InnCardLimit(this) : CardFace.DefaultWidth;
+            double width = Math.Clamp(Math.Floor(column), 64, maximum);
             foreach (var card in _cards)
                 if (card.Frame.Width != width) CardFace.Resize(card.Frame, width, portrait: true);
 
@@ -226,6 +228,16 @@ internal sealed class PartyRow : Grid
         PositionActions(ActualWidth);
     }
 
+    internal void FitFormationHeight(double availableHeight)
+    {
+        if (!_selectMember || availableHeight <= 0) return;
+        // Reserve room for the roster and its controls before enlarging the top cards.
+        double limit = Math.Clamp(Math.Floor((availableHeight - 320) / CardFace.CharacterHeightRatio), 64, 152);
+        if (Math.Abs(limit - _formationCardLimit) < 1) return;
+        _formationCardLimit = limit;
+        PositionActions(ActualWidth);
+    }
+
     private void PositionActions(double width)
     {
         if (_actions is not { } actions || _cards.Count == 0 || width <= 0) return;
@@ -233,15 +245,15 @@ internal sealed class PartyRow : Grid
         double column = width / Columns;
         bool placeAtSides = column >= CompactCardWidth + SideGutter;
         double cardWidth = placeAtSides
-            ? Math.Min(WideCardWidth, column - SideGutter)
-            : Math.Clamp(column - CompactColumnGap, 0, CompactCardWidth);
+            ? Math.Min(_formationCardLimit, column - SideGutter)
+            : Math.Clamp(column - CompactColumnGap, 0, Math.Min(CompactCardWidth, _formationCardLimit));
         foreach (var card in _cards)
         {
             CardFace.Resize(card.Frame, cardWidth, portrait: true);
             card.View.Margin = placeAtSides ? new Thickness(0, 0, SideGutter, 0) : new Thickness(0);
             card.Face.SetCaptionActionHeight(placeAtSides ? actions.Remove.Height : 0);
         }
-        var reservedHeight = new GridLength(placeAtSides ? 0 : SideSpace);
+        var reservedHeight = new GridLength(placeAtSides || _selected < 0 ? 0 : SideSpace);
         if (RowDefinitions[1].Height != reservedHeight) RowDefinitions[1].Height = reservedHeight;
         if (_selected < 0) return;
 

@@ -143,8 +143,9 @@ internal sealed class InnScreen : Grid
                 SetColumn(cards, beside ? 1 : 0);
                 SetRow(cards, hasIllustration && !beside ? 1 : 0);
             }
-            ArrangeCards(commands, availableWidth - resumeWidth, preferredColumns, canResume);
-            ArrangeCards(campCommands, availableWidth, 2);
+            double cardLimit = ResponsiveLayout.InnCardLimit(this);
+            ArrangeCards(commands, availableWidth - resumeWidth, preferredColumns, canResume, cardLimit);
+            ArrangeCards(campCommands, availableWidth, 2, maxCardWidth: cardLimit);
         }
 
         void ShowMode(bool showCamp)
@@ -268,10 +269,15 @@ internal sealed class InnScreen : Grid
         }
     }
 
-    private static void ArrangeCards(Grid cards, double width, int maxColumns, bool separateResume = false)
+    private static void ArrangeCards(Grid cards, double width, int maxColumns, bool separateResume = false, double maxCardWidth = CardFace.DefaultWidth)
     {
         int columns = Math.Clamp((int)((width + CardGap) / (CardFace.DefaultWidth + CardGap)), 1, maxColumns);
         int totalColumns = columns + (separateResume ? 1 : 0);
+        double cardWidth = Math.Clamp(Math.Floor((width - (columns - 1) * CardGap) / columns), CardFace.DefaultWidth, maxCardWidth);
+        int mainCount = cards.Children.Count - (separateResume ? 1 : 0);
+        for (int i = 0; i < mainCount; i++)
+            if (cards.Children[i] is FrameworkElement card && card.Width != cardWidth)
+                CardFace.Resize(card, cardWidth);
         if (cards.ColumnDefinitions.Count == totalColumns) return;
         cards.ColumnDefinitions.Clear();
         cards.RowDefinitions.Clear();

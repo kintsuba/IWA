@@ -207,7 +207,19 @@ internal sealed partial class ScenarioBoard : Grid
         Put(spread, _partyCheck, 1, 0);
         void ArrangePanes()
         {
-            _compact = spread.ActualWidth < 760;
+            bool wasCompact = _compact;
+            double minList = Math.Max(350, ResponsiveLayout.TextWidth(FontRole.Input, 16) * 20);
+            double minDetail = Math.Max(360, ResponsiveLayout.TextWidth(FontRole.Body, 16) * 20);
+            _compact = !ResponsiveLayout.CanSplit(this, spread.ActualWidth, minList, minDetail, 32);
+            if (!wasCompact && _compact && XamlRoot is { } root)
+            {
+                var focus = FocusManager.GetFocusedElement(root) as DependencyObject;
+                if (focus is not null && PadNavigation.Within(focus, detailPage)) _readingCompact = true;
+                else if (focus is not null && PadNavigation.Within(focus, indexPage)) _readingCompact = false;
+            }
+            // Extra width belongs primarily to the document; the list retains enough room for long titles.
+            spread.ColumnDefinitions[0].Width = _compact ? new GridLength(1, GridUnitType.Star)
+                : new GridLength(Math.Clamp(spread.ActualWidth * .46, minList, Math.Max(minList, 1100)));
             spread.ColumnDefinitions[1].Width = _compact ? new GridLength(0) : new GridLength(1, GridUnitType.Star);
             Grid.SetColumn(detailPage, _compact ? 0 : 1);
             // The existing list/detail navigation is unchanged. The drawer takes
@@ -215,7 +227,7 @@ internal sealed partial class ScenarioBoard : Grid
             // at narrow widths, without changing which entry or tab is open.
             // Use the full width for the drawer before the board itself needs
             // to switch to its existing single-pane navigation.
-            bool compactDrawer = _compact || spread.ActualWidth < 960;
+            bool compactDrawer = _compact || ResponsiveLayout.Width(this, spread.ActualWidth) < ResponsiveLayout.LargeWidth;
             Grid.SetRowSpan(detailPage, compactDrawer ? 1 : 2);
             Grid.SetColumnSpan(_partyCheck, compactDrawer ? 2 : 1);
             _partyCheck.Fit(spread.ActualHeight, compactDrawer, _compact);
@@ -345,7 +357,7 @@ internal sealed partial class ScenarioBoard : Grid
         Put(board, IndexHeader(header), 0);
         Put(board, spread, 1);
         Put(board, footer, 2);
-        Children.Add(new PageViewport(IndexPage(board, height: 1120), statusBar));
+        Children.Add(new PageViewport(IndexPage(board), statusBar));
 
         var escape = new Microsoft.UI.Xaml.Input.KeyboardAccelerator { Key = Windows.System.VirtualKey.Escape };
         escape.Invoked += (_, args) =>
@@ -916,7 +928,7 @@ internal sealed partial class ScenarioBoard : Grid
         overview.Children.Add(illustration);
         overview.Children.Add(description);
         var reader = new ScrollViewer { Content = overview, Background = NoticeSheet(),
-            Padding = new Thickness(32, 28, 32, 24), MaxWidth = 710,
+            Padding = new Thickness(32, 28, 32, 24), MaxWidth = 920,
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
             HorizontalScrollMode = ScrollMode.Disabled, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
             HorizontalContentAlignment = HorizontalAlignment.Stretch };

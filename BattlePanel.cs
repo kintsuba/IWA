@@ -900,12 +900,14 @@ internal sealed partial class BattlePanel : Grid
         // On short windows give the battlefield first claim on vertical space.
         // Keep the original hand card ratio and readable minimum; scroll rather
         // than shrinking below it. Reserve enough space for the selected lift.
-        bool compact = ActualHeight < 600 || ActualWidth < 760;
+        bool compact = ResponsiveLayout.Height(this, ActualHeight) < ResponsiveLayout.ShortHeight ||
+            ResponsiveLayout.Width(this, ActualWidth) < 760;
+        _shelf.MaxWidth = ActualWidth >= 1920 ? Math.Min(ActualWidth, 2000) : TableWidth;
         _shelf.Padding = compact ? new Thickness(10, 3, 10, 3) : new Thickness(10, 7, 10, 7);
         _handScroll.Margin = compact ? new Thickness(0, 1, 0, 2) : new Thickness(0, 5, 0, 5);
         _hand.Padding = new Thickness(CardRowPadding, compact ? 8 : CardMarkerPadding, CardRowPadding, CardRowPadding);
         _handControls.RowDefinitions[0].MinHeight = compact ? 36 : 44;
-        double available = _tableScroll.ActualWidth - _shelf.Padding.Left - _shelf.Padding.Right;
+        double available = Math.Min(ActualWidth, _shelf.MaxWidth) - _shelf.Padding.Left - _shelf.Padding.Right;
         double battleReserve = 420 + 75 + _intentStripHeight + IntentGap + IntentTrailingGap + _allyRouteGap + 11;
         double heightLimit = Math.Min(ActualHeight * 0.165,
             Math.Max(100, (ActualHeight - battleReserve) / CardFace.HeightRatio));

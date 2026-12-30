@@ -272,7 +272,8 @@ internal sealed partial class InventoryScreen : Grid
             bool hasParty = _inn.Members.Length > 0;
             bool hasStorage = _moveStorage is not null && _inventory?.Storage is not null;
             bool noPartyStorage = hasStorage && !hasParty;
-            bool sideBySide = width >= 790 && !noPartyStorage;
+            double paneMinimum = Math.Max(360, ResponsiveLayout.TextWidth(FontRole.Input, 16)*22);
+            bool sideBySide = !noPartyStorage && ResponsiveLayout.CanSplit(this, Math.Max(0,width-32), paneMinimum, paneMinimum, panes.ColumnSpacing);
             string heading = sideBySide ? (startStorage ? "カード置場" : "荷物袋")
                 : noPartyStorage || (_showPocket && _showStorage && hasStorage) ? "カード置場"
                 : _showPocket ? "所有カード" : "荷物袋";
@@ -304,7 +305,7 @@ internal sealed partial class InventoryScreen : Grid
         _arrange = () => ArrangePanes(body.ActualWidth);
         body.SizeChanged += (_, args) => ArrangePanes(args.NewSize.Width);
         ArrangePanes(0);
-        Children.Add(IndexPage(body, width: 1420));
+        Children.Add(IndexPage(body));
         Loaded += async (_, _) =>
         {
             _back.IsEnabled = false;

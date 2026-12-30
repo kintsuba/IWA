@@ -49,9 +49,13 @@ internal sealed class InnAlbumScreen : Grid
             spread.Children.Add(detail);
             void Layout(double width)
             {
-                bool narrow = width < 570;
+                bool narrow = !ResponsiveLayout.CanSplit(this, Math.Max(0,width-32),
+                    Math.Max(220, ResponsiveLayout.TextWidth(FontRole.ListItem, 16)*12),
+                    Math.Max(320, ResponsiveLayout.TextWidth(FontRole.Body,16)*18),spread.ColumnSpacing);
                 spread.ColumnDefinitions[1].Width = narrow ? new GridLength(0) : new GridLength(2, GridUnitType.Star);
-                spread.RowDefinitions[0].Height = narrow ? new GridLength(Math.Min(entries.Length * 50, 150) + 4) : new GridLength(1, GridUnitType.Star);
+                double rowHeight = Math.Max(50, UiFonts.Size(FontRole.ListItem,19)*1.65);
+                double listHeight = Math.Max(rowHeight, Math.Min(entries.Length*rowHeight, Math.Max(rowHeight,spread.ActualHeight*.36)));
+                spread.RowDefinitions[0].Height = narrow ? new GridLength(listHeight+4) : new GridLength(1, GridUnitType.Star);
                 spread.RowDefinitions[1].Height = narrow ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
                 spread.RowSpacing = narrow ? 10 : 0;
                 Grid.SetColumn(detail, narrow ? 0 : 1);
@@ -70,7 +74,7 @@ internal sealed class InnAlbumScreen : Grid
             Grid.SetRow(spread, 1);
             layout.Children.Add(spread);
         }
-        Children.Add(IndexPage(layout, width: 1420));
+        Children.Add(IndexPage(layout));
     }
 
     private static StackPanel Detail(AlbumEntry entry)
