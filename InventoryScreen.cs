@@ -320,6 +320,9 @@ internal sealed partial class InventoryScreen : Grid
         {
             NumericDisplay.OperationModeChanged -= OnUtilitySearchModeChanged;
             NumericDisplay.OperationModeChanged += OnUtilitySearchModeChanged;
+            NumericDisplay.Changed -= OnEffectiveInventoryDisplayChanged;
+            NumericDisplay.Changed += OnEffectiveInventoryDisplayChanged;
+            ++_inventoryDisplayEpoch;
             _back.IsEnabled = false;
             await ReloadAsync(preferredMember: startMember, preferredKind: startKind);
             _back.IsEnabled = true;
@@ -337,6 +340,9 @@ internal sealed partial class InventoryScreen : Grid
         Unloaded += (_, _) =>
         {
             NumericDisplay.OperationModeChanged -= OnUtilitySearchModeChanged;
+            NumericDisplay.Changed -= OnEffectiveInventoryDisplayChanged;
+            _inventoryDisplayRefreshNeeded = false;
+            ++_inventoryDisplayEpoch;
             CancelClick(); DismissDetail(); FinishPress(); ClearBatchSelection();
         };
     }
@@ -1032,6 +1038,7 @@ internal sealed partial class InventoryScreen : Grid
         bool enabled=!_busy&&_inventory is not null&&_batch.Count==0;
         if(_findItem is not null)_findItem.IsEnabled=enabled;
         if(_findSkill is not null)_findSkill.IsEnabled=enabled&&_inn.Members.Length>0;
+        TryQueueInventoryDisplayRefresh();
     }
 
     private void UpdateBatchBar()

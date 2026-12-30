@@ -1128,8 +1128,12 @@ internal sealed partial class AdventureScreen : Grid
             inventory = EngineClient.ReadInventory(result);
         });
         if (inventory is not null && _closing is null)
-            ShowPanel(new InventoryScreen(_inn, ClosePanel, inventory,
-                (anchor, slot) => OpenMemberInspector(anchor, slot, inventory)), showStatusBar: false);
+        {
+            var panel = new InventoryScreen(_inn, ClosePanel, inventory,
+                (anchor, slot) => OpenMemberInspector(anchor, slot,
+                    _panel.Children.OfType<InventoryScreen>().FirstOrDefault()?.CurrentInventory ?? inventory));
+            ShowPanel(panel, showStatusBar: false);
+        }
     }
 
     private void OpenPartyInfo()
