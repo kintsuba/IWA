@@ -20,7 +20,8 @@ internal static class AdventurerEditDialog
         AutomationProperties.SetAutomationId(input, "DescriptionText");
         var dialog = new CenteredActionDialog
         {
-            XamlRoot = root, Title = Text($"「{name}」の編集", 22, AccentText, role: FontRole.Heading),
+            XamlRoot = root, Title = Text($"「{name}」の解説を編集", 22, AccentText, role: FontRole.Heading),
+            PadActionsFromText = true,
             Content = Stack(6, FieldLabel("解説"), input),
             PrimaryButtonText = "保存", CloseButtonText = "キャンセル",
             DefaultButton = ContentDialogButton.Primary

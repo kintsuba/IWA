@@ -60,7 +60,7 @@ internal sealed partial class DetailInspector : Grid
         _overlay.Children.Add(_sheet);
         Children.Add(_overlay);
         _close = DismissIconButton(Close, ButtonRole.Standard);
-        _edit = Button("編集", ButtonRole.Standard, accessibleName: "冒険者を編集");
+        _edit = Button("編集", ButtonRole.Standard, accessibleName: "解説を編集");
         _edit.Visibility = Visibility.Collapsed;
         AutomationProperties.SetAutomationId(_edit, "InspectorEdit");
         PadNavigation.Bind(_edit, async () => await EditPersonAsync());

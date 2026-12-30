@@ -55,8 +55,10 @@ internal sealed class PartyFormationGestures
 
     internal void AttachWaiting(ListViewItem item, AdventurerView adventurer)
     {
-        if (_enlist is not null || _openWaiting is not null)
-            Attach(new Source(item, adventurer), null); // A row opens details; enlist is always explicit or a drag.
+        // When enlistment is unavailable, let native ListView clicks open details.
+        // Do not capture the pointer or start a drag preview for a disabled action.
+        if (_enlist is not null)
+            Attach(new Source(item, adventurer), null);
     }
 
     private void Attach(Source source, Func<Task>? doubleClick)

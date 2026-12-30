@@ -24,7 +24,9 @@ parser.add_argument("--member-count", type=int, choices=(1,2,6), default=2)
 parser.add_argument("--prebattle-only", action="store_true")
 parser.add_argument("--description-check", action="store_true", help="Check the read-only description in the inn and adventure inspector.")
 parser.add_argument("--portrait-click-message", action="store_true")
+parser.add_argument("--formation-review", action="store_true", help="Check edit dialog pad actions and formation inspector focus restoration.")
 args = parser.parse_args()
+if args.formation_review and not args.description_check: parser.error("--formation-review requires --description-check")
 if args.description_check and (args.case != "battle" or args.member_count < 2): parser.error("--description-check requires --case battle and at least two members")
 root = Path(__file__).resolve().parents[1]
 run = root / "out" / ("gamepad-screen-" + args.case + "-" + uuid.uuid4().hex[:8])
@@ -194,6 +196,60 @@ def verify_description(label, adventure=False):
     else:
         assert any("宿から編集した。" in n for n in names), names
     act(id="InspectorClose");wait(id="InspectorClose",until="absent")
+
+def verify_formation_review():
+    savefile = inns / "test.json"
+    act("パーティ編成")
+    req("focus", name="冒険者1", type="Button")
+    pad("Inspect"); wait(id="InspectorClose")
+    act(id="InspectorPersonTab1")
+    assert any(c.get("id")=="InspectorEdit" and c["name"]=="解説を編集" for c in state()["controls"])
+    before = savefile.read_bytes()
+    req("focus", id="InspectorEdit"); pad("Accept")
+    wait(id="DescriptionText", kind="Edit"); shot("formation-editor")
+    assert focused(id="DescriptionText"), focus()
+    pad("Back"); wait(id="DescriptionText", kind="Edit", until="absent")
+    assert savefile.read_bytes() == before
+    assert focused(id="InspectorEdit"), focus()
+    pad("Accept"); wait(id="DescriptionText", kind="Edit")
+    req("set", id="DescriptionText", value="パーティ編成から編集。")
+    pad("Down"); assert focused(name="保存"), focus()
+    pad("Accept", 1.0); wait(id="DescriptionText", kind="Edit", until="absent")
+    wait(id="InspectorClose"); time.sleep(.6)
+    assert focus() and focus()[0][1].startswith("Inspector"), focus()
+    data = json.loads(savefile.read_text(encoding="utf-8-sig"))
+    assert data["party"]["members"][0]["source_profile"]["description"] == "パーティ編成から編集。"
+    assert data["party"]["members"][1]["source_profile"]["description"] == generated + "\n自由記述を残す。"
+    shot("formation-editor-saved")
+    pad("Back"); wait(id="InspectorClose", until="absent")
+    assert focused(name="冒険者1"), focus()
+    # A waiting row can open details even when the party is full.
+    for _ in range(5):
+        if any(c.get("id")=="roster-adventurer-1" for c in state()["controls"]): break
+        pad("ScrollDown")
+    req("focus", id="roster-adventurer-1")
+    if args.narrow:
+        pad("Inspect"); wait(id="FormationDetailBack")
+    assert any(n["name"]=="個別の解説はありません。" for n in state()["controls"]), state()
+    if args.member_count==6:
+        blocked = [c for c in state()["controls"] if c.get("id") in {"roster-enlist-1", "FormationDetailEnlist"}]
+        assert blocked and not any(c.get("enabled", c.get("isEnabled", True)) for c in blocked), blocked
+    shot("formation-waiting")
+    if not args.narrow:
+        pad("Inspect"); wait(id="InspectorClose")
+        req("focus", id="InspectorEdit"); pad("Accept")
+        wait(id="DescriptionText", kind="Edit")
+        req("set", id="DescriptionText", value="待機中に編集。")
+        pad("Down"); pad("Accept", 1.0)
+        wait(id="DescriptionText", kind="Edit", until="absent")
+        wait(id="InspectorClose"); time.sleep(.6)
+        assert focus() and focus()[0][1].startswith("Inspector"), focus()
+        data = json.loads(savefile.read_text(encoding="utf-8-sig"))
+        assert data["adventurers"][0]["source_profile"]["description"] == "待機中に編集。"
+        assert data["party"]["members"][0]["source_profile"]["description"] == "パーティ編成から編集。"
+        shot("waiting-inspector-saved")
+        pad("Back"); wait(id="InspectorClose", until="absent")
+        assert focused(id="roster-adventurer-1"), focus()
 
 try:
     assert json.loads(p.stdout.readline())["ready"]
@@ -409,6 +465,10 @@ try:
             assert [m["name"] for m in saved["party"]["members"]] == [m["name"] for m in members]
     elif args.case == "battle":
         act("スタート"); act("検証の宿", kind="ListItem"); act("入る")
+        if args.formation_review:
+            verify_formation_review()
+            print("PASS formation review", flush=True)
+            sys.exit(0)
         if args.description_check: verify_description("inn")
         act("貼紙を見る")
         if args.narrow: act("詳細")

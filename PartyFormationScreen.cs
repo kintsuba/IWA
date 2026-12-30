@@ -175,11 +175,15 @@ internal sealed partial class PartyFormationScreen : Grid
             UpdateControls();
         }, (up, down, remove), InspectMember);
         row.SelectSlot(slot);
+        bool reopenInspector = restore?.InspectorSlot is not null || restore?.InspectorId is not null;
         if (restore?.InspectorSlot is int reopen && restore.InspectorId is null)
             Loaded += (_, _) => DispatcherQueue.TryEnqueue(() =>
             {
                 if (row.MemberButtons.FirstOrDefault(b => row.SlotOf(b) == reopen) is { } anchor)
+                {
+                    anchor.Focus(FocusState.Programmatic);
                     InspectMember(anchor, reopen);
+                }
             });
         void UpdateControls()
         {
@@ -398,12 +402,15 @@ internal sealed partial class PartyFormationScreen : Grid
                 (PadNavigation.Within(previousFocus,_detailBack)||PadNavigation.Within(previousFocus,_detailEnlist)))
                 DispatcherQueue.TryEnqueue(()=>_detailScroll.Focus(FocusState.Programmatic));
         }
-        void OpenProfile()
+        void OpenProfile(bool focus = true)
         {
             if (!_compact || _busy || Selected is null || _reading) return;
             _returnOffset=_roster.FindDescendant<ScrollViewer>()?.VerticalOffset;
             _reading=true; ApplyPanes();
-            DispatcherQueue.TryEnqueue(()=>PadNavigation.Focus(_detailBack));
+            if (focus) DispatcherQueue.TryEnqueue(() =>
+            {
+                if (!DetailInspector.IsOpen(this)) PadNavigation.Focus(_detailBack);
+            });
         }
         void CloseProfile()
         {
@@ -419,7 +426,7 @@ internal sealed partial class PartyFormationScreen : Grid
                 else if(_search is not null)_search.Focus(FocusState.Programmatic);
             });
         }
-        _openProfile=OpenProfile;_closeProfile=CloseProfile;
+        _openProfile=()=>OpenProfile();_closeProfile=CloseProfile;
         PadNavigation.Bind(_detailBack,CloseProfile);
         spread.SizeChanged += (_, e) => ArrangeDetails(e.NewSize.Width);
         scroll.SizeChanged += (_, _) => SizeLowerArea();
@@ -560,7 +567,16 @@ internal sealed partial class PartyFormationScreen : Grid
                     Array.FindIndex(inn.Adventurers, a => a.Id == adventurer.Id));
                 DetailInspector.Bind(item, InspectWaiting);
                 if (restore?.InspectorId == adventurer.Id)
-                    Loaded += (_, _) => DispatcherQueue.TryEnqueue(() => InspectWaiting());
+                    Loaded += (_, _) => DispatcherQueue.TryEnqueue(() =>
+                    {
+                        if (_compact && _reading) _detailBack.Focus(FocusState.Programmatic);
+                        else if (!item.Focus(FocusState.Programmatic))
+                        {
+                            if (_roster.SelectedItem is ListViewItem selected) selected.Focus(FocusState.Programmatic);
+                            else _search?.Focus(FocusState.Programmatic);
+                        }
+                        InspectWaiting();
+                    });
                 gestures.AttachWaiting(item, adventurer);
                 return item;
             });
@@ -630,12 +646,17 @@ internal sealed partial class PartyFormationScreen : Grid
             if (selectedId is not null || restore is not null)
                 _roster.Loaded += (_, _) => DispatcherQueue.TryEnqueue(()=>
                 {
-                    if(_roster.SelectedItem is ListViewItem item){_roster.ScrollIntoView(item);item.Focus(FocusState.Programmatic);
-                        if(restore?.Offset is double offset&&offset>0)_roster.FindDescendant<ScrollViewer>()?.ChangeView(null,offset,null,true);}
-                    else _search?.Focus(FocusState.Programmatic);
+                    if (_roster.SelectedItem is ListViewItem item)
+                    {
+                        _roster.ScrollIntoView(item);
+                        if (!reopenInspector) item.Focus(FocusState.Programmatic);
+                        if (restore?.Offset is double offset && offset > 0)
+                            _roster.FindDescendant<ScrollViewer>()?.ChangeView(null, offset, null, true);
+                    }
+                    else if (!reopenInspector) _search?.Focus(FocusState.Programmatic);
                     if (restore is not null && Selected is { } current && current.Id == restore.SelectedId)
                     {
-                        if (restore.Reading) OpenProfile();
+                        if (restore.Reading) OpenProfile(focus: !reopenInspector);
                         if (restore.DetailOffset > 0)
                             DispatcherQueue.TryEnqueue(() =>
                             {
@@ -708,7 +729,7 @@ internal sealed partial class PartyFormationScreen : Grid
         string? description=person is { DescriptionKnown: true } known ? known.Description : adventurer.Description;
         bool generated = FormationDescription.IsGenerated(description, profile?.Aptitude ?? person?.Aptitude, profile?.Traits ?? person?.TraitNames);
         bool editable = _editDescription is not null && (person?.DescriptionKnown == true || adventurer.Description is not null);
-        if (editable || !string.IsNullOrWhiteSpace(description))
+        if (person?.DescriptionKnown == true || adventurer.Description is not null || !string.IsNullOrWhiteSpace(description))
         {
             var section = Stack(4);
             var label = FieldLabel("解説");
@@ -720,8 +741,12 @@ internal sealed partial class PartyFormationScreen : Grid
                 section.Children.Add(Header(label, edit));
             }
             else section.Children.Add(label);
-            if (!generated && !string.IsNullOrWhiteSpace(description))
+            if (generated)
+                section.Children.Add(Text("個別の解説はありません。", BodySize, Muted, role: FontRole.ProfileDetail));
+            else if (!string.IsNullOrWhiteSpace(description))
                 section.Children.Add(Text(description, BodySize, role: FontRole.ProfileDetail));
+            else
+                section.Children.Add(Text("解説はありません。", BodySize, Muted, role: FontRole.ProfileDetail));
             body.Children.Add(section);
         }
         void Fold(string label,FrameworkElement content)

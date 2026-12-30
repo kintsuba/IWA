@@ -11,6 +11,8 @@ internal sealed class CenteredActionDialog : ContentDialog
     private ContentDialogResult? _padResult;
     internal Func<Task<bool>>? BeforePrimaryAsync { get; set; }
     internal bool PadCancelFromEmptyText { get; set; }
+    // Opt in only for a text editor whose pad needs to reach the dialog footer.
+    internal bool PadActionsFromText { get; set; }
     internal Func<PadAction, bool>? PadShortcut { get; set; }
 
     internal CenteredActionDialog()
@@ -101,7 +103,8 @@ internal sealed class CenteredActionDialog : ContentDialog
         for (var parent = focus as DependencyObject; parent is not null;
              parent = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetParent(parent))
         {
-            if (PadCancelFromEmptyText && action == PadAction.Back && parent is TextBox { Text.Length: 0 }) break;
+            if (parent is TextBox && (PadActionsFromText ||
+                PadCancelFromEmptyText && action == PadAction.Back && parent is TextBox { Text.Length: 0 })) break;
             if (parent is TextBox or RichEditBox or PasswordBox or ComboBoxItem ||
                 parent is ComboBox { IsDropDownOpen: true }) return;
         }
