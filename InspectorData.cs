@@ -76,14 +76,13 @@ internal static class InspectorData
         raw["recycle"] is JsonValue b && b.TryGetValue<bool>(out bool recycle) && recycle);
 
     internal static bool ShowInn(FrameworkElement anchor, InnView inn, int slot,
-        Func<Task<(InnView Inn, InventoryView Inventory)>>? load = null, InventoryView? existing = null, Func<int, InspectorPerson, Task>? editDescription = null, bool formation = false)
+        Func<Task<(InnView Inn, InventoryView Inventory)>>? load = null, InventoryView? existing = null, Func<int, InspectorPerson, Task>? editDescription = null)
     {
         var people = inn.Members.Select((name, index) =>
         {
             var person = inn.InspectorMembers?.ElementAtOrDefault(index) ??
                 ReadPerson(null, name, inn.MemberPortraits.ElementAtOrDefault(index));
-            person = person with { Formation = formation,
-                EditDescription = editDescription is not null && inn.InspectorMembers?.ElementAtOrDefault(index) is { DescriptionKnown: true } loaded
+            person = person with { EditDescription = editDescription is not null && inn.InspectorMembers?.ElementAtOrDefault(index) is { DescriptionKnown: true } loaded
                     ? () => editDescription(index, loaded) : null };
             if (existing is not null)
                 return person with { Cards = (existing.Pockets.ElementAtOrDefault(index) ?? []).Select(c => Card(c, index)).ToArray() };

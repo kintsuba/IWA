@@ -73,6 +73,12 @@ internal sealed partial class AdventureScreen
             var standby = _inn.InspectorMembers?.ElementAtOrDefault(slot);
             if (member?["details"] is null && standby is not null)
                 person = standby with { Conditions = person.Conditions, Numeric = person.Numeric ?? standby.Numeric };
+            // Adventure details may omit the registered profile. Use the known traits only
+            // for an exact generated-description match, without hiding scenario-authored text.
+            else if (person.TraitNames is null && standby is not null &&
+                person.Aptitude == standby.Aptitude &&
+                FormationDescription.IsGenerated(person.Description, person.Aptitude, standby.TraitNames))
+                person = person with { TraitNames = standby.TraitNames };
             int requestSlot = slot;
             if (member?["details"] is not null)
                 person = person with

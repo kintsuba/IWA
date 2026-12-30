@@ -22,8 +22,10 @@ parser.add_argument("--case", choices=("flow", "battle", "inventory", "formation
 parser.add_argument("--narrow", action="store_true")
 parser.add_argument("--member-count", type=int, choices=(1,2,6), default=2)
 parser.add_argument("--prebattle-only", action="store_true")
+parser.add_argument("--description-check", action="store_true", help="Check the read-only description in the inn and adventure inspector.")
 parser.add_argument("--portrait-click-message", action="store_true")
 args = parser.parse_args()
+if args.description_check and (args.case != "battle" or args.member_count < 2): parser.error("--description-check requires --case battle and at least two members")
 root = Path(__file__).resolve().parents[1]
 run = root / "out" / ("gamepad-screen-" + args.case + "-" + uuid.uuid4().hex[:8])
 inns = run / "Inns"
@@ -33,12 +35,18 @@ scenarios.mkdir()
 script = run / "pad.txt"
 script.touch()
 members = [dict(name=f"冒険者{i}", level=6, coupons={}) for i in range(1,(args.member_count if args.case in ("inn","battle") else 2)+1)]
+if args.description_check:
+    traits = ["秀麗", "誠実", "勤勉", "冷静沈着"]
+    generated = "　"*8 + "知将型\n\n" + ("秀麗" + "　"*5 + "誠実" + "　"*5 + "勤勉\n冷静沈着")
+    for index in range(2):
+        members[index]["registration"] = dict(id=index+2, profile=dict(sex="男性", age="若者", aptitude="知将型", traits=traits, portrait=None))
+        members[index]["source_profile"] = dict(description=generated if index == 0 else generated + "\n自由記述を残す。")
 waiting = [dict(name="待機者", level=2, coupons={}, registration=dict(
     id=1, profile=dict(sex="女性", age="老人", aptitude="豪傑型", traits=["誠実"], portrait=None)))]
 inn = dict(format="reiwa-cardwirth-inn", version=8, name="検証の宿",
     party=dict(money=123 if args.case=="inn" else 0, backpack=[], members=members), adventurers=waiting,
     shared_money=4321 if args.case=="inn" else 0,
-    gossips=[], completion_stamps=[], last_adventurer_id=len(members))
+    gossips=[], completion_stamps=[], last_adventurer_id=len(members)+(1 if args.description_check else 0))
 if args.case == "inventory":
     data = base64.b64decode("AwAAAAAHAAAAlduKx5byAEKcAAABAAAAAAAAAAABAAAAAAACBAIAAAAAAAEAAAAACAQAAAAAAAIAAAAAAAAAAAAAAAAAAAAACQAAAIFpgsiCtYFqAAkAAACBaYLIgrWBagABAAAAAAEAAAAAAQAAAAABAAAAAAEAAAAAAAEAAAAAAQAAAAAAAAAAAAEAAAABAAAAAAAAAAAAAAAAAAAAAAAAAA==")
     # Same generated Classic item used by the storage regression test.
@@ -134,6 +142,28 @@ def move_to(name, direction, attempts=8):
         if focused(name=name): return
         pad(direction)
     assert focused(name=name), (name, direction, focus())
+
+def verify_description(label, adventure=False):
+    view = req("state", bounds=True, text=True)
+    control = next(c for c in view["controls"] if c["type"]=="Button" and
+                   (c.get("id")=="AdventurePartyMember0" if adventure else c["name"]=="冒険者1"))
+    box, window = control["bounds"], view["window"]
+    req("right-click", x=int(box["x"]+box["width"]/2-window["x"]),
+        y=int(box["y"]+box["height"]/2-window["y"]))
+    wait(id="InspectorClose"); time.sleep(.45)
+    def description_names():
+        controls = state()["controls"]
+        assert not any(c.get("id")=="InspectorEditDescription" for c in controls), controls
+        return [c["name"] for c in controls if c["type"]=="Text"]
+    names = description_names()
+    shot(label+"-generated")
+    assert sum(n.count("知将型") for n in names)==1, names
+    assert sum(n.count("秀麗") for n in names)==1, names
+    act(id="InspectorNext")
+    names = description_names()
+    shot(label+"-authored")
+    assert any("自由記述を残す。" in n and "知将型" in n for n in names), names
+    act(id="InspectorClose");wait(id="InspectorClose",until="absent")
 
 try:
     assert json.loads(p.stdout.readline())["ready"]
@@ -349,9 +379,14 @@ try:
             assert [m["name"] for m in saved["party"]["members"]] == [m["name"] for m in members]
     elif args.case == "battle":
         act("スタート"); act("検証の宿", kind="ListItem"); act("入る")
+        if args.description_check: verify_description("inn")
         act("貼紙を見る")
         if args.narrow: act("詳細")
         act("依頼を受ける"); wait("番兵と戦う")
+        if args.description_check:
+            verify_description("adventure", adventure=True)
+            print("PASS shared description inspector", flush=True)
+            sys.exit(0)
         if not focused(name="番兵と戦う"):
             req("focus",name="番兵と戦う",type="Button");time.sleep(.3)
         assert focused(name="番兵と戦う"),focus()

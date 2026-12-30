@@ -127,7 +127,7 @@ internal sealed partial class PartyFormationScreen : Grid
         bool canSwitch = inn.WaitingParties is { } && (hasParty || inn.WaitingParties.Length > 0);
         var partyActions = Button(hasParty && inn.WaitingParties?.Length == 0 ? "別のパーティを編成" : "パーティ切替", ButtonRole.Standard);
         AutomationProperties.SetAutomationId(partyActions, "PartyActions");
-        var dissolveButton = Button("解散", ButtonRole.Subtle, accessibleName: "パーティを解散");
+        var dissolveButton = Button("解散", ButtonRole.Danger, accessibleName: "パーティを解散");
         AutomationProperties.SetAutomationId(dissolveButton, "DissolveParty");
         var headerActions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, HorizontalAlignment = HorizontalAlignment.Right };
         if (!inn.HasCheckpoint && canSwitch) headerActions.Children.Add(partyActions);
@@ -186,8 +186,7 @@ internal sealed partial class PartyFormationScreen : Grid
 
         bool InspectMember(FrameworkElement anchor, int selected) =>
             !_busy && InspectorData.ShowInn(anchor, inn, selected, loadInventory,
-                editDescription: canDescribe ? (i, p) => EditDescription(p.Name, null, i, p.Description, inspector: true) : null,
-                formation: true);
+                editDescription: canDescribe ? (i, p) => EditDescription(p.Name, null, i, p.Description, inspector: true) : null);
         var row = new PartyRow(inn, memberSlot =>
         {
             slot = memberSlot;
@@ -574,7 +573,7 @@ internal sealed partial class PartyFormationScreen : Grid
                     inn.Adventurers.Select(a =>
                     {
                         var person = a.Inspector ?? InspectorData.ReadPerson(null, a.Name, a.Portrait);
-                        person = person with { Formation = true, EditDescription = canDescribe && (a.Inspector?.DescriptionKnown == true || a.Description is not null)
+                        person = person with { EditDescription = canDescribe && (a.Inspector?.DescriptionKnown == true || a.Description is not null)
                             ? () => EditDescription(a.Name, a.Id, slot, a.Inspector is { DescriptionKnown: true } known ? known.Description : a.Description ?? "", inspector: true) : null };
                         return inspectAdventurer is null ? person : person with { LoadCards = () => inspectAdventurer(a.Id) };
                     }).ToArray(),

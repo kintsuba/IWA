@@ -939,7 +939,7 @@ internal static class LedgerTheme
     internal const double FieldHeight = 36;
     internal const double IconSize = 36;
 
-    internal enum ButtonRole { Primary, Standard, Subtle }
+    internal enum ButtonRole { Primary, Standard, Subtle, Danger }
 
     internal static double ButtonHeight(ButtonRole role) => role switch
     {
@@ -972,6 +972,7 @@ internal static class LedgerTheme
     {
         bool primary = role == ButtonRole.Primary;
         bool subtle = role == ButtonRole.Subtle;
+        bool danger = role == ButtonRole.Danger;
         button.MinHeight = ButtonHeight(role);
         button.MinWidth = IconSize;
         CenterButtonContent(button, subtle ? new Thickness(9, 3, 9, 2) : ButtonLabelPadding(primary ? 14 : 9));
@@ -990,6 +991,22 @@ internal static class LedgerTheme
         button.Resources["ButtonBackgroundDisabled"] = primary ? ButtonDisabled : Clear;
         button.Resources["ButtonForegroundDisabled"] = DisabledInk;
         button.Resources["ButtonBorderBrushDisabled"] = subtle ? Clear : DisabledOutline;
+        if (danger)
+        {
+            // A destructive action must remain red even when the player changes the accent.
+            var dangerFill = Brush(0xAD3934);
+            var dangerEdge = Brush(DisplayTheme == ElementTheme.Dark ? 0xD4776Du : 0x892C27u);
+            button.Background = dangerFill;
+            button.Foreground = Ivory;
+            button.BorderBrush = dangerEdge;
+            button.Resources["ButtonBackgroundPointerOver"] = Brush(0x9B302C);
+            button.Resources["ButtonBackgroundPressed"] = Brush(0x802924);
+            button.Resources["ButtonBorderBrushPointerOver"] = dangerEdge;
+            button.Resources["ButtonBorderBrushPressed"] = dangerEdge;
+            button.Resources["ButtonForegroundPointerOver"] = Ivory;
+            button.Resources["ButtonForegroundPressed"] = Ivory;
+            button.Resources["ButtonBackgroundDisabled"] = ButtonDisabled;
+        }
         ApplyFocusPalette(button);
     }
 

@@ -18,7 +18,7 @@ internal sealed record InspectorPerson(string Name, int? Level, string Descripti
     string? Notes = null, Func<Task<InspectorCard[]>>? LoadCards = null, bool LoadingCards = false, bool CardsFailed = false, JsonObject? Numeric = null,
     Func<Task<JsonObject?>>? LoadNumeric = null, bool LoadingNumeric = false, bool NumericOnly = false,
     Func<FrameworkElement>? EnemyArt = null, HealthPresentation? EnemyHealth = null, bool EnemyDetails = false,
-    string? Aptitude = null, string[]? TraitNames = null, bool Formation = false, Func<Task>? EditDescription = null, bool DescriptionKnown = false);
+    string? Aptitude = null, string[]? TraitNames = null, Func<Task>? EditDescription = null, bool DescriptionKnown = false);
 
 internal sealed partial class DetailInspector : Grid
 {
@@ -382,7 +382,9 @@ internal sealed partial class DetailInspector : Grid
             });
             button.HorizontalAlignment = HorizontalAlignment.Stretch;
             button.Padding = ButtonLabelPadding(3);
-            button.Content = new TextBlock { FontFamily = UiFonts.For(FontRole.Button), Text = groups[i], TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center };
+            var caption = new TextBlock { FontFamily = UiFonts.For(FontRole.Button), Text = groups[i], TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center };
+            if (!UseContrastTheme) caption.Foreground = i == _tab ? Ivory : Ink;
+            button.Content = caption;
             AutomationProperties.SetName(button, groups[i]);
             AutomationProperties.SetAutomationId(button, "InspectorPersonTab" + i);
             SetColumn(button, i);
@@ -400,7 +402,7 @@ internal sealed partial class DetailInspector : Grid
                 PadNavigation.Bind(button, async () => await edit());
                 body.Children.Add(button);
             }
-            bool generated = person.Formation && FormationDescription.IsGenerated(person.Description, person.Aptitude, person.TraitNames);
+            bool generated = FormationDescription.IsGenerated(person.Description, person.Aptitude, person.TraitNames);
             string description = generated ? FormationDescription.TraitsOnly(person.Description) : person.Description;
             if (description.Length > 0) body.Children.Add(Line(description, 16, Ink));
             if (!generated && !string.IsNullOrEmpty(person.Notes)) body.Children.Add(Line(person.Notes, 15, Muted));
