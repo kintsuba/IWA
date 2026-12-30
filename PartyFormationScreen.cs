@@ -732,8 +732,12 @@ internal sealed partial class PartyFormationScreen : Grid
             body.Children.Add(expander);
         }
         if(NumericDisplay.ShowNumbers && person?.Numeric is { } numeric)Fold("能力値",NumericInspector.Person(numeric));
-        if(person?.History is {Length:>0} history)Fold("経歴",Stack(5,history.Select(title=>(UIElement)Text(title,BodySize,role:FontRole.ProfileDetail)).ToArray()));
         if (_growButton is not null) body.Children.Add(_growButton);
+        if (person?.History is { Length: > 0 } titles)
+        {
+            var titleList = Stack(5, titles.Select(title => (UIElement)Text(title, BodySize, role: FontRole.ProfileDetail)).ToArray());
+            body.Children.Add(Stack(4, FieldLabel("称号"), titleList));
+        }
         _detail.Content=new Grid{ColumnDefinitions={new ColumnDefinition{MaxWidth=760}},Children={body}};
         _detailScroll.ChangeView(null,0,null,true);
     }

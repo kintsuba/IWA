@@ -414,7 +414,7 @@ internal sealed partial class DetailInspector : Grid
         body.Children.Add(Header(person.Name, subtitle,
             RegistrationScreen.PortraitPicture(person.Portrait, Stretch.UniformToFill)));
         if (person.Conditions.Length > 0) body.Children.Add(Line(string.Join(" ・ ", person.Conditions), 15, AccentText));
-        var groups = NumericDisplay.ShowNumbers ? new[] { "解説", "経歴", "所有カード", "能力値" } : new[] { "解説", "経歴", "所有カード" };
+        var groups = NumericDisplay.ShowNumbers ? new[] { "解説", "称号", "所有カード", "能力値" } : new[] { "解説", "称号", "所有カード" };
         if (_tab >= groups.Length) _tab = 0;
         var tabGrid = new Grid { ColumnSpacing = 5 };
         _tabs = new Button[groups.Length];
@@ -456,7 +456,7 @@ internal sealed partial class DetailInspector : Grid
         }
         else if (_tab == 1)
         {
-            if (person.History.Length == 0) body.Children.Add(Line("表示できる経歴はありません。", 15, Muted));
+            if (person.History.Length == 0) body.Children.Add(Line("表示できる称号はありません。", 15, Muted));
             foreach (var title in person.History) body.Children.Add(Line(title, 16, Ink));
         }
         else if (_tab == 3)

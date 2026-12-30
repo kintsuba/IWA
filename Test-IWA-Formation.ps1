@@ -1,14 +1,16 @@
 ﻿[CmdletBinding()]
 param(
     [Parameter(Mandatory)][string]$Executable,
-    [ValidateSet('Formation','Settings','Appearance','Input','Tabs','Enlist','Description','Funds','Toolbar')]
+    [ValidateSet('Formation','Settings','Appearance','Input','Tabs','Enlist','Description','Funds','Toolbar','Titles')]
     [string]$Case = 'Formation',
     [ValidateSet(500,760,955,1600)]
     [int]$Width = 955,
     [ValidateSet('Both','Formation','Settings')]
     [string]$Screen = 'Both',
     [switch]$Light,
-    [switch]$KeepOpen
+    [switch]$KeepOpen,
+    [switch]$Baseline,
+    [switch]$LargeText
 )
 
 $ErrorActionPreference = 'Stop'
@@ -32,6 +34,13 @@ $waiting = @(
         id = 2; profile = @{ sex = '男性'; age = '若者'; aptitude = '標準型'; traits = @(); portrait = $null }
     } }
 )
+if ($Case -eq 'Titles') {
+    $coupons = @{}
+    foreach ($number in 1..30) { $coupons[('旅の称号{0:D2}' -f $number)] = 0 }
+    $coupons['＿秘密の称号'] = 0
+    $party[0].coupons = $coupons
+    $waiting[0].coupons = $coupons
+}
 [IO.File]::WriteAllText($save, (@{
     format = 'reiwa-cardwirth-inn'; version = 7; name = 'パーティ編成の検証'; last_adventurer_id = 2
     party = @{ money = 0; backpack = @(); members = $party }; adventurers = $waiting
@@ -64,7 +73,12 @@ if ($Case -eq 'Settings') {
 }
 [IO.File]::WriteAllText($settings, ($preferences | ConvertTo-Json), $utf8)
 $fonts = Join-Path $run 'fonts.json'
-[IO.File]::WriteAllText($fonts, '{}', $utf8)
+$fontSettings = if ($LargeText) {
+    $roles = @{}
+    foreach ($role in 'heading','input','status','button','listDetail','listItem','tab','body','fieldLabel','profileName','profileDetail','rosterName') { $roles[$role] = @{ scale = 1.5 } }
+    $roles | ConvertTo-Json
+} else { '{}' }
+[IO.File]::WriteAllText($fonts, $fontSettings, $utf8)
 
 $app = (Resolve-Path -LiteralPath $Executable).Path
 $inspector = Join-Path $PSScriptRoot 'Inspect-IWA.ps1'
@@ -79,6 +93,11 @@ if ($Case -in 'Toolbar','Settings') {
     $start.Arguments += " -ScenarioDirectory `"$scenario`""
 }
 if ($KeepOpen) { $start.Arguments += ' -KeepOpen' }
+$padFile = Join-Path $run 'pad.txt'
+if ($Case -eq 'Titles') {
+    [IO.File]::WriteAllText($padFile, '', $utf8)
+    $start.EnvironmentVariables['IWA_PAD_TEST_INPUT'] = $padFile
+}
 $process = [Diagnostics.Process]::Start($start)
 
 function Read-Reply {
@@ -570,12 +589,48 @@ try {
         $null = Request wait @{ name = 'パーティ編成' }
     }
     Resize-Window $Width $height
-    if ($Case -in 'Formation','Input','Enlist','Description' -or ($Case -eq 'Appearance' -and $Screen -ne 'Settings')) {
+    if ($Case -in 'Formation','Input','Enlist','Description','Titles' -or ($Case -eq 'Appearance' -and $Screen -ne 'Settings')) {
         Push-Button 'パーティ編成'
         $null = Request wait @{ name = '冒険者名で検索'; type = 'Edit' }
     }
     switch ($Case) {
         Formation { Test-Formation }
+        Titles {
+            if ($Width -lt 760) {
+                try { $null = Request scroll @{ id = 'FormationPage'; percent = 100 } } catch {}
+                $null = Request wait @{ id = 'roster-adventurer-1' }
+                $null = Request focus @{ id = 'roster-adventurer-1' }
+                [IO.File]::AppendAllText($padFile, "Inspect`n", $utf8)
+                $null = Request wait @{ id = 'FormationDetailBack' }
+            }
+            $null = Request wait @{ id = 'FormationProfileScroll' }
+            Start-Sleep -Milliseconds 300
+            $null = Request screenshot @{ path = (Join-Path $run 'profile-top.png') }
+            if (!$Baseline) { $null = Request scroll @{ id = 'FormationProfileScroll'; percent = 100 } }
+            else { try { $null = Request scroll @{ id = 'FormationProfileScroll'; percent = 100 } } catch {} }
+            Start-Sleep -Milliseconds 300
+            $null = Request screenshot @{ path = (Join-Path $run 'profile-bottom.png') }
+            if (!$Baseline) {
+                $controls = (Request state @{ text = $true }).controls
+                if (!($controls.name -match '^旅の称号\d+$')) { throw 'No visible titles at the bottom.' }
+                if ($controls.name -contains '経歴' -or $controls.name -contains '＿秘密の称号') { throw 'Old heading or hidden title exposed.' }
+                if ($controls | Where-Object { $_.name -eq '称号' -and $_.type -eq 'Button' }) { throw 'Titles must not be collapsible.' }
+            }
+            if ($Width -lt 760) {
+                $null = Request activate @{ id = 'FormationDetailBack' }
+                try { $null = Request scroll @{ id = 'FormationPage'; percent = 0 } } catch {}
+            }
+            $null = Request focus @{ name = 'リサ'; type = 'Button' }
+            [IO.File]::AppendAllText($padFile, "Inspect`n", $utf8)
+            $null = Request wait @{ id = 'InspectorPersonTab1' }
+            $null = Request activate @{ id = 'InspectorPersonTab1' }
+            Start-Sleep -Milliseconds 300
+            $null = Request screenshot @{ path = (Join-Path $run 'inspector-titles.png') }
+            $controls = (Request state @{ text = $true }).controls
+            $expected = if ($Baseline) { '経歴' } else { '称号' }
+            if (($controls | Where-Object id -eq 'InspectorPersonTab1').name -ne $expected) { throw 'Incorrect inspector tab label.' }
+            if (!$Baseline -and ($controls.name -contains '＿秘密の称号')) { throw 'Hidden title exposed in inspector.' }
+        }
         Description {
             $null = Request screenshot @{ path = (Join-Path $run 'formation.png') }
             $null = Request set @{ name = '冒険者名で検索'; type = 'Edit'; value = 'レン' }
