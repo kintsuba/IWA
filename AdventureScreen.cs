@@ -276,6 +276,15 @@ internal sealed partial class AdventureScreen : Grid
                 args.Handled = true;
                 return;
             }
+            if (_returnPlaying)
+            {
+                for (var source = args.OriginalSource as DependencyObject; source is not null && source != _viewport;
+                    source = VisualTreeHelper.GetParent(source))
+                    if (source is ButtonBase or ScrollBar) return;
+                args.Handled = true;
+                AcknowledgeReturn();
+                return;
+            }
             if (_advanceMessage is not { } advance || _busy || _disconnected || _closing is not null) return;
             for (var source = args.OriginalSource as DependencyObject; source is not null && source != _viewport;
                 source = VisualTreeHelper.GetParent(source))
@@ -760,6 +769,13 @@ internal sealed partial class AdventureScreen : Grid
             await message.DecodeGlyphsAsync(cancellation);
             if (!resumed) await PlayVisualTimelineAsync(result, cancellation);
             _log.AddMessage(message);
+            if (await PlayReturnAsync(result, cancellation))
+            {
+                // Close only after this arrival task unwinds, otherwise CloseAsync
+                // would await its own _pending task.
+                DispatcherQueue.TryEnqueue(async () => { await CloseAsync(); await _returnToInn(false); });
+                return;
+            }
             await DisplayAsync(result, message, cancellation, resumed);
             if (await CloseForSkinCommandAsync(result, cancellation))
                 DispatcherQueue.TryEnqueue(async () => await ReturnAfterSkinCommandAsync());
@@ -840,7 +856,10 @@ internal sealed partial class AdventureScreen : Grid
             if (await CloseForSkinCommandAsync(result, cancellation)) return true;
             if (result["finished"]?.GetValue<bool>() == true &&
                 result["phase"]?.GetValue<string>() is not ("game_over" or "battle_defeat"))
+            {
+                await PlayReturnAsync(result, cancellation);
                 return true;
+            }
             await DisplayAsync(result, message, cancellation);
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
@@ -1293,7 +1312,7 @@ internal sealed partial class AdventureScreen : Grid
         }
     }
 
-    private async Task DisplayAsync(JsonNode result, AdventureMessage message, CancellationToken cancellation, bool resumed = false)
+    private async Task DisplayAsync(JsonNode result, AdventureMessage message, CancellationToken cancellation, bool resumed = false, bool returnPresentation = false)
     {
         cancellation.ThrowIfCancellationRequested();
         bool wasShared = SharedTable;
@@ -1302,7 +1321,7 @@ internal sealed partial class AdventureScreen : Grid
         _inspectView = result;
         // Do this even for pending dialogue and EffectBooster frames; the
         // party faces are retained between all non-battle adventure replies.
-        _party.ApplyAdventureStatus(result);
+        if (!returnPresentation) _party.ApplyAdventureStatus(result);
         if (wasShared != SharedTable || wasClassic != ClassicLayout) ResizeScene();
         _advanceMessage = _autoAdvanceMessage = null;
         _messageChoice = false;
@@ -1497,6 +1516,15 @@ internal sealed partial class AdventureScreen : Grid
 
     private void OnAdventureKeyDown(object sender, KeyRoutedEventArgs args)
     {
+        if (_returnPlaying)
+        {
+            if (args.Key is VirtualKey.Enter or VirtualKey.Space || IsCtrl(args.Key))
+            {
+                args.Handled = true;
+                if (!args.KeyStatus.WasKeyDown) AcknowledgeReturn();
+            }
+            return;
+        }
         if (_menuPlayback is not null && (IsCtrl(args.Key) || args.Key is VirtualKey.Space or VirtualKey.Escape))
         {
             _menuPlayback.Cancel();

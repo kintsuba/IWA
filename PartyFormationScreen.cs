@@ -46,7 +46,8 @@ internal sealed partial class PartyFormationScreen : Grid
         Func<Task<(InnView Inn, InventoryView Inventory)>>? loadInventory = null,
         Func<long, Task<InspectorCard[]>>? inspectAdventurer = null,
         Func<AdventurerView, Task>? grow = null, RosterState? restore = null,
-        Func<long?, int, string, Task>? saveDescription = null, Func<InnView>? currentInn = null)
+        Func<long?, int, string, Task>? saveDescription = null, Func<InnView>? currentInn = null,
+        Func<bool, Task>? setLevelupSuspended = null)
     {
         StyleList(_roster);
         _roster.IsTabStop = true;
@@ -125,9 +126,15 @@ internal sealed partial class PartyFormationScreen : Grid
         bool canSwitch = inn.WaitingParties is { } && (hasParty || inn.WaitingParties.Length > 0);
         var partyActions = Button(hasParty && inn.WaitingParties?.Length == 0 ? "別のパーティを編成" : "パーティ切替", ButtonRole.Standard);
         AutomationProperties.SetAutomationId(partyActions, "PartyActions");
+        var settingsButton = Button("パーティ設定", ButtonRole.Standard);
+        AutomationProperties.SetAutomationId(settingsButton, "PartySettings");
         var dissolveButton = Button("解散", ButtonRole.Danger, accessibleName: "パーティを解散");
         AutomationProperties.SetAutomationId(dissolveButton, "DissolveParty");
         var headerActions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, HorizontalAlignment = HorizontalAlignment.Right };
+        if (!inn.HasCheckpoint && hasParty && inn.SupportsLevelupSuspend && setLevelupSuspended is not null)
+        {
+            headerActions.Children.Add(settingsButton);
+        }
         if (!inn.HasCheckpoint && canSwitch) headerActions.Children.Add(partyActions);
         if (!inn.HasCheckpoint && hasParty && inn.SupportsDissolveParty) headerActions.Children.Add(dissolveButton);
         var fullHeader = Header(partyHeader, headerActions);
@@ -191,6 +198,7 @@ internal sealed partial class PartyFormationScreen : Grid
             down.IsEnabled = !_busy && canEdit && slot >= 0 && slot < inn.Members.Length - 1;
             remove.IsEnabled = !_busy && canDismiss && slot >= 0;
             remove.Visibility = slot >= 0 && (inn.Members.Length > 1 || !inn.SupportsDissolveParty) ? Visibility.Visible : Visibility.Collapsed;
+            settingsButton.IsEnabled = !_busy && canEdit && hasParty;
             dissolveButton.IsEnabled = !_busy && canEdit && hasParty && inn.SupportsDissolveParty;
             partyActions.IsEnabled = !_busy && canEdit && (canSwitch || inn.SupportsDissolveParty && hasParty);
             _back.IsEnabled = !_busy;
@@ -203,6 +211,24 @@ internal sealed partial class PartyFormationScreen : Grid
                 enlistButton.IsEnabled = !_busy && canEnlist;
             _detailEnlist.IsEnabled = !_busy && canEnlist && Selected is not null;
             AutomationProperties.SetName(_detailEnlist, Selected is { } candidate ? $"{candidate.Name}を編入" : "編入");
+        }
+        if (setLevelupSuspended is not null)
+        {
+            PadNavigation.Bind(settingsButton, async () =>
+            {
+                if (_busy || XamlRoot is not { } root) return;
+                bool initial = (currentInn?.Invoke() ?? inn).LevelupSuspended;
+                var stopped = new PointerCheckBox { FontFamily = UiFonts.For(FontRole.Body), Content = "レベルアップを停止する", IsChecked = initial };
+                AutomationProperties.SetAutomationId(stopped, "PartyLevelupSuspended");
+                var dialog = new CenteredActionDialog
+                {
+                    XamlRoot = root, Title = "パーティ設定", Content = Stack(10, stopped,
+                        Text("経験点・レベル原点・EPは通常どおり増えます。帰宿時に成長しても、実際のレベルは維持します。", BodySize)),
+                    PrimaryButtonText = "保存", CloseButtonText = "キャンセル", DefaultButton = ContentDialogButton.Close
+                };
+                if (await dialog.ShowAsync() == ContentDialogResult.Primary && (stopped.IsChecked == true) != initial)
+                    await ChangeAsync("Error.InnReload", () => setLevelupSuspended(stopped.IsChecked == true), UpdateControls);
+            });
         }
         Task Enlist(AdventurerView adventurer) =>
             ChangeAsync("Error.Enlist", () => enlist(adventurer), UpdateControls);

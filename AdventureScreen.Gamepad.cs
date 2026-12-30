@@ -15,6 +15,11 @@ internal sealed partial class AdventureScreen
     internal void HandlePad(PadAction action)
     {
         if (XamlRoot is not { } root || _closing is not null || PadNavigation.Editing(root)) return;
+        if (_returnPlaying)
+        {
+            if (action == PadAction.Accept) AcknowledgeReturn();
+            return;
+        }
         if (_menuPlayback is not null)
         {
             if (action is PadAction.Accept or PadAction.Back) _menuPlayback.Cancel();

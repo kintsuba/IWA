@@ -194,6 +194,25 @@ internal sealed class PartyRow : Grid
         else AutomationProperties.SetAutomationId(card.Face, $"AdventurePartyMember{slot}");
     }
 
+    internal void PrepareReturn(IReadOnlyDictionary<int, int> survivors)
+    {
+        for (int slot = 0; slot < _cards.Count; slot++)
+        {
+            if (!survivors.TryGetValue(slot, out int level))
+                ApplyFieldStatus(slot, new FieldCardStatus(false, true, "", null, null, null, []));
+            else
+            {
+                if (_concealed.Contains(slot)) ApplyFieldStatus(slot, new FieldCardStatus(false, false, "", null, null, null, []));
+                _cards[slot].Face.SetReturnLevel(level);
+            }
+        }
+    }
+
+    internal void SetReturnLevel(int slot, int level)
+    {
+        if (slot >= 0 && slot < _cards.Count) _cards[slot].Face.SetReturnLevel(level);
+    }
+
     internal FrameworkElement? CardForEffect(int slot) =>
         slot >= 0 && slot < _cards.Count && !_concealed.Contains(slot) ? _cards[slot].Frame : null;
 

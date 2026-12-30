@@ -6,7 +6,7 @@ namespace IWA;
 internal sealed record InnView(string Name, string[] Members, bool HasCheckpoint, string Revision,
     AdventurerView[] Adventurers, bool SupportsRoster, string?[] MemberPortraits, int SharedMoney, int PartyMoney,
     bool SupportsDismissAdventurer, bool SupportsSharedStorage = false, int? MaxMoney = null, bool SupportsDissolveParty = false, bool SupportsInnSnapshots = false, bool SupportsInnSnapshotSlots = false, bool SupportsInnEditSessions = false, bool SupportsInnAlbum = false,
-    WaitingParty[]? WaitingParties = null, InspectorPerson[]? InspectorMembers = null, bool SupportsSnapshotDelete = false, InnSkin? Skin = null, bool SupportsSetDescription = false);
+    WaitingParty[]? WaitingParties = null, InspectorPerson[]? InspectorMembers = null, bool SupportsSnapshotDelete = false, InnSkin? Skin = null, bool SupportsSetDescription = false, bool SupportsLevelupSuspend = false, bool LevelupSuspended = false);
 internal sealed record WaitingParty(string? Name, string[] Members, int Money);
 internal sealed record InnEditStatus(InnView? Inn, bool Dirty, bool Conflict, bool Closed, bool Committed);
 internal sealed record AlbumEntry(string Name, int Level, AdventurerDraft? Profile, IReadOnlyDictionary<string, int> Coupons, string? SourcePortrait = null);
@@ -431,6 +431,9 @@ internal static class EngineClient
         return ReadInventory(await RequestAsync(WithEdit(request, editId)).ConfigureAwait(ConfigureAwaitOptions.ForceYielding));
     }
 
+    internal static Task<InnView> SetLevelupSuspendedAsync(string path, string revision, bool suspended, string? editId = null) =>
+        SendAsync(path, new JsonObject { ["command"] = "inn_set_levelup_suspended", ["revision"] = revision, ["suspended"] = suspended }, editId);
+
     internal static Task<InnView> SetPartyMoneyAsync(string path, string revision, int money, string? editId = null) =>
         SendAsync(path, new() { ["command"] = "inn_set_party_money", ["revision"] = revision, ["money"] = money }, editId);
 
@@ -498,7 +501,8 @@ internal static class EngineClient
             result["members"]!.AsArray().Select((member, i) => InspectorData.ReadPerson(member, $"冒険者 {i + 1}",
                 member?["profile"]?["portrait"]?.GetValue<string>() ?? CachePortrait(member?["portrait_image"]))).ToArray(),
             result["supports_snapshot_delete"]?.GetValue<bool>() ?? false, InnSkin.Read(result["skin"]),
-            result["supports_set_description"]?.GetValue<bool>() ?? false);
+            result["supports_set_description"]?.GetValue<bool>() ?? false,
+            result["supports_levelup_suspend"]?.GetValue<bool>() ?? false, result["levelup_suspended"]?.GetValue<bool>() ?? false);
     }
 
     private static async Task<JsonNode> RequestAsync(JsonObject request, CancellationToken cancellation = default, TimeSpan? operationTimeout = null)

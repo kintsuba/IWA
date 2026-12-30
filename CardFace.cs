@@ -736,6 +736,19 @@ internal sealed partial class CardFace : Grid
         return _caption.DesiredSize.Width;
     }
 
+    private Border? _returnLevel;
+    internal void SetReturnLevel(int level)
+    {
+        if (_returnLevel is not null) Children.Remove(_returnLevel);
+        _returnLevel = Badge($"Lv. {level}", HorizontalAlignment.Right);
+        _returnLevel.VerticalAlignment = VerticalAlignment.Top;
+        _returnLevel.Margin = new Thickness(2);
+        _returnLevel.IsHitTestVisible = false;
+        Grid.SetRow(_returnLevel, 1);
+        AutomationProperties.SetName(_returnLevel, $"Lv. {level}");
+        Children.Add(_returnLevel);
+    }
+
     private static Border Badge(string value, HorizontalAlignment alignment)
     {
         var text = Text(value, 11, Ivory, role: FontRole.Status, compactFont: true);

@@ -217,6 +217,7 @@ internal sealed class GameAudio : IDisposable
         {
             "Click" => "システム・クリック.wav",
             "Screenshot" => "システム・スクリーンショット.wav",
+            "Harvest" => "システム・収穫.ogg",
             _ => null
         };
         if (_systemSkin is { } skin)
