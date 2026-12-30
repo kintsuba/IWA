@@ -411,7 +411,7 @@ internal static class EngineClient
         }, editId)).ConfigureAwait(ConfigureAwaitOptions.ForceYielding));
 
     internal static async Task<InventoryView> DisposeCardAsync(string path, string revision,
-        InventoryCard card, int? owner, bool fromStorage, string action, string? editId = null)
+        InventoryCard card, int? owner, bool fromStorage, string action, string? editId = null, bool allowPremiumDiscard = false)
     {
         var request = new JsonObject
         {
@@ -420,6 +420,13 @@ internal static class EngineClient
             ["kind"] = card.Kind, ["card_index"] = card.Index, ["action"] = action,
         };
         if (owner is int slot) request["member_slot"] = slot;
+        if (allowPremiumDiscard)
+        {
+            if (action != "discard" || !NumericDisplay.UtilityEnabled ||
+                card.Disposal is not { UtilityDiscard: true, Discard: { Allowed: false, Reason: "premium" } })
+                throw new LocalizedException("プレミアカードの破棄を許可できません。");
+            request["allow_premium_discard"] = true;
+        }
         if (action == "sell")
         {
             var offer = card.Disposal?.Sell;

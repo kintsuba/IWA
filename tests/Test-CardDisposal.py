@@ -5,6 +5,9 @@ from pathlib import Path
 p=argparse.ArgumentParser(description=__doc__)
 p.add_argument("app",type=Path)
 p.add_argument("--baseline",action="store_true")
+utility = p.add_mutually_exclusive_group()
+utility.add_argument("--utility",action="store_true",help="Exercise premium disposal in normal, utility and debug modes.")
+utility.add_argument("--utility-legacy",action="store_true",help="New IWA with pre-utility-disposal RE; no premium override should appear.")
 p.add_argument("--narrow",action="store_true")
 p.add_argument("--dark",action="store_true")
 p.add_argument("--large-text",action="store_true")
@@ -22,13 +25,16 @@ cfg.write_text(json.dumps(dict(PlayMusic=False,PlayEffects=False,InnAutoSave=Tru
 fonts=run/"fonts.json"
 fonts.write_text(json.dumps({r:dict(scale=1.5) for r in ("dialog","heading","body","input","status","button","menuItem","cardCaption","listItem","listDetail")} if args.large_text else {}),encoding="utf8")
 padfile=run/"pad.txt";padfile.touch()
-def item(ident,name,quantity,rarity="Normal",uses=2,maximum=3):
+def item(ident,name,quantity,rarity="Normal",uses=2,maximum=3,star=0):
     return dict(kind="classic_item",id=ident,name=name,quantity=quantity,origin=str(run/"missing-source"),
-        wsn=dict(image=[],xml=f'<ItemCard dataVersion="4"><Property><Id>{ident}</Id><Name>{name}</Name><Description>売却検証用の薬草です。</Description><UseLimit max="{maximum}">{uses}</UseLimit><Price>101</Price><Premium>{rarity}</Premium></Property></ItemCard>'))
+        wsn=dict(image=[],xml=f'<ItemCard dataVersion="4"><Property><Id>{ident}</Id><Name>{name}</Name><Description>売却検証用の薬草です。</Description><UseLimit max="{maximum}">{uses}</UseLimit><Price>101</Price><Premium>{rarity}</Premium><Star>{star}</Star></Property></ItemCard>'))
 fixture=dict(format="reiwa-cardwirth-inn",version=8,name="売却確認の宿",
     party=dict(money=120,backpack=[item(1,"薬草",3),item(2,"保護札",1,"Premium"),item(3,"予備薬",1)],
                members=[dict(name="冒険者",level=3,coupons={})]),shared_money=200,adventurers=[],
     storage=[item(4,"保管薬",2)],gossips=[],completion_stamps=[],last_adventurer_id=0)
+if args.utility or args.utility_legacy:
+    fixture["party"]["backpack"][1]["quantity"]=2
+    fixture["party"]["backpack"].append(item(5,"スター付きプレミア",1,"Premium",star=1))
 save=inns/"test.json";save.write_text(json.dumps(fixture,ensure_ascii=False),encoding="utf8")
 with subprocess.Popen(["powershell.exe","-NoProfile","-File",str(root/"Inspect-IWA.ps1"),"-Executable",str(args.app.resolve()),
         "-InnDirectory",str(inns),"-ScenarioDirectory",str(scenarios),"-FontSettings",str(fonts)],
@@ -100,6 +106,56 @@ with subprocess.Popen(["powershell.exe","-NoProfile","-File",str(root/"Inspect-I
         act("スタート");act("売却確認の宿",type="ListItem");act("入る");act("荷物袋")
         wait(id="inventory-bag-item-0");shot("inventory-initial")
         before=save.read_bytes()
+        if args.utility or args.utility_legacy:
+            def return_inn():
+                pad("Back");wait(id="InventoryDisposal-discard",until="absent")
+                act("宿へ戻る");wait(id="InnOperationMenu")
+            def toggle(id):
+                act(id="InnOperationMenu");act(id=id)
+                wait(id=id,until="absent");wait("荷物袋")
+                act("荷物袋");wait(id="inventory-bag-item-1")
+            def protected(index=1):
+                open_menu(f"inventory-bag-item-{index}")
+                wait(id="InventoryDisposal-sell",until="disabled")
+                wait(id="InventoryDisposal-discard",until="disabled")
+            def utility_menu():
+                open_menu("inventory-bag-item-1")
+                wait(id="InventoryDisposal-sell",until="disabled")
+                wait(id="InventoryDisposal-discard")
+            def discard(accept,label):
+                act(id="InventoryDisposal-discard");wait("破棄");wait("キャンセル");shot(label)
+                assert any("プレミアカードを破棄します" in c["name"] for c in state()["controls"] if c["type"]=="Text")
+                act("破棄" if accept else "キャンセル")
+                wait("破棄",until="absent");wait("宿へ戻る")
+            protected();shot("premium-normal");return_inn()
+            toggle("ToggleUtilityMode")
+            if args.utility_legacy:
+                protected();shot("premium-utility-legacy");return_inn()
+                toggle("ToggleDebugMode")
+                protected();shot("premium-debug-legacy")
+                assert save.read_bytes()==before
+                print("PASS premium protection with old engine",flush=True)
+                raise SystemExit(0)
+            utility_menu();shot("premium-utility")
+            discard(False,"utility-cancel-confirm")
+            assert save.read_bytes()==before
+            utility_menu();discard(True,"utility-discard-confirm")
+            state_after=read()
+            assert state_after["party"]["money"]==120 and state_after["shared_money"]==200
+            assert state_after["party"]["backpack"][1]["quantity"]==1
+            # Additional protection must not be waived by premium permission.
+            protected(3);shot("utility-star-protected");return_inn()
+            toggle("ToggleUtilityMode")
+            protected();shot("premium-normal-restored");return_inn()
+            toggle("ToggleDebugMode")
+            utility_menu();shot("premium-debug")
+            discard(True,"debug-discard-confirm")
+            state_after=read()
+            assert state_after["party"]["money"]==120 and state_after["shared_money"]==200
+            assert all(row["name"]!="保護札" for row in state_after["party"]["backpack"])
+            assert any(row["name"]=="スター付きプレミア" for row in state_after["party"]["backpack"])
+            print("PASS utility and debug premium discard",flush=True)
+            raise SystemExit(0)
         if args.baseline:
             act(id="inventory-bag-item-0");wait("冒険者に渡す");wait(id="InventoryDisposalMenu",until="absent");shot("detail-before")
             assert save.read_bytes()==before

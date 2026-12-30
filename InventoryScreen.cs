@@ -44,7 +44,7 @@ internal sealed partial class InventoryScreen : Grid
     private readonly Func<Task<(InnView Inn, InventoryView Inventory)>> _read;
     private readonly Func<DraggedCard, int, Task<InventoryView>>? _move;
     private readonly Func<DraggedCard, Task<InventoryView>>? _moveStorage;
-    private readonly Func<DraggedCard, string, Task<InventoryView>>? _dispose;
+    private readonly Func<DraggedCard, string, bool, Task<InventoryView>>? _dispose;
     private readonly Func<DraggedCard[], int, Task<InventoryView>>? _moveMany;
     private readonly Func<DraggedCard[], Task<InventoryView>>? _moveStorageMany;
     private readonly Dictionary<DraggedCard, Button> _batch = [];
@@ -105,7 +105,7 @@ internal sealed partial class InventoryScreen : Grid
                 sources.Select(source => source.Card).ToArray(), sources[0].Owner, slot, editId),
             moveStorageMany: sources => EngineClient.MoveStorageCardsAsync(path, sources[0].Revision,
                 sources.Select(source => source.Card).ToArray(), sources[0].FromStorage, editId),
-            dispose: (source, action) => EngineClient.DisposeCardAsync(path, source.Revision, source.Card, source.Owner, source.FromStorage, action, editId)) { }
+            dispose: (source, action, allowPremiumDiscard) => EngineClient.DisposeCardAsync(path, source.Revision, source.Card, source.Owner, source.FromStorage, action, editId, allowPremiumDiscard)) { }
 
     internal InventoryScreen(InnView inn, Action leave, InventoryView inventory,
         Func<FrameworkElement, int, bool>? inspectMember = null)
@@ -118,7 +118,7 @@ internal sealed partial class InventoryScreen : Grid
         Func<FrameworkElement, int, bool>? inspectMember = null, Action<string>? updateTitle = null, int? startMember = null,
         Func<DraggedCard[], int, Task<InventoryView>>? moveMany = null,
         Func<DraggedCard[], Task<InventoryView>>? moveStorageMany = null, int? startKind = null, Action<int?,int?>? openInformant = null,
-        Func<DraggedCard, string, Task<InventoryView>>? dispose = null)
+        Func<DraggedCard, string, bool, Task<InventoryView>>? dispose = null)
     {
         _read = read;
         _inspectMember = inspectMember;
