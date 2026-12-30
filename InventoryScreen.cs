@@ -52,6 +52,7 @@ internal sealed partial class InventoryScreen : Grid
     private readonly TextBlock _batchCount = Text("", 16, Ink, role: FontRole.Status);
     private readonly Button _batchMove, _batchClear;
     private readonly Func<string, int, Task<InnView>>? _setMoney;
+    private readonly Func<string, int, int, Task<InnView>>? _setUtilityFunds;
     private InnView _inn;
     private readonly TextBlock _status = Text("", 15, Muted, role: FontRole.Status);
     private readonly Button _back;
@@ -105,7 +106,9 @@ internal sealed partial class InventoryScreen : Grid
                 sources.Select(source => source.Card).ToArray(), sources[0].Owner, slot, editId),
             moveStorageMany: sources => EngineClient.MoveStorageCardsAsync(path, sources[0].Revision,
                 sources.Select(source => source.Card).ToArray(), sources[0].FromStorage, editId),
-            dispose: (source, action, allowPremiumDiscard) => EngineClient.DisposeCardAsync(path, source.Revision, source.Card, source.Owner, source.FromStorage, action, editId, allowPremiumDiscard)) { }
+            dispose: (source, action, allowPremiumDiscard) => EngineClient.DisposeCardAsync(path, source.Revision, source.Card, source.Owner, source.FromStorage, action, editId, allowPremiumDiscard),
+            setUtilityFunds: (revision, shared, money) => EngineClient.SetUtilityFundsAsync(path, revision, shared, money, editId)) { }
+
 
     internal InventoryScreen(InnView inn, Action leave, InventoryView inventory,
         Func<FrameworkElement, int, bool>? inspectMember = null)
@@ -118,7 +121,9 @@ internal sealed partial class InventoryScreen : Grid
         Func<FrameworkElement, int, bool>? inspectMember = null, Action<string>? updateTitle = null, int? startMember = null,
         Func<DraggedCard[], int, Task<InventoryView>>? moveMany = null,
         Func<DraggedCard[], Task<InventoryView>>? moveStorageMany = null, int? startKind = null, Action<int?,int?>? openInformant = null,
-        Func<DraggedCard, string, bool, Task<InventoryView>>? dispose = null)
+        Func<DraggedCard, string, bool, Task<InventoryView>>? dispose = null,
+        Func<string, int, int, Task<InnView>>? setUtilityFunds = null)
+
     {
         _read = read;
         _inspectMember = inspectMember;
@@ -128,6 +133,7 @@ internal sealed partial class InventoryScreen : Grid
         _moveMany = moveMany;
         _moveStorageMany = moveStorageMany;
         _setMoney = setMoney;
+        _setUtilityFunds = setUtilityFunds;
         _showStorage = startStorage;
         _showPocket = startStorage || startMember.HasValue;
         _inn = inn;
@@ -326,6 +332,8 @@ internal sealed partial class InventoryScreen : Grid
             ClearBatchSelection();
             args.Handled = true;
         };
+        Loaded += (_, _) => NumericDisplay.OperationModeChanged += DrawFunds;
+        Unloaded += (_, _) => NumericDisplay.OperationModeChanged -= DrawFunds;
         Unloaded += (_, _) =>
         {
             NumericDisplay.OperationModeChanged -= OnUtilitySearchModeChanged;
@@ -421,7 +429,10 @@ internal sealed partial class InventoryScreen : Grid
             balances.Children.Add(Text($"所持金 {StatusBar.FormatMoney(_inn.PartyMoney)}", 15, Ink));
         if (PartyFundsDialog.IsAvailable(_inn))
         {
-            var button = Button("振り分け", ButtonRole.Standard, accessibleName: "資金の振り分け");
+            bool party = _inn.Members.Length > 0;
+            var button = Button(party ? "振り分け" : "変更", ButtonRole.Standard,
+                accessibleName: party ? "資金の振り分け" : "資金の変更");
+            button.IsEnabled = !_busy;
             PadNavigation.Bind(button, async () => await EditFundsAsync());
             balances.Children.Add(button);
         }
@@ -435,17 +446,24 @@ internal sealed partial class InventoryScreen : Grid
         _back.IsEnabled = false;
         try
         {
-            int? selected = await PartyFundsDialog.ShowAsync(root, _inn);
-            if (selected is not int amount) return;
-            _inn = await _setMoney(_inventory.Revision, amount);
-            await ReloadAsync("資金を振り分けました。", resetMember: false);
+            string revision = _inventory.Revision;
+            var change = await PartyFundsDialog.ShowAsync(root, _inn);
+            if (change is null || !change.IsCurrent || !IsLoaded) return;
+            if (_inventory?.Revision != revision) throw new InnConflictException("資金の情報が更新されました。");
+            if (change.SharedMoney is int shared)
+            {
+                if (_setUtilityFunds is null) return;
+                _inn = await _setUtilityFunds(revision, shared, change.Money);
+            }
+            else _inn = await _setMoney(revision, change.Money);
+            await ReloadAsync(change.IsDirect ? "資金を変更しました。" : "資金を振り分けました。", resetMember: false);
         }
         catch (InnConflictException)
         {
             await ReloadAsync("他の操作で宿が更新されたため、資金を読み直しました。金額を選び直してください。", resetMember: false);
         }
         catch (Exception error) { Feedback(L.Format("Error.MoveFunds", ErrorMessages.Describe(error)), InfoBarSeverity.Error, error); }
-        finally { _busy = false; UpdateInformantAvailability(); _back.IsEnabled = true; }
+        finally { _busy = false; UpdateInformantAvailability(); _back.IsEnabled = true; DrawFunds(); }
     }
 
     private sealed record MemberSelector(string Name, string? Portrait, Button Button, TextBlock Caption);

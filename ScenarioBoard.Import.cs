@@ -13,7 +13,7 @@ internal sealed partial class ScenarioBoard
 {
     private readonly Button _importButton = Button("シナリオを追加", ButtonRole.Standard, accessibleName: "シナリオを追加");
     private bool _importing;
-    private bool CanImport => !_starting && !_importing && !_loading && !_lifetime.IsCancellationRequested && XamlRoot is not null;
+    private bool CanImport => !_starting && !_importing && !_loading && !_utilityRecordBusy && !_lifetime.IsCancellationRequested && XamlRoot is not null;
 
     private void ConfigureImport()
     {
@@ -280,7 +280,7 @@ internal sealed partial class ScenarioBoard
 
     private void UpdateImportControls()
     {
-        _importButton.IsEnabled = !_importing && !_starting && !_loading;
+        _importButton.IsEnabled = !_importing && !_starting && !_loading && !_utilityRecordBusy;
         UpdateBoardControls();
         UpdateEntryAction();
     }

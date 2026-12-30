@@ -68,7 +68,7 @@ internal sealed partial class ScenarioBoard
     private int _scope;
     private bool _wideToolbar;
     private bool _loading;
-    private bool BoardControlsEnabled => !_starting && !_importing && !_loading;
+    private bool BoardControlsEnabled => !_starting && !_importing && !_loading && !_utilityRecordBusy;
 
     private static CenteredEntry LevelEntry(string name)
     {

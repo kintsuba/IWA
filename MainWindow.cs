@@ -741,9 +741,46 @@ internal sealed partial class MainWindow : WindowEx
             Title = "CardWirth REIWA · 貼紙";
             string? startProblem = inn.View.HasCheckpoint ? "この宿には中断中の冒険があります。"
                 : inn.View.Members.Length == 0 ? "「パーティ編成」で冒険者を編入してください。" : null;
-            ShowScreen(new ScenarioBoard(back ?? OpenInn, (work, cancellation) => OpenAdventureAsync(inn, work, cancellation),
-                startProblem, _statusHost, inn.Path, EditIdFor(inn.Path), inn.View, initialWork, returnState,
-                initialWork is null ? (state,saved) => OpenInformant(state, () => OpenScenarioBoard(returnState:saved)) : null), inn.View);
+            string? editId = EditIdFor(inn.Path);
+            var board = new ScenarioBoard(back ?? OpenInn, (work, cancellation) => OpenAdventureAsync(inn, work, cancellation),
+                startProblem, _statusHost, inn.Path, editId, inn.View, initialWork, returnState,
+                initialWork is null ? (state,saved) => OpenInformant(state, () => OpenScenarioBoard(returnState:saved)) : null);
+            void VerifyUtilityBoard()
+            {
+                if (_screenHost.Child != board || SelectedInn?.Path != inn.Path || EditIdFor(inn.Path) != editId)
+                    throw new LocalizedException(L.Get("Error.InnReopen"));
+            }
+            async Task<InnView> RefreshUtilityBoard()
+            {
+                VerifyUtilityBoard();
+                var view = await EngineClient.GetAsync(inn.Path, editId);
+                VerifyUtilityBoard();
+                ReplaceInn(inn, view, -1);
+                inn = new InnEntry(inn.Path, view);
+                return view;
+            }
+            board.ConfigureUtilityRecords(inn.View, RefreshUtilityBoard, async (revision, title, present) =>
+            {
+                VerifyUtilityBoard();
+                try
+                {
+                    var view = await UpdateInnAsync(inn.Path, _ =>
+                        EngineClient.SetUtilityStampAsync(inn.Path, revision, title, present, editId));
+                    VerifyUtilityBoard();
+                    ReplaceInn(inn, view, -1);
+                    inn = new InnEntry(inn.Path, view);
+                    return view;
+                }
+                catch
+                {
+                    // A lost response may have committed. Read the latest
+                    // revision; never automatically repeat the mutation.
+                    try { await RefreshUtilityBoard(); }
+                    catch { }
+                    throw;
+                }
+            });
+            ShowScreen(board, inn.View);
         }
 
         void OpenInformant(InformantScreen.State? state = null, Action? back = null)
@@ -918,13 +955,19 @@ internal sealed partial class MainWindow : WindowEx
         async Task EditInnFundsAsync()
         {
             if (SelectedInn is not { } inn || _layout.XamlRoot is not { } root) return;
-            int? amount = await PartyFundsDialog.ShowAsync(root, inn.View);
-            if (amount is not int money) return;
+            var screen = _screenHost.Child;
+            var editId = EditIdFor(inn.Path);
+            var change = await PartyFundsDialog.ShowAsync(root, inn.View);
+            if (change is null || !change.IsCurrent || screen != _screenHost.Child ||
+                SelectedInn?.Path != inn.Path || EditIdFor(inn.Path) != editId) return;
             try
             {
-                var view = await UpdateInnAsync(inn.Path, _ => EngineClient.SetPartyMoneyAsync(inn.Path, inn.View.Revision, money, EditIdFor(inn.Path)));
+                var view = await UpdateInnAsync(inn.Path, _ => change.SharedMoney is int shared
+                    ? EngineClient.SetUtilityFundsAsync(inn.Path, inn.View.Revision, shared, change.Money, editId)
+                    : EngineClient.SetPartyMoneyAsync(inn.Path, inn.View.Revision, change.Money, editId));
                 ReplaceInn(inn, view, -1);
                 OpenInn();
+                if (change.IsDirect) ShowNotice("資金を変更しました。", InfoBarSeverity.Success);
             }
             catch (InnConflictException error)
             {

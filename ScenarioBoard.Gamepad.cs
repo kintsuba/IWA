@@ -54,7 +54,7 @@ internal sealed partial class ScenarioBoard
     private int _padScopeIndex;
     internal object PadScope => _padSortMenu?.IsOpen == true ? _sortMenu : _filterOpen ? _levelFlyout : _partyCheck.IsOpen ? _partyCheck :
         _compact && _readingCompact ? _detail : _entries;
-    internal bool PadBusy => _starting || _importing || _loading || _searchPending;
+    internal bool PadBusy => _starting || _importing || _loading || _searchPending || _utilityRecordBusy;
     internal bool PadPopupOpen => _filterOpen || _padSortMenu?.IsOpen == true || _markFlyout is not null;
     internal bool PadInitialFocus { get; set; }
     internal void ClearPadScope() { _padScopeSelection = false; _padFilter = false; }

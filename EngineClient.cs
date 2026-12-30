@@ -6,7 +6,7 @@ namespace IWA;
 internal sealed record InnView(string Name, string[] Members, bool HasCheckpoint, string Revision,
     AdventurerView[] Adventurers, bool SupportsRoster, string?[] MemberPortraits, int SharedMoney, int PartyMoney,
     bool SupportsDismissAdventurer, bool SupportsSharedStorage = false, int? MaxMoney = null, bool SupportsDissolveParty = false, bool SupportsInnSnapshots = false, bool SupportsInnSnapshotSlots = false, bool SupportsInnEditSessions = false, bool SupportsInnAlbum = false,
-    WaitingParty[]? WaitingParties = null, InspectorPerson[]? InspectorMembers = null, bool SupportsSnapshotDelete = false, InnSkin? Skin = null, bool SupportsSetDescription = false, bool SupportsLevelupSuspend = false, bool LevelupSuspended = false, bool SupportsCouponEditor = false);
+    WaitingParty[]? WaitingParties = null, InspectorPerson[]? InspectorMembers = null, bool SupportsSnapshotDelete = false, InnSkin? Skin = null, bool SupportsSetDescription = false, bool SupportsLevelupSuspend = false, bool LevelupSuspended = false, bool SupportsCouponEditor = false, bool SupportsUtilityRecords = false);
 internal sealed record WaitingParty(string? Name, string[] Members, int Money);
 internal sealed record InnEditStatus(InnView? Inn, bool Dirty, bool Conflict, bool Closed, bool Committed);
 internal sealed record AlbumEntry(string Name, int Level, AdventurerDraft? Profile, IReadOnlyDictionary<string, int> Coupons, string? SourcePortrait = null);
@@ -476,6 +476,30 @@ internal static class EngineClient
     internal static Task<InnView> SetPartyMoneyAsync(string path, string revision, int money, string? editId = null) =>
         SendAsync(path, new() { ["command"] = "inn_set_party_money", ["revision"] = revision, ["money"] = money }, editId);
 
+    internal static Task<InnView> SetUtilityFundsAsync(string path, string revision, int sharedMoney, int money, string? editId = null)
+    {
+        if (!NumericDisplay.UtilityEnabled) throw new LocalizedException("ユーティリティモードが解除されました。");
+        return SendAsync(path, new() { ["command"] = "inn_utility_funds", ["revision"] = revision,
+            ["utility_mode"] = true, ["shared_money"] = sharedMoney, ["money"] = money }, editId);
+    }
+
+    internal static async Task<bool> UtilityStampStatusAsync(string path, string revision, string title, string? editId = null)
+    {
+        if (!NumericDisplay.UtilityEnabled) throw new LocalizedException("ユーティリティモードが解除されました。");
+        var reply = await RequestAsync(WithEdit(new() { ["command"] = "inn_utility_stamp_status", ["inn_path"] = path,
+            ["revision"] = revision, ["utility_mode"] = true, ["title"] = title }, editId));
+        if (reply["revision"]?.GetValue<string>() != revision || reply["title"]?.GetValue<string>() != title)
+            throw new InnConflictException("済印の情報が更新されました。");
+        return reply["present"]!.GetValue<bool>();
+    }
+
+    internal static Task<InnView> SetUtilityStampAsync(string path, string revision, string title, bool present, string? editId = null)
+    {
+        if (!NumericDisplay.UtilityEnabled) throw new LocalizedException("ユーティリティモードが解除されました。");
+        return SendAsync(path, new() { ["command"] = "inn_utility_stamp_set", ["revision"] = revision,
+            ["utility_mode"] = true, ["title"] = title, ["present"] = present }, editId);
+    }
+
     internal static InventoryView ReadInventory(JsonNode result)
     {
         return new(result["revision"]?.GetValue<string>() ?? "", result["has_checkpoint"]?.GetValue<bool>() ?? false,
@@ -545,7 +569,8 @@ internal static class EngineClient
             result["supports_snapshot_delete"]?.GetValue<bool>() ?? false, InnSkin.Read(result["skin"]),
             result["supports_set_description"]?.GetValue<bool>() ?? false,
             result["supports_levelup_suspend"]?.GetValue<bool>() ?? false, result["levelup_suspended"]?.GetValue<bool>() ?? false,
-            result["supports_coupon_editor"]?.GetValue<bool>() ?? false);
+            result["supports_coupon_editor"]?.GetValue<bool>() ?? false,
+            result["supports_utility_records"]?.GetValue<bool>() ?? false);
     }
 
     private static async Task<JsonNode> RequestAsync(JsonObject request, CancellationToken cancellation = default, TimeSpan? operationTimeout = null)

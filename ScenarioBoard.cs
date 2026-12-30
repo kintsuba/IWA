@@ -241,7 +241,7 @@ internal sealed partial class ScenarioBoard : Grid
         _arrangePanes = ArrangePanes;
         void OpenEntry(object? entry)
         {
-            if (_searchPending) return;
+            if (_searchPending || _utilityRecordBusy) return;
             if (entry is ScenarioFolder folder)
             {
                 OpenFolder(folder);
@@ -271,7 +271,7 @@ internal sealed partial class ScenarioBoard : Grid
         }), handledEventsToo: true);
         PadNavigation.Bind(_entryAction, async () =>
         {
-            if (_starting || _importing || _loading || _searchPending) return;
+            if (_starting || _importing || _loading || _searchPending || _utilityRecordBusy) return;
             if (_shownEntry is not ScenarioView work || (_compact && !_readingCompact))
             {
                 OpenEntry(_shownEntry);
@@ -305,6 +305,7 @@ internal sealed partial class ScenarioBoard : Grid
         });
         void ReturnToList()
         {
+            if (_utilityRecordBusy) return;
             _readingCompact = false;
             ArrangePanes();
             _entries.Focus(FocusState.Programmatic);
@@ -314,7 +315,7 @@ internal sealed partial class ScenarioBoard : Grid
         _entries.IsTabStop = true;
         PadNavigation.Register(_entries, () =>
         {
-            if (_starting || _importing || _loading || _searchPending ||
+            if (_starting || _importing || _loading || _searchPending || _utilityRecordBusy ||
                 _entries.SelectedItem is not BoardEntry entry) return;
             if (entry.Value is ScenarioFolder || _compact)
             {
@@ -325,7 +326,7 @@ internal sealed partial class ScenarioBoard : Grid
         }, "scenario-list");
         _padBack = () =>
         {
-            if (_starting || _importing) return;
+            if (_starting || _importing || _utilityRecordBusy) return;
             if (_padSortMenu?.IsOpen == true) { _sortMenu.Hide(); return; }
             if (_moreActions.Flyout.IsOpen) { _moreActions.Flyout.Hide(); return; }
             if (_filterOpen) { _levelFlyout.Hide(); return; }
@@ -336,7 +337,7 @@ internal sealed partial class ScenarioBoard : Grid
         };
         spread.SizeChanged += (_, _) => ArrangePanes();
         _partyCheck.SizeChanged += (_, _) => _partyCheck.RevealSelection();
-        var backButton = CompactIconButton(Symbol.Back, initialWork is null ? "宿へ戻る" : "情報屋へ戻る", () => { if (!_starting && !_importing) back(); });
+        var backButton = CompactIconButton(Symbol.Back, initialWork is null ? "宿へ戻る" : "情報屋へ戻る", () => { if (!_starting && !_importing && !_utilityRecordBusy) back(); });
         _backPrompt = new BoardPadPrompt(backButton, PadAction.Back);
         _entryAction.HorizontalAlignment = HorizontalAlignment.Right;
         _entryPrompt = new BoardPadPrompt(_entryAction, PadAction.Accept);
@@ -367,7 +368,7 @@ internal sealed partial class ScenarioBoard : Grid
         escape.Invoked += (_, args) =>
         {
             args.Handled = true;
-            if (_importing) return;
+            if (_importing || _utilityRecordBusy) return;
             if (_padSortMenu?.IsOpen == true) { _sortMenu.Hide(); return; }
             if (_moreActions.Flyout.IsOpen) { _moreActions.Flyout.Hide(); return; }
             if (_filterOpen) { _levelFlyout.Hide(); return; }
@@ -1038,7 +1039,7 @@ internal sealed partial class ScenarioBoard : Grid
     {
         // Keep the drawer toggle in sync with the board's busy state without
         // changing its content every time a scenario is selected.
-        _partyCheckButton.IsEnabled = _partyCheck.HasMembers && !_starting && !_importing;
+        _partyCheckButton.IsEnabled = _partyCheck.HasMembers && !_starting && !_importing && !_utilityRecordBusy;
         bool isFolder = _shownEntry is ScenarioFolder;
         var work = _shownEntry as ScenarioView;
         bool canRead = _compact && !_readingCompact;
@@ -1049,7 +1050,7 @@ internal sealed partial class ScenarioBoard : Grid
         AutomationProperties.SetName(_entryAction, (string)_entryAction.Content);
         _entryPrompt?.ReplaceContent(_entryAction.Content, styleChanged: true);
         _entryAction.Visibility = isFolder || work is not null ? Visibility.Visible : Visibility.Collapsed;
-        _entryAction.IsEnabled = !_starting && !_importing && !_loading && !_searchPending && problem is null;
+        _entryAction.IsEnabled = !_starting && !_importing && !_loading && !_searchPending && !_utilityRecordBusy && problem is null;
         _startStatus.Text = _starting ? "依頼を受けています…" : problem ?? "";
         _startStatus.Visibility = _startStatus.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
     }
@@ -1249,6 +1250,7 @@ internal sealed partial class ScenarioBoard : Grid
         organize.Items.Add(markItem);
         organize.Items.Add(tagsItem);
         ConfigureScenarioEditor(work, organize);
+        ConfigureUtilityStamp(work, organize, edit);
         bool openMark = false;
         markItem.Click += (_, _) => openMark = true;
         tagsItem.Click += (_, _) => ToggleTags(tagPanel.Visibility != Visibility.Visible);

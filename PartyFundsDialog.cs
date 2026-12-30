@@ -11,12 +11,27 @@ namespace IWA;
 
 internal static class PartyFundsDialog
 {
-    internal static bool IsAvailable(InnView inn) =>
+    internal sealed record Change(int Money, int? SharedMoney = null, long ModeVersion = 0)
+    {
+        internal bool IsDirect => SharedMoney.HasValue;
+        internal bool IsCurrent => !IsDirect || NumericDisplay.UtilityEnabled && NumericDisplay.ModeVersion == ModeVersion;
+    }
+
+    internal static bool CanRedistribute(InnView inn) =>
         inn.MaxMoney is > 0 && !inn.HasCheckpoint && inn.Members.Length > 0;
 
-    internal static async Task<int?> ShowAsync(XamlRoot root, InnView inn)
+    internal static bool CanDirectEdit(InnView inn) =>
+        NumericDisplay.UtilityEnabled && inn.SupportsUtilityRecords && inn.MaxMoney is > 0 && !inn.HasCheckpoint;
+
+    internal static bool IsAvailable(InnView inn) => CanRedistribute(inn) || CanDirectEdit(inn);
+
+    internal static async Task<Change?> ShowAsync(XamlRoot root, InnView inn)
     {
-        if (!IsAvailable(inn) || inn.MaxMoney is not int maximum) return null;
+        if (!CanRedistribute(inn))
+            return CanDirectEdit(inn) ? await ShowDirectAsync(root, inn, NumericDisplay.ModeVersion) : null;
+        if (inn.MaxMoney is not int maximum) return null;
+        long modeVersion = NumericDisplay.ModeVersion;
+        bool allowDirect = CanDirectEdit(inn);
         long total = (long)inn.SharedMoney + inn.PartyMoney;
         long minimum = Math.Max(0, total - maximum);
         long upper = Math.Min(total, maximum);
@@ -97,7 +112,8 @@ internal static class PartyFundsDialog
         {
             XamlRoot = root, RequestedTheme = DisplayTheme, Background = FooterPaper, BorderBrush = Edge,
             Title = Text("資金の振り分け", 22, AccentText, role: FontRole.Heading), Content = content,
-            PrimaryButtonText = "変更する", CloseButtonText = "キャンセル", DefaultButton = ContentDialogButton.Close
+            PrimaryButtonText = "変更する", SecondaryButtonText = allowDirect ? "総額変更" : "",
+            CloseButtonText = "キャンセル", DefaultButton = ContentDialogButton.Close
         };
 
         AutomationProperties.SetName(dialog, "資金の振り分け");
@@ -145,6 +161,100 @@ internal static class PartyFundsDialog
             }
         };
         UpdatePreview();
-        return await dialog.ShowAsync() == ContentDialogResult.Primary ? ReadAmount() : null;
+        var result = await dialog.ShowAsync();
+        if (result == ContentDialogResult.Secondary && allowDirect && modeVersion == NumericDisplay.ModeVersion && CanDirectEdit(inn))
+            return await ShowDirectAsync(root, inn, modeVersion);
+        return result == ContentDialogResult.Primary && ReadAmount() is int value ? new Change(value) : null;
+    }
+
+    private static async Task<Change?> ShowDirectAsync(XamlRoot root, InnView inn, long modeVersion)
+    {
+        if (!CanDirectEdit(inn) || NumericDisplay.ModeVersion != modeVersion || inn.MaxMoney is not int maximum) return null;
+        var notes = Text("ユーティリティモードで残高を直接変更します。資金の合計は維持されません。", 16, Muted, role: FontRole.Dialog);
+        notes.TextWrapping = TextWrapping.Wrap;
+        CenteredEntry Amount(string name, string id, int value)
+        {
+            var entry = new CenteredEntry
+            {
+                Text = value.ToString(CultureInfo.InvariantCulture),
+                InputScope = new Microsoft.UI.Xaml.Input.InputScope
+                {
+                    Names = { new Microsoft.UI.Xaml.Input.InputScopeName(Microsoft.UI.Xaml.Input.InputScopeNameValue.Number) }
+                }
+            };
+            StyleEntry(entry, 21);
+            entry.Width = FormSizing.Entry(entry, maximum.ToString(CultureInfo.InvariantCulture), shortValue: true);
+            entry.HorizontalAlignment = HorizontalAlignment.Left;
+            AutomationProperties.SetName(entry, name + "（SP）");
+            AutomationProperties.SetAutomationId(entry, id);
+            return entry;
+        }
+        var shared = Amount("共有資金", "UtilitySharedMoneyInput", inn.SharedMoney);
+        bool hasParty = inn.Members.Length > 0;
+        var money = Amount("パーティ所持金", "UtilityPartyMoneyInput", inn.PartyMoney);
+        var content = new StackPanel { Spacing = 8, Children = { notes,
+            Text("共有資金（SP）", 16, Ink, role: FontRole.Dialog), shared } };
+        if (hasParty)
+        {
+            content.Children.Add(Text("パーティ所持金（SP）", 16, Ink, role: FontRole.Dialog));
+            content.Children.Add(money);
+        }
+        else
+        {
+            var emptyParty = Text("パーティがいないため共有資金だけを変更できます。", 15, Muted, role: FontRole.Dialog);
+            emptyParty.TextWrapping = TextWrapping.Wrap;
+            content.Children.Add(emptyParty);
+        }
+        var preview = Text("", 16, AccentText, role: FontRole.Dialog);
+        preview.TextWrapping = TextWrapping.Wrap;
+        AutomationProperties.SetLiveSetting(preview, AutomationLiveSetting.Polite);
+        AutomationProperties.SetAutomationId(preview, "UtilityFundsPreview");
+        content.Children.Add(preview);
+        var dialog = new CenteredActionDialog
+        {
+            XamlRoot = root, Title = "資金の変更", Content = new ScrollViewer
+            {
+                Content = content, HorizontalScrollMode = ScrollMode.Disabled,
+                VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                MaxHeight = Math.Max(120, root.Size.Height - 200)
+            },
+            PrimaryButtonText = "変更する", CloseButtonText = "キャンセル", DefaultButton = ContentDialogButton.Close
+        };
+        AutomationProperties.SetName(dialog, "資金の変更");
+        int? Read(CenteredEntry entry) =>
+            int.TryParse(entry.Text.Trim().Normalize(NormalizationForm.FormKC), NumberStyles.None,
+                CultureInfo.InvariantCulture, out int value) && value >= 0 && value <= maximum ? value : null;
+        Change? ReadChange()
+        {
+            if (!CanDirectEdit(inn) || NumericDisplay.ModeVersion != modeVersion ||
+                Read(shared) is not int a || (hasParty ? Read(money) : 0) is not int b) return null;
+            return new Change(b, a, modeVersion);
+        }
+        void Update()
+        {
+            var change = ReadChange();
+            dialog.IsPrimaryButtonEnabled = change is not null &&
+                (change.Money != inn.PartyMoney || change.SharedMoney != inn.SharedMoney);
+            preview.Foreground = change is null ? ErrorText : AccentText;
+            preview.Text = change is null
+                ? $"0～{maximum:N0} SPの金額を入力してください。"
+                : $"共有資金：{StatusBar.FormatMoney(inn.SharedMoney)} → {StatusBar.FormatMoney(change.SharedMoney!.Value)}"
+                    + (hasParty ? $"\nパーティ所持金：{StatusBar.FormatMoney(inn.PartyMoney)} → {StatusBar.FormatMoney(change.Money)}" : "");
+        }
+        shared.TextChanged += (_, _) => Update();
+        money.TextChanged += (_, _) => Update();
+        dialog.Opened += (_, _) => { shared.Focus(FocusState.Programmatic); shared.SelectAll(); };
+        void ModeChanged()
+        {
+            Update();
+            if (!CanDirectEdit(inn) || NumericDisplay.ModeVersion != modeVersion) dialog.Hide();
+        }
+        NumericDisplay.OperationModeChanged += ModeChanged;
+        try
+        {
+            Update();
+            return await dialog.ShowAsync() == ContentDialogResult.Primary ? ReadChange() : null;
+        }
+        finally { NumericDisplay.OperationModeChanged -= ModeChanged; }
     }
 }

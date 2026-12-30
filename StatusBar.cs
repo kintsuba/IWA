@@ -45,7 +45,7 @@ internal static class StatusBar
         modes.Children.Add(camp);
         modes.Children.Add(table);
         var balances = InnBalances(inn);
-        if (editFunds is not null && PartyFundsDialog.IsAvailable(inn))
+        if (editFunds is not null && (PartyFundsDialog.CanRedistribute(inn) || inn.SupportsUtilityRecords && !inn.HasCheckpoint && inn.MaxMoney is > 0))
         {
             var allocation = Button("振り分け", ButtonRole.Standard, accessibleName: "資金の振り分け");
             // The status bar keeps its dark surface even with the light ledger palette.
@@ -58,8 +58,18 @@ internal static class StatusBar
             allocation.FocusVisualPrimaryBrush = Ivory;
             allocation.FocusVisualSecondaryBrush = StatusBackground;
             allocation.Margin = new Thickness(12, 0, 0, 0);
+            void UpdateAllocation()
+            {
+                allocation.Visibility = PartyFundsDialog.IsAvailable(inn) ? Visibility.Visible : Visibility.Collapsed;
+                allocation.Content = hasParty ? "振り分け" : "変更";
+                AutomationProperties.SetName(allocation, hasParty ? "資金の振り分け" : "資金の変更");
+            }
+            allocation.Loaded += (_, _) => { NumericDisplay.OperationModeChanged += UpdateAllocation; UpdateAllocation(); };
+            allocation.Unloaded += (_, _) => NumericDisplay.OperationModeChanged -= UpdateAllocation;
+            UpdateAllocation();
             PadNavigation.Bind(allocation, async () =>
             {
+                if (!PartyFundsDialog.IsAvailable(inn)) return;
                 allocation.IsEnabled = false;
                 try { await editFunds(); }
                 finally { allocation.IsEnabled = true; }
