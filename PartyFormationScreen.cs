@@ -113,7 +113,7 @@ internal sealed partial class PartyFormationScreen : Grid
         var down = MemberAction(Symbol.Forward, "後ろへ");
         AutomationProperties.SetAutomationId(up, "FormationMemberPrevious");
         AutomationProperties.SetAutomationId(down, "FormationMemberNext");
-        var remove = Button("外す", ButtonRole.Standard);
+        var remove = MemberAction(Symbol.Cancel, "外す");
         AutomationProperties.SetAutomationId(remove, "FormationMemberRemove");
         var memberDetail = Button("詳細", ButtonRole.Standard);
         AutomationProperties.SetAutomationId(memberDetail, "FormationMemberDetail");

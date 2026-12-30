@@ -485,18 +485,42 @@ function Test-Appearance($page, $beforeSelection) {
                 throw "Selecting a member moved or resized $name."
             }
         }
-        $below = $true
-        $sizes = @{}
-        # All member controls belong in a row underneath the cards.
-        $actions = @()
-        foreach ($name in '詳細','ロアンを前へ','ロアンを後ろへ','ロアンを外す') {
-            $box = ($controls | Where-Object { $_.name -ceq $name -and $_.type -eq 'Button' }).bounds
-            if (!$box -or $box.y -lt $card.y + $card.height) { throw "Missing or overlapping member action: $name" }
-            $actions += $box
+        $below = $Width -in 500, 760
+        $cards = ($controls | Where-Object { $_.type -eq 'Button' -and $_.name -in @('リサ','ロアン','ミナ') }).bounds
+        $sizes = @{ 'ロアンを前へ' = 36; 'ロアンを後ろへ' = 36; 'ロアンを外す' = 36 }
+        $arrows = @('ロアンを前へ', 'ロアンを後ろへ' | ForEach-Object { ($controls | Where-Object name -CEQ $_).bounds })
+        $remove = ($controls | Where-Object name -CEQ 'ロアンを外す').bounds
+        $arrowCenter = $arrows[0].y + $arrows[0].height / 2
+        if ([Math]::Abs($arrowCenter - ($arrows[1].y + $arrows[1].height / 2)) -gt 1 -or
+            (!$below -and [Math]::Abs($arrowCenter - ($card.y + $card.height / 2)) -gt 1)) {
+            throw 'Party action buttons are not vertically centered.'
         }
-        $center = $actions[0].y + $actions[0].height/2
-        foreach ($box in $actions) {
-            if ([Math]::Abs($box.y + $box.height/2 - $center) -gt 2 * $scale) { throw 'Member actions are not vertically aligned.' }
+        $right = $card.x + $card.width
+        $next = $arrows[1]
+        if ($below) {
+            if ([Math]::Abs($remove.x + $remove.width / 2 - ($card.x + $card.width / 2)) -gt 1 -or
+                [Math]::Abs($remove.y + $remove.height / 2 - $arrowCenter) -gt 1 -or
+                $remove.y -lt $card.y + $card.height -or $arrows[0].x -ge $remove.x -or $next.x -le $remove.x) {
+                throw 'Remove must be centered below the selected member between the arrows.'
+            }
+        } elseif ([Math]::Abs($remove.x + $remove.width / 2 - ($next.x + $next.width / 2)) -gt 1 -or
+            $remove.y + $remove.height -gt $next.y -or $remove.x -le $right -or
+            [Math]::Abs($remove.y - $card.y) -gt 6 * $scale) {
+            throw 'Remove button must stay outside and align above the next button.'
+        }
+        foreach ($arrow in $arrows) {
+            if ($arrow.x -lt $remove.x + $remove.width -and $arrow.x + $arrow.width -gt $remove.x -and
+                $arrow.y -lt $remove.y + $remove.height -and $arrow.y + $arrow.height -gt $remove.y) {
+                throw 'Remove button overlaps a move button.'
+            }
+        }
+        $detail = ($controls | Where-Object id -eq 'FormationMemberDetail').bounds
+        if (!$detail) { throw 'Missing member details.' }
+        foreach ($other in @($cards) + @($arrows) + @($remove)) {
+            if ($detail.x -lt $other.x + $other.width -and $detail.x + $detail.width -gt $other.x -and
+                $detail.y -lt $other.y + $other.height -and $detail.y + $detail.height -gt $other.y) {
+                throw 'Details overlaps another member control.'
+            }
         }
     } else {
         $sizes = @{ '保存' = 40; 'キャンセル' = 40; 'データの保存先を選択' = 36; 'データの保存先を既定に戻す' = 32 }
@@ -509,7 +533,7 @@ function Test-Appearance($page, $beforeSelection) {
         }
         if ($page -eq 'Formation') {
             if ([Math]::Abs($bounds.width - $expected) -gt 1 -or
-                ($name -cne '待機に戻す' -and ($bounds.y -ge $card.y + $card.height) -ne $below)) {
+                ($name -cne 'ロアンを外す' -and ($bounds.y -ge $card.y + $card.height) -ne $below)) {
                 throw "Unexpected placement or width of $name."
             }
             foreach ($other in $cards) {

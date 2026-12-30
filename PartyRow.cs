@@ -12,6 +12,10 @@ internal sealed class PartyRow : Grid
     private const int Columns = 6;
     private const double CompactCardWidth = 100;
     private const double WideCardWidth = 112;
+    private const double ActionSize = LedgerTheme.IconSize;
+    private const double ActionGap = 4;
+    private const double SideSpace = ActionSize + ActionGap;
+    private const double SideGutter = SideSpace + 2;
     private const double CompactColumnGap = 8;
     private const int TabStopsPerMember = 5;
     private readonly List<MemberCard> _cards = [];
@@ -19,10 +23,9 @@ internal sealed class PartyRow : Grid
     private readonly bool _reserveEmptySpace;
     private readonly (Button Previous, Button Next, Button Remove)? _actions;
     private int _selected = -1;
-    private StackPanel? _formationActions;
-    private TextBlock? _actionName;
-    private Button? _details;
+    private readonly Button? _details;
     private double _formationCardLimit = WideCardWidth;
+    private bool _reserveFormationActions = true;
     private readonly HashSet<int> _concealed = [];
 
     internal PartyRow(InnView inn, Action<int>? openMember = null,
@@ -30,6 +33,7 @@ internal sealed class PartyRow : Grid
         Func<FrameworkElement, int, bool>? inspectMember = null, bool reserveEmptySpace = false, Button? details = null)
     {
         _actions = actions;
+        _details = details;
         _reserveEmptySpace = reserveEmptySpace;
         bool selectMember = actions.HasValue;
         _selectMember = selectMember;
@@ -97,23 +101,25 @@ internal sealed class PartyRow : Grid
         if (actions is { } controls && _cards.Count > 0)
         {
             RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto, MinHeight = Math.Max(LedgerTheme.IconSize, LedgerTheme.FieldHeight) + 4 });
-            _actionName = LedgerTheme.Text("", LedgerTheme.NoteSize);
-            _actionName.VerticalAlignment = VerticalAlignment.Center;
-            _actionName.TextTrimming = TextTrimming.CharacterEllipsis;
-            _actionName.MaxWidth = 140;
-            _formationActions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 5,
-                HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 4, 0, 0), Children = { _actionName } };
-            _details = details;
-            if (details is not null) { details.VerticalAlignment = VerticalAlignment.Center; _formationActions.Children.Add(details); }
+            RowDefinitions.Add(new RowDefinition { Height = new GridLength(ActionSize + ActionGap) });
+            var overlay = new Grid();
+            SetRowSpan(overlay, 2);
+            SetColumnSpan(overlay, Columns);
             foreach (var button in new[] { controls.Previous, controls.Next, controls.Remove })
             {
-                button.VerticalAlignment = VerticalAlignment.Center;
-                _formationActions.Children.Add(button);
+                button.HorizontalAlignment = HorizontalAlignment.Left;
+                button.VerticalAlignment = VerticalAlignment.Top;
+                overlay.Children.Add(button);
             }
-            SetRow(_formationActions, 1);
-            SetColumnSpan(_formationActions, Columns);
-            Children.Add(_formationActions);
+            if (details is not null)
+            {
+                details.HorizontalAlignment = HorizontalAlignment.Left;
+                details.VerticalAlignment = VerticalAlignment.Top;
+                details.Width = Math.Max(48, FormSizing.TextWidth("詳細", details.FontFamily, details.FontSize) + details.Padding.Left + details.Padding.Right + 4);
+                details.Height = Math.Max(ActionSize, details.MinHeight);
+                overlay.Children.Add(details);
+            }
+            Children.Add(overlay);
             SizeChanged += (_, args) => PositionActions(args.NewSize.Width);
         }
         PositionCards();
@@ -230,18 +236,20 @@ internal sealed class PartyRow : Grid
             actions.Previous.Visibility = slot > 0 ? Visibility.Visible : Visibility.Collapsed;
             actions.Next.Visibility = slot >= 0 && slot + 1 < _cards.Count ? Visibility.Visible : Visibility.Collapsed;
             actions.Remove.Visibility = slot >= 0 ? Visibility.Visible : Visibility.Collapsed;
-            if (_formationActions is not null) _formationActions.Visibility = slot >= 0 ? Visibility.Visible : Visibility.Collapsed;
-            if (_actionName is not null) _actionName.Text = slot >= 0 ? _cards[slot].Name : "";
+            if (_details is not null)
+            {
+                _details.Visibility = slot >= 0 ? Visibility.Visible : Visibility.Collapsed;
+                _details.TabIndex = TabStopsPerMember * slot + 4;
+            }
             if (slot >= 0)
             {
                 AutomationProperties.SetName(actions.Previous, $"{_cards[slot].Name}を前へ");
                 AutomationProperties.SetName(actions.Next, $"{_cards[slot].Name}を後ろへ");
                 AutomationProperties.SetName(actions.Remove, $"{_cards[slot].Name}を外す");
             }
-            if (_details is not null) _details.TabIndex = TabStopsPerMember * slot + 1;
-            actions.Previous.TabIndex = TabStopsPerMember * slot + 2;
-            actions.Next.TabIndex = TabStopsPerMember * slot + 3;
-            actions.Remove.TabIndex = TabStopsPerMember * slot + 4;
+            actions.Previous.TabIndex = TabStopsPerMember * slot + 1;
+            actions.Next.TabIndex = TabStopsPerMember * slot + 2;
+            actions.Remove.TabIndex = TabStopsPerMember * slot + 3;
         }
         PositionActions(ActualWidth);
     }
@@ -251,24 +259,68 @@ internal sealed class PartyRow : Grid
         if (!_selectMember || _cards.Count == 0 || availableHeight <= 0) return;
         // Reserve room for the roster and its controls before enlarging the top cards.
         double limit = Math.Clamp(Math.Floor(Math.Min((availableHeight - reservedHeight) / CardFace.CharacterHeightRatio, availableHeight * .17)), 64, 176);
-        // On a short window the roster must not lose a row to an empty command strip.
-        RowDefinitions[1].MinHeight = availableHeight >= 620 ? Math.Max(LedgerTheme.IconSize, LedgerTheme.FieldHeight) + 4 : 0;
-        if (Math.Abs(limit - _formationCardLimit) < 1) return;
-        _formationCardLimit = limit;
+        bool reserve=availableHeight>=600;
+        if (Math.Abs(limit - _formationCardLimit) < 1 && reserve==_reserveFormationActions) return;
+        _formationCardLimit = limit;_reserveFormationActions=reserve;
         PositionActions(ActualWidth);
     }
 
     private void PositionActions(double width)
     {
-        if (_actions is null || _cards.Count == 0 || width <= 0) return;
+        if (_actions is not { } actions || _cards.Count == 0 || width <= 0) return;
+        // Only the selected card uses the gutters, so adjacent cards can share one gutter.
         double column = width / Columns;
-        double cardWidth = Math.Clamp(column - CompactColumnGap, 0, _formationCardLimit);
+        bool placeAtSides = column >= CompactCardWidth + SideGutter;
+        double cardWidth = placeAtSides
+            ? Math.Min(_formationCardLimit, column - SideGutter)
+            : Math.Clamp(column - CompactColumnGap, 0, Math.Min(CompactCardWidth, _formationCardLimit));
         foreach (var card in _cards)
         {
             CardFace.Resize(card.Frame, cardWidth, portrait: true);
-            card.View.Margin = new Thickness(0);
+            card.View.Margin = placeAtSides ? new Thickness(0, 0, SideGutter, 0) : new Thickness(0);
+            card.Face.SetCaptionActionHeight(placeAtSides ? actions.Remove.Height : 0);
         }
-        if (_actionName is not null) _actionName.MaxWidth = Math.Clamp(width - 205, 45, 140);
+        double detailSpace = _details is null ? 0 : _details.Height + ActionGap;
+        var reservedHeight = new GridLength(placeAtSides
+            ? (_selected >= 0 ? detailSpace : 0)
+            : (!_reserveFormationActions && _selected < 0 ? 0 : Math.Max(SideSpace, detailSpace)));
+        if (RowDefinitions[1].Height != reservedHeight) RowDefinitions[1].Height = reservedHeight;
+        if (_selected < 0) return;
+
+        double cardHeight = CardFace.HeightFor(cardWidth, portrait: true);
+        double center = _selected * column + (column - (placeAtSides ? SideGutter : 0)) / 2;
+        double right = center + cardWidth / 2;
+        if (placeAtSides)
+        {
+            double arrowTop = (cardHeight - ActionSize) / 2;
+            double nextLeft = right + ActionGap;
+            double nameCenter = _cards[_selected].Face.BorderThickness.Top + _cards[_selected].Face.NameBand.Height / 2;
+            actions.Remove.Margin = new Thickness(nextLeft + (ActionSize - actions.Remove.Width) / 2,
+                Math.Max(0, nameCenter - actions.Remove.Height / 2), 0, 0);
+            actions.Previous.Margin = new Thickness(center - cardWidth / 2 - SideSpace, arrowTop, 0, 0);
+            actions.Next.Margin = new Thickness(nextLeft, arrowTop, 0, 0);
+            // Leave the original side controls alone; only the new detail command goes under the card.
+            if (_details is not null)
+                _details.Margin = new Thickness(Math.Clamp(center - _details.Width / 2, 0, Math.Max(0, width - _details.Width)),
+                    cardHeight + ActionGap, 0, 0);
+            return;
+        }
+
+        // Keep the dismissal button directly below its member, including the end slots.
+        double top = cardHeight + ActionGap;
+        double offset = (actions.Remove.Width + ActionSize) / 2 + ActionGap;
+        actions.Remove.Margin = new Thickness(center - actions.Remove.Width / 2,
+            top + (ActionSize - actions.Remove.Height) / 2, 0, 0);
+        actions.Previous.Margin = new Thickness(Math.Max(0, center - offset - ActionSize / 2), top, 0, 0);
+        actions.Next.Margin = new Thickness(center + offset - ActionSize / 2, top, 0, 0);
+        if (_details is not null)
+        {
+            // Use whichever side of the original three controls has room, without moving them.
+            double left = (actions.Previous.Visibility == Visibility.Visible ? actions.Previous.Margin.Left : actions.Remove.Margin.Left) - ActionGap;
+            double rightEdge = (actions.Next.Visibility == Visibility.Visible ? actions.Next.Margin.Left + ActionSize : actions.Remove.Margin.Left + actions.Remove.Width) + ActionGap;
+            double detailLeft = rightEdge + _details.Width <= width ? rightEdge : Math.Max(0, left - _details.Width);
+            _details.Margin = new Thickness(detailLeft, top + (Math.Max(ActionSize, _details.Height) - _details.Height) / 2, 0, 0);
+        }
     }
 
     private void PositionCards()
