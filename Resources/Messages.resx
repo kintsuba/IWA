@@ -128,6 +128,7 @@
   <data name="Error.GuildEncoding" xml:space="preserve"><value>ギルドの検索で使えない文字が含まれています。</value></data>
   <data name="Error.Enlist" xml:space="preserve"><value>編入できませんでした。{0}</value></data>
   <data name="Error.Reorder" xml:space="preserve"><value>パーティを並べ替えられませんでした。{0}</value></data>
+  <data name="Error.Description" xml:space="preserve"><value>解説を更新できませんでした。{0}</value></data>
   <data name="Error.Grow" xml:space="preserve"><value>年代変更できませんでした。{0}</value></data>
   <data name="Error.Dismiss" xml:space="preserve"><value>パーティから外せませんでした。{0}</value></data>
   <data name="Error.Disband" xml:space="preserve"><value>パーティを解散できませんでした。{0}</value></data>

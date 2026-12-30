@@ -661,7 +661,10 @@ internal sealed partial class MainWindow : WindowEx
                 adventurer => UpdateFormation(
                     () => EngineClient.GrowAsync(inn.Path, adventurer.Id, adventurer.Age!.Retiring, inn.View.Revision, EditIdFor(inn.Path)),
                     selectedSlot, _ => adventurer.Age!.Retiring ? null : adventurer.Id,
-                    adventurer.Age!.Retiring ? $"「{adventurer.Name}」は永眠しました。" : $"「{adventurer.Name}」の年代を変更しました。"), restore),
+                    adventurer.Age!.Retiring ? $"「{adventurer.Name}」は永眠しました。" : $"「{adventurer.Name}」の年代を変更しました。"), restore,
+                (id, slot, text) => UpdateFormation(
+                    () => EngineClient.SetDescriptionAsync(inn.Path, id, slot, text, inn.View.Revision, EditIdFor(inn.Path)),
+                    slot, _ => id, "解説を更新しました。")),
                 inn.View);
             if (confirmation is not null) ShowNotice(confirmation, severity);
         }

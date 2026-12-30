@@ -90,7 +90,7 @@ with subprocess.Popen(["powershell.exe","-NoProfile","-File",str(root/"Inspect-I
         act("入る")
         if "--adventure-only" not in sys.argv:
             act("パーティ編成");time.sleep(.4);act("リサ")
-            names=("戻る","新規登録","設定","パーティ所持金","待機・解散")
+            names=("戻る","新規登録","設定","パーティ所持金","パーティ操作")
             req("wait",name="後ろへ",type="Button")
             for width,height in ((1600,900),(650,540),(550,500)):
                 req("resize",width=width,height=height);time.sleep(.4)

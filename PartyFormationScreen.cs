@@ -31,17 +31,19 @@ internal sealed partial class PartyFormationScreen : Grid
     private CenteredEntry? _search;
     private ComboBox? _levelFilter, _sort;
     private int[] _levelOptions = [];
-    internal sealed record RosterState(string Query, int? Level, int Sort, long? SelectedId, int Index, double Offset);
+    internal sealed record RosterState(string Query, int? Level, int Sort, long? SelectedId, int Index, double Offset, bool Reading, double DetailOffset);
     internal RosterState CaptureState() => new(_search?.Text ?? "", _levelFilter?.SelectedIndex > 0 ? _levelOptions[_levelFilter.SelectedIndex - 1] : null,
-        _sort?.SelectedIndex ?? 0, Selected?.Id, Math.Max(0, _roster.SelectedIndex), _roster.FindDescendant<ScrollViewer>()?.VerticalOffset ?? 0);
+        _sort?.SelectedIndex ?? 0, Selected?.Id, Math.Max(0, _roster.SelectedIndex), _roster.FindDescendant<ScrollViewer>()?.VerticalOffset ?? 0, _compact && _reading, _detailScroll.VerticalOffset);
     private bool _busy;
+    private readonly Func<AdventurerView, Task>? _editDescription;
 
     public PartyFormationScreen(InnView inn, long? selectedId, int selectedSlot,
         Action back, Action<long?, int> create, Func<AdventurerView, Task> enlist,
         Func<int, int, Task<bool>> move, Func<int, Task> dismiss, Func<Task> dissolve, Func<int?, Task> switchParty,
         Func<Task<(InnView Inn, InventoryView Inventory)>>? loadInventory = null,
         Func<long, Task<InspectorCard[]>>? inspectAdventurer = null,
-        Func<AdventurerView, Task>? grow = null, RosterState? restore = null)
+        Func<AdventurerView, Task>? grow = null, RosterState? restore = null,
+        Func<long?, int, string, Task>? saveDescription = null)
     {
         StyleList(_roster);
         _roster.IsTabStop = true;
@@ -123,9 +125,40 @@ internal sealed partial class PartyFormationScreen : Grid
         party.Children.Add(!inn.HasCheckpoint && (canSwitch || inn.SupportsDissolveParty && hasParty)
             ? Header(partyHeader, partyActions) : partyHeader);
         bool canEdit = !inn.HasCheckpoint;
+        bool canDescribe = canEdit && inn.SupportsSetDescription && saveDescription is not null;
         bool canEnlist = canEdit && inn.SupportsRoster && inn.Members.Length < 6;
         bool canDismiss = canEdit && inn.SupportsDismissAdventurer;
         int slot = Math.Clamp(selectedSlot, -1, inn.Members.Length - 1);
+        if (canDescribe)
+            _editDescription = adventurer => EditDescription(adventurer.Name, adventurer.Id, slot,
+                adventurer.Inspector?.Description ?? adventurer.Description ?? "");
+
+        Task EditDescription(string name, long? id, int memberSlot, string initial) =>
+            ChangeAsync("Error.Description", async () =>
+            {
+                if (XamlRoot is not { } root || saveDescription is null) return;
+                var input = new TextBox
+                {
+                    AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, Text = initial,
+                    MinWidth = Math.Clamp(root.Size.Width - 130, 180, 460),
+                    Height = Math.Clamp(root.Size.Height * .38, 120, 340)
+                };
+                StyleEntry(input, BodySize);
+                AutomationProperties.SetName(input, "解説");
+                AutomationProperties.SetAutomationId(input, "DescriptionText");
+                var dialog = new CenteredActionDialog
+                {
+                    XamlRoot = root, Title = Text($"「{name}」の解説", 22, AccentText, role: FontRole.Heading),
+                    Content = input, PrimaryButtonText = "保存", CloseButtonText = "キャンセル",
+                    DefaultButton = ContentDialogButton.Primary
+                };
+                dialog.Opened += (_, _) => input.Focus(FocusState.Programmatic);
+                if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
+                string value = input.Text.ReplaceLineEndings("\n");
+                if (value != initial.ReplaceLineEndings("\n"))
+                    await saveDescription(id, memberSlot, value);
+            }, UpdateControls);
+
         var row = new PartyRow(inn, memberSlot =>
         {
             slot = memberSlot;
@@ -223,6 +256,21 @@ internal sealed partial class PartyFormationScreen : Grid
                 AutomationProperties.SetAutomationId(item, id);
                 item.Click += async (_, _) => await action();
                 menu.Items.Add(item);
+            }
+            if (hasParty && canDescribe && inn.InspectorMembers is { } people)
+            {
+                partyActions.Content = "操作";
+                AutomationProperties.SetName(partyActions, "パーティ操作");
+                var descriptions = new MenuFlyoutSubItem { Text = "解説を編集", FontFamily = UiFonts.For(FontRole.MenuItem) };
+                for (int i = 0; i < people.Length; i++)
+                {
+                    int memberSlot = i;
+                    var person = people[i];
+                    var item = new MenuFlyoutItem { Text = $"{i + 1}. {person.Name}", FontFamily = UiFonts.For(FontRole.MenuItem) };
+                    item.Click += async (_, _) => await EditDescription(person.Name, null, memberSlot, person.Description);
+                    descriptions.Items.Add(item);
+                }
+                menu.Items.Add(descriptions);
             }
             if (hasParty)
                 AddAction("現在のパーティを待機させる", "ParkParty", () =>
@@ -543,6 +591,17 @@ internal sealed partial class PartyFormationScreen : Grid
                     if(_roster.SelectedItem is ListViewItem item){_roster.ScrollIntoView(item);item.Focus(FocusState.Programmatic);
                         if(restore?.Offset is double offset&&offset>0)_roster.FindDescendant<ScrollViewer>()?.ChangeView(null,offset,null,true);}
                     else _search?.Focus(FocusState.Programmatic);
+                    if (restore is not null && Selected is { } current && current.Id == restore.SelectedId)
+                    {
+                        if (restore.Reading) OpenProfile();
+                        if (restore.DetailOffset > 0)
+                            DispatcherQueue.TryEnqueue(() =>
+                            {
+                                // The narrow profile was collapsed until OpenProfile, so measure its scroll extent first.
+                                _detailScroll.UpdateLayout();
+                                _detailScroll.ChangeView(null, restore.DetailOffset, null, true);
+                            });
+                    }
                 });
         }
         UpdateControls();
@@ -604,7 +663,22 @@ internal sealed partial class PartyFormationScreen : Grid
             body.Children.Add(Stack(4,FieldLabel("特性"),traits));
         }
         string? description=string.IsNullOrWhiteSpace(person?.Description)?adventurer.Description:person.Description;
-        if(!string.IsNullOrWhiteSpace(description))body.Children.Add(Stack(4,FieldLabel("解説"),Text(description,BodySize,role:FontRole.ProfileDetail)));
+        if (_editDescription is not null || !string.IsNullOrWhiteSpace(description))
+        {
+            var section = Stack(4);
+            var label = FieldLabel("解説");
+            if (_editDescription is not null)
+            {
+                var edit = Button("編集", ButtonRole.Subtle, accessibleName: "解説を編集");
+                AutomationProperties.SetAutomationId(edit, "EditDescription");
+                PadNavigation.Bind(edit, async () => await _editDescription(adventurer));
+                section.Children.Add(Header(label, edit));
+            }
+            else section.Children.Add(label);
+            if (!string.IsNullOrWhiteSpace(description))
+                section.Children.Add(Text(description, BodySize, role: FontRole.ProfileDetail));
+            body.Children.Add(section);
+        }
         void Fold(string label,FrameworkElement content)
         {
             var expander=new Expander{Header=Text(label,BodySize),Content=content,IsExpanded=false,HorizontalAlignment=HorizontalAlignment.Stretch,HorizontalContentAlignment=HorizontalAlignment.Stretch};

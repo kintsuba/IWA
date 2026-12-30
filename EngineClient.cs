@@ -6,7 +6,7 @@ namespace IWA;
 internal sealed record InnView(string Name, string[] Members, bool HasCheckpoint, string Revision,
     AdventurerView[] Adventurers, bool SupportsRoster, string?[] MemberPortraits, int SharedMoney, int PartyMoney,
     bool SupportsDismissAdventurer, bool SupportsSharedStorage = false, int? MaxMoney = null, bool SupportsDissolveParty = false, bool SupportsInnSnapshots = false, bool SupportsInnSnapshotSlots = false, bool SupportsInnEditSessions = false, bool SupportsInnAlbum = false,
-    WaitingParty[]? WaitingParties = null, InspectorPerson[]? InspectorMembers = null, bool SupportsSnapshotDelete = false, InnSkin? Skin = null);
+    WaitingParty[]? WaitingParties = null, InspectorPerson[]? InspectorMembers = null, bool SupportsSnapshotDelete = false, InnSkin? Skin = null, bool SupportsSetDescription = false);
 internal sealed record WaitingParty(string? Name, string[] Members, int Money);
 internal sealed record InnEditStatus(InnView? Inn, bool Dirty, bool Conflict, bool Closed, bool Committed);
 internal sealed record AlbumEntry(string Name, int Level, AdventurerDraft? Profile, IReadOnlyDictionary<string, int> Coupons, string? SourcePortrait = null);
@@ -109,6 +109,15 @@ internal static class EngineClient
 
     public static Task<InnView> EnlistAsync(string path, long id, string revision, string? editId = null) =>
         SendAsync(path, new() { ["command"] = "inn_enlist_adventurer", ["revision"] = revision, ["adventurer_id"] = id }, editId);
+
+    public static Task<InnView> SetDescriptionAsync(string path, long? adventurerId, int slot, string description,
+        string revision, string? editId = null)
+    {
+        var request = new JsonObject { ["command"] = "inn_set_description", ["revision"] = revision, ["description"] = description };
+        if (adventurerId is long id) request["adventurer_id"] = id;
+        else request["member_slot"] = slot;
+        return SendAsync(path, request, editId);
+    }
 
     public static Task<InnView> GrowAsync(string path, long id, bool retire, string revision, string? editId = null) =>
         SendAsync(path, new() { ["command"] = "inn_grow_adventurer", ["revision"] = revision, ["adventurer_id"] = id, ["confirm_retire"] = retire }, editId);
@@ -464,7 +473,8 @@ internal static class EngineClient
                 p["money"]!.GetValue<int>())).ToArray(),
             result["members"]!.AsArray().Select((member, i) => InspectorData.ReadPerson(member, $"冒険者 {i + 1}",
                 member?["profile"]?["portrait"]?.GetValue<string>() ?? CachePortrait(member?["portrait_image"]))).ToArray(),
-            result["supports_snapshot_delete"]?.GetValue<bool>() ?? false, InnSkin.Read(result["skin"]));
+            result["supports_snapshot_delete"]?.GetValue<bool>() ?? false, InnSkin.Read(result["skin"]),
+            result["supports_set_description"]?.GetValue<bool>() ?? false);
     }
 
     private static async Task<JsonNode> RequestAsync(JsonObject request, CancellationToken cancellation = default, TimeSpan? operationTimeout = null)

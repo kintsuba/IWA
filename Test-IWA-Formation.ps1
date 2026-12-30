@@ -1,7 +1,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][string]$Executable,
-    [ValidateSet('Formation','Settings','Appearance','Input','Tabs','Enlist','Funds','Toolbar')]
+    [ValidateSet('Formation','Settings','Appearance','Input','Tabs','Enlist','Description','Funds','Toolbar')]
     [string]$Case = 'Formation',
     [ValidateSet(500,760,955,1600)]
     [int]$Width = 955,
@@ -560,12 +560,35 @@ try {
         $null = Request wait @{ name = 'パーティ編成' }
     }
     Resize-Window $Width $height
-    if ($Case -in 'Formation','Input','Enlist' -or ($Case -eq 'Appearance' -and $Screen -ne 'Settings')) {
+    if ($Case -in 'Formation','Input','Enlist','Description' -or ($Case -eq 'Appearance' -and $Screen -ne 'Settings')) {
         Push-Button 'パーティ編成'
         $null = Request wait @{ name = '冒険者名で検索'; type = 'Edit' }
     }
     switch ($Case) {
         Formation { Test-Formation }
+        Description {
+            Resize-Window 1600 900
+            $null = Request set @{ name = '冒険者名で検索'; type = 'Edit'; value = 'レン' }
+            $null = Request wait @{ name = ('　' * 8 + '標準型'); type = 'Text' }
+            $before = [IO.File]::ReadAllText($save)
+            foreach ($action in 'キャンセル','保存') {
+                Write-Output "Testing $action"
+                $null = Request wait @{ id = 'roster-adventurer-2' }
+                $null = Request activate @{ id = 'EditDescription' }
+                $null = Request wait @{ id = 'DescriptionText' }
+                $null = Request set @{ id = 'DescriptionText'; value = "　北の街の出身。`r旅の剣士。" }
+                Push-Button $action
+                $null = Request wait @{ id = 'DescriptionText'; until = 'absent' }
+                if ($action -eq 'キャンセル' -and [IO.File]::ReadAllText($save) -cne $before) {
+                    throw 'Cancelling a description edit changed the inn.'
+                }
+            }
+            $null = Wait-For 'description saved to the selected adventurer' {
+                $data = [IO.File]::ReadAllText($save) | ConvertFrom-Json
+                $data.adventurers[1].source_profile.description -ceq "　北の街の出身。`n旅の剣士。" -and
+                    !$data.adventurers[0].source_profile
+            }
+        }
         Settings { Test-Settings }
         Funds { Test-Funds }
         Toolbar { Test-Toolbar }
