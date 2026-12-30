@@ -450,9 +450,18 @@ internal sealed partial class DetailInspector : Grid
         if (_tab == 0)
         {
             bool generated = FormationDescription.IsGenerated(person.Description, person.Aptitude, person.TraitNames);
-            string description = generated ? FormationDescription.TraitsOnly(person.Description) : person.Description;
-            if (description.Length > 0) body.Children.Add(Line(description, 16, Ink));
-            if (!generated && !string.IsNullOrEmpty(person.Notes)) body.Children.Add(Line(person.Notes, 15, Muted));
+            string? traits = person.TraitNames is { Length: > 0 } names ? string.Join("、", names) : person.Notes;
+            if (!string.IsNullOrWhiteSpace(traits))
+                body.Children.Add(Stack(4, FieldLabel("特性"), Line(traits, 16, Ink)));
+
+            // The registration-generated description contains only the aptitude and traits
+            // already shown above. Do not remove any author- or player-written prose.
+            if (generated)
+                body.Children.Add(Stack(4, FieldLabel("解説"), Line("個別の解説はありません。", 15, Muted)));
+            else if (!string.IsNullOrWhiteSpace(person.Description))
+                body.Children.Add(Stack(4, FieldLabel("解説"), Line(person.Description, 16, Ink)));
+            else if (person.DescriptionKnown)
+                body.Children.Add(Stack(4, FieldLabel("解説"), Line("解説はありません。", 15, Muted)));
         }
         else if (_tab == 1)
         {

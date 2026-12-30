@@ -147,9 +147,8 @@ def verify_description(label, adventure=False):
     view = req("state", bounds=True, text=True)
     control = next(c for c in view["controls"] if c["type"]=="Button" and
                    (c.get("id")=="AdventurePartyMember0" if adventure else c["name"]=="冒険者1"))
-    box, window = control["bounds"], view["window"]
-    req("right-click", x=int(box["x"]+box["width"]/2-window["x"]),
-        y=int(box["y"]+box["height"]/2-window["y"]))
+    req("focus", id=control["id"]) if control.get("id") else req("focus", name=control["name"], type="Button")
+    pad("Inspect")
     wait(id="InspectorClose"); time.sleep(.45)
     def description_names():
         controls = state()["controls"]
@@ -159,10 +158,18 @@ def verify_description(label, adventure=False):
     shot(label+"-generated")
     assert sum(n.count("知将型") for n in names)==1, names
     assert sum(n.count("秀麗") for n in names)==1, names
+    assert "特性" in names and "解説" in names[names.index("特性")+1:], names
+    assert any("個別の解説はありません。" in n for n in names), names
     act(id="InspectorNext")
     names = description_names()
     shot(label+"-authored")
     assert any("自由記述を残す。" in n and "知将型" in n for n in names), names
+    assert "特性" in names and "解説" in names[names.index("特性")+1:], names
+    assert any("秀麗、誠実、勤勉、冷静沈着" in n for n in names), names
+    if args.narrow:
+        pad("ScrollDown")
+        pad("ScrollDown")
+        shot(label+"-authored-bottom")
     if not adventure:
         state_with_bounds = req("state", bounds=True, text=True)["controls"]
         edit_box = next(c["bounds"] for c in state_with_bounds if c.get("id")=="InspectorEdit")
