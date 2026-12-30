@@ -151,12 +151,23 @@ with subprocess.Popen(["powershell.exe","-NoProfile","-File",str(root/"Inspect-I
                 toggle_debug()
                 search("荷物袋を検索","解錠");wait(id="inventory-bag-item-0")
                 shot("debug-keycode")
+                # Read-only inventory refresh opens a separate engine process.
+                # Give that response time to arrive before opening a new detail.
+                time.sleep(2.0)
+                act(id="inventory-bag-item-0")
+                wait("カード性能",kind="Text",until="visible")
+                shot("debug-refreshed-card")
+                req("key",key="Escape");wait("カード性能",kind="Text",until="absent")
                 toggle_debug()
                 wait(id="inventory-bag-item-0")
                 wait(id="inventory-bag-item-1",until="absent")
                 # A keycode-only query would produce an empty list in normal
                 # mode; this verifies the original name query was restored.
                 shot("debug-query-restored")
+                act(id="inventory-bag-item-0")
+                wait("カード性能",kind="Text",until="absent")
+                shot("normal-card-after-debug")
+                req("key",key="Escape")
                 act("宿へ戻る");wait("貼紙を見る")
             if not args.baseline:
                 toggle()
