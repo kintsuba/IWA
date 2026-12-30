@@ -16,6 +16,7 @@ p.add_argument("--inventory-only", action="store_true")
 p.add_argument("--editor-only", action="store_true")
 p.add_argument("--unconfigured", action="store_true", help="Check explicit editor-not-configured reason")
 p.add_argument("--old-engine", action="store_true", help="Engine has no keycodes; ordinary search remains")
+p.add_argument("--in-place", action="store_true", help="Use foreground Ctrl+Shift+D to test restoration in an open inventory")
 args = p.parse_args()
 root = Path(__file__).resolve().parents[1]
 run = root / "out" / ("utility-search-editor-" + uuid.uuid4().hex[:8])
@@ -138,6 +139,25 @@ with subprocess.Popen(["powershell.exe","-NoProfile","-File",str(root/"Inspect-I
         act("スタート");act("キーコード検証の宿",kind="ListItem");act("入る");wait("貼紙を見る")
         if not args.editor_only:
             search_checks(False)
+            if args.in_place and not args.baseline and not args.old_engine:
+                act("荷物袋");wait(id="inventory-bag-item-0")
+                search("荷物袋を検索","薬草")
+                def toggle_debug():
+                    # Click in the safe heading area to activate this isolated
+                    # test window and leave the editable search field.
+                    window=req("state",bounds=True)["window"]
+                    req("left-click",x=round(window["width"]*0.50),y=55)
+                    req("key",key="D",ctrl=True,shift=True)
+                toggle_debug()
+                search("荷物袋を検索","解錠");wait(id="inventory-bag-item-0")
+                shot("debug-keycode")
+                toggle_debug()
+                wait(id="inventory-bag-item-0")
+                wait(id="inventory-bag-item-1",until="absent")
+                # A keycode-only query would produce an empty list in normal
+                # mode; this verifies the original name query was restored.
+                shot("debug-query-restored")
+                act("宿へ戻る");wait("貼紙を見る")
             if not args.baseline:
                 toggle()
                 search_checks(not args.old_engine)
