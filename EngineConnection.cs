@@ -187,6 +187,8 @@ internal sealed class EngineConnection : IAsyncDisposable
         Restrict("supports_snapshot_delete", "inn_snapshot_list");
         Restrict("supports_inn_edit_sessions", "inn_edit_begin", "inn_edit_status", "inn_edit_commit", "inn_edit_discard");
         Restrict("supports_inn_album", "inn_album");
+        Restrict("supports_utility_records", "inn_utility_funds", "inn_utility_stamp_status", "inn_utility_stamp_set");
+        Restrict("supports_coupon_editor", "inn_coupon_list", "inn_edit_coupon");
         foreach (string field in new[] { "scenarios", "upsert" })
         if (result[field] is JsonArray scenarios)
         {
@@ -213,8 +215,25 @@ internal sealed class EngineConnection : IAsyncDisposable
 
     // One request in flight. Once writing starts, loss of the response is an
     // unknown outcome; never reuse the poisoned pipe or retry a mutation.
-    internal async Task<JsonNode> RequestAsync(JsonObject request, CancellationToken cancellation, TimeSpan? operationTimeout = null)
+    internal static long? UtilityRequestVersion(JsonObject request)
     {
+        if (request["utility_mode"]?.GetValue<bool>() != true &&
+            request["allow_premium_discard"]?.GetValue<bool>() != true) return null;
+        long version = NumericDisplay.ModeVersion;
+        CheckUtilityRequestVersion(version);
+        return version;
+    }
+
+    private static void CheckUtilityRequestVersion(long? version)
+    {
+        if (version is long expected && (!NumericDisplay.UtilityEnabled || NumericDisplay.ModeVersion != expected))
+            throw new LocalizedException("操作モードが変更されたため、操作を取り消しました。");
+    }
+
+    internal async Task<JsonNode> RequestAsync(JsonObject request, CancellationToken cancellation, TimeSpan? operationTimeout = null,
+        long? utilityVersion = null)
+    {
+        utilityVersion ??= UtilityRequestVersion(request);
         await _exchange.WaitAsync(cancellation).ConfigureAwait(false);
         try
         {
@@ -243,6 +262,9 @@ internal sealed class EngineConnection : IAsyncDisposable
                     if (!SupportsFormat(format)) throw new LocalizedException("このエンジンは中断中のシナリオ形式に対応していません。");
                 }
             }
+            // Read-only compatibility preflight and semaphore waits must not
+            // make a previously authorized editing operation valid again.
+            CheckUtilityRequestVersion(utilityVersion);
             var result = await ExchangeAsync(request, cancellation, operationTimeout).ConfigureAwait(false);
             if (command == "inn_get" && preflight is not null &&
                 result["revision"]?.GetValue<string>() != preflight["revision"]?.GetValue<string>())
@@ -259,7 +281,10 @@ internal sealed class EngineConnection : IAsyncDisposable
         if (HasCapability("experimental_auto_selection") && RebootAutoSelection)
             request["experimental_auto_selection"] = "reboot";
         else request.Remove("experimental_auto_selection");
-        if (HasCapability("numeric_display") && NumericDisplay.ShowNumbers) request["numeric_display"] = NumericDisplay.Debug ? "debug" : "numeric";
+        var display = NumericDisplay.Mode;
+        if (HasCapability("numeric_display") && display != NumericDisplayMode.Standard)
+            request["numeric_display"] = display == NumericDisplayMode.Debug ? "debug" : "numeric";
+        else request.Remove("numeric_display");
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
         timeout.CancelAfter(RequestTimeout(request, operationTimeout));
         try

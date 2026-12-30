@@ -15,10 +15,13 @@ internal sealed class InnScreen : Grid
     private const double PageInset = CoverMargin + CoverContentInset + PageContentInset;
     private readonly MenuCards _commands, _campCommands;
     private readonly PartyRow? _members;
+    private InnView? _currentInn;
+    internal PadFlyoutMenu? PadOperationMenu { get; private set; }
+    internal void RefreshInspectorRecord(InnView inn) => _currentInn = inn;
 
     public InnScreen(InnView? inn, bool camping, Action<bool> changeMode,
         Action openFormation, Action<int> openMemberCards, Action openBoard, Action openInformant, Action openGuild, Action openInventory, Action openStorage,
-        Action resume, Action leave, Action save, Func<Task> showSettings, Func<Task> editFunds, Action? discardCheckpoint = null, Action? openAlbum = null, Func<Task<(InnView Inn, InventoryView Inventory)>>? loadInventory = null, Action? openSkinSystem = null, Func<string, int, string, Task<InnView?>>? saveMemberDescription = null)
+        Action resume, Action leave, Action save, Func<Task> showSettings, Func<Task> editFunds, Action? discardCheckpoint = null, Action? openAlbum = null, Func<Task<(InnView Inn, InventoryView Inventory)>>? loadInventory = null, Action? openSkinSystem = null, Func<string, int, string, Task<InnView?>>? saveMemberDescription = null, Action? toggleUtility = null, Action? toggleDebug = null)
     {
         bool party = inn?.Members.Length > 0;
         camping &= party;
@@ -114,24 +117,24 @@ internal sealed class InnScreen : Grid
         {
             RowDefinitions.Add(new RowDefinition());
             RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            InnView currentInn = inn;
+            _currentInn = inn;
             Func<int, InspectorPerson, Task>? editDescription = null;
             if (!inn.HasCheckpoint && inn.SupportsSetDescription && saveMemberDescription is not null)
             {
                 editDescription = async (slot, person) =>
                 {
-                    if (XamlRoot is not { } root || slot < 0 || slot >= currentInn.Members.Length) return;
-                    string revision = currentInn.Revision;
+                    if (XamlRoot is not { } root || slot < 0 || slot >= _currentInn!.Members.Length) return;
+                    string revision = _currentInn!.Revision;
                     string? value = await AdventurerEditDialog.ShowDescriptionAsync(root, person.Name, person.Description);
                     if (value is null || value == person.Description.ReplaceLineEndings("\n")) return;
                     if (await saveMemberDescription(revision, slot, value) is not { } updated) return;
-                    currentInn = updated;
+                    _currentInn = updated;
                     // A description-only edit leaves the inn cards and the currently open drawer in place.
-                    InspectorData.ShowInn(this, currentInn, slot, loadInventory, editDescription: editDescription, refresh: true);
+                    InspectorData.ShowInn(this, _currentInn!, slot, loadInventory, editDescription: editDescription, refresh: true);
                 };
             }
             var members = _members = new PartyRow(inn, openMemberCards, inspectMember: (anchor, slot) =>
-                InspectorData.ShowInn(anchor, currentInn, slot, loadInventory, editDescription: editDescription), reserveEmptySpace: true);
+                InspectorData.ShowInn(anchor, _currentInn!, slot, loadInventory, editDescription: editDescription), reserveEmptySpace: true);
             SetRow(members, 1);
             Children.Add(members);
         }
@@ -178,7 +181,7 @@ internal sealed class InnScreen : Grid
                 IsCamping = showCamp;
                 ShowMode(showCamp);
                 changeMode(showCamp);
-            }, showSettings, editFunds);
+            }, showSettings, editFunds, toggleUtility, toggleDebug, menu => PadOperationMenu = menu);
         }
         var cover = Cover(Page(page), width: coverWidth, height: double.PositiveInfinity);
         cover.VerticalAlignment = VerticalAlignment.Center;

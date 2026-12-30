@@ -518,7 +518,8 @@ internal static class EngineClient
     private static async Task<JsonNode> RequestAsync(JsonObject request, CancellationToken cancellation = default, TimeSpan? operationTimeout = null)
     {
         cancellation.ThrowIfCancellationRequested();
+        long? utilityVersion = EngineConnection.UtilityRequestVersion(request);
         await using var engine = await EngineConnection.StartAsync(cancellation).ConfigureAwait(false);
-        return await engine.RequestAsync(request, cancellation, operationTimeout).ConfigureAwait(false);
+        return await engine.RequestAsync(request, cancellation, operationTimeout, utilityVersion).ConfigureAwait(false);
     }
 }

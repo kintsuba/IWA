@@ -481,6 +481,34 @@ internal sealed partial class BattlePanel : Grid
             _ => null
         })?.Element;
 
+    internal void ConcealDebugPresentation()
+    {
+        if (NumericDisplay.Debug || Visibility != Visibility.Visible) return;
+        DetailInspector.CloseEnemyOwnedCards(this);
+        foreach (var fighter in Enemies.OfType<JsonObject>())
+        {
+            int id = fighter["id"]?.GetValue<int>() ?? -1;
+            if (!_enemyCards.TryGetValue(id, out var card) || fighter["debug_details"] is null) continue;
+            bool reversed = fighter["reversed"]?.GetValue<bool>() == true;
+            int? hp = fighter["hp"]?.GetValue<int>(), maximum = fighter["max_hp"]?.GetValue<int>();
+            string injury = fighter["injury"]?.GetValue<string>() switch
+            {
+                "unconscious" => "意識不明", "heavy" => "重傷", "injured" => "負傷", _ => ""
+            };
+            bool exposed = !reversed && hp.HasValue && maximum is > 0;
+            bool hidden = !exposed && !reversed && fighter["injury"] is not null;
+            card.Face.ShowHealth(injury, hp, maximum, BattleEffect.Read(fighter),
+                allowNumeric: !reversed, hiddenEnemy: hidden, exposedEnemy: exposed);
+            if (!exposed && !CanReadOwnedCards(fighter))
+                card.Face.HideInspectionAction();
+            AutomationProperties.SetHelpText(card.Element, reversed ? "裏向きのカード" : injury);
+            // The snapshot may still be on screen during an animation. Do
+            // not permit a legacy details flyout to expose its prior summary.
+            card.Host.ContextFlyout?.Hide();
+            card.Host.ContextFlyout = null;
+        }
+    }
+
     internal void RefreshNumericDisplay(JsonNode? snapshot = null)
     {
         if (Visibility != Visibility.Visible || _view is not JsonObject view) return;
@@ -1202,9 +1230,13 @@ internal sealed partial class BattlePanel : Grid
         string condition = !disclosed ? "" : fighter["reversed"]?.GetValue<bool>() == true ? "反転" :
             fighter["active"]?.GetValue<bool>() == false && hp != 0 ? "行動不可" : "";
         string summary = string.Join("　", new[] { category, injury, condition }.Where(line => line.Length > 0));
-        if (allowNumeric && NumericDisplay.ShowNumbers && hp.HasValue && max is > 0) summary += $"　HP {hp}/{max}";
+        if (allowNumeric && NumericDisplay.ShowNumbers && hp.HasValue && max is > 0 &&
+            !(enemy && fighter["reversed"]?.GetValue<bool>() == true)) summary += $"　HP {hp}/{max}";
+        string? publicSummary = enemy && debug is not null && fighter["hp"] is null
+            ? string.Join("　", new[] { category, injury }.Where(line => line.Length > 0)) : null;
         var view = BattleCard(name, summary, art, id, click, _fighterWidth, portrait: true, effects: effects,
-            legacyDetails: enemy ? fighter["reversed"]?.GetValue<bool>() == true : InspectMember is null);
+            legacyDetails: enemy ? fighter["reversed"]?.GetValue<bool>() == true : InspectMember is null,
+            publicDescription: publicSummary);
         bool reversed = fighter["reversed"]?.GetValue<bool>() == true;
         bool exposed = enemy && fighter["hp"] is not null && fighter["max_hp"] is not null && !reversed;
         bool hidden = enemy && !exposed && fighter["injury"] is not null && !reversed;
@@ -1215,7 +1247,7 @@ internal sealed partial class BattlePanel : Grid
 
     private static CardView BattleCard(string name, string details, FrameworkElement art, string id, Action? click,
         double width, bool portrait = false, string status = "", CardUses uses = default,
-        IReadOnlyList<BattleEffect>? effects = null, bool legacyDetails = true)
+        IReadOnlyList<BattleEffect>? effects = null, bool legacyDetails = true, string? publicDescription = null)
     {
         var face = new CardFace(name, art, portrait, status, uses: uses);
         Button? button = null;
@@ -1230,7 +1262,7 @@ internal sealed partial class BattlePanel : Grid
         if (legacyDetails) AttachCardDetails(host, name, details, effects);
         if (effects is { Count: > 0 })
             details = string.Join("\n", effects.Select(effect => effect.Detail).Prepend(details));
-        var view = new CardView(host, element, face, details);
+        var view = new CardView(host, element, face, details, publicDescription);
         view.Update(click is not null, false, false);
         return view;
     }
@@ -1264,14 +1296,14 @@ internal sealed partial class BattlePanel : Grid
         }), true);
     }
 
-    private sealed record CardView(Grid Host, FrameworkElement Element, CardFace Face, string Description)
+    private sealed record CardView(Grid Host, FrameworkElement Element, CardFace Face, string Description, string? PublicDescription = null)
     {
         internal void Update(bool enabled, bool candidate, bool selected)
         {
             var button = Element as Button;
             if (button is not null && button.IsEnabled != enabled) button.IsEnabled = enabled;
             Face.SetState(unavailable: !enabled || button is null, selected: selected, target: candidate);
-            string helpText = Description.Replace('\n', '　') + (selected ? "　選択中" : "") +
+            string helpText = (!NumericDisplay.Debug && PublicDescription is not null ? PublicDescription : Description).Replace('\n', '　') + (selected ? "　選択中" : "") +
                 (candidate ? "　対象に指定" : "");
             AutomationProperties.SetHelpText(Element, helpText);
         }

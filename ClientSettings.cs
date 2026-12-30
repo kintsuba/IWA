@@ -26,7 +26,7 @@ internal sealed record ClientSettings(int Music = 30, int Effects = 30, bool Pla
     string? ImportedPortraitFolder = null, bool HasFolderSettings = false, CardNameStyle NameStyle = CardFace.DefaultNameStyle,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? OriginalAudioFolder = null,
     string? MaterialFolder = null, bool DefaultClassicLayout = false, NumericDisplayMode NumericDisplay = NumericDisplayMode.Standard, int ThemePaletteVersion = 1,
-    bool RebootAutoSelection = false, GaugeStyle PartyGauge = GaugeStyle.Thin)
+    bool RebootAutoSelection = false, GaugeStyle PartyGauge = GaugeStyle.Thin, string? ScenarioEditorPath = null)
 {
     internal static string DirectoryPath
     {
@@ -57,7 +57,8 @@ internal sealed record ClientSettings(int Music = 30, int Effects = 30, bool Pla
                 {
                     PartyGauge = Enum.IsDefined(saved.PartyGauge) ? saved.PartyGauge : GaugeStyle.Thin,
                     NameStyle = Enum.IsDefined(saved.NameStyle) ? saved.NameStyle : CardFace.DefaultNameStyle,
-                    NumericDisplay = Enum.IsDefined(saved.NumericDisplay) ? saved.NumericDisplay : NumericDisplayMode.Standard,
+                    NumericDisplay = IWA.NumericDisplay.NormalizePreference(saved.NumericDisplay),
+                    ScenarioEditorPath = Absolute(saved.ScenarioEditorPath),
                     Music = Math.Clamp(saved.Music, 0, 100),
                     Effects = Math.Clamp(saved.Effects, 0, 100),
                     DialogueFontMode = Enum.IsDefined(saved.DialogueFontMode) ? saved.DialogueFontMode : DialogueFontMode.Author,
@@ -105,8 +106,8 @@ internal sealed record ClientSettings(int Music = 30, int Effects = 30, bool Pla
 
 internal static class SettingsDialog
 {
-    internal static async Task<ClientSettings> ShowAsync(FrameworkElement screen, ClientSettings original, GameAudio audio,
-        bool discordAvailable, bool editSupported, bool canSwitch, bool canChangeMaterial)
+    internal static async Task<(ClientSettings Settings, bool Debug)> ShowAsync(FrameworkElement screen, ClientSettings original, GameAudio audio,
+        bool discordAvailable, bool editSupported, bool canSwitch, bool canChangeMaterial, bool canOperate)
     {
         var playMusic = Check("BGMを再生する", original.PlayMusic);
         var music = VolumeSlider("BGM", original.Music, playMusic, out var musicRow);
@@ -263,20 +264,31 @@ internal static class SettingsDialog
         };
         StylePaperComboBox(adventureLayout, standardSize: true);
         AutomationProperties.SetName(adventureLayout, "冒険のレイアウト");
+        var debugMode = Check("デバッグモード", NumericDisplay.Debug);
+        AutomationProperties.SetAutomationId(debugMode, "DebugModeToggle");
+        debugMode.IsEnabled = canOperate;
+        debugMode.Visibility = canOperate ? Visibility.Visible : Visibility.Collapsed;
+        var debugHint = Text("デバッグモードでは隠された情報が表示され、編集機能も使えます。宿を出ると解除されます。", NoteSize, Muted, role: FontRole.Status);
+        debugHint.Visibility = canOperate ? Visibility.Visible : Visibility.Collapsed;
         var numericDisplay = new ComboBox
         {
-            ItemsSource = new[] { "標準（数値を隠す）", "数値表示", "デバッグ表示" },
-            SelectedIndex = (int)original.NumericDisplay
+            ItemsSource = new[] { "標準（数値を隠す）", "数値表示" },
+            SelectedIndex = (int)NumericDisplay.NormalizePreference(original.NumericDisplay)
         };
         StylePaperComboBox(numericDisplay, standardSize: true);
         AutomationProperties.SetName(numericDisplay, "ゲーム内の数値表示");
         var numericHint = Text("", NoteSize, Muted, role: FontRole.Status);
-        void ShowNumericHint() => numericHint.Text = numericDisplay.SelectedIndex switch
+        void ShowNumericHint()
         {
-            1 => "HPや能力値、カード性能などを数値で確認します。暴露していない敵の情報は隠します。",
-            2 => "暴露していない敵の情報も表示します。シナリオの攻略や検証向けです。",
-            _ => "CardWirth従来の段階表示で遊びます。"
-        };
+            bool debugging = canOperate && debugMode.IsChecked == true;
+            numericDisplay.IsEnabled = !debugging;
+            numericHint.Text = debugging ? "デバッグ表示を適用中。解除すると選択した表示に戻ります。" :
+                numericDisplay.SelectedIndex == 1
+                    ? "HPや能力値、カード性能などを数値で確認します。暴露していない敵の情報は隠します。"
+                    : "CardWirth従来の段階表示で遊びます。";
+        }
+        debugMode.Checked += (_, _) => ShowNumericHint();
+        debugMode.Unchecked += (_, _) => ShowNumericHint();
         numericDisplay.SelectionChanged += (_, _) => ShowNumericHint();
         ShowNumericHint();
         var picker = new ColorPicker
@@ -411,6 +423,8 @@ internal static class SettingsDialog
         var status = Text("", NoteSize, role: FontRole.Status);
         status.Visibility = Visibility.Collapsed;
         var folders = original;
+        var scenarioEditor = ScenarioEditorSettings.Control(screen, original.ScenarioEditorPath,
+            path => folders = folders with { ScenarioEditorPath = path }, dialog);
         var refreshPaths = new List<Action>();
         const string copyLabel = "現在のデータを新しい保存先にコピーする";
         var copy = Check(copyLabel, false);
@@ -489,8 +503,8 @@ internal static class SettingsDialog
             pages.Children.Add(new ScrollViewer { Content = panel, Visibility = Visibility.Collapsed,
                 VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
         }
-        AddPage("一般", lastInn, innAutoSave, rebootSettings, discordActivity, statusBar, rootSettings, folderHint,
-            copy, copyHint, details, materialFolder, materialHint);
+        AddPage("一般", lastInn, innAutoSave, rebootSettings, debugMode, debugHint, discordActivity, statusBar, rootSettings, folderHint,
+            copy, copyHint, details, materialFolder, materialHint, scenarioEditor);
         AddPage("画面", displaySettings);
         AddPage("会話", Stack(16, OptionRow("会話の表示方針", dialogueMode),
             OptionRow("通常フォント", dialogueFont), OptionRow("等幅フォント", monospaceFont)));
@@ -577,7 +591,8 @@ internal static class SettingsDialog
             folders.PortraitFolder, folders.ImportedPortraitFolder, true, (CardNameStyle)nameStyle.SelectedIndex,
             OriginalAudioFolder: null, MaterialFolder: folders.MaterialFolder,
             DefaultClassicLayout: adventureLayout.SelectedIndex == 1, NumericDisplay: (NumericDisplayMode)numericDisplay.SelectedIndex,
-            RebootAutoSelection: rebootAutoSelection.IsChecked == true, PartyGauge: (GaugeStyle)gauge.SelectedIndex);
+            RebootAutoSelection: rebootAutoSelection.IsChecked == true, PartyGauge: (GaugeStyle)gauge.SelectedIndex,
+            ScenarioEditorPath: folders.ScenarioEditorPath);
 
         resetSoundFont.Click += (_, _) =>
         {
@@ -630,6 +645,7 @@ internal static class SettingsDialog
         PreviewAudio();
 
         var saved = original;
+        bool savedDebug = NumericDisplay.Debug;
         var savedSoundFont = audio.SoundFont;
         var savedMidiDestination = audio.MidiDestination;
         bool saving = false;
@@ -651,6 +667,7 @@ internal static class SettingsDialog
                 }
                 updated.Save();
                 saved = updated;
+                if (canOperate) savedDebug = debugMode.IsChecked == true;
                 savedSoundFont = soundFont;
                 savedMidiDestination = midiDestination;
                 return true;
@@ -766,7 +783,7 @@ internal static class SettingsDialog
             ApplyTheme(saved.ThemeColor, saved.DarkMode);
             screen.RequestedTheme = DisplayTheme;
         }
-        return saved;
+        return (saved, savedDebug);
     }
 
     private sealed record FontOption(string? Family, string Label)

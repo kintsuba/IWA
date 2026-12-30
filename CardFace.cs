@@ -648,6 +648,12 @@ internal sealed partial class CardFace : Grid
         frame.Children.Add(_inspectButton);
     }
 
+    internal void HideInspectionAction()
+    {
+        if (_inspectButton is not null) _inspectButton.Visibility = Visibility.Collapsed;
+        if (_inspectionMark is not null) _inspectionMark.Visibility = Visibility.Collapsed;
+    }
+
     internal void SetInspection(bool active)
     {
         if (_frame is not { } frame) return;

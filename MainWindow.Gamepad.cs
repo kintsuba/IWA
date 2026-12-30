@@ -129,6 +129,7 @@ internal sealed partial class MainWindow
         SetPadMode();
         if (PadModalScope.Dispatch(root, action)) return;
         if (screen == _pickerScreen && _padInnMenu?.Handle(action) == true) return;
+        if (screen is InnScreen innMenu && innMenu.PadOperationMenu?.Handle(action) == true) return;
         if (screen is InventoryScreen { PadDetailOpen: true } detailInventory)
         { detailInventory.HandlePad(action); return; }
         if (screen is AdventureScreen { PadInventory: { PadDetailOpen: true } adventureInventory })
@@ -172,8 +173,8 @@ internal sealed partial class MainWindow
             return;
         }
         if (screen is InformantScreen informant) { if (action == PadAction.Menu) _ = ShowSettingsAsync(); else informant.HandlePad(action); return; }
-        if (screen is InventoryScreen inventory) { inventory.HandlePad(action); return; }
-        if (screen is PartyFormationScreen formation) { formation.HandlePad(action); return; }
+        if (screen is InventoryScreen inventory) { if (action == PadAction.Menu) _ = ShowSettingsAsync(); else inventory.HandlePad(action); return; }
+        if (screen is PartyFormationScreen formation) { if (action == PadAction.Menu) _ = ShowSettingsAsync(); else formation.HandlePad(action); return; }
         // Screens requiring text editing or OS dialogs retain their existing controls.
         if (screen is not (TitleScreen or InnScreen) && screen != _pickerScreen) return;
         var candidates = PadNavigation.Candidates(screen, _statusHost.Child as FrameworkElement);

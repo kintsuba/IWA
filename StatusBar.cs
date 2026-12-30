@@ -11,7 +11,8 @@ namespace IWA;
 internal static class StatusBar
 {
     internal static Border ForInn(InnView inn, bool camping, Action<bool> changeMode, Func<Task> showSettings,
-        Func<Task>? editFunds)
+        Func<Task>? editFunds, Action? toggleUtility = null, Action? toggleDebug = null,
+        Action<PadFlyoutMenu>? registerPadMenu = null)
     {
         bool hasParty = inn.Members.Length > 0;
         var camp = ModeButton("キャンプ");
@@ -65,7 +66,18 @@ internal static class StatusBar
             });
             balances.Children.Add(allocation);
         }
-        return Create(modes, balances, SettingsButton(showSettings));
+        var settings = SettingsButton(showSettings);
+        if (toggleUtility is null && toggleDebug is null) return Create(modes, balances, settings);
+        var menu = new MenuFlyout();
+        var more = BarIconButton(Symbol.More, "宿のメニュー");
+        AutomationProperties.SetAutomationId(more, "InnOperationMenu");
+        more.Flyout = menu;
+        var pad = new PadFlyoutMenu(menu, more, () => { });
+        OperationModeMenu.Add(menu, () => !inn.HasCheckpoint, toggleUtility, toggleDebug, pad);
+        registerPadMenu?.Invoke(pad);
+        PadNavigation.Register(more, pad.Show);
+        var right = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, Children = { more, settings } };
+        return Create(modes, balances, right);
     }
 
     internal static Button SettingsButton(Func<Task> showSettings)

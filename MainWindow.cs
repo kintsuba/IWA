@@ -92,13 +92,15 @@ internal sealed partial class MainWindow : WindowEx
         if (_settingsOpen || _busy || _layout.XamlRoot is not { } root) return;
         _settingsOpen = true;
         bool previousAutoSave = _settings.InnAutoSave;
-        var previousNumeric = _settings.NumericDisplay;
+        var previousNumeric = NumericDisplay.Mode;
         try
         {
-            _settings = await SettingsDialog.ShowAsync(_layout, _settings, _audio, _discord.IsAvailable,
+            var result = await SettingsDialog.ShowAsync(_layout, _settings, _audio, _discord.IsAvailable,
                 SelectedInn?.View.SupportsInnEditSessions == true,
                 _screenHost.Child is TitleScreen || _screenHost.Child == _pickerScreen,
-                _screenHost.Child is not AdventureScreen);
+                _screenHost.Child is not AdventureScreen, HasOperationInn);
+            _settings = result.Settings;
+            NumericDisplay.SetDebug(result.Debug && HasOperationInn);
             var previous = DataFolders.Current;
             CardFace.SetNameStyle(_settings.NameStyle);
             PartyHealthTrack.Apply(_settings.PartyGauge);
@@ -137,7 +139,7 @@ internal sealed partial class MainWindow : WindowEx
                     finally { _screenHost.Visibility = Visibility.Visible; _busy = false; UpdateControls(); }
                 }
             }
-            if (previousNumeric != _settings.NumericDisplay && NumericDisplay.ShowNumbers && SelectedInn is { } selected &&
+            if (previousNumeric != NumericDisplay.Mode && NumericDisplay.ShowNumbers && SelectedInn is { } selected &&
                 (_screenHost.Child is InnScreen || _screenHost.Child == _pickerScreen))
             {
                 // The current inn's detail records were read with the previous settings.
@@ -146,7 +148,11 @@ internal sealed partial class MainWindow : WindowEx
                 try
                 {
                     var view = await EngineClient.GetAsync(selected.Path, EditIdFor(selected.Path));
-                    if (SelectedInn?.Path == selected.Path) ReplaceInn(selected, view, _partyList.SelectedIndex);
+                    if (SelectedInn?.Path == selected.Path)
+                    {
+                        ReplaceInn(selected, view, _partyList.SelectedIndex);
+                        if (_screenHost.Child is InnScreen currentScreen) currentScreen.RefreshInspectorRecord(view);
+                    }
                 }
                 catch (Exception error)
                 {
@@ -232,6 +238,9 @@ internal sealed partial class MainWindow : WindowEx
         CardFace.SetNameStyle(_settings.NameStyle);
         PartyHealthTrack.Apply(_settings.PartyGauge);
         NumericDisplay.Apply(_settings.NumericDisplay);
+        NumericDisplay.ResetOperation();
+        NumericDisplay.OperationModeChanged += OperationModeChanged;
+        Closed += (_, _) => NumericDisplay.OperationModeChanged -= OperationModeChanged;
         EngineConnection.RebootAutoSelection = _settings.RebootAutoSelection;
         ApplyTheme(_settings.ThemeColor, _settings.DarkMode);
         _audio = new GameAudio(DispatcherQueue, _settings.PlaybackVolumes, _settings.MidiSoundFontPath,
@@ -271,6 +280,7 @@ internal sealed partial class MainWindow : WindowEx
         }
         PadModalScope.Changed += ModalScopeChanged;
         _inspector.AddHandler(UIElement.PreviewKeyDownEvent, new KeyEventHandler(PadModalScope.SuppressNativePadKey), true);
+        _inspector.AddHandler(UIElement.PreviewKeyDownEvent, new KeyEventHandler(OnOperationShortcut), true);
         _inspector.AddHandler(UIElement.PreviewKeyUpEvent, new KeyEventHandler(PadModalScope.SuppressNativePadKey), true);
         Windows.Foundation.Point? lastPointer = null;
         _inspector.AddHandler(UIElement.PointerMovedEvent, new PointerEventHandler((_, args) =>
@@ -794,6 +804,7 @@ internal sealed partial class MainWindow : WindowEx
                         null, null, format, null, null, false, false,
                         ArchiveMember: arrival["archive_member"]?.GetValue<string>(), ArchiveRevision: arrival["archive_revision"]?.GetValue<string>());
                 }
+                NumericDisplay.ExitUtility();
                 _audio.StopEffects();
                 var adventure = new AdventureScreen(work, inn.View, engine, arrival, _audio, ToggleFullScreen,
                     ShowSettingsAsync, () => _settings, SaveBattleRoundPreference,
@@ -1085,6 +1096,7 @@ internal sealed partial class MainWindow : WindowEx
             }
             finally { openingInn = false; _screenHost.IsHitTestVisible = true; }
             if (closing) return;
+            TrackOperationInn(SelectedInn?.Path);
             _audio.SelectSystemSkin(SelectedInn?.View.Skin);
             _audio.PlaySystemMusic("DefInn");
             Title = "CardWirth REIWA · " + (SelectedInn?.View.Name ?? "冒険者の宿");
@@ -1113,11 +1125,12 @@ internal sealed partial class MainWindow : WindowEx
                         ShowNotice(L.Get("Error.EditTitle"), ErrorMessages.Describe(error), InfoBarSeverity.Error, error);
                         return null;
                     }
-                } : null);
+                } : null, toggleUtility: ToggleUtilityFromInn, toggleDebug: ToggleDebugFromMenu);
             ShowScreen(screen, bottomBar: screen.BottomBar);
         }
         void OpenTitle()
         {
+            TrackOperationInn(null);
             _audio.SelectSystemSkin(null);
             _audio.PlaySystemMusic("DefOpen");
             Title = "CardWirth REIWA";
@@ -1168,6 +1181,7 @@ internal sealed partial class MainWindow : WindowEx
         async void OpenPicker()
         {
             if (_busy) return;
+            TrackOperationInn(null);
             _audio.SelectSystemSkin(null);
             _audio.PlaySystemMusic("DefOpen");
             Title = "CardWirth REIWA · 宿の選択";

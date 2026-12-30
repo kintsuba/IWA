@@ -63,14 +63,18 @@ public static class IwaWindowCapture
         } };
     }
 
-    public static void Press(IntPtr window, ushort code, bool shift)
+    public static void Press(IntPtr window, ushort code, bool shift, bool ctrl)
     {
-        var inputs = shift
-            ? new[] { Key(16, false), Key(code, false), Key(code, true), Key(16, true) }
-            : new[] { Key(code, false), Key(code, true) };
+        var inputs = new System.Collections.Generic.List<Input>();
+        if (ctrl) inputs.Add(Key(17, false));
+        if (shift) inputs.Add(Key(16, false));
+        inputs.Add(Key(code, false));
+        inputs.Add(Key(code, true));
+        if (shift) inputs.Add(Key(16, true));
+        if (ctrl) inputs.Add(Key(17, true));
         if (GetForegroundWindow() != window)
             throw new InvalidOperationException("Click inside IWA before sending keys.");
-        if (SendInput((uint)inputs.Length, inputs, Marshal.SizeOf(typeof(Input))) != inputs.Length)
+        if (SendInput((uint)inputs.Count, inputs.ToArray(), Marshal.SizeOf(typeof(Input))) != inputs.Count)
             throw new Win32Exception();
     }
 
@@ -446,10 +450,12 @@ try {
                     [IwaWindowCapture]::Resize($windowHandle, $request.width, $request.height)
                 }
                 'key' {
-                    $keys = @{ Tab = 9; Enter = 13; Escape = 27; Space = 32; F10 = 121 }
-                    if ($request.key -isnot [string] -or !$keys.ContainsKey($request.key)) { throw 'Use Tab, Enter, Escape, Space or F10.' }
+                    $keys = @{ Tab = 9; Enter = 13; Escape = 27; Space = 32; F10 = 121; D = 68 }
+                    if ($request.key -isnot [string] -or !$keys.ContainsKey($request.key)) { throw 'Use Tab, Enter, Escape, Space, F10 or Ctrl+D.' }
                     if ($null -ne $request.shift -and $request.shift -isnot [bool]) { throw 'shift must be boolean.' }
-                    [IwaWindowCapture]::Press($windowHandle, $keys[$request.key], [bool]$request.shift)
+                    if ($null -ne $request.ctrl -and $request.ctrl -isnot [bool]) { throw 'ctrl must be boolean.' }
+                    if (($request.key -eq 'D') -ne [bool]$request.ctrl) { throw 'Ctrl is supported only with D.' }
+                    [IwaWindowCapture]::Press($windowHandle, $keys[$request.key], [bool]$request.shift, [bool]$request.ctrl)
                 }
                 { $_ -cin 'left-click', 'right-click', 'wheel', 'hold-click', 'hover', 'drag' } {
                     foreach ($axis in 'x', 'y') {

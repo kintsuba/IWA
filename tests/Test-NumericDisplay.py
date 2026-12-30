@@ -83,12 +83,27 @@ with subprocess.Popen(["powershell.exe", "-NoProfile", "-File", str(root / "Insp
 
     def set_mode(label):
         act("設定", "Button")
-        act("画面", "ListItem")
-        act("ゲーム内の数値表示", "ComboBox")
-        act(label, "ListItem")
-        act("保存", "Button")
+        if "--baseline-mode" in sys.argv:
+            act("画面","ListItem")
+            act("ゲーム内の数値表示","ComboBox");act(label,"ListItem")
+        else:
+            # Debug is an unsaved operating mode. The normal preference is
+            # selected only after turning off debug in the settings draft.
+            if "一般" not in [c["name"] for c in state()["controls"]]: raise AssertionError("settings absent")
+            act("一般","ListItem")
+            control=next(c for c in state()["controls"] if c.get("id")=="DebugModeToggle")
+            wanted = label=="デバッグ表示"
+            # The checked state is exposed as TogglePattern by CheckBox;
+            # track the last requested mode in this running test.
+            if wanted != getattr(set_mode,"debug",False):
+                req("activate",id="DebugModeToggle")
+                set_mode.debug=wanted
+            if not wanted:
+                act("画面","ListItem")
+                act("ゲーム内の数値表示","ComboBox");act(label,"ListItem")
+        act("保存","Button")
         req("wait", id="BattleStartRound")
-        time.sleep(.4)
+        time.sleep(.6)
 
     try:
         req("resize", width=1100, height=760)

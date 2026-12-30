@@ -1,4 +1,5 @@
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
 using System.Text.Json.Nodes;
 
 namespace IWA;
@@ -7,14 +8,61 @@ internal sealed partial class AdventureScreen
 {
     private JsonNode? _inspectView;
 
+    private bool _numericRefreshNeeded, _numericRefreshQueued;
+    internal bool CanToggleSceneUtility => _canSave && !_busy && !_disconnected &&
+        !_returnPlaying && _closing is null && !_overlayOpen && _panel.Visibility != Visibility.Visible &&
+        _inspectView?["battle"] is null;
+    internal void ToggleSceneUtility()
+    {
+        if (!CanToggleSceneUtility || NumericDisplay.Debug) return;
+        NumericDisplay.ToggleUtility();
+        Report(NumericDisplay.UtilityEnabled ? "ユーティリティモードを有効にしました。" :
+            "ユーティリティモードを解除しました。", InfoBarSeverity.Informational);
+    }
+
+    internal void CancelControlAdvanceForShortcut()
+    {
+        _holdCtrl.Stop();
+        _controlTapPending = false;
+    }
+
+    private void CheckUtilityBattleBoundary(JsonNode result)
+    {
+        // Battle can begin in the opening event, after a choice, or after an
+        // intermediate round reply. Clear utility before any new input.
+        if (result["battle"] is JsonObject battle && (_inspectView?["battle"] is not JsonObject previous ||
+            !JsonNode.DeepEquals(battle["id"], previous["id"])))
+            NumericDisplay.ExitUtility();
+    }
+
+    private void RequestNumericRefresh()
+    {
+        _numericRefreshNeeded = true;
+        if (!NumericDisplay.Debug) _battle.ConcealDebugPresentation();
+        TryQueueNumericRefresh();
+    }
+
+    private void TryQueueNumericRefresh()
+    {
+        if (!_numericRefreshNeeded || _numericRefreshQueued || _busy || _overlayOpen ||
+            _closing is not null || _disconnected || !IsLoaded) return;
+        _numericRefreshQueued = true;
+        if (!DispatcherQueue.TryEnqueue(async () =>
+        {
+            _numericRefreshQueued = false;
+            if (!_numericRefreshNeeded || _busy || _overlayOpen || _closing is not null || _disconnected) return;
+            await RefreshNumericSnapshotAsync();
+        })) _numericRefreshQueued = false;
+    }
+
     private async Task RefreshNumericSnapshotAsync()
     {
-        // Hide debug-only data immediately, including when an older engine has no
-        // read-only snapshot command. No start/choose actions are replayed.
-        _battle.RefreshNumericDisplay();
-        if (_inspectView is { } field) _party.ApplyAdventureStatus(field);
-        if (!_engine.Supports("numeric_snapshot") || !_engine.HasCapability("numeric_display")) return;
         if (_busy || _closing is not null || _disconnected || _inspectView is not JsonObject view) return;
+        _numericRefreshNeeded = false;
+        long version = NumericDisplay.DisplayVersion;
+        _battle.RefreshNumericDisplay();
+        _party.ApplyAdventureStatus(view);
+        if (!_engine.Supports("numeric_snapshot") || !_engine.HasCapability("numeric_display")) return;
         _busy = true;
         RefreshCamp();
         async Task FetchAsync()
@@ -22,17 +70,15 @@ internal sealed partial class AdventureScreen
             try
             {
                 var snapshot = await _engine.RequestAsync(new() { ["command"] = "numeric_snapshot" }, _lifetime.Token);
-                if (!ReferenceEquals(view, _inspectView)) return;
+                if (!ReferenceEquals(view, _inspectView) || version != NumericDisplay.DisplayVersion)
+                    return; // A newer mode change will request its own snapshot.
                 if (snapshot["members"] is JsonArray members)
                     view["members"] = members.DeepClone();
-                // Preserve phase, choices and animations. The snapshot updates
-                // only public member records, without executing game input.
                 _party.ApplyAdventureStatus(view);
                 _battle.RefreshNumericDisplay(snapshot);
             }
             catch (EngineFailure error)
             {
-                // Optional in protocol v1. Existing HP and skill fields still work.
                 System.Diagnostics.Trace.TraceWarning("Numeric snapshot: {0}", error.Message);
             }
             catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }

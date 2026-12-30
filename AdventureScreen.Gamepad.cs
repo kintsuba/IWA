@@ -6,6 +6,7 @@ namespace IWA;
 
 internal sealed partial class AdventureScreen
 {
+    private Button _modeSettingsButton = null!;
     internal void SetPadProfile(PadButtonProfile? profile) => _battle.SetPadProfile(profile);
 
     internal InventoryScreen? PadInventory => _panel.Visibility == Visibility.Visible ? _panel.Children.OfType<InventoryScreen>().FirstOrDefault() : null;
@@ -27,6 +28,11 @@ internal sealed partial class AdventureScreen
         }
         if (_log.HandlePad(action)) return;
         if (_overlayOpen) return;
+        if (action == PadAction.Menu)
+        {
+            PadNavigation.Activate(_modeSettingsButton);
+            return;
+        }
         if (_panel.Visibility == Visibility.Visible)
         {
             if (_busy) return;

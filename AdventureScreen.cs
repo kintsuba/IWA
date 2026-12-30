@@ -136,6 +136,7 @@ internal sealed partial class AdventureScreen : Grid
     private bool _active = true;
     private bool _overlayOpen;
     private readonly DispatcherTimer _holdCtrl = new() { Interval = TimeSpan.FromMilliseconds(145) };
+    private bool _controlTapPending;
     private bool _busy;
     private bool _disconnected;
     private bool _inArea;
@@ -344,7 +345,7 @@ internal sealed partial class AdventureScreen : Grid
             _active = args.WindowActivationState != WindowActivationState.Deactivated;
             if (!_active)
             {
-                _holdCtrl.Stop();
+                CancelControlAdvanceForShortcut();
                 _captureSpace = false;
                 _menuPlayback?.Cancel();
             }
@@ -559,15 +560,19 @@ internal sealed partial class AdventureScreen : Grid
         fullScreen.Click += (_, _) => toggleFullScreen();
         documents.Items.Add(screenshot);
         documents.Items.Add(fullScreen);
-        var settings = StatusBar.SettingsButton(async () =>
+        documents.Items.Add(new MenuFlyoutSeparator());
+        OperationModeMenu.Add(documents, () => CanToggleSceneUtility, ToggleSceneUtility, () =>
+        {
+            NumericDisplay.SetDebug(!NumericDisplay.Debug);
+            Report(NumericDisplay.Debug ? "デバッグモードを有効にしました。" : "デバッグモードを解除しました。", InfoBarSeverity.Informational);
+        });
+        _modeSettingsButton = StatusBar.SettingsButton(async () =>
         {
             if (_closing is not null) return;
             bool previousDefaultLayout = _settings().DefaultClassicLayout;
-            var previousNumeric = _settings().NumericDisplay;
             await WithOverlayAsync(showSettings);
             if (previousDefaultLayout != _settings().DefaultClassicLayout)
                 SetAdventureLayout(_settings().DefaultClassicLayout);
-            if (previousNumeric != _settings().NumericDisplay) await WithOverlayAsync(RefreshNumericSnapshotAsync);
             ApplyMessageFont();
         });
         _leave.Foreground = Ivory;
@@ -575,7 +580,7 @@ internal sealed partial class AdventureScreen : Grid
         documents.Items.Insert(0, _abortAdventure);
         var reading = StatusBar.BarIconButton(Symbol.More, "冒険のメニュー");
         reading.Flyout = documents;
-        var right = StatusBar.AdventureActions(_leave, reading, settings);
+        var right = StatusBar.AdventureActions(_leave, reading, _modeSettingsButton);
         var balances = StatusBar.Balances(inn.SharedMoney, "AdventureSharedMoney", _money, out _sharedBalance);
         _footer = StatusBar.Create(_areaModes, balances, right);
         Grid.SetRow(_footer, 1);
@@ -597,9 +602,14 @@ internal sealed partial class AdventureScreen : Grid
             else
                 await LeaveAdventureAsync(confirmAbort: !_disconnected && _leaveLabel == "冒険を中止");
         });
-        Loaded += (_, _) => _pending = DisplayArrivalAsync(arrival, resumed, _lifetime.Token);
+        Loaded += (_, _) =>
+        {
+            NumericDisplay.Changed += RequestNumericRefresh;
+            _pending = DisplayArrivalAsync(arrival, resumed, _lifetime.Token);
+        };
         Unloaded += async (_, _) =>
         {
+            NumericDisplay.Changed -= RequestNumericRefresh;
             _partyMotion?.Stop();
             _partyMotion = null;
             await CloseAsync();
@@ -761,6 +771,7 @@ internal sealed partial class AdventureScreen : Grid
         try
         {
             cancellation.ThrowIfCancellationRequested();
+            CheckUtilityBattleBoundary(result);
             result = await ResolveStageCapturesAsync(result, cancellation);
             await _audio.ApplyScenarioResponseAsync(result, AssetPath, ReportAudio, _skinDeparture ? _scenarioMaterialIdentity + "#skin-departure" : _scenarioMaterialIdentity,
                 _packedScenario,
@@ -836,6 +847,7 @@ internal sealed partial class AdventureScreen : Grid
         {
             var result = await _engine.RequestAsync(input, cancellation);
             cancellation.ThrowIfCancellationRequested();
+            CheckUtilityBattleBoundary(result);
             result = await ResolveStageCapturesAsync(result, cancellation);
             await _audio.ApplyScenarioResponseAsync(result, AssetPath, ReportAudio, _skinDeparture ? _scenarioMaterialIdentity + "#skin-departure" : _scenarioMaterialIdentity,
                 _packedScenario,
@@ -1085,6 +1097,7 @@ internal sealed partial class AdventureScreen : Grid
         _abortAdventure.Visibility = showSuspend && !_busy ? Visibility.Visible : Visibility.Collapsed;
         _leave.Visibility = showCamp ? Visibility.Collapsed : Visibility.Visible;
         _leave.IsEnabled = !showCamp && !_busy;
+        TryQueueNumericRefresh();
     }
 
     private void FillCampCards()
@@ -1315,6 +1328,7 @@ internal sealed partial class AdventureScreen : Grid
     private async Task DisplayAsync(JsonNode result, AdventureMessage message, CancellationToken cancellation, bool resumed = false, bool returnPresentation = false)
     {
         cancellation.ThrowIfCancellationRequested();
+        CheckUtilityBattleBoundary(result);
         bool wasShared = SharedTable;
         bool wasClassic = ClassicLayout;
         ReadSceneFraming(result);
@@ -1532,15 +1546,16 @@ internal sealed partial class AdventureScreen : Grid
             return;
         }
         if (_captureSpace && args.Key == VirtualKey.Space) { args.Handled = true; return; }
-        if (OtherModifierDown()) { _holdCtrl.Stop(); return; }
+        if (OtherModifierDown()) { CancelControlAdvanceForShortcut(); return; }
         if (KeyboardBlocked || IsEditing(args.OriginalSource as DependencyObject)) return;
         bool repeat = args.KeyStatus.WasKeyDown;
         if (IsCtrl(args.Key))
         {
-            if (!repeat && !_busy && _autoAdvanceMessage is { } advance)
+            if (!repeat && !_busy && _autoAdvanceMessage is not null)
             {
+                _controlTapPending = true;
+                _holdCtrl.Interval = TimeSpan.FromMilliseconds(250);
                 _holdCtrl.Start();
-                advance();
             }
             return;
         }
@@ -1601,7 +1616,13 @@ internal sealed partial class AdventureScreen : Grid
 
     private void OnAdventureKeyUp(object sender, KeyRoutedEventArgs args)
     {
-        if (IsCtrl(args.Key)) _holdCtrl.Stop();
+        if (IsCtrl(args.Key))
+        {
+            bool tap = _controlTapPending;
+            CancelControlAdvanceForShortcut();
+            if (tap && !OtherModifierDown() && !KeyboardBlocked && !_busy &&
+                !IsEditing(args.OriginalSource as DependencyObject)) _autoAdvanceMessage?.Invoke();
+        }
         if (args.Key == VirtualKey.Space && _captureSpace)
         {
             _captureSpace = false;
@@ -1614,10 +1635,12 @@ internal sealed partial class AdventureScreen : Grid
         if (!CtrlDown() || OtherModifierDown() || KeyboardBlocked ||
             IsEditing(XamlRoot is { } root ? FocusManager.GetFocusedElement(root) as DependencyObject : null))
         {
-            _holdCtrl.Stop();
+            CancelControlAdvanceForShortcut();
             return;
         }
         if (_busy) return;
+        _controlTapPending = false;
+        _holdCtrl.Interval = TimeSpan.FromMilliseconds(145);
         if (_autoAdvanceMessage is { } advance) advance();
         else _holdCtrl.Stop();
     }
@@ -1639,11 +1662,11 @@ internal sealed partial class AdventureScreen : Grid
     private async Task WithOverlayAsync(Func<Task> action)
     {
         if (_overlayOpen || _closing is not null) return;
-        _holdCtrl.Stop();
+        CancelControlAdvanceForShortcut();
         _captureSpace = false;
         _overlayOpen = true;
         try { await action(); }
-        finally { _overlayOpen = false; }
+        finally { _overlayOpen = false; TryQueueNumericRefresh(); }
     }
 
     private async Task ShowLogAsync()
