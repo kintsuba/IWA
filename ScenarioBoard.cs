@@ -380,9 +380,15 @@ internal sealed partial class ScenarioBoard : Grid
         KeyboardAccelerators.Add(escape);
         SetCatalogLoading(true);
         UpdateImportControls();
-        Loaded += async (_, _) => await LoadAsync();
+        Loaded += async (_, _) =>
+        {
+            NumericDisplay.OperationModeChanged += UpdateScenarioEditorMode;
+            await LoadAsync();
+        };
         Unloaded += (_, _) =>
         {
+            NumericDisplay.OperationModeChanged -= UpdateScenarioEditorMode;
+            if (_editorMenu?.IsOpen == true) _editorMenu.Hide();
             _markFlyout?.Hide();
             StopCatalogWatcher();
             _scanRequest?.Cancel();
@@ -1242,6 +1248,7 @@ internal sealed partial class ScenarioBoard : Grid
             FontFamily = UiFonts.For(FontRole.Button), FontSize = UiFonts.Size(FontRole.Button, 16) };
         organize.Items.Add(markItem);
         organize.Items.Add(tagsItem);
+        ConfigureScenarioEditor(work, organize);
         bool openMark = false;
         markItem.Click += (_, _) => openMark = true;
         tagsItem.Click += (_, _) => ToggleTags(tagPanel.Visibility != Visibility.Visible);

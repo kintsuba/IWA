@@ -16,7 +16,7 @@ namespace IWA;
 
 internal sealed record InventoryCard(int Index, string Kind, string Name, string Description,
     uint Quantity, uint? Remaining, bool Movable, byte[]? Image, int? SkillLevel, string? Rarity, bool HasRarity,
-    uint? MaxUses, bool Recycle, string? Scenario = null, string? Author = null, ScenarioImageLayers.Layer[]? ImageLayers = null, System.Text.Json.Nodes.JsonObject? Numeric = null, CardDisposal? Disposal = null)
+    uint? MaxUses, bool Recycle, string? Scenario = null, string? Author = null, ScenarioImageLayers.Layer[]? ImageLayers = null, System.Text.Json.Nodes.JsonObject? Numeric = null, CardDisposal? Disposal = null, string[]? Keycodes = null)
 {
     internal CardUses Uses => new(Kind, Remaining, MaxUses, Recycle);
     // The engine can move an item stack; individual skill/beast cards move one at a time.
@@ -312,6 +312,8 @@ internal sealed partial class InventoryScreen : Grid
         Children.Add(IndexPage(body));
         Loaded += async (_, _) =>
         {
+            NumericDisplay.OperationModeChanged -= OnUtilitySearchModeChanged;
+            NumericDisplay.OperationModeChanged += OnUtilitySearchModeChanged;
             _back.IsEnabled = false;
             await ReloadAsync(preferredMember: startMember, preferredKind: startKind);
             _back.IsEnabled = true;
@@ -324,7 +326,11 @@ internal sealed partial class InventoryScreen : Grid
             ClearBatchSelection();
             args.Handled = true;
         };
-        Unloaded += (_, _) => { CancelClick(); DismissDetail(); FinishPress(); ClearBatchSelection(); };
+        Unloaded += (_, _) =>
+        {
+            NumericDisplay.OperationModeChanged -= OnUtilitySearchModeChanged;
+            CancelClick(); DismissDetail(); FinishPress(); ClearBatchSelection();
+        };
     }
 
     private void UpdatePaneButtons()
@@ -388,6 +394,7 @@ internal sealed partial class InventoryScreen : Grid
         _bag.SetMetadataAvailable(canShowMetadata);
         _pocket.SetMetadataAvailable(canShowMetadata);
         _storage.SetMetadataAvailable(canShowMetadata);
+        ApplyUtilitySearchMode();
         _storageCount.Text = $"{(inventory.Storage ?? []).Sum(card => (long)card.Quantity)}枚";
         _bagCount.Text = $"{inventory.Backpack.Sum(card => (long)card.Quantity)}枚";
         _bagView.Content = $"荷物袋 {_bagCount.Text}";
@@ -584,7 +591,7 @@ internal sealed partial class InventoryScreen : Grid
         IEnumerable<InventoryCard> cards = sourceCards;
         string query = pane.Search.Text.Trim();
         if (query.Length > 0)
-            cards = cards.Where(card => card.Name.Contains(query, StringComparison.CurrentCultureIgnoreCase));
+            cards = cards.Where(card => MatchesInventoryQuery(card, query, pane.SearchKeycodes && NumericDisplay.UtilityEnabled));
         if (pane.Kind?.SelectedIndex > 0)
             cards = cards.Where(card => card.Kind == Kinds[pane.Kind.SelectedIndex - 1]);
         if (pane.Rarity.SelectedIndex is > 0 and <= 3)
@@ -1345,6 +1352,20 @@ internal sealed partial class InventoryScreen : Grid
         internal List<(DraggedCard Source, Button Button)> BatchCards { get; } = [];
         internal TextBlock Empty { get; } = Text("", 16, Muted);
         internal TextBox Search { get; }
+        internal bool SearchKeycodes { get; private set; }
+        private string _nameQuery = "";
+
+        internal void SetKeycodeSearch(bool enabled)
+        {
+            if (SearchKeycodes == enabled) return;
+            if (enabled) _nameQuery = Search.Text;
+            SearchKeycodes = enabled;
+            Search.PlaceholderText = enabled ? "名前・キーコード" : "カード名で検索";
+            AutomationProperties.SetHelpText(Search, enabled ? "カード名とキーコードで検索できます。" : "カード名で検索できます。");
+            // Keep the ordinary name filter when utility mode ends. A query
+            // entered solely to inspect keycodes must not hide the ordinary list.
+            if (!enabled) Search.Text = _nameQuery;
+        }
         internal ComboBox Sort { get; }
         internal ComboBox? Kind { get; }
         internal ComboBox Rarity { get; }

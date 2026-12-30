@@ -460,7 +460,10 @@ internal static class EngineClient
             card["skill_level"]?.GetValue<int>(), card["rarity"]?.GetValue<string>(), card.AsObject().ContainsKey("rarity"),
             card["max_uses"]?.GetValue<uint>(), card["recycle"]?.GetValue<bool>() == true,
             card["scenario"]?.GetValue<string>(), card["author"]?.GetValue<string>(), ScenarioImageLayers.Read(card["image_layers"]), NumericInspector.Read(card["numeric_details"]),
-            CardDisposal.Read(card["disposal"]))).ToArray();
+            CardDisposal.Read(card["disposal"]),
+            card["keycodes"] is JsonArray keys
+                ? keys.OfType<JsonValue>().Select(value => value.TryGetValue<string>(out var key) ? key : null).OfType<string>().ToArray()
+                : null)).ToArray();
 
     internal static async Task<InnEditStatus> EditAsync(string command, string path, string editId, string? revision = null)
     {
