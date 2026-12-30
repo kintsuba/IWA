@@ -22,19 +22,11 @@ internal sealed partial class ScenarioBoard : Grid
     };
     private readonly ComboBox _sort = PaperSelector("並び順");
     private readonly ListView _entries = new();
-    private readonly LoadingIndicator _catalogLoading = new()
-    {
-        HorizontalAlignment = HorizontalAlignment.Center,
-        VerticalAlignment = VerticalAlignment.Center,
-        Margin = new Thickness(8)
-    };
+    private readonly ScanProgress _catalogLoadingBar = new("ScenarioScanProgress");
+    private readonly StackPanel _catalogLoading = new() { VerticalAlignment = VerticalAlignment.Top, Visibility = Visibility.Collapsed, Spacing = 4 };
     private readonly TextBlock _loadingProgress = Text("0件確認済み", 15, Muted, role: FontRole.Status);
-    private readonly LoadingIndicator _detailCatalogLoading = new()
-    {
-        HorizontalAlignment = HorizontalAlignment.Center,
-        VerticalAlignment = VerticalAlignment.Center,
-        Margin = new Thickness(8)
-    };
+    private readonly ScanProgress _detailCatalogLoadingBar = new("ScenarioDetailScanProgress");
+    private readonly StackPanel _detailCatalogLoading = new() { VerticalAlignment = VerticalAlignment.Top, Visibility = Visibility.Collapsed, Spacing = 4 };
     private readonly TextBlock _detailLoadingProgress = Text("0件確認済み", 15, Muted, role: FontRole.Status);
     private ViewportAnchor? _loadingAnchor;
     private readonly TextBlock _count = Text("", 16, Muted, role: FontRole.Status);
@@ -170,10 +162,9 @@ internal sealed partial class ScenarioBoard : Grid
         index.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         index.RowDefinitions.Add(new RowDefinition());
         index.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        Put(index, Stack(4, toolbar, location), 0);
-        _loadingProgress.TextAlignment = TextAlignment.Center;
+        Put(index, Stack(4, toolbar, location, _catalogLoadingBar), 0);
         AutomationProperties.SetAutomationId(_loadingProgress, "ScenarioLoadProgress");
-        _catalogLoading.Children.Add(_loadingProgress);
+        _catalogLoading.Children.Add(LoadingCaption(_loadingProgress));
         var listing = new Grid();
         listing.Children.Add(_entries);
         listing.Children.Add(_catalogLoading);
@@ -196,9 +187,9 @@ internal sealed partial class ScenarioBoard : Grid
         compactDetail.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         compactDetail.RowDefinitions.Add(new RowDefinition());
         Put(compactDetail, backToList, 0);
-        _detailLoadingProgress.TextAlignment = TextAlignment.Center;
         AutomationProperties.SetAutomationId(_detailLoadingProgress, "ScenarioDetailLoadProgress");
-        _detailCatalogLoading.Children.Add(_detailLoadingProgress);
+        _detailCatalogLoading.Children.Add(_detailCatalogLoadingBar);
+        _detailCatalogLoading.Children.Add(LoadingCaption(_detailLoadingProgress));
         var detailContent = new Grid { Children = { _detail, _detailCatalogLoading } };
         Put(compactDetail, detailContent, 1);
         var detailPage = new Border { BorderBrush = Edge, BorderThickness = new Thickness(1, 0, 0, 0), Padding = new Thickness(12, 10, 12, 10), Child = compactDetail };
@@ -664,19 +655,39 @@ internal sealed partial class ScenarioBoard : Grid
         _status.Visibility = _status.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
     }
 
+    private const string LoadingMessage = "シナリオを読み込んでいます…";
+
+    private static Grid LoadingCaption(TextBlock progress)
+    {
+        var row = new Grid { ColumnSpacing = 8 };
+        row.ColumnDefinitions.Add(new());
+        row.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
+        var message = Text(LoadingMessage, 15, Muted, role: FontRole.Status);
+        message.TextWrapping = TextWrapping.NoWrap;
+        message.TextTrimming = TextTrimming.CharacterEllipsis;
+        Put(row, message, 0);
+        Put(row, progress, 0, 1);
+        return row;
+    }
+
     private void SetCatalogLoading(bool loading)
     {
         if (loading && !_loading) _loadingAnchor = CaptureViewport();
         _loading = loading;
         _entries.Visibility = loading ? Visibility.Collapsed : Visibility.Visible;
-        _catalogLoading.SetMessage(loading ? "シナリオを読み込んでいます…" : null);
+        _catalogLoading.Visibility = loading ? Visibility.Visible : Visibility.Collapsed;
+        if (loading) _catalogLoadingBar.Show(LoadingMessage);
+        else _catalogLoadingBar.Finish();
         UpdateDetailLoading();
     }
 
     private void UpdateDetailLoading()
     {
         _detail.Visibility = _loading ? Visibility.Collapsed : Visibility.Visible;
-        _detailCatalogLoading.SetMessage(_loading && _compact && _readingCompact ? "シナリオを読み込んでいます…" : null);
+        bool show = _loading && _compact && _readingCompact;
+        _detailCatalogLoading.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        if (show) _detailCatalogLoadingBar.Show(LoadingMessage);
+        else _detailCatalogLoadingBar.Finish();
     }
 
     private void FinishCatalogLoading()

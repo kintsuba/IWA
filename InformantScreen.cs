@@ -132,6 +132,11 @@ internal sealed partial class InformantScreen : Grid
     private string? _detailCardKey;
     private bool _cardsComplete, _worksComplete;
     private int _cardScanCount, _workScanCount;
+    private readonly ScanProgress _scanProgress = new("InformantScanProgress") { Margin = new Thickness(0, 3, 0, 3) };
+    private double _statusWidth;
+    private string _resultCount = "";
+    private long _nextProgressUpdate;
+    private string? _catalogError, _scenarioErrorMessage;
     private bool _conditionPage;
     private TabView? _pendingTabView;
     private int _displayedFilterCount;
@@ -219,7 +224,13 @@ internal sealed partial class InformantScreen : Grid
         if (!_worksComplete) _state.Scenarios=null;
         var sortRow = new Grid { ColumnSpacing = 8 };
         sortRow.ColumnDefinitions.Add(new()); sortRow.ColumnDefinitions.Add(new() { Width = GridLength.Auto }); sortRow.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
-        Put(sortRow, _status, 0); Put(sortRow, _cardSize, 0, 1); Put(sortRow, _sort, 0, 2);
+        var statusSlot = new Border { Child = _status };
+        statusSlot.SizeChanged += (_, e) =>
+        {
+            _statusWidth = e.NewSize.Width;
+            UpdateScanProgress();
+        };
+        Put(sortRow, statusSlot, 0); Put(sortRow, _cardSize, 0, 1); Put(sortRow, _sort, 0, 2);
         _cardSize.SelectionChanged+=(_,_)=>{ if(_cardSize.SelectedIndex>=0) { CardDisplaySize.Index=_cardSize.SelectedIndex; Refresh(); } };
         _kind.SelectedIndex = _state.Kind; _sort.SelectedIndex = _state.Sort; _user.SelectedIndex = Math.Min(_state.User, _user.Items.Count - 1);
         _search.Text = _applied = _state.Target == 1 ? _state.Query : _state.Queries[_state.Target];
@@ -306,9 +317,11 @@ internal sealed partial class InformantScreen : Grid
         _works.KeyDown += (_,args)=>{ if(args.Key==Windows.System.VirtualKey.Enter && _works.SelectedItem is WorkResult){OpenScenarioDetail();args.Handled=true;} };
         AutomationProperties.SetName(_works, "シナリオ検索結果");
         _listPanel.RowDefinitions.Add(new() { Height = GridLength.Auto });
+        _listPanel.RowDefinitions.Add(new() { Height = GridLength.Auto });
         _listPanel.RowDefinitions.Add(new());
         _listPanel.Padding=new Thickness(16,8,16,8);
-        Put(_listPanel, sortRow, 0); Put(_listPanel, _cards, 1); Put(_listPanel, _works, 1); Put(_listPanel,_empty,1); _empty.Visibility=Visibility.Collapsed;
+        Put(_listPanel, sortRow, 0); Put(_listPanel, _scanProgress, 1);
+        Put(_listPanel, _cards, 2); Put(_listPanel, _works, 2); Put(_listPanel,_empty,2); _empty.Visibility=Visibility.Collapsed;
         _panes.ColumnDefinitions.Add(new()); _panes.ColumnDefinitions.Add(new());
         _detailHost.RowDefinitions.Add(new()); _detailHost.RowDefinitions.Add(new() { Height = GridLength.Auto });
         _detailFooter.Child=_detailActions;Put(_detailHost,_detail,0); Put(_detailHost,_detailFooter,1);
@@ -515,7 +528,6 @@ internal sealed partial class InformantScreen : Grid
                 {
                     published=true; await firstValidated(first);
                 }
-                if(!published) _status.Text=$"作品を確認しています… {reply["processed"]?.GetValue<int>() ?? 0}件";
             }
             return pending.Values.ToArray();
         }
@@ -552,16 +564,55 @@ internal sealed partial class InformantScreen : Grid
         return (new(work,result["fields"]?.Deserialize<Dictionary<string,string>>()??[],result["relations"]?.Deserialize<Dictionary<string,string>>()??[],library.Get(work)),result["partial"]?.GetValue<bool>()==true);
     }
 
+    private void UpdateScanProgress(bool throttle = false)
+    {
+        if (_life.IsCancellationRequested) return;
+        long now = Environment.TickCount64;
+        if (throttle && now < _nextProgressUpdate) return;
+        _nextProgressUpdate = now + 150;
+
+        bool needsWorks = _state.Target == 0 || (_state.Target == 2 && _state.PersonJoin);
+        bool cards = _state.Target != 0 && !_cardsComplete && _loadingCards;
+        bool works = needsWorks && !_worksComplete && _scanningScenarios;
+        int total = _state.Works.Length;
+        bool listing = total == 0 && _loadingCards && !_cardsComplete;
+        var error = _catalogError ?? (needsWorks ? _scenarioErrorMessage : null);
+        if (error is not null || !(listing || cards || works))
+        {
+            _scanProgress.Finish();
+            _status.Text = error ?? _resultCount;
+            return;
+        }
+
+        // Both scans visit the same works in the same order. A person with a
+        // join condition is only verified as far as the slower scan has got.
+        int processed = cards && works ? Math.Min(_cardScanCount, _workScanCount)
+            : works ? _workScanCount : _cardScanCount;
+        string operation = listing ? "作品一覧を確認中…" :
+            works && _state.Target == 2 ? "加入の記述を調査中…" : "シナリオを調査中…";
+        _scanProgress.Show(operation, processed, total);
+
+        string count = _resultCount.Length == 0 ? "" : _resultCount + "　";
+        string full = count + operation + (listing ? "" : $" {processed:N0} / {total:N0}作品");
+        bool Fits(string text) => FormSizing.TextWidth(text, _status.FontFamily, _status.FontSize) <= _statusWidth;
+        string brief = listing ? "確認中…" : "調査中…";
+        _status.Text = Fits(full) ? full : Fits(count + brief) ? count + brief : brief;
+    }
+
     private async Task LoadAsync()
     {
         var token = _life.Token;
         _loadingCards = true; _cardsComplete=false; _state.Works=[]; _state.Incomplete=0; _state.ScenarioIncomplete=0; ArrangePanes();
-        _status.Text = "情報を集めています…";
+        ++_refreshGeneration;
+        _cardScanCount = _workScanCount = 0;
+        _catalogError = _scenarioErrorMessage = null;
+        _resultCount = "";
+        UpdateScanProgress();
         try
         {
             await using var engine = await EngineConnection.StartAsync(token);
             if (!engine.Supports("scenario_card_definitions"))
-            { _status.Text = "対応するエンジンが必要です。従来の作品内検索をご利用ください。"; return; }
+            { _catalogError = "情報屋に対応するエンジンが必要です。"; return; }
             var root = DataFolders.Current.Scenarios;
             ScenarioView? earlyWork=null; Card[] earlyCards=[]; bool earlyPartial=false;
             WorkResult? earlyTerms=null; bool earlyTermsPartial=false;
@@ -589,6 +640,7 @@ internal sealed partial class InformantScreen : Grid
             var visible = works.Where(w => !w.Unreadable && w.RequirementsMet == true).DistinctBy(w => w.Identity).ToArray();
             works = visible;
             _state.Works = works;
+            UpdateScanProgress();
             bool keepEarly=earlyWork is not null && works.Contains(earlyWork);
             _state.Cards=keepEarly?earlyCards:[];
             _state.Incomplete=keepEarly&&earlyPartial?1:0;
@@ -614,6 +666,7 @@ internal sealed partial class InformantScreen : Grid
                 catch (EngineFailure) { incomplete++; }
                 if (cards.Count >= 250_000) break;
                 _cardScanCount=i+1;
+                if (_state.Target != 0) UpdateScanProgress(throttle: true);
                 if (i==0 || publish.ElapsedMilliseconds>=800) {
                     _state.Cards=cards.ToArray(); _state.Incomplete=incomplete; if(_state.Target!=0) Refresh();
                     publish.Restart();
@@ -625,8 +678,8 @@ internal sealed partial class InformantScreen : Grid
             if (_state.Target != 1 && !_scanningScenarios && !_worksComplete) await LoadScenariosAsync();
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
-        catch (Exception error) { if (!token.IsCancellationRequested) _status.Text = "情報屋の調査を中断しました。" + ErrorMessages.Describe(error); }
-        finally { _loadingCards = false; if(!token.IsCancellationRequested) ArrangePanes(); }
+        catch (Exception error) { if (!token.IsCancellationRequested) _catalogError = "情報屋の調査を中断しました。" + ErrorMessages.Describe(error); }
+        finally { _loadingCards = false; if(!token.IsCancellationRequested) { UpdateScanProgress(); ArrangePanes(); } }
     }
 
     private async void Refresh()
@@ -711,16 +764,11 @@ internal sealed partial class InformantScreen : Grid
         _renderedCardQuery=viewKey; _renderedTarget=target;_renderedQuery=_applied;
         if (_reading && _cards.SelectedItem is null) { _reading = false; ArrangePanes(); }
         ShowEmpty(rows.Length, !_cardsComplete || target==2 && join && !_worksComplete);UpdateConditionCounts(rows.Length,scanning);
-        string progress = !_cardsComplete
-            ? (_state.Works.Length == 0 ? "調査中（作品一覧を確認中）：" : $"調査中 {_cardScanCount}/{_state.Works.Length}：")
-            : "";
         string partial = _state.Incomplete > 0 ? $"（{_state.Incomplete}作品に未解析部分あり）" : "";
-        if (target == 2 && join)
-        {
-            if (!_worksComplete) progress += "加入の記述を調査中：";
-            if (_state.ScenarioIncomplete > 0) partial += $"（加入の記述に未解析部分あり・{_state.ScenarioIncomplete}作品）";
-        }
-        _status.Text = $"{progress}{rows.Length}{(target == 2 ? "人" : "枚")}{partial}" + (scanning ? "（仮順）" : "");
+        if (target == 2 && join && _state.ScenarioIncomplete > 0)
+            partial += $"（加入の記述に未解析部分あり・{_state.ScenarioIncomplete}作品）";
+        _resultCount = $"{rows.Length}{(target == 2 ? "人" : "枚")}{partial}";
+        UpdateScanProgress();
         if(!scanning&&_pendingTabView is { Identity: { } savedIdentity }&&!rows.Any(c=>c.Identity==savedIdentity))_pendingTabView=null;
         if(!scanning && _pendingDetailReturn is { } pending && pending.Target==target && !rows.Any(c=>c.Identity==pending.Identity))_pendingDetailReturn=null;
         ShowDetail();
@@ -814,7 +862,7 @@ internal sealed partial class InformantScreen : Grid
         if(next==0&&_state.Reaction is not null){_reading=false;_conditionPage=false;}
         _state.Selected=_state.Selections[next];_empty.Visibility=Visibility.Collapsed;
         _publishing=true;try{if(next==0)_works.ItemsSource=null;else _cards.ItemsSource=null;}finally{_publishing=false;}
-        _detail.Content=null;_detailIdentity=null;_detailFooter.Visibility=Visibility.Collapsed;_detailActions.Children.Clear();_status.Text="検索中…";
+        _detail.Content=null;_detailIdentity=null;_detailFooter.Visibility=Visibility.Collapsed;_detailActions.Children.Clear();_resultCount="";UpdateScanProgress();
         LoadInputs();_scenarioProperties.IsExpanded=_state.WorkConditionsExpanded;_scenarioInternal.IsExpanded=_state.ScenarioInternalExpanded;
         UpdateSortChoices(_state.Sorts[next]);UpdateTargetControls();ArrangePanes();_switchingTarget=false;ApplyInputs(false);RestoreConditionOffset();
         if(next!=1&&_state.Works.Length>0&&!_worksComplete)_=LoadScenariosAsync();
@@ -824,7 +872,7 @@ internal sealed partial class InformantScreen : Grid
     private async Task LoadScenariosAsync()
     {
         if (_scanningScenarios || _worksComplete) return;
-        _scanningScenarios = true; ArrangePanes();
+        _scanningScenarios = true; _scenarioErrorMessage = null; UpdateScanProgress(); ArrangePanes();
         var token = _life.Token;
         try
         {
@@ -846,6 +894,7 @@ internal sealed partial class InformantScreen : Grid
                 }
                 catch (EngineFailure) { incomplete++;rows.Add(new(work,[],[],library.Get(work))); }
                 _workScanCount=i+1;
+                if (_state.Target != 1) UpdateScanProgress(throttle: true);
                 if (i==0 || publish.ElapsedMilliseconds>=800) { _state.Scenarios=rows.ToArray(); _state.ScenarioIncomplete=incomplete; if(_state.Target!=1) Refresh(); publish.Restart(); }
             }
             token.ThrowIfCancellationRequested();
@@ -853,8 +902,8 @@ internal sealed partial class InformantScreen : Grid
             if (_state.Target == 0) RefreshScenarios(); else if (_state.Target == 2) Refresh();
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
-        catch (Exception error) { if (!token.IsCancellationRequested && _state.Target == 0) _status.Text = "作品の調査を中断しました。" + ErrorMessages.Describe(error); }
-        finally { _scanningScenarios = false; if(!token.IsCancellationRequested) ArrangePanes(); }
+        catch (Exception error) { if (!token.IsCancellationRequested) _scenarioErrorMessage = "作品の調査を中断しました。" + ErrorMessages.Describe(error); }
+        finally { _scanningScenarios = false; if(!token.IsCancellationRequested) { UpdateScanProgress(); ArrangePanes(); } }
     }
 
     private string MatchReason(WorkResult result)=>_workMatches.TryGetValue(result.Work.Identity,out var matches)&&matches.Length>0
@@ -912,7 +961,8 @@ internal sealed partial class InformantScreen : Grid
         if(_works.SelectedItem is WorkResult picked && (_worksComplete||saved is null||rows.Any(r=>r.Work.Identity==saved)))_state.Selections[0]=picked.Work.Identity; else if(_worksComplete)_state.Selections[0]=null;
         _renderedWorkQuery=viewKey; _renderedTarget=0;_renderedQuery=null;
         ShowEmpty(rows.Length,!_worksComplete);UpdateConditionCounts(rows.Length,!_worksComplete);
-        _status.Text = (!_worksComplete ? (_state.Works.Length==0?"調査中（作品一覧を確認中）：":$"調査中 {_workScanCount}/{_state.Works.Length}：") : "") + $"{rows.Length}作品" + (_state.ScenarioIncomplete == 0 ? "" : $"（{_state.ScenarioIncomplete}作品に未解析部分あり）")+(!_worksComplete?"（仮順）":"");
+        _resultCount = $"{rows.Length}作品" + (_state.ScenarioIncomplete == 0 ? "" : $"（{_state.ScenarioIncomplete}作品に未解析部分あり）");
+        UpdateScanProgress();
         if(_worksComplete&&_pendingTabView is { Identity: { } savedIdentity }&&!rows.Any(r=>r.Work.Identity==savedIdentity))_pendingTabView=null;
         if(_worksComplete&&_pendingDetailReturn is { } pending&&pending.Target==0&&!rows.Any(r=>r.Work.Identity==pending.Identity))_pendingDetailReturn=null;
         ShowScenarioDetail();

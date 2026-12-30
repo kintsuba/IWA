@@ -72,6 +72,13 @@ with subprocess.Popen([
         req("wait", name=name, type=typ)
         req("activate", name=name, type=typ)
 
+    def recheck():
+        if any(c["name"] == "シナリオの管理" for c in req("state")["controls"]):
+            act("シナリオの管理")
+            act("シナリオを再確認", "MenuItem")
+        else:
+            act("シナリオを再確認")
+
     def shot(name):
         req("screenshot", path=str(run / (name + ".png")))
 
@@ -153,16 +160,20 @@ with subprocess.Popen([
             warm_rows = [entry["rows"] for entry in rows_log()[log_start:] if entry["changed"]]
             assert warm_rows == [args.count], warm_rows
             if args.count >= 1000:
-                req("scroll", name="フォルダーとシナリオ", type="List", percent=50)
-                time.sleep(.5)
-                visible = visible_works()
+                # The restored selection can scroll into view after the first layout.
+                for _ in range(3):
+                    req("scroll", name="フォルダーとシナリオ", type="List", percent=50)
+                    time.sleep(.5)
+                    visible = visible_works()
+                    if visible and int(visible[0]["name"].split()[-1]) > 100:
+                        break
                 assert visible and int(visible[0]["name"].split()[-1]) > 100, visible
                 keep = visible[min(1, len(visible)-1)]["name"]
                 act(keep, "ListItem")
                 time.sleep(.3)
                 shot("05-before-recheck")
                 log_start = len(rows_log())
-                act("シナリオを再確認")
+                recheck()
                 assert_loading("06-recheck-loading")
                 final_count(args.count, cold=True)
                 time.sleep(.6)
@@ -177,12 +188,12 @@ with subprocess.Popen([
             if width <= 650:
                 act("探索 0000", "ListItem")
                 act("詳細")
-                req("wait", id="ScenarioOverview")
-                act("シナリオを再確認")
+                req("wait", name="探索 0000", type="Text")
+                recheck()
                 req("wait", id="ScenarioDetailLoadProgress", until="visible")
                 shot("11-compact-detail-loading")
                 req("wait", id="ScenarioDetailLoadProgress", until="absent")
-                req("wait", id="ScenarioOverview")
+                req("wait", name="探索 0000", type="Text")
                 shot("12-compact-detail-restored")
                 act("一覧に戻る")
                 final_count(1)

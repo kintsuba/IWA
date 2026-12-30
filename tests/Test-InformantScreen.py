@@ -126,31 +126,36 @@ with subprocess.Popen(["powershell.exe","-NoProfile","-File",str(root/"Inspect-I
                 return sum(b>160 and b>r+70 and b>g+50 for r,g,b in crop.getdata())>160
             while time.perf_counter()-started<180:
                 controls=req("state",text=True)["controls"]
-                status=next((c["name"] for c in controls if c["type"]=="Text" and re.match(r"(調査中.*：)?[0-9]+"+unit,c["name"])),None)
+                status=next((c["name"] for c in controls if c["type"]=="Text" and re.match(r"[0-9]+"+unit,c["name"])),None)
                 if status:
-                    if first is None and status.startswith("調査中") and re.search(r"：[1-9][0-9]*"+unit,status):
+                    if first is None and "調査中…" in status and re.match(r"[1-9][0-9]*"+unit,status):
+                        match=re.search(r"([0-9,]+) / ([0-9,]+)作品",status)
+                        assert match and 0 <= int(match[1].replace(",","")) <= int(match[2].replace(",","")) == scale,status
                         first=time.perf_counter()-started
                         req("set",name=search_name,type="Edit",value="Scale")
                         changed=True;shot("scale-first")
-                    if changed and status.startswith("調査中") and stable_frames==0 and re.search(r"：[1-9][0-9]+"+unit,status):
+                    if changed and "調査中…" in status and stable_frames==0 and re.match(r"[1-9][0-9]+"+unit,status):
                         ref=crop_frame("stable-reference")
                         if visible_art(ref):
                             regions=region_holder[0]
-                            start_count=int(re.search(r"：([0-9]+)"+unit,status).group(1));time.sleep(.35);ref=crop_frame("stable-reference")
+                            start_count=int(re.match(r"([0-9]+)"+unit,status).group(1));time.sleep(.35);ref=crop_frame("stable-reference")
                             for n in range(16):
                                 time.sleep(.15);frame=crop_frame(f"stable-{n:02d}")
                                 assert visible_art(frame),f"art disappeared during indexing at frame {n}"
                                 assert ImageChops.difference(ref,frame).getbbox() is None,f"first card changed during indexing at frame {n}"
                                 stable_frames+=1
                             current=req("state",text=True)["controls"]
-                            continued=next((c["name"] for c in current if c["type"]=="Text" and re.search(r"：([0-9]+)"+unit,c["name"])),None)
-                            assert continued is not None and int(re.search(r"：([0-9]+)"+unit,continued).group(1))>start_count,(start_count,continued)
+                            continued=next((c["name"] for c in current if c["type"]=="Text" and re.match(r"([0-9]+)"+unit,c["name"])),None)
+                            assert continued is not None and int(re.match(r"([0-9]+)"+unit,continued).group(1))>start_count,(start_count,continued)
                     if status==f"{scale}{unit}":break
                 time.sleep(.15)
             else: raise AssertionError(f"scale timeout: {status}")
             assert first is not None and changed, "No partial results during indexing"
             assert stable_frames==16, f"Did not capture continuous stable card artwork: {stable_frames}"
             complete=time.perf_counter()-started
+            req("set", name=search_name, type="Edit", value="")
+            time.sleep(.3)
+            req("wait", name=f"{scale}{unit}", type="Text")
             timings=[]
             for j in range(12):
                 t=time.perf_counter()
