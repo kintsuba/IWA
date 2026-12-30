@@ -45,6 +45,9 @@ if "--targets" in sys.argv:
     hidden=scenarios/"非表示の依頼";(hidden/"SkillCard").mkdir(parents=True)
     (hidden/"Summary.xml").write_text('<Summary dataVersion="4"><Property><Name>非表示の依頼</Name><RequiredCoupons number="1">秘密の通行証</RequiredCoupons><StartAreaId>1</StartAreaId></Property></Summary>',encoding="utf8")
     (hidden/"SkillCard/01.xml").write_text('<SkillCard><Property><Id>1</Id><Name>秘技</Name><Level>1</Level></Property></SkillCard>',encoding="utf8")
+if "--partial-join" in sys.argv:
+    # Cast definitions are valid, only the area with the join event is unreadable.
+    (scenarios/"交易所"/"Area/01.xml").write_text("<Area><broken>",encoding="utf8")
 scale=next((int(a.split("=")[1]) for a in sys.argv if a.startswith("--scale=")),0)
 if scale:
     from PIL import Image, ImageDraw, ImageChops
@@ -59,7 +62,7 @@ if scale:
         (work/"art.png").write_bytes(art)
         (work/"SkillCard/01.xml").write_text(f'<SkillCard><Property><Id>1</Id><Name>Scale {i:05d}</Name><Level>1</Level><Description>Recovery</Description><ImagePath>art.png</ImagePath></Property></SkillCard>',encoding="utf8")
 print("artifacts:",run,flush=True)
-env=dict(os.environ,IWA_EXPERIMENTAL_INFORMANT="1",CARDWIRTHRE_CATALOG_CACHE=str(run/"catalog.sqlite3"))
+env=dict(os.environ,CARDWIRTHRE_CATALOG_CACHE=str(run/"catalog.sqlite3"))
 if "--pad" in sys.argv: env["IWA_PAD_TEST_INPUT"]=str(run/"pad.txt")
 with subprocess.Popen(["powershell.exe","-NoProfile","-File",str(root/"Inspect-IWA.ps1"),"-Executable",str(app),"-InnDirectory",str(inns),"-ScenarioDirectory",str(scenarios),"-FontSettings",str(fonts)],stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True,encoding="utf8",cwd=root,env=env) as p:
     ready=json.loads(p.stdout.readline());assert ready["ready"],ready
@@ -206,6 +209,27 @@ with subprocess.Popen(["powershell.exe","-NoProfile","-File",str(root/"Inspect-I
         assert abs(combo[0]["height"]-combo[1]["height"])<=1 and abs(combo[0]["y"]-combo[1]["y"])<=1,combo
         levels=[next(c["bounds"] for c in initial if c["type"]=="Edit" and c["name"]==n) for n in ("技能レベルの下限","技能レベルの上限")]
         assert min(c["width"] for c in levels)>=50 and abs(levels[0]["width"]-levels[1]["width"])<=2,levels
+        if "--partial-join" in sys.argv:
+            tab("シナリオ");req("wait",name="3作品（1作品に未解析部分あり）",type="Text")
+            tab("人物");req("wait",name="2人",type="Text")
+            act("加入の記述あり","CheckBox")
+            req("wait",name="一致する人物は見つかりませんでした。加入に関する記述を確認できなかった作品があります。",type="Text")
+            shot("joined");print("PASS partial join",flush=True);sys.exit(0)
+        if "--evidence" in sys.argv:
+            tab("シナリオ");req("wait",name="3作品",type="Text")
+            field("全体検索","秘密の扉 救護者");req("wait",name="1作品",type="Text")
+            act("交易所","ListItem");shot("all")
+            reveal="全体検索・会話・選択肢 の一致した記述を表示"
+            ensure_visible(reveal,"Button");act(reveal)
+            req("wait",name="秘密の扉",type="Text")
+            req("wait",name="全体検索・称号 の一致した記述を表示",type="Button")
+            absent("救護者","Text");shot("revealed")
+            act("一覧に戻る");act("すべて解除");req("wait",name="3作品",type="Text")
+            field("キーコード（完全一致）","解錠");req("wait",name="2作品",type="Text")
+            field("称号（完全一致）","盗賊");req("wait",name="1作品",type="Text")
+            req("resize",width=480,height=400);time.sleep(.5);shot("small-active")
+            if any(c["name"]=="作品を表示" for c in req("state",text=True)["controls"]):act("作品を表示")
+            req("wait",name="条件 2件",type="Text");shot("small-results");print("PASS evidence",flush=True);sys.exit(0)
         if "--pad-navigation" in sys.argv:
             assert "--pad" in sys.argv and "--targets" in sys.argv
             pad("ToggleCamp");req("wait",name="収録作品",type="Edit");shot("pad-card-expanded")
@@ -267,6 +291,7 @@ with subprocess.Popen(["powershell.exe","-NoProfile","-File",str(root/"Inspect-I
                 field("対象レベルの下限","4");ensure_visible("レベルの範囲を確認してください。直前の条件で表示中。","Text");req("wait",name="2作品",type="Text")
                 field("対象レベルの上限","4");req("wait",name="1作品",type="Text")
                 act("すべて解除");req("wait",name="3作品",type="Text")
+                req("scroll",id="InformantScenarioConditions",percent=100);time.sleep(.4)
                 ensure_visible("レベル未設定","CheckBox");act("レベル未設定","CheckBox");req("wait",name="1作品",type="Text")
                 act("すべて解除");req("wait",name="3作品",type="Text");shot("scenario-relations-tested")
                 print("PASS all 15 search targets and metadata filters",flush=True)

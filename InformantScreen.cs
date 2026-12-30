@@ -14,17 +14,8 @@ using static IWA.LedgerTheme;
 
 namespace IWA;
 
-// The first experimental slice of the independent informant. The old
-// scenario-wide search remains available until the migration is complete.
 internal sealed partial class InformantScreen : Grid
 {
-    internal static bool Enabled =>
-#if REIWA_DISTRIBUTION
-        false;
-#else
-        Environment.GetEnvironmentVariable("IWA_EXPERIMENTAL_INFORMANT") == "1";
-#endif
-
     internal sealed record WorkResult(ScenarioView Work, Dictionary<string,string> Fields,
         Dictionary<string,string> Relations, ScenarioBookmark Bookmark)
     {
@@ -147,6 +138,7 @@ internal sealed partial class InformantScreen : Grid
     private readonly TextBlock _status = Text("", 15, Muted, role: FontRole.Status);
     private readonly GridView _cards = new() { SelectionMode = ListViewSelectionMode.Single, IsItemClickEnabled = true, IsTabStop = true };
     private readonly Grid _panes = new();
+    private readonly TextBlock _title = Heading("情報屋",PageTitleSize);
     private readonly Grid _header = new() { ColumnSpacing = 10, RowSpacing = 4 };
     private readonly Border _detailPane = new() { BorderBrush = Edge };
     private readonly Border _detailFooter = new() { BorderBrush = Edge, BorderThickness = new Thickness(0,1,0,0), Background = FooterPaper, Padding = new Thickness(12,8,12,8), Visibility = Visibility.Collapsed };
@@ -189,7 +181,7 @@ internal sealed partial class InformantScreen : Grid
         header.RowDefinitions.Add(new() { Height = GridLength.Auto });header.RowDefinitions.Add(new() { Height = GridLength.Auto });
         var backButton=CompactIconButton(Symbol.Back,"戻る",Back); _backPrompt=new(backButton,PadAction.Back);
         Put(header,backButton,0,0);
-        var title=Heading("情報屋",PageTitleSize); AlignNavigationTitle(title); Put(header,title,0,1);
+        AlignNavigationTitle(_title); Put(header,_title,0,1);
         _refresh = Button("情報を再確認",ButtonRole.Standard,async () =>
         {
             if (_loadingCards || _scanningScenarios) return;
@@ -418,7 +410,7 @@ internal sealed partial class InformantScreen : Grid
     private void ArrangePanes()
     {
         if(_layoutRoot.RowDefinitions.Count<4||_searchControls.RowDefinitions.Count<3)return;
-        bool wasHidden=_quickControlsHidden,wasSceneCompact=_scenarioCompact,wasPage=_conditionsNeedPage;
+        bool wasSceneCompact=_scenarioCompact,wasPage=_conditionsNeedPage;
         var previousFocus=XamlRoot is { } root?FocusManager.GetFocusedElement(root) as Control:null;
         double allocatedWidth=_panes.ActualWidth>0?_panes.ActualWidth:ActualWidth;
         double width=ResponsiveLayout.Width(this,allocatedWidth);
@@ -467,7 +459,11 @@ internal sealed partial class InformantScreen : Grid
         _scenarioFooter.Visibility=scene&&_scenarioCompact?Visibility.Visible:Visibility.Collapsed;
         _scenarioPanel.BorderBrush=Edge;_scenarioPanel.BorderThickness=scene&&split?new Thickness(0,0,1,0):new Thickness(0);
         PlaceConditionForm();if(moveFocus)QueueFocus(previousFocus);
-        Grid.SetRow(_targets,_compact?1:0);Grid.SetColumn(_targets,_compact?0:2);Grid.SetColumnSpan(_targets,_compact?4:1);
+        // On short windows the title bar already names the page. Give the second row to results.
+        bool shortHeader = _compact && height < 480 && !_reading && width >= 300;
+        _title.Visibility = shortHeader ? Visibility.Collapsed : Visibility.Visible;
+        bool wrapTabs = _compact && !shortHeader;
+        Grid.SetRow(_targets,wrapTabs?1:0);Grid.SetColumn(_targets,wrapTabs?0:2);Grid.SetColumnSpan(_targets,wrapTabs?4:1);
         _searchBand.Visibility=!scene&&!(_compact&&_reading)?Visibility.Visible:Visibility.Collapsed;
         _scenarioSummaryBar.Visibility=scene&&_scenarioCompact&&sceneResult&&!_reading?Visibility.Visible:Visibility.Collapsed;
         _targets.Visibility=_compact&&_reading||_scenarioCompact&&scene&&_reading?Visibility.Collapsed:Visibility.Visible;
@@ -484,7 +480,11 @@ internal sealed partial class InformantScreen : Grid
             if(labelShown)SetHeaderActionContent(_refresh,Symbol.Refresh,"情報を再確認");else _refresh.Content=ActionGlyph(Symbol.Refresh);
         }
         _refresh.IsEnabled=!_loadingCards&&!_scanningScenarios;
-        if(wasHidden!=_quickControlsHidden&&_formsReady)UpdateChips();
+        if (_formsReady)
+        {
+            if (scene) UpdateScenarioSummary();
+            else UpdateChips();
+        }
     }
 
     private async Task<ScenarioView[]> ReadCatalogAsync(EngineConnection engine, string root, CancellationToken token, Func<ScenarioView,Task> firstValidated)
@@ -711,7 +711,16 @@ internal sealed partial class InformantScreen : Grid
         _renderedCardQuery=viewKey; _renderedTarget=target;_renderedQuery=_applied;
         if (_reading && _cards.SelectedItem is null) { _reading = false; ArrangePanes(); }
         ShowEmpty(rows.Length, !_cardsComplete || target==2 && join && !_worksComplete);UpdateConditionCounts(rows.Length,scanning);
-        _status.Text = (!_cardsComplete ? (_state.Works.Length==0?"調査中（作品一覧を確認中）：":$"調査中 {_cardScanCount}/{_state.Works.Length}："): "") + $"{rows.Length}{(_state.Target == 2 ? "人" : "枚")}" + (_state.Target == 2 && _state.PersonJoin && _state.Scenarios is null ? "（加入の記述を調査中）" : "") + (_state.Incomplete == 0 ? "" : $"（{_state.Incomplete}作品に未解析部分あり）")+(scanning?"（仮順）":"");
+        string progress = !_cardsComplete
+            ? (_state.Works.Length == 0 ? "調査中（作品一覧を確認中）：" : $"調査中 {_cardScanCount}/{_state.Works.Length}：")
+            : "";
+        string partial = _state.Incomplete > 0 ? $"（{_state.Incomplete}作品に未解析部分あり）" : "";
+        if (target == 2 && join)
+        {
+            if (!_worksComplete) progress += "加入の記述を調査中：";
+            if (_state.ScenarioIncomplete > 0) partial += $"（加入の記述に未解析部分あり・{_state.ScenarioIncomplete}作品）";
+        }
+        _status.Text = $"{progress}{rows.Length}{(target == 2 ? "人" : "枚")}{partial}" + (scanning ? "（仮順）" : "");
         if(!scanning&&_pendingTabView is { Identity: { } savedIdentity }&&!rows.Any(c=>c.Identity==savedIdentity))_pendingTabView=null;
         if(!scanning && _pendingDetailReturn is { } pending && pending.Target==target && !rows.Any(c=>c.Identity==pending.Identity))_pendingDetailReturn=null;
         ShowDetail();
@@ -928,7 +937,8 @@ internal sealed partial class InformantScreen : Grid
             {
                 reveal.Visibility=Visibility.Collapsed;_detailExpanded=true;_revealedMatches.Add(match.Label);
                 var snippet=MatchingExcerpts(evidence,match.Query,match.Exact);
-                stack.Children.Add(Text(snippet.Length==0?"一致箇所はありません。":snippet,17));
+                stack.Children.Add(Stack(2, Text(match.Label,15,Muted),
+                    Text(snippet.Length==0?"一致箇所はありません。":snippet,17)));
             }
             reveal.Click+=(_,_)=>Reveal();stack.Children.Add(reveal);
             if(_pendingDetailReturn is { } pending&&pending.Identity==work.Identity&&pending.Revealed?.Contains(match.Label)==true||_pendingTabView is { } view&&view.Identity==work.Identity&&view.Revealed?.Contains(match.Label)==true)Reveal();
@@ -1073,15 +1083,28 @@ internal sealed partial class InformantScreen : Grid
         else{if(clearQuery)_state.Query=_state.Queries[1]="";_state.Kind=_state.User=0;_state.Conditions=new();_state.CardInput=null;}
         LoadInputs();_timer.Stop();ApplyInputs();
     }
+    private void UpdateScenarioSummary()
+    {
+        int count = _scenarioChips.Children.Count;
+        bool compactSummary = count == 0 || _lastLayoutWidth < 560;
+        _scenarioChipScroll.Visibility = compactSummary ? Visibility.Collapsed : Visibility.Visible;
+        _scenarioSummary.Visibility = compactSummary ? Visibility.Visible : Visibility.Collapsed;
+        _scenarioSummary.Text = count == 0 ? "条件指定なし" : $"条件 {count}件";
+    }
+
     private void UpdateChips()
     {
         string signature=_state.Target switch{0=>$"0:{_state.Scenario}",2=>$"2:{_applied}:{_state.PersonCoupon}:{_state.PersonWork}:{_state.PersonJoin}",
             _=>$"1:{_applied}:{_state.Kind}:{_state.User}:{_state.Conditions}"};
+        bool basicHidden = _quickControlsHidden && !_conditionPage;
+        bool detailsHidden = basicHidden || !_cardDetails.IsExpanded;
+        signature += $":{basicHidden}:{detailsHidden}:{_scenarioInternal.IsExpanded}:{_scenarioProperties.IsExpanded}";
         if(_chipSignature==signature)return;_chipSignature=signature;_chips.Children.Clear();_scenarioChips.Children.Clear();
-        var labels=new List<string>();
+        bool summarize = _state.Target == 0 || basicHidden;
         void Chip(string label,Action clear)
         {
-            labels.Add(label);var b=Button(label+" ×",ButtonRole.Standard,()=>{clear();LoadInputs();_timer.Stop();ApplyInputs();});
+            if (!summarize) return;
+            var b=Button(label+" ×",ButtonRole.Standard,()=>{clear();LoadInputs();_timer.Stop();ApplyInputs();});
             AutomationProperties.SetName(b,label+" を解除");(_state.Target==0?_scenarioChips:_chips).Children.Add(b);
         }
         if(_state.Target==0)
@@ -1102,13 +1125,13 @@ internal sealed partial class InformantScreen : Grid
             if(c.Format>0)Chip(FormatLabels[c.Format],()=>Set(c with{Format=0}));
             if(c.Played>0)Chip(PlayedLabels[c.Played],()=>Set(c with{Played=0}));
             if(c.Favorite)Chip("お気に入り",()=>Set(c with{Favorite=false}));
-            _scenarioSummary.Text=labels.Count==0?"条件指定なし":"";_scenarioSummary.Visibility=labels.Count==0?Visibility.Visible:Visibility.Collapsed;
+            UpdateScenarioSummary();
             var internalValues=string.Join(" ／ ",new[]{c.Keycode.Length>0?KeyRelations[c.KeyRelation]+"："+c.Keycode:"",c.Coupon.Length>0?CouponRelations[c.CouponRelation]+"："+c.Coupon:"",c.Card,c.Dialogue}.Where(v=>v.Length>0));
-            if(_scenarioInternal.Header is TextBlock it)it.Text="作品内の検索"+(internalValues.Length>0?"　"+internalValues:"");
+            if(_scenarioInternal.Header is TextBlock it)it.Text="作品内の検索"+(!_scenarioInternal.IsExpanded && internalValues.Length>0?"　"+internalValues:"");
             if(_scenarioProperties.Header is TextBlock pt)
             {
                 var properties=string.Join(" ／ ",new[]{c.Description.Length>0?"貼紙："+c.Description:"",c.Format>0?FormatLabels[c.Format]:"",c.Played>0?PlayedLabels[c.Played]:"",c.Favorite?"お気に入り":"",c.UnspecifiedLevel?"レベル未設定":""}.Where(v=>v.Length>0));
-                pt.Text="作品の条件"+(properties.Length>0?"　"+properties:"");
+                pt.Text="作品の条件"+(!_scenarioProperties.IsExpanded && properties.Length>0?"　"+properties:"");
             }
         }
         else if(_state.Target==2)
@@ -1125,9 +1148,10 @@ internal sealed partial class InformantScreen : Grid
             if(_state.User>0)Chip("使用者："+_user.Items[_state.User],()=>{_state.User=0;_state.CardInput=null;});
             if(c.Min.HasValue||c.Max.HasValue)Chip("Lv."+Range(c.Min,c.Max),()=>Set(c with{Min=null,Max=null}));
             if(c.Motion.Length>0)Chip("効果："+EffectOptions.FirstOrDefault(e=>e.Key==c.Motion).Label,()=>Set(c with{Motion=""}));
+            if(c.Keycode.Length>0)Chip("キーコード："+c.Keycode,()=>Set(c with{Keycode=""}));
+            summarize = detailsHidden;
             if(c.Physical>=0)Chip(PhysicalLabels[c.Physical+1],()=>Set(c with{Physical=-1}));
             if(c.Mental!=0)Chip(MentalLabels[c.Mental>0?c.Mental:5-c.Mental],()=>Set(c with{Mental=0}));
-            if(c.Keycode.Length>0)Chip("キーコード："+c.Keycode,()=>Set(c with{Keycode=""}));
             if(c.Work.Length>0)Chip("収録作品："+c.Work,()=>Set(c with{Work=""}));
             if(c.Target>=0)Chip(new[]{"対象なし","使用者","味方","敵","双方"}[c.Target],()=>Set(c with{Target=-1}));
             if(c.All)Chip("全体対象",()=>Set(c with{All=false}));
@@ -1149,7 +1173,8 @@ internal sealed partial class InformantScreen : Grid
         if(_empty.Visibility==Visibility.Visible)
         {
             bool incomplete=_state.Target==0?_state.ScenarioIncomplete>0:_state.Incomplete>0;
-            _empty.Children.Add(Text(incomplete?"一致する情報は見つかりませんでした。未解析の作品があります。":$"条件に一致する{(_state.Target==0?"シナリオ":_state.Target==2?"人物":"カード")}がありません。",18));
+            bool joinIncomplete = _state.Target == 2 && _state.PersonJoin && _state.ScenarioIncomplete > 0;
+            _empty.Children.Add(Text(joinIncomplete ? "一致する人物は見つかりませんでした。加入に関する記述を確認できなかった作品があります。" : incomplete?"一致する情報は見つかりませんでした。未解析の作品があります。":$"条件に一致する{(_state.Target==0?"シナリオ":_state.Target==2?"人物":"カード")}がありません。",18));
             bool hasQuery=!string.IsNullOrWhiteSpace(_state.Target==0?_state.Scenario.All:_applied), hasConditions=HasConditions();
             _empty.Children.Add(Text(hasQuery&&hasConditions?"検索語を短くするか、絞り込み条件を減らしてみてください。":hasQuery?"検索語を短くしてみてください。":hasConditions?"絞り込み条件を減らしてみてください。":"収録されている情報がありません。",16,Muted));
             if(hasConditions)_empty.Children.Add(Button("絞り込みを解除",ButtonRole.Standard,()=>ClearActiveConditions(false)));
@@ -1166,7 +1191,7 @@ internal sealed partial class InformantScreen : Grid
         foreach(var line in text.Split('\n'))
         foreach(string word in words)
         {
-            int index=line.IndexOf(word,StringComparison.OrdinalIgnoreCase);
+            int index=line.IndexOf(word,StringComparison.CurrentCultureIgnoreCase);
             if(index<0)continue;
             // Do not disclose unrelated dialogue on the same authored line.
             int start=Math.Max(0,index-8), end=Math.Min(line.Length,index+word.Length+8);

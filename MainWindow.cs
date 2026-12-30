@@ -705,16 +705,15 @@ internal sealed partial class MainWindow : WindowEx
             }
             if (_screenHost.Child == previousScreen) OpenFormation(confirmation: errorMessage, severity: InfoBarSeverity.Error);
         }
-        void OpenScenarioBoard(bool informant = false, ScenarioView? initialWork = null, Action? back = null, ScenarioBoard.ReturnState? returnState = null)
+        void OpenScenarioBoard(ScenarioView? initialWork = null, Action? back = null, ScenarioBoard.ReturnState? returnState = null)
         {
             if (SelectedInn is not { } inn) return;
-            if (informant && InformantScreen.Enabled) { OpenInformant(); return; }
             Title = "CardWirth REIWA · 貼紙";
             string? startProblem = inn.View.HasCheckpoint ? "この宿には中断中の冒険があります。"
                 : inn.View.Members.Length == 0 ? "「パーティ編成」で冒険者を編入してください。" : null;
             ShowScreen(new ScenarioBoard(back ?? OpenInn, (work, cancellation) => OpenAdventureAsync(inn, work, cancellation),
-                startProblem, _statusHost, inn.Path, EditIdFor(inn.Path), inn.View, informant, initialWork, returnState,
-                InformantScreen.Enabled && initialWork is null ? (state,saved) => OpenInformant(state, () => OpenScenarioBoard(returnState:saved)) : null), inn.View);
+                startProblem, _statusHost, inn.Path, EditIdFor(inn.Path), inn.View, initialWork, returnState,
+                initialWork is null ? (state,saved) => OpenInformant(state, () => OpenScenarioBoard(returnState:saved)) : null), inn.View);
         }
 
         void OpenInformant(InformantScreen.State? state = null, Action? back = null)
@@ -879,11 +878,11 @@ internal sealed partial class MainWindow : WindowEx
             Title = "CardWirth REIWA · " + (storage ? "カード置場" : "荷物袋");
             ShowScreen(new InventoryScreen(inn.Path, inn.View, () => ReloadAndOpenInnAsync(inn), storage, EditIdFor(inn.Path),
                 heading => Title = "CardWirth REIWA · " + heading, startMember: member, startKind: startKind,
-                openInformant: InformantScreen.Enabled ? (slot,kind) =>
+                openInformant: (slot,kind) =>
                 {
                     var state = new InformantScreen.State { Kind = slot.HasValue ? 1 : 2, User = slot.HasValue ? slot.Value + 1 : 0, Sort = slot.HasValue ? 3 : 0 };
                     OpenInformant(state, () => OpenInventory(member:slot,startKind:kind));
-                } : null), showStatusBar: false);
+                }), showStatusBar: false);
         }
 
         async Task EditInnFundsAsync()
@@ -1085,7 +1084,7 @@ internal sealed partial class MainWindow : WindowEx
             Title = "CardWirth REIWA · " + (SelectedInn?.View.Name ?? "冒険者の宿");
             var screen = new InnScreen(SelectedInn?.View, innCamp, showCamp => innCamp = showCamp,
                 WithCardSound(OpenFormationFromInn), slot => { _audio.PlaySystemEffect("Click"); OpenInventory(member: slot); },
-                WithCardSound(() => OpenScenarioBoard()), WithCardSound(() => OpenScenarioBoard(informant: true)),
+                WithCardSound(() => OpenScenarioBoard()), WithCardSound(() => OpenInformant()),
                 WithCardSound(OpenGuild), WithCardSound(() => OpenInventory()), WithCardSound(() => OpenInventory(storage: true)),
                 WithCardSound(ResumeAdventure), WithCardSound(LeaveInn),
                 WithCardSound(ShowInnSnapshots), ShowSettingsAsync, EditInnFundsAsync,

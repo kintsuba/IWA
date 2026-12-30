@@ -78,7 +78,7 @@ internal sealed partial class ScenarioBoard : Grid
     private Action? _arrangePanes;
 
 
-    internal ScenarioBoard(Action back, Func<ScenarioView, CancellationToken, Task> start, string? startProblem, FrameworkElement statusBar, string innPath, string? editId, InnView inn, bool informant, ScenarioView? initialWork = null, ReturnState? returnState = null, Action<InformantScreen.State, ReturnState>? openInformant = null)
+    internal ScenarioBoard(Action back, Func<ScenarioView, CancellationToken, Task> start, string? startProblem, FrameworkElement statusBar, string innPath, string? editId, InnView inn, ScenarioView? initialWork = null, ReturnState? returnState = null, Action<InformantScreen.State, ReturnState>? openInformant = null)
     {
         _initialWork = initialWork; _returnState = returnState; _openInformant = openInformant;
         _innPath = innPath;
@@ -374,7 +374,6 @@ internal sealed partial class ScenarioBoard : Grid
         };
         KeyboardAcceleratorPlacementMode = KeyboardAcceleratorPlacementMode.Hidden;
         KeyboardAccelerators.Add(escape);
-        if (informant) SwitchScope(Advanced);
         SetCatalogLoading(true);
         UpdateImportControls();
         Loaded += async (_, _) => await LoadAsync();

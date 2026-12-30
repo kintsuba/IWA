@@ -36,6 +36,7 @@ internal sealed partial class InformantScreen
     private readonly CheckBox _scenarioFavorite=Check("お気に入りのみ"), _scenarioUnspecified=Check("レベル未設定");
     private readonly TextBlock _scenarioError=Text("",15,Muted), _scenarioSummary=Text("",15,Muted);
     private readonly TextBlock _scenarioDraftNotice=Text("直前の条件で表示中",15,Muted), _cardDraftNotice=Text("直前の条件で表示中",15,Muted);
+    private readonly ScrollViewer _scenarioChipScroll = new() { HorizontalScrollMode = ScrollMode.Enabled, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollMode = ScrollMode.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled };
     private readonly StackPanel _scenarioChips=new(){Orientation=Orientation.Horizontal,Spacing=4};
     private readonly BoardPadGlyph _scenarioConditionGlyph=new(PadAction.ToggleCamp,24),_detailConditionGlyph=new(PadAction.ToggleCamp,24),_personConditionGlyph=new(PadAction.ToggleCamp,24);
     private readonly TextBlock _cardDetailHeading=Text("詳細条件　適性・対象・収録作品・所有状況",16);
@@ -171,8 +172,8 @@ internal sealed partial class InformantScreen
             FilterPair("形式",_scenarioFormat,"プレイ状況",_scenarioPlayed),_scenarioFavorite,_scenarioUnspecified);
         _scenarioProperties.IsExpanded=_state.WorkConditionsExpanded;
         _scenarioInternal.IsExpanded=_state.ScenarioInternalExpanded;
-        _scenarioInternal.RegisterPropertyChangedCallback(Expander.IsExpandedProperty,(_,_)=>_state.ScenarioInternalExpanded=_scenarioInternal.IsExpanded);
-        _scenarioProperties.RegisterPropertyChangedCallback(Expander.IsExpandedProperty,(_,_)=>_state.WorkConditionsExpanded=_scenarioProperties.IsExpanded);
+        _scenarioInternal.RegisterPropertyChangedCallback(Expander.IsExpandedProperty,(_,_)=>{ _state.ScenarioInternalExpanded=_scenarioInternal.IsExpanded; if(_formsReady&&!_switchingTarget)UpdateChips(); });
+        _scenarioProperties.RegisterPropertyChangedCallback(Expander.IsExpandedProperty,(_,_)=>{ _state.WorkConditionsExpanded=_scenarioProperties.IsExpanded; if(_formsReady&&!_switchingTarget)UpdateChips(); });
         var scenarioBody=Stack(8,Labeled("全体検索",_scenarioAll),_scenarioInternal,Labeled("作品名",_scenarioTitle),
             FilterPair("作者",_scenarioAuthor,"タグ",_scenarioTags),Labeled("対象レベル",LevelRange(_scenarioLow,_scenarioHigh)),_scenarioError,_scenarioProperties);
         scenarioBody.Padding=new Thickness(12,6,12,10);_scenarioScroll.Content=scenarioBody;
@@ -183,8 +184,16 @@ internal sealed partial class InformantScreen
         AutomationProperties.SetAutomationId(_scenarioScroll,"InformantScenarioConditions");
         _scenarioResults.HorizontalAlignment=HorizontalAlignment.Stretch;
         _scenarioSummary.MaxLines=2;_scenarioSummary.TextTrimming=TextTrimming.CharacterEllipsis;
-        _scenarioSummaryBar.Children.Add(_scenarioChange);_scenarioSummaryBar.Children.Add(_scenarioSummary);_scenarioSummaryBar.Children.Add(_scenarioDraftNotice);
-        _scenarioSummaryBar.Children.Add(new ScrollViewer{HorizontalScrollMode=ScrollMode.Enabled,HorizontalScrollBarVisibility=ScrollBarVisibility.Auto,VerticalScrollMode=ScrollMode.Disabled,VerticalScrollBarVisibility=ScrollBarVisibility.Disabled,Content=_scenarioChips});
+        var summaryRow = new Grid { ColumnSpacing = 8 };
+        summaryRow.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
+        summaryRow.ColumnDefinitions.Add(new());
+        Put(summaryRow, _scenarioChange, 0);
+        _scenarioSummary.VerticalAlignment = VerticalAlignment.Center;
+        Put(summaryRow, _scenarioSummary, 0, 1);
+        _scenarioSummaryBar.Children.Add(summaryRow);
+        _scenarioSummaryBar.Children.Add(_scenarioDraftNotice);
+        _scenarioChipScroll.Content = _scenarioChips;
+        Put(summaryRow, _scenarioChipScroll, 0, 1);
         PadNavigation.Register(_scenarioInternal,()=>_scenarioInternal.IsExpanded=!_scenarioInternal.IsExpanded);
         PadNavigation.Register(_scenarioProperties,()=>_scenarioProperties.IsExpanded=!_scenarioProperties.IsExpanded);
 
@@ -202,6 +211,7 @@ internal sealed partial class InformantScreen
             {
                 if(_life.IsCancellationRequested)return;
                 ArrangePanes();
+                UpdateChips();
                 if(_cardDetails.IsExpanded&&_conditionsNeedPage&&!_conditionPage&&_state.Target==1)OpenConditions();
             });
         });
@@ -454,9 +464,19 @@ internal sealed partial class InformantScreen
         {
             var words=c.All.Split((char[]?)null,StringSplitOptions.RemoveEmptyEntries);
             var fields=new (string Label,string Value)[]{("作品名",w.Name),("作者",w.Author??""),("タグ",ScenarioFieldText(work,"tags")),("貼紙の解説",w.Description??"")};
-            var allFields=fields.Concat(work.Fields.Select(x=>(x.Key switch{"skill" or "item" or "beast"=>"収録カード名","coupon"=>"称号","keycode"=>"キーコード","dialogue"=>"会話・選択肢",_=>"作品内の記述"},x.Value))).ToArray();
-            if(!words.All(word=>allFields.Any(f=>f.Item2.Contains(word,StringComparison.CurrentCultureIgnoreCase))))return null;
-            hits.Add(new("全体検索："+string.Join("／",allFields.Where(f=>words.Any(word=>f.Item2.Contains(word,StringComparison.CurrentCultureIgnoreCase))).Select(f=>f.Item1).Distinct())));
+            var allFields = fields.Concat(work.Fields.Select(x => (Label: x.Key switch
+            {
+                "skill" or "item" or "beast" => "収録カード名", "coupon" => "称号",
+                "keycode" => "キーコード", "dialogue" => "会話・選択肢", _ => "作品内の記述"
+            }, Value: x.Value))).ToArray();
+            bool Contains(string data, string word) => data.Contains(word, StringComparison.CurrentCultureIgnoreCase);
+            if (!words.All(word => allFields.Any(f => Contains(f.Value, word)))) return null;
+            // Keep evidence separate so revealing dialogue does not disclose other matches.
+            foreach (var group in allFields.Where(f => words.Any(word => Contains(f.Value, word))).GroupBy(f => f.Label))
+            {
+                var evidence = group.Count() == 1 ? group.First().Value : string.Join("\n", group.Select(f => f.Value));
+                hits.Add(new("全体検索・" + group.Key, evidence, c.All));
+            }
         }
         bool Add(string query,string field,string label,bool exact=false,bool evidence=false)
         {

@@ -16,7 +16,7 @@ for i in range(32):
  (d/'SkillCard/01.xml').write_text(f'<SkillCard><Property><Id>1</Id><Name>技能{i:02d}</Name><Level>1</Level><Description>回復の術</Description><KeyCodes>回復</KeyCodes></Property></SkillCard>',encoding='utf8')
  (d/'CastCard/01.xml').write_text(f'<CastCard><Property><Id>1</Id><Name>人物{i:02d}</Name><Description>冒険者</Description><Level>3</Level></Property></CastCard>',encoding='utf8')
  (d/'readme.txt').write_text('添付文書。\n'*30,encoding='utf8')
-env=dict(os.environ,IWA_EXPERIMENTAL_INFORMANT='1',CARDWIRTHRE_CATALOG_CACHE=str(output/'catalog.sqlite3'))
+env=dict(os.environ,CARDWIRTHRE_CATALOG_CACHE=str(output/'catalog.sqlite3'))
 with subprocess.Popen(['powershell.exe','-NoProfile','-File',str(root/'Inspect-IWA.ps1'),'-Executable',str(app),'-InnDirectory',str(inns),'-ScenarioDirectory',str(scenarios),'-FontSettings',str(fonts)],stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True,encoding='utf8',cwd=root,env=env) as p:
  assert json.loads(p.stdout.readline())['ready']
  def req(command,**kw):

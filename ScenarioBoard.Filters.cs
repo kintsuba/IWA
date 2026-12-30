@@ -255,8 +255,8 @@ internal sealed partial class ScenarioBoard
 
     private Grid SetupBoardHeader(Button back, StackPanel actions)
     {
-        string[] labels = InformantScreen.Enabled ? ["一覧", "お気に入り", "履歴"] : ["一覧", "お気に入り", "履歴", "情報屋"];
-        string[] ids = ["ScenarioFolderTab", "ScenarioFavoritesTab", "ScenarioHistoryTab", "ScenarioSearchTab"];
+        string[] labels = ["一覧", "お気に入り", "履歴"];
+        string[] ids = ["ScenarioFolderTab", "ScenarioFavoritesTab", "ScenarioHistoryTab"];
         for (int i = 0; i < labels.Length; i++)
         {
             var tab = new SelectorBarItem
