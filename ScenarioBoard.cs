@@ -44,6 +44,9 @@ internal sealed partial class ScenarioBoard : Grid
     private readonly ScenarioPartyCheck _partyCheck;
     private readonly Border _detail = new();
     private readonly CancellationTokenSource _lifetime = new();
+    private readonly PreparedCatalogueConnection _preparedCatalogue;
+    private bool _deferOpeningDetail;
+    private Action? _deferredOpeningDetail;
     private ScenarioFolder? _folder;
     private Dictionary<string, ScenarioView> _knownWorks = new(StringComparer.OrdinalIgnoreCase);
     private HashSet<string> _missingWorks = new(StringComparer.OrdinalIgnoreCase);
@@ -73,9 +76,11 @@ internal sealed partial class ScenarioBoard : Grid
     private Action? _arrangePanes;
 
 
+    private readonly ListFirstPerf _listPerf = new("board");
+
     internal ScenarioBoard(Action back, Func<ScenarioView, CancellationToken, Task> start, string? startProblem, FrameworkElement statusBar, string innPath, string? editId, InnView inn, ScenarioView? initialWork = null, ReturnState? returnState = null, Action<InformantScreen.State, ReturnState>? openInformant = null)
     {
-        _initialWork = initialWork; _informantEvidence = initialWork; _returnState = returnState; _openInformant = openInformant;
+        _listPerf.Mark("construct","poster",0,false); _preparedCatalogue = new(_lifetime.Token); _initialWork = initialWork; _informantEvidence = initialWork; _returnState = returnState; _openInformant = openInformant;
         _innPath = innPath;
         _editId = editId;
         _startProblem = startProblem;
@@ -385,6 +390,8 @@ internal sealed partial class ScenarioBoard : Grid
             InvalidateRowCandidates();
             _overviewCache.Clear();
             _lifetime.Cancel();
+            _ = _preparedCatalogue.DisposeUnusedAsync();
+            _deferredOpeningDetail=null;
             _lifetime.Dispose();
             CancelDetail();
             _ = _archiveDetails.DisposeAsync();
@@ -469,7 +476,9 @@ internal sealed partial class ScenarioBoard : Grid
             _libraryProblem = library is null ? "お気に入りと履歴を読み込めませんでした。" : null;
             var bookmarks = _library.Entries.ToArray();
             var additional = bookmarks.Select(b => b.Path).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
-            connection = await EngineConnection.StartAsync(cancellation);
+            _listPerf.Mark("load_start","poster",0,false);
+            connection = await _preparedCatalogue.TakeAsync(cancellation);
+            _listPerf.Mark("engine_ready","poster",0,false);
             bool incremental = _catalogSupported = connection.HasCapability("scenario_catalog");
             _cachePagesSupported = connection.HasCapability(ScenarioCachePages.Capability);
             if (_cachePagesSupported)
@@ -539,6 +548,9 @@ internal sealed partial class ScenarioBoard : Grid
         _cacheScanActive = true;
         if (!_loading) UpdateScanStatus();
         var begin = ScenarioCachePages.Begin(directory, additional, _innPath, _editId, ["poster"], "poster", force, changedPaths);
+        bool listFirst = connection.HasCapability(ScenarioCachePages.ListCapability);
+        if(listFirst)begin["list_first"]=true;
+        bool listComplete=false;
         await foreach (var page in ScenarioCachePages.ReadAsync(connection, begin, cancellation))
         {
             cancellation.ThrowIfCancellationRequested();
@@ -573,8 +585,15 @@ internal sealed partial class ScenarioBoard : Grid
             long now = Environment.TickCount64;
             bool snapshotFinished = page.SnapshotDone && !snapshotReady;
             snapshotReady |= page.SnapshotDone;
-            if (page.Complete || snapshotFinished && (_initialWork is not null || _returnState is not null) ||
-                changed && (_loading || now - lastPublish >= 150))
+            if(listFirst && snapshotFinished)
+            {
+                int delivered=pending.Values.Count(w=>seen.Contains(w.Identity)&&w.RequirementsMet==true&&!w.Unreadable);
+                listComplete=page.ListDone&&page.ListComplete&&page.ListMissing==0&&delivered==page.ListWorks;
+                _listPerf.Mark("snapshot_end","poster",delivered,listComplete);
+            }
+            bool publish=listFirst ? snapshotFinished || snapshotReady && changed && (page.Complete || now-lastPublish>=350) || page.Complete && (_folder is null || _initialWork is not null || _returnState is not null || changedPaths is { Length: > 0 })
+                : page.Complete || snapshotFinished && (_initialWork is not null || _returnState is not null) || changed && (_loading || now-lastPublish>=150);
+            if (publish)
             {
                 bool initial = _folder is null;
                 bool selectedChanged = (_shownEntry is ScenarioView selected &&
@@ -588,18 +607,38 @@ internal sealed partial class ScenarioBoard : Grid
                 _knownWorks = new(pending, StringComparer.OrdinalIgnoreCase);
                 _missingWorks = new(missing, StringComparer.OrdinalIgnoreCase);
                 if (page.Complete) _cacheScanActive = false;
-                if (_loading && (pending.Count > 0 || page.Complete))
+                if (_loading && (pending.Count > 0 || page.Complete || listFirst && listComplete))
                 {
                     SetCatalogLoading(false);
                     UpdateImportControls();
                 }
-                ApplyCatalogRows(initial, page.Complete, initial || _visibleRows.Count == 0 || selectedChanged,
-                    redraw: redraw, snapshotReady: snapshotReady);
+                _deferOpeningDetail=listFirst&&initial&&_initialWork is null&&_returnState is null;
+                try
+                {
+                    ApplyCatalogRows(initial, page.Complete || listFirst && listComplete, initial || _visibleRows.Count == 0 || selectedChanged,
+                        redraw: redraw, snapshotReady: snapshotReady);
+                }
+                finally { _deferOpeningDetail=false; }
+                if(listFirst)_listPerf.Ready(DispatcherQueue,"poster",pending.Count,listComplete||page.Complete&&!failed);
+                if(_deferredOpeningDetail is { } show)
+                {
+                    _deferredOpeningDetail=null;
+                    DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low,()=>show());
+                }
                 _loadingAnchor = null;
                 lastPublish = now; changed = false;
             }
             UpdateScanStatus();
-            if (page.Complete) { FinishCatalogLoading(); return; }
+            if (page.Complete)
+            {
+                if(listFirst)
+                {
+                    _listPerf.Mark("validation_end","poster",pending.Count,!failed);
+                    if (!publish && !listComplete && !failed)
+                        _listPerf.Ready(DispatcherQueue,"poster",pending.Count,true, applied:false);
+                }
+                FinishCatalogLoading(); return;
+            }
         }
     }
 
@@ -762,6 +801,9 @@ internal sealed partial class ScenarioBoard : Grid
             if (_visibleRows.Count == 0 && _contentStatus.Length == 0) _status.Text = "";
             return;
         }
+        // A verification-only final page may intentionally leave the virtual
+        // collection untouched. Its temporary count suffix must still end.
+        _count.Text = $"{_visibleRows.Count}件";
         if (_scanWarning is { } warning)
         {
             _status.Text = "";
@@ -964,6 +1006,19 @@ internal sealed partial class ScenarioBoard : Grid
         if (!ReferenceEquals(_shownEntry, selected)) _startStatus.Text = "";
         _shownEntry = selected;
         CancelDetail();
+        if (_deferOpeningDetail && selected is ScenarioView first)
+        {
+            // The initial selection is valid immediately; build its richer
+            // overview after the virtual list has had its first input turn.
+            _detail.Child = Stack(6,Heading(first.Name,29),Text(first.Description??"",19,QuestInk));
+            UpdateEntryAction();
+            _deferredOpeningDetail=()=>
+            {
+                if(_lifetime.IsCancellationRequested||!ReferenceEquals(_shownEntry,first)||_detailRequest is not null)return;
+                _detail.Child=BuildQuest(first);
+            };
+            return;
+        }
         _detail.Child = selected switch
         {
             ScenarioFolder folder => BuildFolder(folder),

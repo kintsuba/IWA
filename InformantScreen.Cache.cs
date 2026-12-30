@@ -4,7 +4,7 @@ namespace IWA;
 
 internal sealed partial class InformantScreen
 {
-    private async Task LoadCachePagesAsync(EngineConnection engine, string root, bool force, CancellationToken token)
+    private async Task LoadCachePagesAsync(EngineConnection engine, string root, bool force, CancellationToken token, bool listFirst = false)
     {
         _cacheScanActive = true;
         _scanningScenarios = true;
@@ -27,8 +27,9 @@ internal sealed partial class InformantScreen
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         bool dirty = current.Count > 0, failed = false, persistent = true, hadResults = false, snapshotReceived = false;
         long lastPublish = 0;
-        string priority = _state.Target == 0 ? "terms" : "definitions";
-        var begin = ScenarioCachePages.Begin(root, [], _innPath, _editId, ["poster", "definitions", "terms"], priority, force);
+        bool verifiedListComplete = false;
+        string priority = listFirst ? "list_rows" : _state.Target == 0 ? "terms" : "definitions";
+        var begin = ScenarioCachePages.Begin(root, [], _innPath, _editId, listFirst ? ["poster", "list_rows"] : ["poster", "definitions", "terms"], priority, force);
         try
         {
             await foreach (var page in ScenarioCachePages.ReadAsync(engine, begin, token))
@@ -50,12 +51,12 @@ internal sealed partial class InformantScreen
                             continue;
                         }
                         bool sameVersion = prior is not null && prior.Work == work;
-                        Card[]? cards = sameVersion && !record.Invalidated.Contains("definitions") ? prior!.Cards : null;
+                        Card[]? cards = sameVersion && !record.Invalidated.Contains(listFirst ? "list_rows" : "definitions") ? prior!.Cards : null;
                         WorkResult? terms = sameVersion && !record.Invalidated.Contains("terms") ? prior!.Terms : null;
                         bool definitionsPartial = cards is not null && prior!.DefinitionPartial;
                         bool termsPartial = terms is not null && prior!.TermsPartial;
-                        if (record.Definitions is { } definitions && (cards is null || definitionsPartial))
-                            (cards, definitionsPartial) = ParseCards(work, definitions);
+                        if ((listFirst ? record.ListRows : record.Definitions) is { } definitions && (cards is null || definitionsPartial))
+                            (cards, definitionsPartial) = ParseCards(work, definitions, listFirst);
                         if (record.Terms is { } data && (terms is null || termsPartial))
                         {
                             terms = new(work, data["fields"]?.Deserialize<Dictionary<string, string>>() ?? [],
@@ -65,7 +66,7 @@ internal sealed partial class InformantScreen
                         // RE reports source-level unconfirmed counts for either
                         // kind. A failed term index must not invalidate a valid
                         // card/person index from the very same work.
-                        definitionsPartial |= record.Errors.Any(error => error.StartsWith("definitions:", StringComparison.Ordinal));
+                        definitionsPartial |= record.Errors.Any(error => error.StartsWith(listFirst ? "list_rows:" : "definitions:", StringComparison.Ordinal));
                         termsPartial |= record.Errors.Any(error => error.StartsWith("terms:", StringComparison.Ordinal));
                         var metadata = sameVersion ? prior!.Metadata : new WorkResult(work, [], [], library.Get(work), TermsKnown: false);
                         var next = new CachedWork(work, cards, terms, definitionsPartial, termsPartial, metadata);
@@ -85,13 +86,23 @@ internal sealed partial class InformantScreen
                 persistent &= page.Persistent;
                 _cacheProcessed = page.Indexed;
                 if (!snapshotReceived && page.Records.Length > 0) _cacheHadSnapshot = true;
+                bool snapshotEnded = !snapshotReceived && page.SnapshotDone;
                 snapshotReceived |= page.SnapshotDone;
+                if (listFirst && snapshotEnded)
+                {
+                    var delivered=current.Values.Where(w=>seen.Contains(w.Work.Identity)).ToArray();
+                    var rows=delivered.SelectMany(w=>w.Cards??[]).DistinctBy(c=>c.Identity).ToArray();
+                    verifiedListComplete=page.ListDone && page.ListComplete && page.ListMissing==0 &&
+                        delivered.Length==page.ListWorks && delivered.All(w=>w.Cards is not null&&!w.DefinitionPartial) &&
+                        rows.Count(c=>c.Kind!="person")==page.ListCards && rows.Count(c=>c.Kind=="person")==page.ListPeople;
+                    _perf.Mark("snapshot_end", TargetName, delivered.Length, verifiedListComplete);
+                }
                 if (page.Complete && !failed)
                     foreach (var key in current.Keys.Where(key => !seen.Contains(key)).ToArray()) dirty |= current.Remove(key);
 
                 long now = Environment.TickCount64;
                 bool ready = current.Values.Any(work => _state.Target == 0 || work.Cards is not null);
-                if (page.Complete || dirty && (ready && !hadResults || now - lastPublish >= 150))
+                if (listFirst ? page.Complete || snapshotEnded || snapshotReceived && dirty && now - lastPublish >= 350 : page.Complete || dirty && (ready && !hadResults || now - lastPublish >= 150))
                 {
                     // Preserve the private scope and versioned record map even
                     // if the user goes back before all work is indexed.
@@ -104,7 +115,7 @@ internal sealed partial class InformantScreen
                         int cardIncomplete = 0, workIncomplete = 0, sourceIncomplete = 0;
                         foreach (var entry in snapshot)
                         {
-                            if (entry.DefinitionPartial || entry.Cards is null || entry.TermsPartial || entry.Terms is null) sourceIncomplete++;
+                            if (entry.DefinitionPartial || entry.Cards is null || !listFirst && (entry.TermsPartial || entry.Terms is null)) sourceIncomplete++;
                             if (entry.DefinitionPartial || entry.Cards is null) cardIncomplete++;
                             if (entry.Cards is { } definitions)
                             {
@@ -112,7 +123,7 @@ internal sealed partial class InformantScreen
                                 cards.AddRange(definitions.Take(room));
                                 if (definitions.Length > room && !entry.DefinitionPartial) cardIncomplete++;
                             }
-                            if (entry.TermsPartial || entry.Terms is null) workIncomplete++;
+                            if (!listFirst && (entry.TermsPartial || entry.Terms is null)) workIncomplete++;
                             works.Add(entry.Terms ?? entry.Metadata);
                         }
                         return (Cards: cards.ToArray(), Terms: works.ToArray(), Works: snapshot.Select(w => w.Work).ToArray(),
@@ -122,12 +133,13 @@ internal sealed partial class InformantScreen
                     _state.Cards = prepared.Cards; _state.Scenarios = prepared.Terms; _state.Works = prepared.Works;
                     _state.Incomplete = prepared.CardIncomplete;
                     _state.ScenarioIncomplete = prepared.WorkIncomplete;
-                    if (page.Complete)
+                    if (page.Complete || listFirst && verifiedListComplete)
                     {
                         _state.CardsComplete = _cardsComplete = true;
                         _state.ScenariosComplete = _worksComplete = true;
-                        _cacheScanActive = false;
-                        if (page.Unconfirmed > prepared.SourceIncomplete || failed && prepared.SourceIncomplete == 0)
+                        if (page.Complete) _cacheScanActive = false;
+                        if (listFirst && page.Complete) _perf.Mark("validation_end", TargetName, prepared.Works.Length, !failed);
+                        if (page.Complete && (page.Unconfirmed > prepared.SourceIncomplete || failed && prepared.SourceIncomplete == 0))
                             _catalogError = "確認できなかった作品があります。情報を再確認してください。";
                         else if (!persistent) _catalogError = "検索データを保存できませんでした。今回の検索結果は利用できます。";
                     }

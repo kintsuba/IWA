@@ -251,7 +251,18 @@ with subprocess.Popen(["powershell.exe","-NoProfile","-File",str(root/"Inspect-I
         levels=[next(c["bounds"] for c in initial if c["type"]=="Edit" and c["name"]==n) for n in ("技能レベルの下限","技能レベルの上限")]
         assert min(c["width"] for c in levels)>=50 and abs(levels[0]["width"]-levels[1]["width"])<=2,levels
         if "--partial-join" in sys.argv:
-            tab("シナリオ");req("wait",name="3作品（1作品に未解析部分あり）",type="Text")
+            tab("シナリオ")
+            # Lightweight catalogue does not inspect the scenario's unreadable
+            # area until a search requests the terms. Old engines do eagerly.
+            if any(c["type"]=="Text" and c["name"]=="3作品" for c in req("state",text=True)["controls"]):
+                req("wait",name="3作品",type="Text")
+            else:
+                deadline=time.monotonic()+10
+                while time.monotonic()<deadline:
+                    labels=[c["name"] for c in req("state",text=True)["controls"] if c["type"]=="Text"]
+                    if "3作品" in labels or "3作品（1作品に未解析部分あり）" in labels:break
+                    time.sleep(.15)
+                else:raise AssertionError(labels)
             tab("人物");req("wait",name="2人",type="Text")
             act("加入の記述あり","CheckBox")
             req("wait",name="一致する人物は見つかりませんでした。加入に関する記述を確認できなかった作品があります。",type="Text")

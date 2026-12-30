@@ -48,7 +48,7 @@ internal sealed class EngineConnection : IAsyncDisposable
     ];
     internal static readonly string[] ClientCapabilities =
     [
-        "visual_playback", "yield_waits", "capture_stage", "scenario_catalog", ScenarioCachePages.Capability,
+        "visual_playback", "yield_waits", "capture_stage", "scenario_catalog", ScenarioCachePages.Capability, ScenarioCachePages.ListCapability,
         "effect_booster_playback", "effect_booster_blend_capture", "effect_booster_checkpoint", "effect_booster_live_overlay", "effect_booster_screen_overlay", "numeric_display", "experimental_auto_selection"
     ];
     internal bool SupportsFormat(string format) => _formats.Contains(format);
@@ -153,6 +153,7 @@ internal sealed class EngineConnection : IAsyncDisposable
         {
             _selected.Remove("scenario_catalog");
             _selected.Remove(ScenarioCachePages.Capability);
+            _selected.Remove(ScenarioCachePages.ListCapability);
         }
         if (!Supports("ack_wait")) _selected.Remove("yield_waits");
         if (!Supports("ack_capture")) _selected.Remove("capture_stage");
@@ -169,7 +170,7 @@ internal sealed class EngineConnection : IAsyncDisposable
 
     internal void ConfigurePlayback(JsonObject request)
     {
-        foreach (string capability in ClientCapabilities.Where(c => c != "numeric_display" && c != "effect_booster_live_overlay" && c != "scenario_catalog" && c != ScenarioCachePages.Capability && c != "experimental_auto_selection"))
+        foreach (string capability in ClientCapabilities.Where(c => c != "numeric_display" && c != "effect_booster_live_overlay" && c != "scenario_catalog" && c != ScenarioCachePages.Capability && c != ScenarioCachePages.ListCapability && c != "experimental_auto_selection"))
             request[capability] = HasCapability(capability);
     }
 

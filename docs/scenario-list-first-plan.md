@@ -1,6 +1,6 @@
 # 検索前に全件を表示するための実装計画（IWA）
 
-未実装の計画。a8ad830 の [先行表示](scenario-cache-plan.md) を前提に、評価の中心を保存済み一覧の全件表示に移す。RE 側の対応文書は CardWirthRE の docs/scenario-list-first-plan.md。両方の変更を同じセット版で検証する。
+実装対象の計画。現在の実測と未確認項目は[計測結果](scenario-list-first-results.md)を参照。a8ad830 の [先行表示](scenario-cache-plan.md) を前提に、評価の中心を保存済み一覧の全件表示に移す。RE 側の対応文書は CardWirthRE の docs/scenario-list-first-plan.md。両方の変更を同じセット版で検証する。
 
 ## 何を速くするか
 

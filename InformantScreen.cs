@@ -23,7 +23,7 @@ internal sealed partial class InformantScreen : Grid
     }
 
     internal sealed record Card(ScenarioView Work, string Id, string Kind, string Name,
-        string Description, int Level, string[] Keycodes, JsonNode? Effect, uint? MaxUses, JsonArray? Members, string[]? Coupons = null, bool? Owned = null, int? CastId = null)
+        string Description, int Level, string[] Keycodes, JsonNode? Effect, uint? MaxUses, JsonArray? Members, string[]? Coupons = null, bool? Owned = null, int? CastId = null, bool DetailsKnown = true)
     {
         internal string Identity => Work.Identity + "\0" + Id;
         internal string KindName => Kind switch { "skill" => "技能", "item" => "アイテム", "person" => "人物", _ => "召喚獣" };
@@ -37,6 +37,11 @@ internal sealed partial class InformantScreen : Grid
     internal sealed class State
     {
         internal CacheScope? Scope;
+        internal bool ListFirst;
+        internal HashSet<string> PartialDefinitions = new(StringComparer.Ordinal), PartialTerms = new(StringComparer.Ordinal);
+        internal Dictionary<string, Card[]> Definitions = new(StringComparer.Ordinal);
+        internal Dictionary<string, WorkResult> Terms = new(StringComparer.Ordinal);
+        internal Dictionary<string, Card> SelectedDetails = new(StringComparer.Ordinal);
         internal Dictionary<string, CachedWork> CacheRecords = new(StringComparer.OrdinalIgnoreCase);
         internal Card[]? Cards;
         internal bool CardsComplete, ScenariosComplete;
@@ -168,6 +173,7 @@ internal sealed partial class InformantScreen : Grid
     private readonly Grid _detailActions = new() { ColumnSpacing = 6 };
     private readonly ScrollViewer _detail = new() { VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
     private readonly CancellationTokenSource _life = new();
+    private readonly PreparedCatalogueConnection _preparedCatalogue;
     private readonly SemaphoreSlim _artGate = new(2, 2);
     private readonly Dictionary<string, ImageSource?> _art = new();
     private readonly Microsoft.UI.Dispatching.DispatcherQueueTimer _timer;
@@ -183,11 +189,12 @@ internal sealed partial class InformantScreen : Grid
     internal InformantScreen(Action back, Action<ScenarioView, State> openWork, FrameworkElement statusBar,
         string innPath, string? editId, InnView inn, State? state)
     {
-        _back = back; _openWork = openWork; _innPath = innPath; _editId = editId; _state = state ?? new();
+        _back = back; _openWork = openWork; _innPath = innPath; _editId = editId; _state = state ?? new(); _perf.Mark("construct", TargetName, 0, false);
+        _preparedCatalogue = new(_life.Token);
         var scope = new CacheScope(DataFolders.Current.Scenarios, innPath, editId, inn.Revision);
         if (_state.Scope != scope)
         {
-            _state.CacheRecords.Clear(); _state.Cards = null; _state.Scenarios = null; _state.Works = [];
+            _state.CacheRecords.Clear(); _state.Definitions.Clear(); _state.Terms.Clear(); _state.PartialDefinitions.Clear(); _state.PartialTerms.Clear(); _state.SelectedDetails.Clear(); _state.Cards = null; _state.Scenarios = null; _state.Works = [];
             _state.CardsComplete = _state.ScenariosComplete = false;
             _state.Incomplete = _state.ScenarioIncomplete = 0;
         }
@@ -369,7 +376,7 @@ internal sealed partial class InformantScreen : Grid
             ArrangePanes();RestoreConditionOffset();
             await LoadAsync();
         };
-        Unloaded += (_, _) => { if (_root is not null) _root.Changed -= RootChanged; _timer.Stop(); _life.Cancel(); };
+        Unloaded += (_, _) => { if (_root is not null) _root.Changed -= RootChanged; _timer.Stop(); _life.Cancel(); _ = _preparedCatalogue.DisposeUnusedAsync(); };
     }
 
     private static void Put(Grid grid, FrameworkElement child, int row, int column = 0)
@@ -560,17 +567,19 @@ internal sealed partial class InformantScreen : Grid
         return await Task.Run(() => ParseCards(work, data), token);
     }
 
-    private static (Card[] Cards, bool Partial) ParseCards(ScenarioView work, JsonNode data)
+    private static (Card[] Cards, bool Partial) ParseCards(ScenarioView work, JsonNode data, bool lightweight = false)
     {
             var cards=new List<Card>();
+            var ids=new HashSet<string>(StringComparer.Ordinal);
             bool partial=data["partial"]?.GetValue<bool>()==true;
             foreach (var row in data["cards"]!.AsArray().Concat(data["people"]?.AsArray() ?? new JsonArray()))
             {
                 if(row is null)continue;
+                if(!ids.Add(row["id"]!.GetValue<string>())) continue;
                 cards.Add(new(work,row["id"]!.GetValue<string>(),row["kind"]!.GetValue<string>(),
-                    row["name"]!.GetValue<string>(),row["description"]!.GetValue<string>(),row["level"]!.GetValue<int>(),
+                    row["name"]!.GetValue<string>(),row["description"]?.GetValue<string>() ?? "",row["level"]!.GetValue<int>(),
                     row["keycodes"]?.Deserialize<string[]>()??[],row["effect"]?.DeepClone(),row["max_uses"]?.GetValue<uint>(),row["members"]?.DeepClone() as JsonArray,
-                    row["coupons"]?.Deserialize<string[]>(),row["owned"]?.GetValue<bool>(),row["cast_id"]?.GetValue<int>()));
+                    row["coupons"]?.Deserialize<string[]>(),row["owned"]?.GetValue<bool>(),row["cast_id"]?.GetValue<int>(), !lightweight));
                 if(cards.Count>=250_000){partial=true;break;}
             }
             return (cards.ToArray(),partial);
@@ -589,6 +598,7 @@ internal sealed partial class InformantScreen : Grid
         if (throttle && now < _nextProgressUpdate) return;
         _nextProgressUpdate = now + 150;
 
+        if (_queryLoading) { _scanProgress.Show("検索に必要な情報を取得中…"); _status.Text = "検索中…"; return; }
         if (_cacheScanActive)
         {
             string cacheOperation = _cacheHadSnapshot ? "シナリオの変更を確認中…" : "検索データを作成中…";
@@ -631,6 +641,8 @@ internal sealed partial class InformantScreen : Grid
     private async Task LoadAsync(bool force = false)
     {
         var token = _life.Token;
+        _perf.Mark("load_start", TargetName, 0, false);
+        if(force){ClearPartialDetails(); _logicalQuery=null;}
         _loadingCards = true; _cardsComplete = _worksComplete = false;
         _state.CardsComplete = _state.ScenariosComplete = false;
         _cacheHadSnapshot = _state.CacheRecords.Count > 0; _cacheProcessed = 0;
@@ -640,16 +652,19 @@ internal sealed partial class InformantScreen : Grid
         _catalogError = _scenarioErrorMessage = null;
         _resultCount = "";
         UpdateScanProgress();
-        if (_cacheHadSnapshot) Refresh();
+        if (_cacheHadSnapshot && !_state.ListFirst) Refresh();
         try
         {
-            await using var engine = await EngineConnection.StartAsync(token);
+            await using var engine = await _preparedCatalogue.TakeAsync(token);
             if (!engine.Supports("scenario_card_definitions"))
             { _catalogError = "情報屋に対応するエンジンが必要です。"; return; }
             var root = _state.Scope!.Directory;
+            bool listFirst = engine.HasCapability(ScenarioCachePages.ListCapability);
+            _perf.Mark("engine_ready", TargetName, 0, false);
+            if (_state.ListFirst != listFirst) { _state.CacheRecords.Clear(); _state.Cards = null; _state.Scenarios = null; _state.Works = []; _state.ListFirst = listFirst; }
             if (engine.HasCapability(ScenarioCachePages.Capability))
             {
-                await LoadCachePagesAsync(engine, root, force, token);
+                await LoadCachePagesAsync(engine, root, force, token, listFirst);
                 return;
             }
             _cacheScanActive = false; _legacyScanActive = true;
@@ -746,6 +761,30 @@ internal sealed partial class InformantScreen : Grid
         if (_state.Cards is not { } cards) return;
         var words = _applied.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
         string? kind = _state.Kind switch { 1 => "skill", 2 => "item", 3 => "beast", _ => null };
+        int queryMissing=0;
+        if (_state.ListFirst)
+        {
+            PrepareQuery(viewKey);
+            bool definitions=words.Length>0 || target==1 && (user>0 || conditions.Physical>=0 || conditions.Mental!=0 || conditions.Keycode.Length>0 || conditions.Motion.Length>0 || conditions.Target>=0 || conditions.All || conditions.ExcludeOwned) || target==2 && coupon.Length>0;
+            bool terms=target==2 && join;
+            var cheap=conditions with { Physical=-1,Mental=0,Keycode="",Motion="",Target=-1,All=false,ExcludeOwned=false };
+            var candidates=await Task.Run(()=>cards.Where(c=>target==2 ? c.Kind=="person" && (personWork.Length==0 || c.Work.Name.Contains(personWork,StringComparison.CurrentCultureIgnoreCase)) : c.Kind!="person" && (kind is null || c.Kind==kind) && cheap.Matches(c)).ToArray());
+            if(generation!=_refreshGeneration || _life.IsCancellationRequested)return;
+            if((definitions||terms) && _renderedCardQuery!=viewKey && candidates.Any(c=>definitions&&!_state.Definitions.ContainsKey(WorkKey(c.Work))||terms&&!_state.Terms.ContainsKey(WorkKey(c.Work)))) HideQueryResults();
+            await FetchQueryAsync(candidates.Select(c=>c.Work).ToArray(),definitions,terms,generation);
+            if(generation!=_refreshGeneration || _life.IsCancellationRequested)return;
+            if(definitions || terms)
+            {
+                queryMissing=candidates.Select(c=>c.Work).DistinctBy(WorkKey).Count(w=>definitions&&(!_state.Definitions.ContainsKey(WorkKey(w))||_state.PartialDefinitions.Contains(WorkKey(w))) || terms&&(!_state.Terms.ContainsKey(WorkKey(w))||_state.PartialTerms.Contains(WorkKey(w))));
+                if(definitions)
+                {
+                    var details=candidates.Select(c=>c.Work).DistinctBy(WorkKey).SelectMany(w=>_state.Definitions.GetValueOrDefault(WorkKey(w))??[]).ToDictionary(CardKey,StringComparer.Ordinal);
+                    cards=candidates.Select(c=>details.GetValueOrDefault(CardKey(c))).OfType<Card>().ToArray();
+                }
+                else cards=candidates;
+                if(terms)joinWorks=_state.Terms.Values.ToArray();
+            }
+        }
         var rows = await Task.Run(() => {
         var matching = cards.Where(c => (target == 2 ?
             c.Kind == "person" && (coupon.Length == 0 || c.Coupons?.Contains(coupon, StringComparer.Ordinal) == true) &&
@@ -796,7 +835,7 @@ internal sealed partial class InformantScreen : Grid
             _publishing=true;
             try { _cards.ItemsSource=new ObservableCollection<Card>(rows); _cards.SelectedItem=rows.FirstOrDefault(c=>c.Identity==selected)??rows.FirstOrDefault(); }
             finally { _publishing=false; }
-            if(offset is double value && sameSearch && !sameQuery)scroll?.ChangeView(null,value,null,true);
+            if(offset is double value && sameSearch)scroll?.ChangeView(null,value,null,true);
             else if(_cards.SelectedItem is Card current)_cards.ScrollIntoView(current);
             if(focused) RestoreListFocus();
         }
@@ -806,11 +845,12 @@ internal sealed partial class InformantScreen : Grid
             foreach(var pair in _realized.ToArray()) { if(pair.Value.TryGetTarget(out var face)) face.SetState(selected:ReferenceEquals(pair.Key,_cards.SelectedItem)); else _realized.Remove(pair.Key); }
         _renderedCardQuery=viewKey; _renderedTarget=target;_renderedQuery=_applied;
         if (_reading && _cards.SelectedItem is null) { _reading = false; ArrangePanes(); }
-        ShowEmpty(rows.Length, !_cardsComplete || target==2 && join && !_worksComplete);UpdateConditionCounts(rows.Length,scanning);
+        ShowEmpty(rows.Length, !_cardsComplete || target==2 && join && !_worksComplete, queryMissing);UpdateConditionCounts(rows.Length,scanning);
         string partial = _state.Incomplete > 0 ? $"（{_state.Incomplete}作品に未解析部分あり）" : "";
         if (target == 2 && join && _state.ScenarioIncomplete > 0)
             partial += $"（加入の記述に未解析部分あり・{_state.ScenarioIncomplete}作品）";
-        _resultCount = $"{rows.Length}{(target == 2 ? "人" : "枚")}{partial}";
+        _resultCount = $"{rows.Length}{(target == 2 ? "人" : "枚")}{partial}" + (queryMissing>0?$"（{queryMissing}作品の検索情報は未確認）":"");
+        if (_state.ListFirst) _perf.Ready(DispatcherQueue,TargetName,rows.Length,!scanning&&queryMissing==0&&_state.Incomplete==0);
         UpdateScanProgress();
         if(!scanning&&_pendingTabView is { Identity: { } savedIdentity }&&!rows.Any(c=>c.Identity==savedIdentity))_pendingTabView=null;
         if(!scanning && _pendingDetailReturn is { } pending && pending.Target==target && !rows.Any(c=>c.Identity==pending.Identity))_pendingDetailReturn=null;
@@ -828,6 +868,7 @@ internal sealed partial class InformantScreen : Grid
             request=current;
             try
             {
+                if (_state.ListFirst) await Task.Delay(100,current.Token);
                 var art=await ArtworkAsync(card,current.Token);
                 if(!current.IsCancellationRequested) picture.Source=art;
             }
@@ -898,7 +939,7 @@ internal sealed partial class InformantScreen : Grid
     {
         if(next==_state.Target)return;
         _timer.Stop(); if(!_composing)ApplyInputs(false);_composing=false;SaveTabView();
-        _switchingTarget=true;++_refreshGeneration;
+        _switchingTarget=true;++_refreshGeneration; CancelQuery(); CancelSelectedDetail();
         if(_state.Target!=0)_state.Selections[_state.Target]=_state.Selected;
         _state.Sorts[_state.Target]=_sort.SelectedIndex;
         if(_state.Target==0&&_state.Reaction is { } route)
@@ -909,7 +950,7 @@ internal sealed partial class InformantScreen : Grid
         }
         if(_pendingDetailReturn is { } pending&&pending.Target!=next)_pendingDetailReturn=null;
         _pendingTabView=_pendingDetailReturn is null?_state.Views[next]:null;
-        _returnListOffset=null;_state.Target=next;
+        _returnListOffset=null;_state.Target=next; _perf.Reset(); _perf.Mark("tab_start", TargetName, 0, false);
         _reading=_pendingTabView?.Reading??false;_conditionPage=_pendingTabView?.ConditionPage??false;
         if(next==0&&_state.Reaction is not null){_reading=false;_conditionPage=false;}
         _state.Selected=_state.Selections[next];_empty.Visibility=Visibility.Collapsed;
@@ -917,13 +958,13 @@ internal sealed partial class InformantScreen : Grid
         _detail.Content=null;_detailIdentity=null;_detailFooter.Visibility=Visibility.Collapsed;_detailActions.Children.Clear();_resultCount="";UpdateScanProgress();
         LoadInputs();_scenarioProperties.IsExpanded=_state.WorkConditionsExpanded;_scenarioInternal.IsExpanded=_state.ScenarioInternalExpanded;
         UpdateSortChoices(_state.Sorts[next]);UpdateTargetControls();ArrangePanes();_switchingTarget=false;ApplyInputs(false);RestoreConditionOffset();
-        if(next!=1&&_state.Works.Length>0&&!_worksComplete)_=LoadScenariosAsync();
+        if(!_state.ListFirst&&next!=1&&_state.Works.Length>0&&!_worksComplete)_=LoadScenariosAsync();
         Refresh();
     }
 
     private async Task LoadScenariosAsync()
     {
-        if (_scanningScenarios || _worksComplete || _loadingCards && !_legacyScanActive) return;
+        if (_state.ListFirst || _scanningScenarios || _worksComplete || _loadingCards && !_legacyScanActive) return;
         _scanningScenarios = true; _scenarioErrorMessage = null; UpdateScanProgress(); ArrangePanes();
         var token = _life.Token;
         try
@@ -967,6 +1008,23 @@ internal sealed partial class InformantScreen : Grid
         if(_state.Scenarios is not { } works){if(!_loadingCards&&!_scanningScenarios&&_state.Cards is not null)_=LoadScenariosAsync();return;}
         int generation=++_refreshGeneration,sort=_sort.SelectedIndex;
         var criteria=_state.Scenario;var viewKey=new WorkQuery(sort,criteria);
+        int queryMissing=0;
+        if(_state.ListFirst)
+        {
+            PrepareQuery(viewKey);
+            bool terms=criteria.All.Length>0||criteria.Card.Length>0||criteria.Dialogue.Length>0||criteria.Keycode.Length>0||criteria.Coupon.Length>0;
+            var cheap=criteria with { All="", Card="", Dialogue="", Keycode="", Coupon="" };
+            var candidates=await Task.Run(()=>works.Where(w=>MatchScenario(w,cheap) is not null).ToArray());
+            if(generation!=_refreshGeneration||_life.IsCancellationRequested)return;
+            if(terms && _renderedWorkQuery!=viewKey && candidates.Any(w=>!_state.Terms.ContainsKey(WorkKey(w.Work)))) HideQueryResults();
+            await FetchQueryAsync(candidates.Select(w=>w.Work).ToArray(),false,terms,generation);
+            if(generation!=_refreshGeneration||_life.IsCancellationRequested)return;
+            if(terms)
+            {
+                queryMissing=candidates.Count(w=>!_state.Terms.ContainsKey(WorkKey(w.Work))||_state.PartialTerms.Contains(WorkKey(w.Work)));
+                works=candidates.Select(w=>_state.Terms.GetValueOrDefault(WorkKey(w.Work)) is { } t?t with { Bookmark=w.Bookmark }:null).OfType<WorkResult>().ToArray();
+            }
+        }
         var result=await Task.Run(()=>{
             var query=works.Select(w=>(Work:w,Matches:MatchScenario(w,criteria))).Where(x=>x.Matches is not null);
             var sorted=sort switch{1=>query.OrderBy(x=>x.Work.Work.LevelMin??uint.MaxValue).ThenBy(x=>x.Work.Name),
@@ -1006,14 +1064,16 @@ internal sealed partial class InformantScreen : Grid
             _publishing=true;
             try { _works.ItemsSource=new ObservableCollection<WorkResult>(rows); _works.SelectedItem=rows.FirstOrDefault(r=>r.Work.Identity==saved)??rows.FirstOrDefault(); }
             finally {_publishing=false;}
-            if(offset is double value&&!sameQuery)scroll?.ChangeView(null,value,null,true);
+            if(offset is double value)scroll?.ChangeView(null,value,null,true);
             else if(_works.SelectedItem is WorkResult current)_works.ScrollIntoView(current);
             if(focused)RestoreListFocus();
         }
         if(_works.SelectedItem is WorkResult picked && (_worksComplete||saved is null||rows.Any(r=>r.Work.Identity==saved)))_state.Selections[0]=picked.Work.Identity; else if(_worksComplete)_state.Selections[0]=null;
         _renderedWorkQuery=viewKey; _renderedTarget=0;_renderedQuery=null;
-        ShowEmpty(rows.Length,!_worksComplete);UpdateConditionCounts(rows.Length,!_worksComplete);
+        ShowEmpty(rows.Length,!_worksComplete,queryMissing);UpdateConditionCounts(rows.Length,!_worksComplete);
         _resultCount = $"{rows.Length}作品" + (_state.ScenarioIncomplete == 0 ? "" : $"（{_state.ScenarioIncomplete}作品に未解析部分あり）");
+        if(queryMissing>0)_resultCount+=$"（{queryMissing}作品の検索情報は未確認）";
+        if(_state.ListFirst)_perf.Ready(DispatcherQueue,TargetName,rows.Length,_worksComplete&&queryMissing==0);
         UpdateScanProgress();
         if(_worksComplete&&_pendingTabView is { Identity: { } savedIdentity }&&!rows.Any(r=>r.Work.Identity==savedIdentity))_pendingTabView=null;
         if(_worksComplete&&_pendingDetailReturn is { } pending&&pending.Target==0&&!rows.Any(r=>r.Work.Identity==pending.Identity))_pendingDetailReturn=null;
@@ -1030,7 +1090,7 @@ internal sealed partial class InformantScreen : Grid
         var stack=Stack(8,Heading(work.Name,27),Text(work.Author+"　"+work.Format+"　"+work.Level,17,Muted));
         string reason=MatchReason(result);if(reason.Length>0)stack.Children.Add(Text(reason,16));
         stack.Children.Add(Text(work.Description??"",19));
-        if (!result.TermsKnown) stack.Children.Add(Text("作品内の検索情報は未確認です。", 15, Muted));
+        if (!result.TermsKnown && !_state.ListFirst) stack.Children.Add(Text("作品内の検索情報は未確認です。", 15, Muted));
         stack.Padding=new Thickness(12);
         foreach(var match in _workMatches.GetValueOrDefault(work.Identity)??[])
         {
@@ -1050,7 +1110,7 @@ internal sealed partial class InformantScreen : Grid
         RestoreDetailReturn(work.Identity);RestoreTabView(work.Identity);
     }
 
-    private bool HasJoin(Card card) => HasJoin(card,_state.Scenarios);
+    private bool HasJoin(Card card) => HasJoin(card,_state.ListFirst ? _state.Terms.Values.ToArray() : _state.Scenarios);
     private static bool HasJoin(Card card, WorkResult[]? works) => card.CastId is int id && works is not null &&
         works.FirstOrDefault(w=>w.Work.Identity == card.Work.Identity && w.Work.CacheVersion == card.Work.CacheVersion)?.Relations.GetValueOrDefault("join_cast_id")?.Split('\n').Contains(id.ToString()) == true;
 
@@ -1072,7 +1132,7 @@ internal sealed partial class InformantScreen : Grid
         Put(row, Face(card,108),0);
         string type=card.Kind switch {"skill"=>"技能カード","item"=>"アイテムカード","person"=>"キャラクターカード",_=>"召喚獣カード"};
         var info=Stack(4,Heading(card.Name,25),Text(type+(card.Kind is "skill" or "person"?$"　Lv.{card.Level}":""),17,Muted));
-        if(card.Kind!="person")
+        if(card.Kind!="person" && card.DetailsKnown)
         {
             var comparison=ListComparison(card,_state.User);
             if(comparison.Length>0)info.Children.Add(Text(comparison.Replace("\n","　"),17));
@@ -1085,7 +1145,20 @@ internal sealed partial class InformantScreen : Grid
     private void ShowDetail()
     {
         if (_state.Target == 0) return;
-        if (_cards.SelectedItem is not Card card) { _detail.Content = null; _detailIdentity=null; _detailFooter.Visibility=Visibility.Collapsed; return; }
+        if (_cards.SelectedItem is not Card card) { CancelSelectedDetail(); _detail.Content = null; _detailIdentity=null; _detailFooter.Visibility=Visibility.Collapsed; return; }
+        if (_state.ListFirst && !card.DetailsKnown)
+        {
+            var full=CachedDefinition(card);
+            if(full is null)
+            {
+                if(ReferenceEquals(_detailIdentity,card))return;
+                _detailIdentity=card;SetSourceAction(card.Work,true);
+                _detail.Content=Stack(8,DetailHeader(card),Text("詳細を取得中…",16,Muted));
+                RequestSelectedDetail(card);return;
+            }
+            card=full;
+        }
+        CancelSelectedDetail();
         string key=_state.Target==1?_state.Conditions.Keycode:"";
         if(ReferenceEquals(_detailIdentity,card)&&_detailUser==_state.User&&_detailCardKey==key)return;
         _detailIdentity=card; _detailUser=_state.User; _detailCardKey=key;_detailExpanded=false;_revealedMatches.Clear(); SetSourceAction(card.Work,true);
@@ -1094,9 +1167,21 @@ internal sealed partial class InformantScreen : Grid
             var content = Stack(8, DetailHeader(card),Text(card.Description,19),
                 Text("登場人物の定義です。加入できるとは限りません。", 15, Muted));
             var reveal = Button("所持称号・加入の記述を表示", ButtonRole.Standard);
-            void Reveal()
+            async void Reveal()
             {
                 reveal.Visibility = Visibility.Collapsed; _detailExpanded=true;
+                if(_state.ListFirst && !_state.Terms.ContainsKey(WorkKey(card.Work)))
+                {
+                    try
+                    {
+                        await using var engine=await EngineConnection.StartAsync(_life.Token);
+                        var (term,partial)=await ReadWorkAsync(engine,card.Work,new ScenarioLibrary(),_life.Token);
+                        _state.Terms[WorkKey(card.Work)]=term;
+                        if(partial)_state.PartialTerms.Add(WorkKey(card.Work));else _state.PartialTerms.Remove(WorkKey(card.Work));
+                    }
+                    catch(Exception error) when(error is not OutOfMemoryException) { }
+                    if(_life.IsCancellationRequested || !ReferenceEquals(_detail.Content,content))return;
+                }
                 content.Children.Add(Text(string.Join("、", card.Coupons ?? []) + "\n" + (HasJoin(card) ? "加入命令の記述があります（加入可能とは限りません）。" : "加入の可否は未確認です。"), 17));
             }
             reveal.Click += (_, _) => Reveal();
@@ -1269,17 +1354,17 @@ internal sealed partial class InformantScreen : Grid
         _displayedFilterCount=count;_filterPrompt.ReplaceContent(count==0?"検索条件":$"検索条件 {count}");
     }
 
-    private void ShowEmpty(int count,bool loading)
+    private void ShowEmpty(int count,bool loading,int queryMissing=0)
     {
         _empty.Children.Clear();
         _empty.Visibility=count==0&&!loading?Visibility.Visible:Visibility.Collapsed;
         if(_empty.Visibility==Visibility.Visible)
         {
-            bool incomplete=_state.Target==0?_state.ScenarioIncomplete>0:_state.Incomplete>0;
-            bool joinIncomplete = _state.Target == 2 && _state.PersonJoin && _state.ScenarioIncomplete > 0;
+            bool incomplete=queryMissing>0||(_state.Target==0?_state.ScenarioIncomplete>0:_state.Incomplete>0);
+            bool joinIncomplete = _state.Target == 2 && _state.PersonJoin && (_state.ScenarioIncomplete > 0 || queryMissing>0);
             _empty.Children.Add(Text(joinIncomplete ? "一致する人物は見つかりませんでした。加入に関する記述を確認できなかった作品があります。" : incomplete?"一致する情報は見つかりませんでした。未解析の作品があります。":$"条件に一致する{(_state.Target==0?"シナリオ":_state.Target==2?"人物":"カード")}がありません。",18));
             bool hasQuery=!string.IsNullOrWhiteSpace(_state.Target==0?_state.Scenario.All:_applied), hasConditions=HasConditions();
-            _empty.Children.Add(Text(hasQuery&&hasConditions?"検索語を短くするか、絞り込み条件を減らしてみてください。":hasQuery?"検索語を短くしてみてください。":hasConditions?"絞り込み条件を減らしてみてください。":"収録されている情報がありません。",16,Muted));
+            _empty.Children.Add(Text(queryMissing>0?"情報を再確認してから、もう一度検索してください。":hasQuery&&hasConditions?"検索語を短くするか、絞り込み条件を減らしてみてください。":hasQuery?"検索語を短くしてみてください。":hasConditions?"絞り込み条件を減らしてみてください。":"収録されている情報がありません。",16,Muted));
             if(hasConditions)_empty.Children.Add(Button("絞り込みを解除",ButtonRole.Standard,()=>ClearActiveConditions(false)));
             if(hasQuery) _empty.Children.Add(Button("検索語を消す",ButtonRole.Standard,()=>{if(_state.Target==0){_state.Scenario=_state.Scenario with{All=""};_state.ScenarioInput=null;LoadInputs();}else _search.Text="";_timer.Stop();ApplyInputs();}));
         }

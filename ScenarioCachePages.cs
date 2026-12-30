@@ -10,11 +10,13 @@ namespace IWA;
 internal static class ScenarioCachePages
 {
     internal const string Capability = "scenario_cache_pages";
+    internal const string ListCapability = "scenario_list_rows";
 
-    internal sealed record Record(ScenarioView Work, JsonNode? Definitions, JsonNode? Terms,
+    internal sealed record Record(ScenarioView Work, JsonNode? Definitions, JsonNode? Terms, JsonNode? ListRows,
         string[] Invalidated, string[] Errors);
     internal sealed record Page(Record[] Records, string[] Removed, bool SnapshotDone, bool Complete,
-        int Processed, int Indexed, int Unconfirmed, bool Persistent, bool Errors, ulong? Cursor);
+        int Processed, int Indexed, int Unconfirmed, bool Persistent, bool Errors, ulong? Cursor,
+        bool ListDone, bool ListComplete, int ListMissing, int ListWorks, int ListCards, int ListPeople);
 
     internal static JsonObject Begin(string? directory, string[] additional, string inn, string? editId,
         string[] kinds, string priority, bool force = false, string[]? changedPaths = null)
@@ -96,7 +98,7 @@ internal static class ScenarioCachePages
                 if (poster["format"]?.GetValue<string>() is { } format && !engine.SupportsFormat(format)) return;
                 var work = EngineClient.ReadScenarioRows(new JsonArray(poster.DeepClone()))[0] with
                     { CacheVersion = version, PosterVersion = posterVersion };
-                records.Add(new(work, row["definitions"], row["terms"],
+                records.Add(new(work, row["definitions"], row["terms"], row["list_rows"],
                     row["invalidated"]?.Deserialize<string[]>() ?? [], row["errors"]?.Deserialize<string[]>() ?? []));
             }
             foreach (var row in reply["records"]?.AsArray() ?? throw new JsonException("シナリオの保存行がありません。")) Add(row);
@@ -128,7 +130,9 @@ internal static class ScenarioCachePages
             return new(records.ToArray(), removed, reply["snapshot_done"]!.GetValue<bool>(), reply["complete"]!.GetValue<bool>(),
                 reply["processed"]?.GetValue<int>() ?? 0, (reply["indexed"]?.GetValue<int>() ?? 0) + (reply["index_reused"]?.GetValue<int>() ?? 0), reply["unconfirmed"]?.GetValue<int>() ?? 0,
                 reply["persistent"]?.GetValue<bool>() != false, (reply["errors"] is JsonArray errors && errors.Count > 0) || records.Any(r => r.Errors.Length > 0),
-                reply["cursor"]?.GetValue<ulong>());
+                reply["cursor"]?.GetValue<ulong>(), reply["list_done"]?.GetValue<bool>() == true,
+                reply["list_complete"]?.GetValue<bool>() == true, reply["list_missing"]?.GetValue<int>() ?? 0,
+                reply["list_works"]?.GetValue<int>() ?? 0, reply["list_cards"]?.GetValue<int>() ?? 0, reply["list_people"]?.GetValue<int>() ?? 0);
         }
     }
 }
