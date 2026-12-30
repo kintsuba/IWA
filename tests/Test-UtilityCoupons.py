@@ -53,13 +53,15 @@ with subprocess.Popen(["powershell.exe","-NoProfile","-File",str(root/"Inspect-I
     def inspect(waiting=False):
         if waiting:req("focus",id="roster-adventurer-2")
         else:req("focus",name="冒険者甲",type="Button")
-        pad("Inspect");wait("InspectorClose");act(id="InspectorPersonTab1")
+        pad("Inspect")
+        if waiting and args.narrow:wait("FormationDetailBack")
+        else:wait("InspectorClose");act(id="InspectorPersonTab1")
     def names():return [row["name"] for row in controls()]
     def close():act(id="InspectorClose");wait("InspectorClose","absent")
     def toggle(item):
         act(id="InnOperationMenu");act(id=item)
     def open_edit():
-        act(id="InspectorCouponEdit");wait("CouponEditorSelection")
+        act(id="FormationCouponEdit" if args.narrow and any(c["id"]=="FormationDetailBack" for c in controls()) and not any(c["id"]=="InspectorClose" for c in controls()) else "InspectorCouponEdit");wait("CouponEditorSelection")
     def member(waiting=False):
         data=json.loads(save.read_text(encoding="utf8"))
         return data["adventurers"][0] if waiting else data["party"]["members"][0]
@@ -68,6 +70,7 @@ with subprocess.Popen(["powershell.exe","-NoProfile","-File",str(root/"Inspect-I
         # Native ComboBox options expose ListItem through UI Automation.
         req("wait",name=caption,type="ListItem")
         req("activate",name=caption,type="ListItem")
+        wait("CouponEditorValue")
     try:
         req("resize",width=650 if args.narrow else 1300,height=600 if args.narrow else 900)
         act("スタート");act("称号確認の宿",kind="ListItem");act("入る")

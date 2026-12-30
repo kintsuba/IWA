@@ -52,7 +52,7 @@ internal sealed partial class MainWindow
     }
 
     private bool CanToggleUtilityFromInn => HasOperationInn && !_busy && !_settingsOpen &&
-        _screenHost.Child is not AdventureScreen && SelectedInn is { View.HasCheckpoint: false };
+        _screenHost.Child is not AdventureScreen && (_screenHost.Child is not InventoryScreen inventory || inventory.CanToggleUtilityOperation) && SelectedInn is { View.HasCheckpoint: false };
 
     private void ToggleUtilityFromInn()
     {

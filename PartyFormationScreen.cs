@@ -37,6 +37,8 @@ internal sealed partial class PartyFormationScreen : Grid
         _sort?.SelectedIndex ?? 0, Selected?.Id, Math.Max(0, _roster.SelectedIndex), _roster.FindDescendant<ScrollViewer>()?.VerticalOffset ?? 0, _compact && _reading, _detailScroll.VerticalOffset, _restoreInspector?.Id, _restoreInspector?.Slot);
     private bool _busy;
     private readonly Func<AdventurerView, Task>? _editDescription;
+    private readonly Func<AdventurerView, Task>? _editCoupons;
+    private readonly Func<long, Task<string[]?>>? _loadDebugHistory;
     private Button? _growButton;
     private (long? Id, int Slot)? _restoreInspector;
 
@@ -174,12 +176,12 @@ internal sealed partial class PartyFormationScreen : Grid
             }, UpdateControls);
 
         bool canEditCoupons = canEdit && couponEditor is not null && couponEditor.Available(inn);
-        async Task EditCoupons(string revision, string name, long? id, int memberSlot)
+        async Task EditCoupons(string revision, string name, long? id, int memberSlot, bool inspector = true)
         {
             if (_busy || !NumericDisplay.UtilityEnabled || couponEditor is null || XamlRoot is not { } root) return;
             _busy = true;
             UpdateControls();
-            _restoreInspector = (id, memberSlot);
+            if (inspector) _restoreInspector = (id, memberSlot);
             try
             {
                 var latest = currentInn?.Invoke() ?? inn;
@@ -195,6 +197,12 @@ internal sealed partial class PartyFormationScreen : Grid
             finally { _restoreInspector = null; _busy = false; UpdateControls(); }
         }
 
+        if (canEditCoupons) _editCoupons = adventurer => EditCoupons(inn.Revision, adventurer.Name, adventurer.Id, slot, inspector: false);
+        if (loadInventory is not null) _loadDebugHistory = async id =>
+        {
+            var latest = await loadInventory();
+            return latest.Inn.Revision == inn.Revision ? latest.Inn.Adventurers.FirstOrDefault(a => a.Id == id)?.Inspector?.DebugHistory : null;
+        };
         bool InspectMember(FrameworkElement anchor, int selected) =>
             !_busy && InspectorData.ShowInn(anchor, inn, selected, loadInventory,
                 editDescription: canDescribe ? (i, p) => EditDescription(p.Name, null, i, p.Description, inspector: true) : null,
@@ -728,8 +736,8 @@ internal sealed partial class PartyFormationScreen : Grid
         }
         UpdateControls();
         void RefreshNumeric() { if(Selected is not null)ShowDetail(); }
-        Loaded+=(_,_)=>NumericDisplay.Changed+=RefreshNumeric;
-        Unloaded+=(_,_)=>NumericDisplay.Changed-=RefreshNumeric;
+        Loaded+=(_,_)=>{NumericDisplay.Changed+=RefreshNumeric; NumericDisplay.OperationModeChanged+=RefreshNumeric;};
+        Unloaded+=(_,_)=>{NumericDisplay.Changed-=RefreshNumeric; NumericDisplay.OperationModeChanged-=RefreshNumeric;};
 
         var escape = new Microsoft.UI.Xaml.Input.KeyboardAccelerator { Key = Windows.System.VirtualKey.Escape };
         escape.Invoked += (_, args) =>
@@ -817,10 +825,41 @@ internal sealed partial class PartyFormationScreen : Grid
         }
         if(NumericDisplay.ShowNumbers && person?.Numeric is { } numeric)Fold("能力値",NumericInspector.Person(numeric));
         if (_growButton is not null) body.Children.Add(_growButton);
-        if (person?.History is { Length: > 0 } titles)
+        bool canEditTitles = NumericDisplay.UtilityEnabled && _editCoupons is not null;
+        var titles = (NumericDisplay.Debug ? person?.DebugHistory : null) ?? person?.History ?? [];
+        if (titles.Length > 0 || canEditTitles || NumericDisplay.Debug)
         {
-            var titleList = Stack(5, titles.Select(title => (UIElement)Text(title, BodySize, role: FontRole.ProfileDetail)).ToArray());
-            body.Children.Add(Stack(4, FieldLabel("称号"), titleList));
+            var titleList = Stack(5);
+            void RenderTitles(string[] rows)
+            {
+                titleList.Children.Clear();
+                foreach (var title in rows) titleList.Children.Add(Text(title, BodySize, role: FontRole.ProfileDetail));
+                if (rows.Length == 0) titleList.Children.Add(Text("称号はありません。", BodySize, Muted, role: FontRole.ProfileDetail));
+            }
+            RenderTitles(titles);
+            var heading = FieldLabel("称号");
+            if (canEditTitles && _editCoupons is { } editCoupons)
+            {
+                var edit = Button("編集", ButtonRole.Subtle, accessibleName: "称号を編集");
+                AutomationProperties.SetAutomationId(edit, "FormationCouponEdit");
+                PadNavigation.Bind(edit, async () => await editCoupons(adventurer));
+                body.Children.Add(Stack(4, Header(heading, edit), titleList));
+            }
+            else body.Children.Add(Stack(4, heading, titleList));
+            if (NumericDisplay.Debug && person?.DebugHistory is null && _loadDebugHistory is { } load)
+            {
+                long version = NumericDisplay.ModeVersion;
+                DispatcherQueue.TryEnqueue(async () =>
+                {
+                    try
+                    {
+                        var rows = await load(adventurer.Id);
+                        if (rows is not null && NumericDisplay.Debug && version == NumericDisplay.ModeVersion &&
+                            Selected?.Id == adventurer.Id && titleList.IsLoaded) RenderTitles(rows);
+                    }
+                    catch (Exception error) { System.Diagnostics.Trace.TraceWarning("Debug titles: {0}", error.Message); }
+                });
+            }
         }
         _detail.Content=new Grid{ColumnDefinitions={new ColumnDefinition{MaxWidth=760}},Children={body}};
         _detailScroll.ChangeView(null,0,null,true);

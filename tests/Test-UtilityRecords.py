@@ -69,7 +69,7 @@ with subprocess.Popen(["powershell.exe","-NoProfile","-File",str(ROOT/"Inspect-I
     def setentry(id,value):
         req("set",id=id,value=str(value))
     def stamp_menu():
-        act(id="ScenarioOrganizeMenu");act(id="ScenarioUtilityStamp")
+        time.sleep(.7);act(id="ScenarioOrganizeMenu");act(id="ScenarioUtilityStamp")
         wait("キャンセル")
     try:
         req("resize",width=650 if args.narrow else 1300,height=650 if args.narrow else 900)
@@ -118,5 +118,12 @@ with subprocess.Popen(["powershell.exe","-NoProfile","-File",str(ROOT/"Inspect-I
             act("貼紙を見る");act(title,kind="ListItem")
             if args.narrow:act("詳細")
             act(id="ScenarioOrganizeMenu");wait(id="ScenarioUtilityStamp",until="absent")
+    except Exception:
+        try:
+            shot("failure"); (run/"failure.json").write_text(json.dumps(req("state",text=True,bounds=True),ensure_ascii=False),"utf8")
+            if any(c["name"]=="エラーの詳細" for c in req("state",text=True)["controls"]):
+                act("エラーの詳細"); shot("error-detail"); (run/"error-detail.json").write_text(json.dumps(req("state",text=True,bounds=True),ensure_ascii=False),"utf8")
+        except Exception: pass
+        raise
     finally:
         assert req("force-quit")["exited"];proc.wait(timeout=15)

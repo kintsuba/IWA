@@ -957,11 +957,11 @@ internal sealed partial class MainWindow : WindowEx
             if (SelectedInn is not { } inn || _layout.XamlRoot is not { } root) return;
             var screen = _screenHost.Child;
             var editId = EditIdFor(inn.Path);
-            var change = await PartyFundsDialog.ShowAsync(root, inn.View);
-            if (change is null || !change.IsCurrent || screen != _screenHost.Child ||
-                SelectedInn?.Path != inn.Path || EditIdFor(inn.Path) != editId) return;
             try
             {
+                var change = await PartyFundsDialog.ShowAsync(root, inn.View);
+                if (change is null || !change.IsCurrent || screen != _screenHost.Child ||
+                    SelectedInn?.Path != inn.Path || EditIdFor(inn.Path) != editId) return;
                 var view = await UpdateInnAsync(inn.Path, _ => change.SharedMoney is int shared
                     ? EngineClient.SetUtilityFundsAsync(inn.Path, inn.View.Revision, shared, change.Money, editId)
                     : EngineClient.SetPartyMoneyAsync(inn.Path, inn.View.Revision, change.Money, editId));

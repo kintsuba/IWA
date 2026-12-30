@@ -109,7 +109,6 @@ internal sealed partial class InventoryScreen : Grid
             dispose: (source, action, allowPremiumDiscard) => EngineClient.DisposeCardAsync(path, source.Revision, source.Card, source.Owner, source.FromStorage, action, editId, allowPremiumDiscard),
             setUtilityFunds: (revision, shared, money) => EngineClient.SetUtilityFundsAsync(path, revision, shared, money, editId)) { }
 
-
     internal InventoryScreen(InnView inn, Action leave, InventoryView inventory,
         Func<FrameworkElement, int, bool>? inspectMember = null)
         : this(inn, () => { leave(); return Task.CompletedTask; },
@@ -123,7 +122,6 @@ internal sealed partial class InventoryScreen : Grid
         Func<DraggedCard[], Task<InventoryView>>? moveStorageMany = null, int? startKind = null, Action<int?,int?>? openInformant = null,
         Func<DraggedCard, string, bool, Task<InventoryView>>? dispose = null,
         Func<string, int, int, Task<InnView>>? setUtilityFunds = null)
-
     {
         _read = read;
         _inspectMember = inspectMember;

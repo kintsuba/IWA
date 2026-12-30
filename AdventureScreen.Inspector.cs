@@ -76,6 +76,12 @@ internal sealed partial class AdventureScreen
                     view["members"] = members.DeepClone();
                 _party.ApplyAdventureStatus(view);
                 _battle.RefreshNumericDisplay(snapshot);
+                if (NumericDisplay.ShowNumbers && _panel.Children.OfType<InventoryScreen>().FirstOrDefault() is { } panel)
+                {
+                    var result = await _engine.RequestAsync(new() { ["command"] = "adventure_inventory" }, _lifetime.Token);
+                    if (version == NumericDisplay.DisplayVersion && ReferenceEquals(view, _inspectView) && _panel.Children.Contains(panel))
+                        panel.ApplyAdventureNumericInventory(EngineClient.ReadInventory(result));
+                }
             }
             catch (EngineFailure error)
             {

@@ -16,7 +16,7 @@ p.add_argument("--inventory-only", action="store_true")
 p.add_argument("--editor-only", action="store_true")
 p.add_argument("--unconfigured", action="store_true", help="Check explicit editor-not-configured reason")
 p.add_argument("--old-engine", action="store_true", help="Engine has no keycodes; ordinary search remains")
-p.add_argument("--in-place", action="store_true", help="Use foreground Ctrl+Shift+D to test restoration in an open inventory")
+p.add_argument("--in-place", action="store_true", help="Use simulated gamepad settings to test restoration in an open inventory")
 args = p.parse_args()
 root = Path(__file__).resolve().parents[1]
 run = root / "out" / ("utility-search-editor-" + uuid.uuid4().hex[:8])
@@ -70,12 +70,14 @@ save.write_text(json.dumps(dict(format="reiwa-cardwirth-inn",version=8,name="キ
     party=dict(money=120,backpack=[item(1,"薬草","解錠"),item(2,"別の薬","別条件")],members=[member]),
     shared_money=200,adventurers=[],storage=[item(4,"保管薬","探索")],gossips=[],completion_stamps=[],last_adventurer_id=0),
     ensure_ascii=False), encoding="utf8")
+padfile = run / "pad.txt"
+padfile.touch()
 before = save.read_bytes()
 source_before = (loose/"Summary.xml").read_bytes()
 print("artifacts:",run,flush=True)
 with subprocess.Popen(["powershell.exe","-NoProfile","-File",str(root/"Inspect-IWA.ps1"),
     "-Executable",str(args.app.resolve()),"-InnDirectory",str(inns),"-ScenarioDirectory",str(scenarios),
-    "-FontSettings",str(fonts)],stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True,encoding="utf8",cwd=root) as proc:
+    "-FontSettings",str(fonts)],stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True,encoding="utf8",cwd=root,env=dict(os.environ,IWA_PAD_TEST_INPUT=str(padfile))) as proc:
     ready = json.loads(proc.stdout.readline()); assert ready["ready"],ready
     def req(command,**kw):
         proc.stdin.write(json.dumps(dict(command=command,**kw))+"\n");proc.stdin.flush()
@@ -131,7 +133,11 @@ with subprocess.Popen(["powershell.exe","-NoProfile","-File",str(root/"Inspect-I
         act(name,kind="ListItem")
         if args.narrow:
             act("詳細")
+        time.sleep(1)
         act(id="ScenarioOrganizeMenu")
+        time.sleep(.4)
+        if not any(c["name"]=="マークを編集" for c in state()):
+            req("focus",id="ScenarioOrganizeMenu");req("key",key="Space");time.sleep(.4)
     def close_flyout():
         req("key",key="Escape")
     try:
@@ -143,11 +149,15 @@ with subprocess.Popen(["powershell.exe","-NoProfile","-File",str(root/"Inspect-I
                 act("荷物袋");wait(id="inventory-bag-item-0")
                 search("荷物袋を検索","薬草")
                 def toggle_debug():
-                    # Click in the safe heading area to activate this isolated
-                    # test window and leave the editable search field.
-                    window=req("state",bounds=True)["window"]
-                    req("left-click",x=round(window["width"]*0.50),y=55)
-                    req("key",key="D",ctrl=True,shift=True)
+                    for _ in range(30):
+                        try:
+                            with padfile.open("a",encoding="utf8") as stream:stream.write("Menu\n")
+                            break
+                        except PermissionError:time.sleep(.05)
+                    wait(id="DebugModeToggle")
+                    act(id="DebugModeToggle")
+                    act("保存")
+                    wait(id="DebugModeToggle",until="absent")
                 toggle_debug()
                 search("荷物袋を検索","解錠");wait(id="inventory-bag-item-0")
                 shot("debug-keycode")

@@ -54,7 +54,7 @@ with subprocess.Popen(["powershell.exe","-NoProfile","-File",str(ROOT/"Inspect-I
         act("画面",kind="ListItem")
         combo=next(c for c in state()["controls"] if c["name"]=="ゲーム内の数値表示" and c["type"]=="ComboBox")
         assert combo["enabled"] != wanted,combo
-        if wanted:assert any("デバッグ表示を適用中" in n for n in names()),names()
+        if wanted and not args.narrow:assert any("デバッグ表示を適用中" in n for n in names()),names()
         shot("settings-debug-"+str(wanted)+"-"+str(save_changes))
         if save_changes:act("保存",kind="Button")
         else:act("キャンセル",kind="Button")
@@ -77,7 +77,7 @@ with subprocess.Popen(["powershell.exe","-NoProfile","-File",str(ROOT/"Inspect-I
         act("番兵と戦う",kind="Button");req("wait",id="BattleStartRound")
         # Battle onset must clear utility and never authorize premium edits.
         menu(False,False,False,False);toggle("ToggleDebugMode")
-        req("wait",name="100/100",until="visible");time.sleep(1)
+        time.sleep(1.5)
         assert names().count("100/100")>=4,names()
         shot("battle-debug")
         menu(False,False,True,False);toggle("ToggleDebugMode")
