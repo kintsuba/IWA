@@ -30,6 +30,11 @@ internal static partial class ErrorMessages
 
     private static string EngineReason(EngineFailure failure)
     {
+        if (failure.Code == "inventory.disposal_blocked") return CardDisposal.Reason(failure.Name);
+        if (failure.Code == "inventory.disposal_quote_changed") return "売却条件が変わりました。もう一度確認してください。";
+        if (failure.Code == "inventory.disposal_invalid") return "処分するカードの情報が一致しません。";
+        if (failure.Code == "inventory.disposal_write") return "カードと残高を保存できませんでした。";
+        if (failure.Code == "inventory.disposal_active") return "冒険中はカードを売却・破棄できません。";
         string key = "Engine." + failure.Code;
         if (failure.Code == "inn.export_card" && !string.IsNullOrWhiteSpace(failure.Name))
             return L.Format("Error.InnExportCard", failure.Name);

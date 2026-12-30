@@ -15,7 +15,7 @@ internal class EngineFailure(string message, string code, string? name = null, E
             value is JsonValue scalar && scalar.TryGetValue<string>(out var text) ? text : null;
 
         string? code = Read(reply["error_code"]);
-        string? name = reply["error_args"] is JsonObject args ? Read(args["name"]) : null;
+        string? name = reply["error_args"] is JsonObject args ? Read(args["name"]) ?? Read(args["reason"]) : null;
         if (string.IsNullOrWhiteSpace(code))
             (code, name) = LegacyReason(message);
         return code == "inn.conflict" ? new InnConflictException(message, fromEngine: true)

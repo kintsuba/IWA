@@ -16,14 +16,14 @@ namespace IWA;
 
 internal sealed record InventoryCard(int Index, string Kind, string Name, string Description,
     uint Quantity, uint? Remaining, bool Movable, byte[]? Image, int? SkillLevel, string? Rarity, bool HasRarity,
-    uint? MaxUses, bool Recycle, string? Scenario = null, string? Author = null, ScenarioImageLayers.Layer[]? ImageLayers = null, System.Text.Json.Nodes.JsonObject? Numeric = null)
+    uint? MaxUses, bool Recycle, string? Scenario = null, string? Author = null, ScenarioImageLayers.Layer[]? ImageLayers = null, System.Text.Json.Nodes.JsonObject? Numeric = null, CardDisposal? Disposal = null)
 {
     internal CardUses Uses => new(Kind, Remaining, MaxUses, Recycle);
     // The engine can move an item stack; individual skill/beast cards move one at a time.
     internal uint BatchQuantity => Kind == "item" ? Math.Max(1u, Quantity) : 1u;
 }
 internal sealed record InventoryView(string Revision, bool HasCheckpoint, InventoryCard[] Backpack, InventoryCard[][] Pockets,
-    InventoryCard[]? Storage = null);
+    InventoryCard[]? Storage = null, int? Money = null, int? SharedMoney = null);
 
 internal sealed partial class InventoryScreen : Grid
 {
@@ -44,6 +44,7 @@ internal sealed partial class InventoryScreen : Grid
     private readonly Func<Task<(InnView Inn, InventoryView Inventory)>> _read;
     private readonly Func<DraggedCard, int, Task<InventoryView>>? _move;
     private readonly Func<DraggedCard, Task<InventoryView>>? _moveStorage;
+    private readonly Func<DraggedCard, string, Task<InventoryView>>? _dispose;
     private readonly Func<DraggedCard[], int, Task<InventoryView>>? _moveMany;
     private readonly Func<DraggedCard[], Task<InventoryView>>? _moveStorageMany;
     private readonly Dictionary<DraggedCard, Button> _batch = [];
@@ -103,7 +104,8 @@ internal sealed partial class InventoryScreen : Grid
             moveMany: (sources, slot) => EngineClient.MoveCardsAsync(path, sources[0].Revision,
                 sources.Select(source => source.Card).ToArray(), sources[0].Owner, slot, editId),
             moveStorageMany: sources => EngineClient.MoveStorageCardsAsync(path, sources[0].Revision,
-                sources.Select(source => source.Card).ToArray(), sources[0].FromStorage, editId)) { }
+                sources.Select(source => source.Card).ToArray(), sources[0].FromStorage, editId),
+            dispose: (source, action) => EngineClient.DisposeCardAsync(path, source.Revision, source.Card, source.Owner, source.FromStorage, action, editId)) { }
 
     internal InventoryScreen(InnView inn, Action leave, InventoryView inventory,
         Func<FrameworkElement, int, bool>? inspectMember = null)
@@ -115,12 +117,14 @@ internal sealed partial class InventoryScreen : Grid
         Func<DraggedCard, Task<InventoryView>>? moveStorage = null, Func<string, int, Task<InnView>>? setMoney = null,
         Func<FrameworkElement, int, bool>? inspectMember = null, Action<string>? updateTitle = null, int? startMember = null,
         Func<DraggedCard[], int, Task<InventoryView>>? moveMany = null,
-        Func<DraggedCard[], Task<InventoryView>>? moveStorageMany = null, int? startKind = null, Action<int?,int?>? openInformant = null)
+        Func<DraggedCard[], Task<InventoryView>>? moveStorageMany = null, int? startKind = null, Action<int?,int?>? openInformant = null,
+        Func<DraggedCard, string, Task<InventoryView>>? dispose = null)
     {
         _read = read;
         _inspectMember = inspectMember;
         _move = move;
         _moveStorage = moveStorage;
+        _dispose = dispose;
         _moveMany = moveMany;
         _moveStorageMany = moveStorageMany;
         _setMoney = setMoney;
@@ -354,7 +358,7 @@ internal sealed partial class InventoryScreen : Grid
             Apply(inventory);
             var availability = _move is null ? "冒険中のカード移動には未対応です。"
                 : inventory.HasCheckpoint ? "冒険を中断している間はカードや資金を移せません。"
-                : inventory.Storage is not null && inn.Members.Length == 0 ? "パーティがいないため、カード置場は閲覧のみです。"
+                : inventory.Storage is not null && inn.Members.Length == 0 ? "パーティがいないため、カード置場からの移動はできません。"
                 : null;
             Availability(availability ?? "");
             if (notice is not null) Feedback(notice, InfoBarSeverity.Warning);
@@ -724,6 +728,7 @@ internal sealed partial class InventoryScreen : Grid
         if (move is not null || storageMove is not null) menu.Items.Add(new MenuFlyoutSeparator());
         if (move is not null) menu.Items.Add(move);
         if (storageMove is not null) menu.Items.Add(storageMove);
+        AddDisposalMenu(menu, source, button, separator: true);
         menu.Opening += (_, _) =>
         {
             CancelClick();
@@ -827,7 +832,28 @@ internal sealed partial class InventoryScreen : Grid
             stack.Children.Add(move);
             if (!move.IsEnabled) stack.Children.Add(Text(MoveUnavailableReason(source), 14, Muted));
         }
-        var flyout = new Flyout { Content = stack, OverlayInputPassThroughElement = this };
+        if (OffersDisposal(source))
+        {
+            // Place the two irreversible actions in their own small menu so the
+            // existing detail flyout and its move buttons remain usable at 150%.
+            var disposal = Button("売却・破棄", ButtonRole.Standard);
+            AutomationProperties.SetAutomationId(disposal, "InventoryDisposalMenu");
+            PadNavigation.Bind(disposal, () =>
+            {
+                var operations = new MenuFlyout();
+                var padMenu = new PadFlyoutMenu(operations, button, () => {});
+                _disposalPadMenu = padMenu;
+                AddDisposalMenu(operations, source, button, separator: false, padMenu);
+                DismissDetail();
+                operations.Closed += (_,_) => { if (_disposalPadMenu==padMenu) _disposalPadMenu=null; };
+                padMenu.Show();
+            });
+            stack.Children.Add(disposal);
+        }
+        var flyout = new Flyout { Content = OffersDisposal(source) ? new ScrollViewer {
+            Content = stack, MaxHeight = Math.Max(100, ActualHeight - 80),
+            HorizontalScrollMode = ScrollMode.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Auto
+        } : stack, OverlayInputPassThroughElement = this };
         var style = new Style(typeof(FlyoutPresenter));
         style.Setters.Add(new Setter(Control.BackgroundProperty, PopupPaper));
         style.Setters.Add(new Setter(Control.BorderBrushProperty, Edge));
@@ -1290,6 +1316,7 @@ internal sealed partial class InventoryScreen : Grid
         private double _cardSize;
         private readonly string[] _sortOptions;
         private readonly ScrollViewer _scroll;
+        internal ScrollViewer Scroll => _scroll;
         private readonly StackPanel _toolbar = new() { Spacing = 5, Visibility = Visibility.Collapsed };
         private readonly Grid _details = new() { ColumnSpacing = 5, Visibility = Visibility.Collapsed };
         private readonly Button _toggleDetails;

@@ -6,12 +6,13 @@ namespace IWA;
 
 internal sealed partial class InventoryScreen
 {
-    internal bool PadDetailOpen => _detail is not null;
-    internal object PadScope => (this, _detail, _busy, _member, _kind, _showPocket, _showStorage, _batch.Count > 0);
+    internal bool PadDetailOpen => _detail is not null || _disposalPadMenu?.IsOpen == true;
+    internal object PadScope => (this, _detail, _disposalPadMenu, _busy, _member, _kind, _showPocket, _showStorage, _batch.Count > 0);
 
     internal void HandlePad(PadAction action)
     {
         if (_busy || _press is not null || XamlRoot is not { } root || PadNavigation.Editing(root)) return;
+        if (_disposalPadMenu?.Handle(action) == true) return;
         if (_detail is { Content: FrameworkElement body })
         {
             if (action == PadAction.Back) { DismissDetail(); return; }

@@ -410,6 +410,27 @@ internal static class EngineClient
             }).ToArray())
         }, editId)).ConfigureAwait(ConfigureAwaitOptions.ForceYielding));
 
+    internal static async Task<InventoryView> DisposeCardAsync(string path, string revision,
+        InventoryCard card, int? owner, bool fromStorage, string action, string? editId = null)
+    {
+        var request = new JsonObject
+        {
+            ["command"] = "inn_dispose_card", ["inn_path"] = path, ["revision"] = revision,
+            ["source"] = fromStorage ? "storage" : owner.HasValue ? "member" : "backpack",
+            ["kind"] = card.Kind, ["card_index"] = card.Index, ["action"] = action,
+        };
+        if (owner is int slot) request["member_slot"] = slot;
+        if (action == "sell")
+        {
+            var offer = card.Disposal?.Sell;
+            if (offer is not { Allowed: true, Amount: long amount, Account: string account })
+                throw new LocalizedException("売却額を確認できませんでした。");
+            request["expected_amount"] = amount;
+            request["expected_account"] = account;
+        }
+        return ReadInventory(await RequestAsync(WithEdit(request, editId)).ConfigureAwait(ConfigureAwaitOptions.ForceYielding));
+    }
+
     internal static Task<InnView> SetPartyMoneyAsync(string path, string revision, int money, string? editId = null) =>
         SendAsync(path, new() { ["command"] = "inn_set_party_money", ["revision"] = revision, ["money"] = money }, editId);
 
@@ -417,7 +438,8 @@ internal static class EngineClient
     {
         return new(result["revision"]?.GetValue<string>() ?? "", result["has_checkpoint"]?.GetValue<bool>() ?? false,
             ReadCards(result["backpack"]), result["pockets"]!.AsArray().Select(ReadCards).ToArray(),
-            result["storage"] is JsonArray storage ? ReadCards(storage) : null);
+            result["storage"] is JsonArray storage ? ReadCards(storage) : null,
+            result["money"]?.GetValue<int>(), result["shared_money"]?.GetValue<int>());
     }
 
     internal static InventoryCard[] ReadCards(JsonNode? cards) => cards!.AsArray().Select(card => new InventoryCard(
@@ -427,7 +449,8 @@ internal static class EngineClient
             card["image"]?.AsArray() is { } image ? ScenarioImageLayers.ReadBytes(image) : null,
             card["skill_level"]?.GetValue<int>(), card["rarity"]?.GetValue<string>(), card.AsObject().ContainsKey("rarity"),
             card["max_uses"]?.GetValue<uint>(), card["recycle"]?.GetValue<bool>() == true,
-            card["scenario"]?.GetValue<string>(), card["author"]?.GetValue<string>(), ScenarioImageLayers.Read(card["image_layers"]), NumericInspector.Read(card["numeric_details"]))).ToArray();
+            card["scenario"]?.GetValue<string>(), card["author"]?.GetValue<string>(), ScenarioImageLayers.Read(card["image_layers"]), NumericInspector.Read(card["numeric_details"]),
+            CardDisposal.Read(card["disposal"]))).ToArray();
 
     internal static async Task<InnEditStatus> EditAsync(string command, string path, string editId, string? revision = null)
     {
