@@ -728,7 +728,6 @@ internal sealed partial class MainWindow : WindowEx
             {
                 if (_informantInn == inn.Path) state = _informantState;
                 state ??= new();
-                state.Cards = null; state.Scenarios = null;
                 // Only the explicit poster return route restores its detail viewport.
                 state.PosterReturn = null;
                 _informantState = state; _informantInn = inn.Path;

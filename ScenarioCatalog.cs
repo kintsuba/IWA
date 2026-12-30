@@ -4,7 +4,9 @@ namespace IWA;
 
 internal sealed record ScenarioView(string Path, string? Title, string? Author, string? Description,
     string? Format, uint? LevelMin, uint? LevelMax, bool HasImage, bool Unreadable, bool Missing = false, bool? RequiresCoupons = null, bool? RequirementsMet = null,
-    string? ArchiveMember = null, string? ArchiveRevision = null)
+    string? ArchiveMember = null, string? ArchiveRevision = null,
+    [property: System.Text.Json.Serialization.JsonIgnore] string? CacheVersion = null,
+    [property: System.Text.Json.Serialization.JsonIgnore] string? PosterVersion = null)
 {
     // Real filesystem paths and member names are kept separate. NUL cannot occur
     // in either, and is only used as an in-memory dictionary identity delimiter.
@@ -95,7 +97,7 @@ internal static class ScenarioFiles
     internal static async Task<string[]> AttachmentsAsync(ScenarioView scenario, CancellationToken cancellation, ScenarioArchiveDetails? session = null)
     {
         if (scenario.Missing || scenario.Unreadable) return [];
-        if (scenario.IsPacked)
+        if (scenario.IsPacked || scenario.CacheVersion is not null)
         {
             try { return await EngineClient.GetScenarioDocumentsAsync(scenario, cancellation, session).ConfigureAwait(false); }
             // Older REs cannot list contained documents. Never read unrelated
@@ -114,7 +116,7 @@ internal static class ScenarioFiles
 
     internal static async Task<string> ReadAttachmentAsync(ScenarioView scenario, string path, CancellationToken cancellation, ScenarioArchiveDetails? session = null)
     {
-        if (scenario.IsPacked)
+        if (scenario.IsPacked || scenario.CacheVersion is not null)
             return await EngineClient.GetScenarioDocumentAsync(scenario, path, cancellation, session).ConfigureAwait(false);
         return await ReadLooseAttachmentAsync(path, cancellation).ConfigureAwait(false);
     }

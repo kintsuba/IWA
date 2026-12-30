@@ -4,7 +4,7 @@ from pathlib import Path
 
 root=Path(__file__).resolve().parents[1]
 if "--real" in sys.argv and "--targets" in sys.argv:raise SystemExit("--real and --targets are mutually exclusive")
-if "--relations" in sys.argv and "--targets" not in sys.argv:sys.argv.append("--targets")
+if ("--relations" in sys.argv or "--restricted-art" in sys.argv) and "--targets" not in sys.argv:sys.argv.append("--targets")
 app=Path(sys.argv[1]).resolve()
 run=root/"out"/("informant-"+uuid.uuid4().hex[:8])
 inns=run/"Inns"; scenarios=run/"Scenario"; inns.mkdir(parents=True); scenarios.mkdir()
@@ -45,6 +45,16 @@ if "--targets" in sys.argv:
     hidden=scenarios/"非表示の依頼";(hidden/"SkillCard").mkdir(parents=True)
     (hidden/"Summary.xml").write_text('<Summary dataVersion="4"><Property><Name>非表示の依頼</Name><RequiredCoupons number="1">秘密の通行証</RequiredCoupons><StartAreaId>1</StartAreaId></Property></Summary>',encoding="utf8")
     (hidden/"SkillCard/01.xml").write_text('<SkillCard><Property><Id>1</Id><Name>秘技</Name><Level>1</Level></Property></SkillCard>',encoding="utf8")
+if "--restricted-art" in sys.argv:
+    from PIL import Image, ImageDraw
+    art = Image.new("RGB", (32, 32), "white")
+    draw = ImageDraw.Draw(art)
+    draw.rectangle((4, 4, 27, 27), fill=(20, 90, 225))
+    draw.ellipse((10, 10, 21, 21), fill=(255, 210, 30))
+    d = scenarios / "交易所"
+    art.save(d / "art.png")
+    card = next((d / "SkillCard").glob("*.xml"))
+    card.write_text(card.read_text(encoding="utf8").replace("</Property>", "<ImagePath>art.png</ImagePath></Property>"), encoding="utf8")
 if "--partial-join" in sys.argv:
     # Cast definitions are valid, only the area with the join event is unreadable.
     (scenarios/"交易所"/"Area/01.xml").write_text("<Area><broken>",encoding="utf8")
@@ -79,6 +89,21 @@ with subprocess.Popen(["powershell.exe","-NoProfile","-File",str(root/"Inspect-I
         req("resize",width=1600,height=900)
         act("スタート");act("情報屋検証の宿","ListItem");act("入る")
         started=time.perf_counter();act("情報屋")
+        if "--restricted-art" in sys.argv:
+            req("wait",name="4枚",type="Text")
+            req("set",name="カード名・解説を検索",type="Edit",value="旅人を回復する")
+            req("wait",name="1枚",type="Text")
+            deadline = time.monotonic() + 15
+            while time.monotonic() < deadline:
+                shot("restricted-art")
+                with Image.open(run / "restricted-art.png") as frame:
+                    rgb = frame.convert("RGB")
+                    halves = (rgb.crop((0,0,rgb.width//2,rgb.height)), rgb.crop((rgb.width//2,0,rgb.width,rgb.height)))
+                    blue = [sum(b>160 and b>r+70 and b>g+50 for r,g,b in half.getdata()) for half in halves]
+                if min(blue) > 50:
+                    print("PASS eligible restricted work artwork", flush=True);sys.exit(0)
+                time.sleep(.25)
+            raise AssertionError(("restricted work artwork was not shown",blue))
         if scale:
             import re, statistics
             scale_works="--scale-works" in sys.argv
@@ -97,7 +122,15 @@ with subprocess.Popen(["powershell.exe","-NoProfile","-File",str(root/"Inspect-I
                         win=state["window"]
                         def rect(c):
                             q=c["bounds"];return (q["x"]-win["x"],q["y"]-win["y"],q["x"]-win["x"]+q["width"],q["y"]-win["y"]+q["height"])
-                        first=next((c for c in state["controls"] if c["type"]=="ListItem" and c["name"].startswith("Scale ") and "bounds" in c),None)
+                        rows=[c for c in state["controls"] if c["type"]=="ListItem" and c["name"].startswith("Scale ") and "bounds" in c and c["bounds"].get("x") is not None]
+                        if not scale_works:
+                            # Incoming pages preserve the selected definition, not
+                            # necessarily the first partially clipped viewport row.
+                            detail_button=next((c["name"] for c in state["controls"] if c["type"]=="Button" and c["name"].endswith(" の貼紙を開く")),None)
+                            if detail_button is None:return None
+                            selected=detail_button.removesuffix(" の貼紙を開く")
+                            rows=[c for c in rows if c["name"].startswith(selected+" ")]
+                        first=next(iter(rows),None)
                         if not first:return None
                         x,y,x2,y2=rect(first)
                         if scale_works:
@@ -128,13 +161,16 @@ with subprocess.Popen(["powershell.exe","-NoProfile","-File",str(root/"Inspect-I
                 controls=req("state",text=True)["controls"]
                 status=next((c["name"] for c in controls if c["type"]=="Text" and re.match(r"[0-9]+"+unit,c["name"])),None)
                 if status:
-                    if first is None and "調査中…" in status and re.match(r"[1-9][0-9]*"+unit,status):
+                    working=any(label in status for label in ("調査中…","作成中…","確認中…"))
+                    if first is None and working and re.match(r"[1-9][0-9]*"+unit,status):
                         match=re.search(r"([0-9,]+) / ([0-9,]+)作品",status)
-                        assert match and 0 <= int(match[1].replace(",","")) <= int(match[2].replace(",","")) == scale,status
+                        # The new protocol deliberately has no total until
+                        # discovery finishes, so an indeterminate bar is valid.
+                        if match: assert 0 <= int(match[1].replace(",","")) <= int(match[2].replace(",","")) == scale,status
                         first=time.perf_counter()-started
                         req("set",name=search_name,type="Edit",value="Scale")
                         changed=True;shot("scale-first")
-                    if changed and "調査中…" in status and stable_frames==0 and re.match(r"[1-9][0-9]+"+unit,status):
+                    if changed and working and stable_frames==0 and re.match(r"[1-9][0-9]+"+unit,status):
                         ref=crop_frame("stable-reference")
                         if visible_art(ref):
                             regions=region_holder[0]

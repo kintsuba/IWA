@@ -299,6 +299,7 @@ internal static class EngineClient
     internal static JsonObject WithScenario(JsonObject request, ScenarioView work)
     {
         request["path"] = work.Path;
+        if (work.CacheVersion is { } version) request["scenario_version"] = version;
         if (work.ArchiveMember is { } member)
         {
             request["archive_member"] = member;

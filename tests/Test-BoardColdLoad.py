@@ -1,4 +1,4 @@
-"""Real IWA regression: publish catalog rows only after every scan completes."""
+"""Real IWA regression: publish cached/verified catalog pages without hiding usable rows."""
 
 import argparse
 import json
@@ -17,6 +17,7 @@ parser.add_argument("--dark", action="store_true")
 parser.add_argument("--large-text", action="store_true")
 parser.add_argument("--small", action="store_true", help="Use a 550 by 500 window.")
 parser.add_argument("--cancel-first", action="store_true", help="Return to the inn during the cold scan, then reopen.")
+parser.add_argument("--legacy-loading", action="store_true", help="Assert the old verify-before-display behaviour with an older RE.")
 args = parser.parse_args()
 root = Path(__file__).resolve().parents[1]
 run = root / "out" / ("catalog-cold-" + uuid.uuid4().hex[:8])
@@ -92,6 +93,19 @@ with subprocess.Popen([
         assert any(c["name"] == "シナリオを検索" and not c["enabled"] for c in controls), controls
         shot(label)
 
+    def assert_cached_usable(label):
+        req("wait", name="シナリオを検索", type="Edit", until="enabled")
+        # Container template/accessibility names arrive one layout later than
+        # the search control becomes enabled. Wait for a realized work row.
+        deadline = time.monotonic() + 5
+        while True:
+            controls = req("state", text=True, bounds=True)["controls"]
+            if any(c["type"] == "ListItem" and c["name"].startswith("探索 ") for c in controls): break
+            if time.monotonic() >= deadline: raise AssertionError(controls)
+            time.sleep(.08)
+        assert not any(c["name"] == "シナリオを読み込んでいます…" for c in controls), controls
+        shot(label)
+
     def visible_works():
         return sorted([c for c in req("state", bounds=True)["controls"]
             if c["type"] == "ListItem" and c["name"].startswith("探索 ") and "bounds" in c],
@@ -124,16 +138,17 @@ with subprocess.Popen([
         start = time.perf_counter()
         act("貼紙を見る")
         if args.count:
-            req("wait", name="シナリオを読み込んでいます…", type="Text", until="visible")
+            if args.legacy_loading or args.cancel_first:
+                req("wait", name="シナリオを読み込んでいます…", type="Text", until="visible")
             if args.cancel_first:
                 act("宿へ戻る")
                 req("wait", name="貼紙を見る", type="Button")
                 act("貼紙を見る")
-                req("wait", name="シナリオを読み込んでいます…", type="Text", until="visible")
-            controls = req("state", text=True, bounds=True)["controls"]
-            assert not any(c["type"] == "ListItem" and c["name"].startswith("探索 ") for c in controls), controls
-            assert any(c["name"] == "シナリオを検索" and not c["enabled"] for c in controls), controls
-            shot("01-cold-loading")
+                if args.legacy_loading: req("wait", name="シナリオを読み込んでいます…", type="Text", until="visible")
+            if args.legacy_loading: assert_loading("01-cold-loading")
+            else:
+                req("wait", name="シナリオを検索", type="Edit", until="visible")
+                shot("01-cold-first")
         final_count(args.count, cold=True)
         req("wait", name="シナリオを読み込んでいます…", type="Text", until="absent")
         if args.count:
@@ -144,13 +159,16 @@ with subprocess.Popen([
         shot("02-cold-complete")
         cold_ms = (time.perf_counter() - start) * 1000
         cold_rows = [entry["rows"] for entry in rows_log() if entry["changed"]]
-        assert cold_rows == ([args.count] if args.count else []), cold_rows
+        if args.legacy_loading: assert cold_rows == ([args.count] if args.count else []), cold_rows
+        elif args.count: assert cold_rows and cold_rows[-1] == args.count and cold_rows == sorted(cold_rows), cold_rows
         if args.count:
             act("宿へ戻る")
             start = time.perf_counter()
             log_start = len(rows_log())
             act("貼紙を見る")
-            if args.count >= 1000: assert_loading("03a-warm-loading")
+            if args.count >= 1000:
+                if args.legacy_loading: assert_loading("03a-warm-loading")
+                else: assert_cached_usable("03a-warm-usable")
             final_count(args.count, cold=True)
             req("wait", name="シナリオを読み込んでいます…", type="Text", until="absent")
             req("wait", name="探索 0000", type="ListItem")
@@ -158,7 +176,8 @@ with subprocess.Popen([
             time.sleep(.35)
             shot("03-warm")
             warm_rows = [entry["rows"] for entry in rows_log()[log_start:] if entry["changed"]]
-            assert warm_rows == [args.count], warm_rows
+            if args.legacy_loading: assert warm_rows == [args.count], warm_rows
+            else: assert warm_rows and warm_rows[-1] == args.count and warm_rows == sorted(warm_rows), warm_rows
             if args.count >= 1000:
                 # The restored selection can scroll into view after the first layout.
                 for _ in range(3):
@@ -174,7 +193,8 @@ with subprocess.Popen([
                 shot("05-before-recheck")
                 log_start = len(rows_log())
                 recheck()
-                assert_loading("06-recheck-loading")
+                if args.legacy_loading: assert_loading("06-recheck-loading")
+                else: assert_cached_usable("06-recheck-usable")
                 final_count(args.count, cold=True)
                 time.sleep(.6)
                 shot("07-recheck-complete")
@@ -190,19 +210,23 @@ with subprocess.Popen([
                 act("詳細")
                 req("wait", name="探索 0000", type="Text")
                 recheck()
-                req("wait", id="ScenarioDetailLoadProgress", until="visible")
-                shot("11-compact-detail-loading")
-                req("wait", id="ScenarioDetailLoadProgress", until="absent")
+                if args.legacy_loading:
+                    req("wait", id="ScenarioDetailLoadProgress", until="visible")
+                    shot("11-compact-detail-loading")
+                    req("wait", id="ScenarioDetailLoadProgress", until="absent")
+                else:
+                    req("wait", name="探索 0000", type="Text")
+                    shot("11-compact-detail-usable")
                 req("wait", name="探索 0000", type="Text")
                 shot("12-compact-detail-restored")
                 act("一覧に戻る")
                 final_count(1)
             if args.count >= 1000 and not args.scenarios:
-                # A file-system recheck must use the same busy view, without
-                # leaking partial rows or losing the current search.
+                # A file-system recheck must retain the current search, then
+                # invalidate the changed row rather than hide the whole list.
                 summary = scenarios / "探索 0000" / "Summary.xml"
                 summary.write_text(summary.read_text(encoding="utf8").replace("探索 0000", "探索 更新済み"), encoding="utf8")
-                assert_loading("08-watcher-loading")
+                if args.legacy_loading: assert_loading("08-watcher-loading")
                 final_count(0, cold=True)
                 shot("09-watcher-complete")
                 req("set", name="シナリオを検索", type="Edit", value="探索 更新済み")

@@ -32,7 +32,10 @@ with subprocess.Popen(['powershell.exe','-NoProfile','-File',str(root/'Inspect-I
         req('set',name='シナリオを検索',type='Edit',value='保存確認');wait_count(1);act('保存確認','ListItem')
         (keep/'Summary.xml').unlink();wait_count(0);req('wait',name='依頼を受ける',type='Button',until='absent');shot('04-removed')
         req('set',name='シナリオを検索',type='Edit',value='');wait_count(4);req('resize',width=550,height=500);shot('05-small')
-        act('シナリオを再確認');wait_count(4);req('wait',name='変更作品甲',type='ListItem');shot('06-refresh')
+        if any(c['name']=='シナリオの管理' for c in req('state')['controls']):
+            act('シナリオの管理');act('シナリオを再確認','MenuItem')
+        else:act('シナリオを再確認')
+        wait_count(4);req('wait',name='変更作品甲',type='ListItem');shot('06-refresh')
     except Exception:
         shot('failure');(run/'failure.json').write_text(json.dumps(req('state',text=True,bounds=True),ensure_ascii=False),encoding='utf8');raise
     finally:assert req('force-quit')['exited'] is True

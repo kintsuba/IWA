@@ -48,7 +48,7 @@ internal sealed class EngineConnection : IAsyncDisposable
     ];
     internal static readonly string[] ClientCapabilities =
     [
-        "visual_playback", "yield_waits", "capture_stage", "scenario_catalog",
+        "visual_playback", "yield_waits", "capture_stage", "scenario_catalog", ScenarioCachePages.Capability,
         "effect_booster_playback", "effect_booster_blend_capture", "effect_booster_checkpoint", "effect_booster_live_overlay", "effect_booster_screen_overlay", "numeric_display", "experimental_auto_selection"
     ];
     internal bool SupportsFormat(string format) => _formats.Contains(format);
@@ -150,7 +150,10 @@ internal sealed class EngineConnection : IAsyncDisposable
             throw new LocalizedException("CardWirthRE の接続確認で、未提示の表示機能が選択されました。");
         _selected = selected;
         if (!Supports("scenario_scan_begin") || !Supports("scenario_scan_poll") || !Supports("scenario_scan_cancel"))
+        {
             _selected.Remove("scenario_catalog");
+            _selected.Remove(ScenarioCachePages.Capability);
+        }
         if (!Supports("ack_wait")) _selected.Remove("yield_waits");
         if (!Supports("ack_capture")) _selected.Remove("capture_stage");
         if (!Supports("ack_effect_booster_frame") || !Supports("effect_booster_image")) _selected.Remove("effect_booster_playback");
@@ -166,7 +169,7 @@ internal sealed class EngineConnection : IAsyncDisposable
 
     internal void ConfigurePlayback(JsonObject request)
     {
-        foreach (string capability in ClientCapabilities.Where(c => c != "numeric_display" && c != "effect_booster_live_overlay" && c != "scenario_catalog" && c != "experimental_auto_selection"))
+        foreach (string capability in ClientCapabilities.Where(c => c != "numeric_display" && c != "effect_booster_live_overlay" && c != "scenario_catalog" && c != ScenarioCachePages.Capability && c != "experimental_auto_selection"))
             request[capability] = HasCapability(capability);
     }
 

@@ -36,6 +36,7 @@ internal sealed partial class ScenarioBoard : Grid
     private readonly Button _refreshCatalog = Button("シナリオを再確認", ButtonRole.Standard, accessibleName: "シナリオを再確認");
     private CancellationTokenSource? _scanRequest;
     private bool _catalogSupported;
+    private bool _cachePagesSupported, _cacheScanActive;
     private int _scanProcessed;
     private string? _scanWarning;
     private readonly Button _entryAction = Button("詳細", ButtonRole.Standard);
@@ -67,12 +68,14 @@ internal sealed partial class ScenarioBoard : Grid
     private readonly Action<InformantScreen.State, ReturnState>? _openInformant;
     private readonly Button _informantButton = Button("情報屋", ButtonRole.Standard);
     private ScenarioView? _initialWork;
+    private readonly ScenarioView? _informantEvidence;
+    private string? _staleEvidenceIdentity;
     private Action? _arrangePanes;
 
 
     internal ScenarioBoard(Action back, Func<ScenarioView, CancellationToken, Task> start, string? startProblem, FrameworkElement statusBar, string innPath, string? editId, InnView inn, ScenarioView? initialWork = null, ReturnState? returnState = null, Action<InformantScreen.State, ReturnState>? openInformant = null)
     {
-        _initialWork = initialWork; _returnState = returnState; _openInformant = openInformant;
+        _initialWork = initialWork; _informantEvidence = initialWork; _returnState = returnState; _openInformant = openInformant;
         _innPath = innPath;
         _editId = editId;
         _startProblem = startProblem;
@@ -272,15 +275,18 @@ internal sealed partial class ScenarioBoard : Grid
             if (StartProblem(work) is not null) return;
             var cancellation = _lifetime.Token;
             _starting = true;
+            bool recheck = false;
             UpdateBoardControls();
             backToList.IsEnabled = false;
             UpdateEntryAction();
-            try { await start(work, cancellation); }
+            try { await start(EvidenceVersion(work), cancellation); }
             catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
             catch (Exception error)
             {
                 if (!cancellation.IsCancellationRequested)
                     NotificationHost.Report(this, L.Format("Error.Start", ErrorMessages.Describe(error)), InfoBarSeverity.Error, error: error);
+                recheck = error is EngineFailure { Code: "scenario.source_changed" };
+                if (recheck && !cancellation.IsCancellationRequested) SourceChanged(work);
             }
             finally
             {
@@ -289,6 +295,8 @@ internal sealed partial class ScenarioBoard : Grid
                 backToList.IsEnabled = true;
                 UpdateEntryAction();
             }
+            if (recheck && !cancellation.IsCancellationRequested)
+                await LoadAsync(preserveFolder: true, changedPaths: [work.Path]);
         });
         void ReturnToList()
         {
@@ -419,16 +427,23 @@ internal sealed partial class ScenarioBoard : Grid
         EngineConnection? connection = null;
         bool handedOff = false;
         Dictionary<string, ScenarioView>? cachedFallback = null;
-        // Both a fresh listing and a cached recheck publish only after the scan
-        // completes. Keep the previous selection and scroll anchor offscreen.
-        StopContentSearch();
-        _termCache = new();
-        SetCatalogLoading(true);
+        // A negotiated cache scan leaves the current view usable; older engines
+        // retain their verified-before-display loading behaviour.
+        if (!preserveFolder)
+        {
+            StopContentSearch();
+            _termCache = new();
+        }
+        else if (force || changedPaths is { Length: > 0 })
+            InvalidateContentSearch(force, changedPaths);
+        _cacheScanActive = preserveFolder && _cachePagesSupported && _folder is not null;
+        SetCatalogLoading(!_cacheScanActive);
         _searchTimer?.Stop();
         _scanProcessed = 0;
         _scanWarning = null;
         UpdateImportControls();
         if (!preserveFolder) { _folder = null; _knownWorks.Clear(); _missingWorks.Clear(); RefreshRows(); }
+        else if (_cacheScanActive && _restartContent && _contentQuery is not null) RefreshRows(useAppliedQuery: true);
         _count.Text = "";
         UpdateScanStatus();
         try
@@ -456,6 +471,14 @@ internal sealed partial class ScenarioBoard : Grid
             var additional = bookmarks.Select(b => b.Path).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
             connection = await EngineConnection.StartAsync(cancellation);
             bool incremental = _catalogSupported = connection.HasCapability("scenario_catalog");
+            _cachePagesSupported = connection.HasCapability(ScenarioCachePages.Capability);
+            if (_cachePagesSupported)
+            {
+                if (!exists) _scanWarning = "設定画面でシナリオの保存先を確認してください。";
+                if (exists) StartCatalogWatcher(directory);
+                await PollCachePagesAsync(connection, request, exists ? directory : null, additional, force, changedPaths);
+                return;
+            }
             if (!incremental) additional = await Task.Run(() => additional.Where(File.Exists).ToArray(), cancellation);
             var args = new JsonObject { ["command"] = incremental ? "scenario_scan_begin" : "list", ["inn_path"] = _innPath,
                 ["additional_paths"] = System.Text.Json.JsonSerializer.SerializeToNode(additional) };
@@ -503,9 +526,87 @@ internal sealed partial class ScenarioBoard : Grid
         }
     }
 
+    private async Task PollCachePagesAsync(EngineConnection connection, CancellationTokenSource request,
+        string? directory, string[] additional, bool force, string[]? changedPaths)
+    {
+        var cancellation = request.Token;
+        var pending = new Dictionary<string, ScenarioView>(_knownWorks, StringComparer.OrdinalIgnoreCase);
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var missing = new HashSet<string>(_missingWorks, StringComparer.OrdinalIgnoreCase);
+        var redrawn = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        bool changed = false, failed = false, snapshotReady = false;
+        long lastPublish = 0;
+        _cacheScanActive = true;
+        if (!_loading) UpdateScanStatus();
+        var begin = ScenarioCachePages.Begin(directory, additional, _innPath, _editId, ["poster"], "poster", force, changedPaths);
+        await foreach (var page in ScenarioCachePages.ReadAsync(connection, begin, cancellation))
+        {
+            cancellation.ThrowIfCancellationRequested();
+            while ((_starting || _importing) && !cancellation.IsCancellationRequested) await Task.Delay(50, cancellation);
+            foreach (var key in page.Removed)
+            {
+                changed |= pending.Remove(key);
+                missing.Add(key); seen.Remove(key);
+            }
+            foreach (var record in page.Records)
+            {
+                var work = record.Work;
+                seen.Add(work.Identity);
+                if (!pending.TryGetValue(work.Identity, out var old) || old != work)
+                {
+                    pending[work.Identity] = work;
+                    changed = true;
+                }
+                missing.Remove(work.Identity);
+            }
+            _scanProcessed = page.Processed;
+            failed |= page.Errors || page.Complete && page.Unconfirmed > 0;
+            if (failed) _scanWarning = "確認できなかったシナリオがあります。";
+            else if (!page.Persistent) _scanWarning = "シナリオ一覧の保存済みデータを更新できませんでした。";
+            if (page.Complete && !failed)
+            {
+                foreach (var key in pending.Keys.Where(key => !seen.Contains(key)).ToArray())
+                {
+                    pending.Remove(key); missing.Add(key); changed = true;
+                }
+            }
+            long now = Environment.TickCount64;
+            bool snapshotFinished = page.SnapshotDone && !snapshotReady;
+            snapshotReady |= page.SnapshotDone;
+            if (page.Complete || snapshotFinished && (_initialWork is not null || _returnState is not null) ||
+                changed && (_loading || now - lastPublish >= 150))
+            {
+                bool initial = _folder is null;
+                bool selectedChanged = (_shownEntry is ScenarioView selected &&
+                    (!pending.TryGetValue(selected.Identity, out var current) || selected != current));
+                // A loose work can replace artwork or a document without
+                // changing Summary metadata. Redraw its current detail once,
+                // after the watcher-triggered scan verifies that source.
+                bool redraw = selectedChanged || page.Complete && _shownEntry is ScenarioView active &&
+                    !redrawn.Contains(active.Identity) && changedPaths?.Contains(active.Path, StringComparer.OrdinalIgnoreCase) == true;
+                if (redraw && _shownEntry is ScenarioView shown) redrawn.Add(shown.Identity);
+                _knownWorks = new(pending, StringComparer.OrdinalIgnoreCase);
+                _missingWorks = new(missing, StringComparer.OrdinalIgnoreCase);
+                if (page.Complete) _cacheScanActive = false;
+                if (_loading && (pending.Count > 0 || page.Complete))
+                {
+                    SetCatalogLoading(false);
+                    UpdateImportControls();
+                }
+                ApplyCatalogRows(initial, page.Complete, initial || _visibleRows.Count == 0 || selectedChanged,
+                    redraw: redraw, snapshotReady: snapshotReady);
+                _loadingAnchor = null;
+                lastPublish = now; changed = false;
+            }
+            UpdateScanStatus();
+            if (page.Complete) { FinishCatalogLoading(); return; }
+        }
+    }
+
     private void ReportScanFailure(Exception error, CancellationToken cancellation, Dictionary<string, ScenarioView>? cachedFallback)
     {
         if (cancellation.IsCancellationRequested) return;
+        _cacheScanActive = false;
         _scanWarning = L.Format("Error.BoardLoad", ErrorMessages.Describe(error));
         if (_folder is null && cachedFallback is not null)
         {
@@ -580,7 +681,7 @@ internal sealed partial class ScenarioBoard : Grid
         FinishCatalogLoading();
     }
 
-    private void ApplyCatalogRows(bool initial, bool complete, bool allowFirst, bool redraw = false)
+    private void ApplyCatalogRows(bool initial, bool complete, bool allowFirst, bool redraw = false, bool snapshotReady = false)
     {
         var selected = (_entries.SelectedItem as BoardEntry)?.Value;
         string? folderPath = _folder?.DirectoryPath;
@@ -593,7 +694,9 @@ internal sealed partial class ScenarioBoard : Grid
             _missingWorks = _library.Entries.Where(b => !_knownWorks.ContainsKey(b.Identity) && !File.Exists(b.Path)).Select(b => b.Identity).ToHashSet(StringComparer.OrdinalIgnoreCase);
         InvalidateRowCandidates();
         _folder = initial ? folder : FindFolder(folder, folderPath) ?? folder;
-        if (initial && complete && _returnState is { } saved)
+        if ((complete || snapshotReady) && _returnState is { } saved && (complete || saved.Selected is null ||
+            saved.Selected.StartsWith("folder:", StringComparison.Ordinal) && FindFolder(folder, saved.Selected[7..]) is not null ||
+            _knownWorks.Values.Any(w => "work:" + w.Identity == saved.Selected)))
         {
             _returnState = null;
             _folder = FindFolder(folder, saved.Folder) ?? folder;
@@ -611,28 +714,31 @@ internal sealed partial class ScenarioBoard : Grid
             UpdateFilterIndicator();
             DispatcherQueue.TryEnqueue(()=>EntriesScroll()?.ChangeView(null,saved.Offset,null,true));
         }
-        else if (initial && complete && _initialWork is { } requested)
+        else if ((complete || snapshotReady) && _initialWork is { } requested)
         {
-            _initialWork = null;
             ScenarioFolder? FindContaining(ScenarioFolder candidate)
             {
-                if (candidate.Scenarios.Any(w => w.Identity == requested.Identity && w.ArchiveRevision == requested.ArchiveRevision)) return candidate;
+                if (candidate.Scenarios.Any(w => w.Identity == requested.Identity && w.ArchiveRevision == requested.ArchiveRevision &&
+                    (requested.PosterVersion is null || w.PosterVersion == requested.PosterVersion))) return candidate;
                 return candidate.Folders.Values.Select(FindContaining).FirstOrDefault(f => f is not null);
             }
             var containing = FindContaining(folder);
             if (containing is not null)
             {
+                _initialWork = null;
                 var work = containing.Scenarios.First(w => w.Identity == requested.Identity);
                 OpenFolder(containing, work);
                 _readingCompact = true;
                 _arrangePanes?.Invoke();
             }
-            else
+            else if (complete)
             {
+                _initialWork = null;
                 _folder = folder;
                 RefreshRows(selectFirstWhenMissing: false);
                 NotificationHost.Report(this, "収録作品の移動・更新、または閲覧条件を確認してください。", InfoBarSeverity.Warning);
             }
+            else RefreshRows(selected, preserveViewport: true, selectFirstWhenMissing: allowFirst);
         }
         else if (initial) OpenFolder(folder);
         else RefreshRows(selected, redraw: redraw, preserveViewport: true, selectFirstWhenMissing: allowFirst);
@@ -645,6 +751,15 @@ internal sealed partial class ScenarioBoard : Grid
         {
             _loadingProgress.Text = _detailLoadingProgress.Text = $"{_scanProcessed}件確認済み";
             _status.Visibility = Visibility.Collapsed;
+            return;
+        }
+        if (_cacheScanActive)
+        {
+            const string operation = "シナリオの変更を確認中…";
+            _catalogLoadingBar.Show(operation);
+            if (_compact && _readingCompact) _detailCatalogLoadingBar.Show(operation);
+            _count.Text = $"{_visibleRows.Count}件・確認中";
+            if (_visibleRows.Count == 0 && _contentStatus.Length == 0) _status.Text = "";
             return;
         }
         if (_scanWarning is { } warning)
@@ -687,11 +802,13 @@ internal sealed partial class ScenarioBoard : Grid
         bool show = _loading && _compact && _readingCompact;
         _detailCatalogLoading.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
         if (show) _detailCatalogLoadingBar.Show(LoadingMessage);
+        else if (_cacheScanActive && _compact && _readingCompact) _detailCatalogLoadingBar.Show("シナリオの変更を確認中…");
         else _detailCatalogLoadingBar.Finish();
     }
 
     private void FinishCatalogLoading()
     {
+        _cacheScanActive = false;
         SetCatalogLoading(false);
         _loadingAnchor = null;
         UpdateImportControls();
@@ -876,7 +993,22 @@ internal sealed partial class ScenarioBoard : Grid
         _startStatus.Visibility = _startStatus.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
     }
 
-    private string? StartProblem(ScenarioView work) => work.Missing ? "シナリオが移動または削除されています。"
+    private ScenarioView EvidenceVersion(ScenarioView work) => _informantEvidence is { CacheVersion: not null } evidence &&
+        evidence.Identity == work.Identity ? work with { CacheVersion = evidence.CacheVersion } : work;
+
+    private void SourceChanged(ScenarioView work)
+    {
+        if (_informantEvidence?.Identity == work.Identity && _informantEvidence.CacheVersion is not null)
+        {
+            _staleEvidenceIdentity = work.Identity;
+            NotificationHost.Report(this, "作品の内容が更新されています。情報屋に戻って再確認してください。", InfoBarSeverity.Warning, onceKey: "source-evidence-changed");
+            UpdateEntryAction();
+        }
+        QueueCatalogChange(work.Path);
+    }
+
+    private string? StartProblem(ScenarioView work) => _staleEvidenceIdentity == work.Identity ? "情報屋で収録情報を再確認してください。"
+        : work.Missing ? "シナリオが移動または削除されています。"
         : work.Unreadable ? "このシナリオは読み込めません。" : _startProblem;
 
     private static StackPanel BuildFolder(ScenarioFolder folder)
@@ -947,8 +1079,9 @@ internal sealed partial class ScenarioBoard : Grid
         var body = new Grid { Background = BoardBack, Padding = new Thickness(18, 16, 18, 16) };
         body.Children.Add(reader);
         Put(details, body, 1);
+        var detailWork = EvidenceVersion(work);
         if (work.HasImage && !work.Missing && !work.Unreadable &&
-            _overviewCache.TryGet(work, out var cached) && cached is not null)
+            _overviewCache.TryGet(detailWork, out var cached) && cached is not null)
             ShowOverviewImage(cached, illustration);
         else if (work.HasImage && !work.Missing && !work.Unreadable)
         {
@@ -956,9 +1089,9 @@ internal sealed partial class ScenarioBoard : Grid
             loading.TextAlignment = TextAlignment.Center;
             AutomationProperties.SetLiveSetting(loading, AutomationLiveSetting.Polite);
             reader.Content = loading;
-            _ = LoadOverviewAsync(work, reader, overview, illustration, cancellation);
+            _ = LoadOverviewAsync(detailWork, reader, overview, illustration, cancellation);
         }
-        _ = LoadAttachmentsAsync(work, tabHost, body, reader, cancellation);
+        _ = LoadAttachmentsAsync(detailWork, tabHost, body, reader, cancellation);
         return details;
     }
 
@@ -968,6 +1101,8 @@ internal sealed partial class ScenarioBoard : Grid
         string[] files;
         try { files = await ScenarioFiles.AttachmentsAsync(work, cancellation, _archiveDetails); }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { return; }
+        catch (EngineFailure error) when (error.Code == "scenario.source_changed")
+        { if (!cancellation.IsCancellationRequested) SourceChanged(work); return; }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or EngineFailure or EngineDisconnectedException or LocalizedException) { return; }
         if (files.Length == 0 || cancellation.IsCancellationRequested) return;
 
@@ -1099,7 +1234,7 @@ internal sealed partial class ScenarioBoard : Grid
     {
         try
         {
-            var (bytes, variants) = await EngineClient.GetScenarioImageAsync(work, cancellation, work.IsPacked ? _archiveDetails : null);
+            var (bytes, variants) = await EngineClient.GetScenarioImageAsync(work, cancellation, work.IsPacked || work.CacheVersion is not null ? _archiveDetails : null);
             cancellation.ThrowIfCancellationRequested();
             var bitmap = await ScenarioDensityArt.NoticeAsync(bytes, variants);
             if (cancellation.IsCancellationRequested) return;
@@ -1110,6 +1245,8 @@ internal sealed partial class ScenarioBoard : Grid
             }
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { return; }
+        catch (EngineFailure error) when (error.Code == "scenario.source_changed")
+        { if (!cancellation.IsCancellationRequested) SourceChanged(work); }
         catch (Exception error) { System.Diagnostics.Trace.TraceWarning("Could not show scenario image: {0}", error.Message); }
 
         if (!cancellation.IsCancellationRequested) reader.Content = overview;
