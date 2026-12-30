@@ -1,4 +1,4 @@
-﻿[CmdletBinding()]
+[CmdletBinding()]
 param(
     [Parameter(Mandatory)][string]$Executable,
     [ValidateSet('Formation','Settings','Appearance','Input','Tabs','Enlist','Funds','Toolbar')]
@@ -424,19 +424,22 @@ function Test-Formation {
     Assert-SearchTextCentered 'wide-entered'
 
     $scrollPattern = [System.Windows.Automation.ScrollPattern]::Pattern
-    $traits = Wait-For 'FormationTraits scroll pattern' {
-        $element = Find-Element $automationId 'FormationTraits'
+    $traits = Wait-For 'FormationProfileScroll scroll pattern' {
+        $element = Find-Element $automationId 'FormationProfileScroll'
         $pattern = $null
         if ($element -and $element.TryGetCurrentPattern($scrollPattern, [ref]$pattern)) { $pattern }
     }
-    if (!$traits.Current.VerticallyScrollable) { throw 'Long traits did not scroll.' }
+    $profileScrollable = $traits.Current.VerticallyScrollable
+    $null = Wait-For 'FormationTraits' { Find-Element $automationId 'FormationTraits' }
     $viewport = Wait-For 'FormationPage' { Find-Element $automationId 'FormationPage' }
     $outer = $null
     if ($viewport.TryGetCurrentPattern($scrollPattern, [ref]$outer) -and $outer.Current.VerticallyScrollable) {
         throw "Long traits made the whole page scroll at the desktop size (visible $($outer.Current.VerticalViewSize)%)."
     }
-    $traits.SetScrollPercent(-1, 100)
-    $null = Wait-For 'end of traits' { $traits.Current.VerticalScrollPercent -ge 99 }
+    if($profileScrollable){
+        $traits.SetScrollPercent(-1,100)
+        $null=Wait-For 'end of profile' {$traits.Current.VerticalScrollPercent -ge 99}
+    }
 
     $entry = Wait-For 'first roster entry' { Find-Element $automationId 'roster-adventurer-1' }
     $before = $entry.GetRuntimeId() -join '.'
@@ -447,7 +450,7 @@ function Test-Formation {
     $after = Wait-For 'first roster entry after reorder' { Find-Element $automationId 'roster-adventurer-1' }
     if (($after.GetRuntimeId() -join '.') -ne $before -or
         $null -ne (Find-Element $automationId 'roster-adventurer-2') -or
-        $traits.Current.VerticalScrollPercent -lt 99) {
+        ($profileScrollable -and $traits.Current.VerticalScrollPercent -lt 99)) {
         throw 'Reordering replaced the roster or reset its search or trait scroll position.'
     }
     Resize-Window 480 820

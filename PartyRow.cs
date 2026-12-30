@@ -24,6 +24,7 @@ internal sealed class PartyRow : Grid
     private readonly (Button Previous, Button Next, Button Remove)? _actions;
     private int _selected = -1;
     private double _formationCardLimit = WideCardWidth;
+    private bool _reserveFormationActions = true;
     private readonly HashSet<int> _concealed = [];
 
     internal PartyRow(InnView inn, Action<int>? openMember = null,
@@ -228,13 +229,14 @@ internal sealed class PartyRow : Grid
         PositionActions(ActualWidth);
     }
 
-    internal void FitFormationHeight(double availableHeight)
+    internal void FitFormationHeight(double availableHeight, double reservedHeight = 320)
     {
         if (!_selectMember || availableHeight <= 0) return;
         // Reserve room for the roster and its controls before enlarging the top cards.
-        double limit = Math.Clamp(Math.Floor((availableHeight - 320) / CardFace.CharacterHeightRatio), 64, 152);
-        if (Math.Abs(limit - _formationCardLimit) < 1) return;
-        _formationCardLimit = limit;
+        double limit = Math.Clamp(Math.Floor(Math.Min((availableHeight - reservedHeight) / CardFace.CharacterHeightRatio, availableHeight * .17)), 64, 176);
+        bool reserve=availableHeight>=600;
+        if (Math.Abs(limit - _formationCardLimit) < 1 && reserve==_reserveFormationActions) return;
+        _formationCardLimit = limit;_reserveFormationActions=reserve;
         PositionActions(ActualWidth);
     }
 
@@ -253,7 +255,7 @@ internal sealed class PartyRow : Grid
             card.View.Margin = placeAtSides ? new Thickness(0, 0, SideGutter, 0) : new Thickness(0);
             card.Face.SetCaptionActionHeight(placeAtSides ? actions.Remove.Height : 0);
         }
-        var reservedHeight = new GridLength(placeAtSides || _selected < 0 ? 0 : SideSpace);
+        var reservedHeight = new GridLength(placeAtSides || (!_reserveFormationActions && _selected<0) ? 0 : SideSpace);
         if (RowDefinitions[1].Height != reservedHeight) RowDefinitions[1].Height = reservedHeight;
         if (_selected < 0) return;
 

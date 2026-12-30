@@ -595,7 +595,7 @@ internal sealed partial class MainWindow : WindowEx
             _audio.PlaySystemEffect("Click");
             action();
         };
-        void OpenFormation(long? selectedId = null, int selectedSlot = -1, string? confirmation = null, InfoBarSeverity severity = InfoBarSeverity.Success)
+        void OpenFormation(long? selectedId = null, int selectedSlot = -1, string? confirmation = null, InfoBarSeverity severity = InfoBarSeverity.Success, PartyFormationScreen.RosterState? restore = null)
         {
             if (SelectedInn is not { } inn) return;
             Title = "CardWirth REIWA · パーティ編成";
@@ -603,6 +603,7 @@ internal sealed partial class MainWindow : WindowEx
             async Task UpdateFormation(Func<Task<InnView>> update, int slotAfter,
                 Func<InnView, long?> selectAdventurer, string? message, int? slotOnConflict = null)
             {
+                var rosterState=(_screenHost.Child as PartyFormationScreen)?.CaptureState();
                 InnView view;
                 try
                 {
@@ -610,12 +611,12 @@ internal sealed partial class MainWindow : WindowEx
                 }
                 catch (InnConflictException error)
                 {
-                    OpenFormation(selectedId, slotOnConflict ?? selectedSlot, ErrorMessages.Describe(error), InfoBarSeverity.Error);
+                    OpenFormation(selectedId, slotOnConflict ?? selectedSlot, ErrorMessages.Describe(error), InfoBarSeverity.Error, rosterState);
                     return;
                 }
                 int slot = Math.Min(slotAfter, view.Members.Length - 1);
                 ReplaceInn(inn, view, slot);
-                OpenFormation(selectAdventurer(view), slot, message);
+                OpenFormation(selectAdventurer(view), slot, message, restore:rosterState);
             }
 
             async Task<bool> ReorderFormation(int slot, int target)
@@ -660,12 +661,13 @@ internal sealed partial class MainWindow : WindowEx
                 adventurer => UpdateFormation(
                     () => EngineClient.GrowAsync(inn.Path, adventurer.Id, adventurer.Age!.Retiring, inn.View.Revision, EditIdFor(inn.Path)),
                     selectedSlot, _ => adventurer.Age!.Retiring ? null : adventurer.Id,
-                    adventurer.Age!.Retiring ? $"「{adventurer.Name}」は永眠しました。" : $"「{adventurer.Name}」の年代を変更しました。")),
+                    adventurer.Age!.Retiring ? $"「{adventurer.Name}」は永眠しました。" : $"「{adventurer.Name}」の年代を変更しました。"), restore),
                 inn.View);
             if (confirmation is not null) ShowNotice(confirmation, severity);
         }
         void OpenRegistration(long? selectedId, int selectedSlot)
         {
+            var rosterState=(_screenHost.Child as PartyFormationScreen)?.CaptureState();
             if (SelectedInn is not { } inn) return;
             var skin = inn.View.Skin;
             if (skin is not null && (!skin.Available || (skin.Id != "Classic" && skin.Definition?.RegistrationAvailable != true)))
@@ -674,12 +676,12 @@ internal sealed partial class MainWindow : WindowEx
                 return;
             }
             Title = "CardWirth REIWA · 冒険者の登録";
-            ShowScreen(new RegistrationScreen(() => OpenFormation(selectedId, selectedSlot), async draft =>
+            ShowScreen(new RegistrationScreen(() => OpenFormation(selectedId, selectedSlot, restore:rosterState), async draft =>
             {
                 InnView view = await UpdateInnAsync(inn.Path,
                     current => EngineClient.RegisterAsync(current.Path, draft, current.View.Revision, EditIdFor(current.Path)));
                 ReplaceInn(inn, view, -1);
-                OpenFormation(view.Adventurers.LastOrDefault()?.Id, selectedSlot);
+                OpenFormation(view.Adventurers.LastOrDefault()?.Id, selectedSlot, restore:rosterState);
             }, _statusHost, skin?.Definition, skin?.Parents), inn.View);
         }
         async void OpenFormationFromInn()

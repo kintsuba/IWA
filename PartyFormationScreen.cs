@@ -1,4 +1,6 @@
+using CommunityToolkit.WinUI;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
@@ -19,8 +21,19 @@ internal sealed partial class PartyFormationScreen : Grid
     private readonly TextBlock _message = Text("", NoteSize, Muted, role: FontRole.Status);
     private readonly Button _back = CompactIconButton(Symbol.Back, "戻る");
     private readonly Button _new;
-    private ScrollViewer? _traits;
-    private double _minimumTraitHeight;
+    private readonly Button _detailBack = CompactIconButton(Symbol.Back, "待機中に戻る");
+    private readonly Button _detailEnlist = Button("編入", ButtonRole.Primary);
+    private readonly ScrollViewer _detailScroll = new() { VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+        HorizontalScrollMode = ScrollMode.Disabled, HorizontalContentAlignment = HorizontalAlignment.Stretch };
+    private Action? _openProfile, _closeProfile;
+    private bool _compact, _reading, _refreshing;
+    private double? _returnOffset;
+    private CenteredEntry? _search;
+    private ComboBox? _levelFilter, _sort;
+    private int[] _levelOptions = [];
+    internal sealed record RosterState(string Query, int? Level, int Sort, long? SelectedId, int Index, double Offset);
+    internal RosterState CaptureState() => new(_search?.Text ?? "", _levelFilter?.SelectedIndex > 0 ? _levelOptions[_levelFilter.SelectedIndex - 1] : null,
+        _sort?.SelectedIndex ?? 0, Selected?.Id, Math.Max(0, _roster.SelectedIndex), _roster.FindDescendant<ScrollViewer>()?.VerticalOffset ?? 0);
     private bool _busy;
 
     public PartyFormationScreen(InnView inn, long? selectedId, int selectedSlot,
@@ -28,10 +41,17 @@ internal sealed partial class PartyFormationScreen : Grid
         Func<int, int, Task<bool>> move, Func<int, Task> dismiss, Func<Task> dissolve, Func<int?, Task> switchParty,
         Func<Task<(InnView Inn, InventoryView Inventory)>>? loadInventory = null,
         Func<long, Task<InspectorCard[]>>? inspectAdventurer = null,
-        Func<AdventurerView, Task>? grow = null)
+        Func<AdventurerView, Task>? grow = null, RosterState? restore = null)
     {
         StyleList(_roster);
         _roster.IsTabStop = true;
+        _roster.IsItemClickEnabled = true;
+        AutomationProperties.SetAutomationId(_detailBack, "FormationDetailBack");
+        AutomationProperties.SetAutomationId(_detailEnlist, "FormationDetailEnlist");
+        AutomationProperties.SetAutomationId(_detailScroll, "FormationProfileScroll");
+        AutomationProperties.SetName(_detailScroll, "冒険者のプロフィール");
+        _detailScroll.IsTabStop=true;
+        _detailScroll.Content = _detail;
         PadNavigation.Register(_roster, () => { if (SelectedEnlistButton() is { } enlistAction) PadNavigation.Focus(enlistAction); }, "formation-roster");
 
         bool hasEntries = inn.SupportsRoster && inn.Adventurers.Length > 0;
@@ -48,12 +68,20 @@ internal sealed partial class PartyFormationScreen : Grid
         AutomationProperties.SetAutomationId(scroll, "FormationPage");
 
         var spread = new Grid();
-        spread.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.24, GridUnitType.Star) });
         spread.ColumnDefinitions.Add(new ColumnDefinition());
-        spread.RowDefinitions.Add(new RowDefinition());
-        spread.RowDefinitions.Add(new RowDefinition { Height = new GridLength(0) });
+        spread.ColumnDefinitions.Add(new ColumnDefinition());
         var rosterPage = Page(hasEntries ? index : scroll, compact: true);
-        var detailPage = Page(_detail, right: true);
+        var detailLayout = new Grid { RowSpacing = 6 };
+        var detailHeader = NavigationHeader(_detailBack, Heading("冒険者の詳細", SectionTitleSize));
+        detailLayout.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        detailLayout.RowDefinitions.Add(new RowDefinition());
+        detailLayout.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        detailLayout.Children.Add(detailHeader);
+        detailLayout.Children.Add(_detailScroll); Grid.SetRow(_detailScroll, 1);
+        var detailActions = new StackPanel { Orientation=Orientation.Horizontal, Spacing=8, HorizontalAlignment=HorizontalAlignment.Right, Children={_detailEnlist} };
+        detailLayout.Children.Add(detailActions); Grid.SetRow(detailActions,2);
+        detailHeader.Visibility=detailActions.Visibility=Visibility.Collapsed;
+        var detailPage = Page(detailLayout, right: true);
         rosterPage.QuietFrame(); detailPage.QuietFrame();
         Grid.SetColumn(detailPage, 1);
         if (hasEntries)
@@ -118,9 +146,12 @@ internal sealed partial class PartyFormationScreen : Grid
             growButton.IsEnabled = !_busy && canEdit && age is not null && grow is not null;
             foreach (var enlistButton in enlistButtons)
                 enlistButton.IsEnabled = !_busy && canEnlist;
+            _detailEnlist.IsEnabled = !_busy && canEnlist && Selected is not null;
+            AutomationProperties.SetName(_detailEnlist, Selected is { } candidate ? $"{candidate.Name}を編入" : "編入");
         }
         Task Enlist(AdventurerView adventurer) =>
             ChangeAsync("Error.Enlist", () => enlist(adventurer), UpdateControls);
+        PadNavigation.Bind(_detailEnlist, async () => { if(Selected is { } candidate && canEnlist) await Enlist(candidate); });
         async Task Move(int from, int to)
         {
             if (_busy) return;
@@ -230,49 +261,89 @@ internal sealed partial class PartyFormationScreen : Grid
         FrameworkElement waitingArea = hasEntries ? scroll : rosterPage;
         book.Children.Add(waitingArea);
         Grid.SetRow(waitingArea, 1);
-        book.SizeChanged += (_, args) => row.FitFormationHeight(args.NewSize.Height);
-        var cover = Cover(book, width: PartyCoverWidth, height: double.PositiveInfinity);
+        var cover = Cover(book, width: 2040, height: double.PositiveInfinity);
         cover.Margin = new Thickness(4);
         Children.Add(cover);
         var dragOverlay = new Canvas { IsHitTestVisible = false };
         Children.Add(dragOverlay);
         var gestures = new PartyFormationGestures(this, dragOverlay, scroll, partyPage, hasEntries ? rosterPage : index, row,
             canEnlist ? Enlist : null, canEdit && inn.Members.Length > 1 ? Move : null, canDismiss ? Dismiss : null);
-        _roster.MaxHeight = 225;
-        bool stacked = false;
-        void LimitTraits()
+        // Constrain the lower region so the native ListView scrolls independently
+        // of the profile. Only a very short viewport needs the outer scroll.
+        FrameworkElement? rosterHeader = null, toolbarBox = null;
+        double RosterMinimum() => Math.Max(145, rosterPage.VerticalInsets +
+            (rosterHeader?.ActualHeight ?? 36) + (toolbarBox?.ActualHeight ?? 44) +
+            Math.Max(68, UiFonts.Size(FontRole.RosterName, 24) * 2.4) + 14);
+        void SizeLowerArea()
         {
-            // ScrollViewer measures its content without a height limit; fill its viewport
-            // even when both pages have little content, but still allow scrolling when needed.
-            if (hasEntries && spread.MinHeight != scroll.ActualHeight)
-                spread.MinHeight = scroll.ActualHeight;
-            if (scroll.ActualHeight > 0)
-                _roster.MaxHeight = Math.Max(225, Math.Floor(scroll.ActualHeight - (stacked ? 180 : 135)));
-            if (_traits is null || _detail.Content is not FrameworkElement { ActualHeight: > 0 } profileCard ||
-                scroll.ActualHeight <= 0) return;
-            double fixedHeight = detailPage.VerticalInsets + profileCard.ActualHeight - _traits.ActualHeight;
-            if (stacked) fixedHeight += rosterPage.ActualHeight;
-            double minimum = stacked ? 3 * _minimumTraitHeight : _minimumTraitHeight;
-            _traits.MaxHeight = Math.Max(minimum, Math.Floor(scroll.ActualHeight - fixedHeight));
+            if (!hasEntries || scroll.ActualHeight <= 0) return;
+            spread.Height = Math.Max(scroll.ActualHeight, _compact && _reading ? 220 : RosterMinimum());
+        }
+        void FitParty()
+        {
+            if (book.ActualHeight <= 0) return;
+            double reserve = hasEntries ? RosterMinimum() : 120;
+            row.FitFormationHeight(book.ActualHeight, reserve + partyHeader.ActualHeight + 52);
+        }
+        void ApplyPanes()
+        {
+            bool singleProfile = _compact && _reading && Selected is not null;
+            rosterPage.Visibility = singleProfile ? Visibility.Collapsed : Visibility.Visible;
+            detailPage.Visibility = !_compact || singleProfile ? Visibility.Visible : Visibility.Collapsed;
+            detailHeader.Visibility=detailActions.Visibility=singleProfile ? Visibility.Visible : Visibility.Collapsed;
+            partyPage.Visibility = singleProfile && book.ActualHeight < 620 ? Visibility.Collapsed : Visibility.Visible;
+            if (!hasEntries) return;
+            spread.ColumnDefinitions[0].Width = _compact ? new GridLength(1,GridUnitType.Star) : new GridLength(Math.Clamp(spread.ActualWidth*.47,350,1000));
+            spread.ColumnDefinitions[1].Width = _compact ? new GridLength(0) : new GridLength(1,GridUnitType.Star);
+            Grid.SetColumn(detailPage,_compact?0:1);
+            detailPage.SetGutter(_compact);
+            SizeLowerArea(); FitParty();
         }
         void ArrangeDetails(double width)
         {
-            stacked = hasEntries && !ResponsiveLayout.CanSplit(this, width,
-                Math.Max(350, ResponsiveLayout.TextWidth(FontRole.Body, 16) * 20),
-                Math.Max(320, ResponsiveLayout.TextWidth(FontRole.Body, 16) * 18));
-            detailPage.SetGutter(stacked);
-            spread.ColumnDefinitions[1].Width = stacked || !hasEntries ? new GridLength(0) : new GridLength(1, GridUnitType.Star);
-            spread.RowDefinitions[0].Height = stacked ? GridLength.Auto : new GridLength(1, GridUnitType.Star);
-            spread.RowDefinitions[1].Height = stacked ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
-            Grid.SetColumn(detailPage, stacked ? 0 : 1);
-            Grid.SetRow(detailPage, stacked ? 1 : 0);
-            LimitTraits();
+            bool wasCompact=_compact;
+            var previousFocus=XamlRoot is { } activeRoot?FocusManager.GetFocusedElement(activeRoot) as DependencyObject:null;
+            bool single = hasEntries && !ResponsiveLayout.CanSplit(this,width,
+                Math.Max(360,ResponsiveLayout.TextWidth(FontRole.Body,16)*22),
+                Math.Max(350,ResponsiveLayout.TextWidth(FontRole.Body,16)*20));
+            if(single && !_compact && XamlRoot is { } root)
+            {
+                var focus=FocusManager.GetFocusedElement(root) as DependencyObject;
+                _reading=Selected is not null && PadNavigation.Within(focus,detailPage);
+            }
+            _compact=single;
+            ApplyPanes();
+            if(wasCompact&&!single&&_reading&&
+                (PadNavigation.Within(previousFocus,_detailBack)||PadNavigation.Within(previousFocus,_detailEnlist)))
+                DispatcherQueue.TryEnqueue(()=>_detailScroll.Focus(FocusState.Programmatic));
         }
+        void OpenProfile()
+        {
+            if (!_compact || _busy || Selected is null || _reading) return;
+            _returnOffset=_roster.FindDescendant<ScrollViewer>()?.VerticalOffset;
+            _reading=true; ApplyPanes();
+            DispatcherQueue.TryEnqueue(()=>PadNavigation.Focus(_detailBack));
+        }
+        void CloseProfile()
+        {
+            if (!_reading) return;
+            _reading=false; ApplyPanes();
+            DispatcherQueue.TryEnqueue(()=>
+            {
+                if (_roster.SelectedItem is ListViewItem item)
+                {
+                    _roster.ScrollIntoView(item); item.Focus(FocusState.Keyboard);
+                    if(_returnOffset is double offset)_roster.FindDescendant<ScrollViewer>()?.ChangeView(null,offset,null,true);
+                }
+                else if(_search is not null)_search.Focus(FocusState.Programmatic);
+            });
+        }
+        _openProfile=OpenProfile;_closeProfile=CloseProfile;
+        PadNavigation.Bind(_detailBack,CloseProfile);
         spread.SizeChanged += (_, e) => ArrangeDetails(e.NewSize.Width);
-        scroll.SizeChanged += (_, _) => LimitTraits();
-        partyPage.SizeChanged += (_, _) => LimitTraits();
-        rosterPage.SizeChanged += (_, _) => LimitTraits();
-        _detail.SizeChanged += (_, _) => LimitTraits();
+        scroll.SizeChanged += (_, _) => SizeLowerArea();
+        book.SizeChanged += (_, _) => {ApplyPanes(); FitParty();};
+        partyHeader.SizeChanged += (_,_)=>FitParty();
 
         PadNavigation.Bind(_back, back);
         PadNavigation.Bind(_new, () => create(Selected?.Id, slot));
@@ -290,7 +361,10 @@ internal sealed partial class PartyFormationScreen : Grid
         }
         else
         {
-            index.Children.Add(Header(Heading("待機中", SectionTitleSize), new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { growButton, _new } }));
+            var waitingHeading=Heading("待機中",SectionTitleSize);
+            rosterHeader=Header(waitingHeading,new StackPanel { Orientation=Orientation.Horizontal,Spacing=6,Children={growButton,_new} });
+            index.Children.Add(rosterHeader);
+            rosterHeader.SizeChanged+=(_,_)=>{FitParty();SizeLowerArea();};
             AutomationProperties.SetName(_roster, "待機中の冒険者");
             var result = new Grid();
             result.Children.Add(_roster);
@@ -298,17 +372,18 @@ internal sealed partial class PartyFormationScreen : Grid
             AutomationProperties.SetLiveSetting(noMatches, AutomationLiveSetting.Polite);
             result.Children.Add(noMatches);
             index.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            index.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            index.RowDefinitions.Add(new RowDefinition());
             index.Children.Add(result);
             Grid.SetRow(result, 2);
 
-            var search = new CenteredEntry { PlaceholderText = "冒険者名で検索", MinWidth = 0 };
+            var search = _search = new CenteredEntry { PlaceholderText = "冒険者名で検索", MinWidth = 0, Text=restore?.Query??"" };
             StyleEntry(search, BodySize, FieldHeight);
             FormSizing.Entry(search,"長い冒険者名で検索する");
             AutomationProperties.SetName(search, "冒険者名で検索");
-            var levelOptions = inn.Adventurers.Select(adventurer => adventurer.Level).Distinct().Order().ToArray();
-            var levelFilter = Menu("レベルで絞り込み", ["すべてのレベル", .. levelOptions.Select(level => $"レベル {level}")]);
-            var sort = Menu("宿帳の並べ替え", ["登録順", "名前順", "レベルが低い順", "レベルが高い順"]);
+            var levelOptions = _levelOptions = inn.Adventurers.Select(adventurer => adventurer.Level).Distinct().Order().ToArray();
+            var levelFilter = _levelFilter = Menu("レベルで絞り込み", ["すべてのレベル", .. levelOptions.Select(level => $"レベル {level}")]);
+            var sort = _sort = Menu("宿帳の並べ替え", ["登録順", "名前順", "レベルが低い順", "レベルが高い順"]);
+            if(restore is not null){levelFilter.SelectedIndex=restore.Level is int level?Math.Max(0,Array.IndexOf(levelOptions,level)+1):0;sort.SelectedIndex=Math.Clamp(restore.Sort,0,3);}
             var filters = new Grid { ColumnSpacing = 7, VerticalAlignment = VerticalAlignment.Center };
             double levelWidth=FormSizing.Selector(levelFilter), sortWidth=FormSizing.Selector(sort);
             filters.ColumnDefinitions.Add(new ColumnDefinition { MaxWidth=levelWidth });
@@ -335,18 +410,28 @@ internal sealed partial class PartyFormationScreen : Grid
             }
             ArrangeToolbar(0);
             toolbar.SizeChanged += (_, e) => ArrangeToolbar(e.NewSize.Width);
+            toolbarBox=toolbar;
+            toolbar.SizeChanged+=(_,_)=>{FitParty();SizeLowerArea();};
             index.Children.Add(toolbar);
             Grid.SetRow(toolbar, 1);
 
             var entries = inn.Adventurers.ToDictionary(adventurer => adventurer.Id, adventurer =>
             {
                 var thumbnail = RegistrationScreen.PortraitPicture(adventurer.Portrait);
-                thumbnail.Width = 40;
-                thumbnail.Height = 46;
+                thumbnail.Width = 52;
+                thumbnail.Height = 60;
                 var name = Text(adventurer.Name, SectionTitleSize, display: true, role: FontRole.RosterName);
                 name.TextWrapping = TextWrapping.NoWrap;
                 name.TextTrimming = TextTrimming.CharacterEllipsis;
-                var row = Columns(thumbnail, name);
+                var profile = adventurer.Profile;
+                int ordinal=Array.FindIndex(inn.Adventurers,a=>a.Id==adventurer.Id)+1;
+                bool duplicate=inn.Adventurers.Count(a=>a.Name==adventurer.Name)>1;
+                string identity=profile is null?"":$"{profile.Age}・{profile.Aptitude}";
+                if(duplicate)identity=string.Join("　",new[]{identity,$"登録順 {ordinal}"}.Where(v=>v.Length>0));
+                var summary = Text(identity, NoteSize, Muted, role:FontRole.ListDetail);
+                summary.TextWrapping=TextWrapping.NoWrap; summary.TextTrimming=TextTrimming.CharacterEllipsis;
+                summary.Visibility=string.IsNullOrEmpty(summary.Text)?Visibility.Collapsed:Visibility.Visible;
+                var row = Columns(thumbnail, Stack(2,name,summary));
                 row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
                 row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
                 var level = Text($"Lv. {adventurer.Level}", NoteSize, Muted, role: FontRole.ListDetail);
@@ -359,16 +444,25 @@ internal sealed partial class PartyFormationScreen : Grid
                 AutomationProperties.SetAutomationId(enlistButton, $"roster-enlist-{adventurer.Id}");
                 PadNavigation.Bind(enlistButton, async () => await Enlist(adventurer));
                 enlistButtons.Add(enlistButton);
-                row.Children.Add(enlistButton);
-                Grid.SetColumn(enlistButton, 3);
+                row.ColumnDefinitions.Add(new ColumnDefinition { Width=GridLength.Auto });
+                var chevron=Icon(Symbol.Forward);chevron.Width=16;chevron.IsHitTestVisible=false;chevron.Visibility=Visibility.Collapsed;
+                AutomationProperties.SetAccessibilityView(chevron,AccessibilityView.Raw);
+                row.Children.Add(enlistButton);Grid.SetColumn(enlistButton,3);
+                row.Children.Add(chevron);Grid.SetColumn(chevron,4);
+                row.SizeChanged+=(_,args)=>{chevron.Visibility=_compact?Visibility.Visible:Visibility.Collapsed;
+                    summary.Visibility=args.NewSize.Width>=400&&!string.IsNullOrEmpty(summary.Text)?Visibility.Visible:Visibility.Collapsed;};
                 var item = new ListViewItem
                 {
                     Tag = adventurer,
                     Content = row,
-                    MinHeight = 54,
+                    MinHeight = 68,
                     HorizontalContentAlignment = HorizontalAlignment.Stretch,
                 };
-                AutomationProperties.SetName(item, adventurer.Name);
+                string accessibleName=duplicate?$"{adventurer.Name}　レベル {adventurer.Level}　登録順 {ordinal}":adventurer.Name;
+                AutomationProperties.SetName(item,accessibleName);
+                AutomationProperties.SetHelpText(item,$"レベル {adventurer.Level}");
+                AutomationProperties.SetItemStatus(item,$"レベル {adventurer.Level}");
+                if(duplicate)AutomationProperties.SetName(enlistButton,$"{accessibleName}を編入");
                 AutomationProperties.SetAutomationId(item, $"roster-adventurer-{adventurer.Id}");
                 DetailInspector.Bind(item, () => !_busy && DetailInspector.ShowPeople(item,
                     inn.Adventurers.Select(a =>
@@ -381,8 +475,11 @@ internal sealed partial class PartyFormationScreen : Grid
                 return item;
             });
 
-            void RefreshRoster(long? preferred)
+            void RefreshRoster(long? preferred,int? fallbackIndex=null,double? restoreOffset=null)
             {
+                int oldIndex=Math.Max(0,fallbackIndex??_roster.SelectedIndex);
+                var previous=Selected;
+                double offset=restoreOffset??_roster.FindDescendant<ScrollViewer>()?.VerticalOffset??0;
                 string query = search.Text.Trim();
                 IEnumerable<AdventurerView> matches = inn.Adventurers;
                 if (query.Length > 0)
@@ -399,37 +496,65 @@ internal sealed partial class PartyFormationScreen : Grid
                     3 => matches.OrderByDescending(adventurer => adventurer.Level),
                     _ => matches
                 };
+                var visible=matches.ToArray();
+                _refreshing=true;
                 _roster.Items.Clear();
-                foreach (var adventurer in matches)
-                    _roster.Items.Add(entries[adventurer.Id]);
+                foreach (var adventurer in visible)_roster.Items.Add(entries[adventurer.Id]);
                 noMatches.Visibility = _roster.Items.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+                waitingHeading.Text=visible.Length==inn.Adventurers.Length?$"待機中  {visible.Length}人":$"待機中  {visible.Length}/{inn.Adventurers.Length}人";
                 var selection = preferred is long id && entries.TryGetValue(id, out var item) && _roster.Items.Contains(item)
-                    ? item : _roster.Items.FirstOrDefault();
-                _roster.SelectedItem = selection;
-                if (selection is not null) _roster.ScrollIntoView(selection);
+                    ? item : _roster.Items.Count>0?_roster.Items[Math.Min(oldIndex,_roster.Items.Count-1)]:null;
+                _roster.SelectedItem=selection;_refreshing=false;
+                if(previous?.Id!=Selected?.Id || _detail.Content is null)ShowDetail();
+                UpdateControls();
+                if(selection is not null)DispatcherQueue.TryEnqueue(()=>
+                {
+                    if(_roster.SelectedItem!=selection)return;
+                    if(offset>0&&_roster.FindDescendant<ScrollViewer>() is { } viewer)viewer.ChangeView(null,offset,null,true);
+                    else _roster.ScrollIntoView(selection);
+                });
+                else if(_reading){_reading=false;ApplyPanes();}
             }
 
             _roster.SelectionChanged += (_, _) =>
             {
+                if(_refreshing)return;
                 UpdateControls();
                 ShowDetail();
-                if (_traits is { } traits)
-                    traits.Loaded += (_, _) => LimitTraits();
             };
             search.TextChanged += (_, _) => RefreshRoster(Selected?.Id);
             levelFilter.SelectionChanged += (_, _) => RefreshRoster(Selected?.Id);
             sort.SelectionChanged += (_, _) => RefreshRoster(Selected?.Id);
-            RefreshRoster(selectedId);
-            if (selectedId is not null)
-                _roster.Loaded += (_, _) => _roster.Focus(FocusState.Programmatic);
+            _roster.ItemClick+=(_,args)=>
+            {
+                if(_busy || gestures.IsDragging || args.ClickedItem is not ListViewItem item)return;
+                _roster.SelectedItem=item;OpenProfile();
+            };
+            _roster.KeyDown+=(_,args)=>
+            {
+                if(args.Key!=Windows.System.VirtualKey.Enter || !_compact || _busy || XamlRoot is not { } root)return;
+                if(FocusManager.GetFocusedElement(root) is Button)return;
+                args.Handled=true;OpenProfile();
+            };
+            RefreshRoster(selectedId??restore?.SelectedId,restore?.Index,restore?.Offset);
+            if (selectedId is not null || restore is not null)
+                _roster.Loaded += (_, _) => DispatcherQueue.TryEnqueue(()=>
+                {
+                    if(_roster.SelectedItem is ListViewItem item){_roster.ScrollIntoView(item);item.Focus(FocusState.Programmatic);
+                        if(restore?.Offset is double offset&&offset>0)_roster.FindDescendant<ScrollViewer>()?.ChangeView(null,offset,null,true);}
+                    else _search?.Focus(FocusState.Programmatic);
+                });
         }
         UpdateControls();
+        void RefreshNumeric() { if(Selected is not null)ShowDetail(); }
+        Loaded+=(_,_)=>NumericDisplay.Changed+=RefreshNumeric;
+        Unloaded+=(_,_)=>NumericDisplay.Changed-=RefreshNumeric;
 
         var escape = new Microsoft.UI.Xaml.Input.KeyboardAccelerator { Key = Windows.System.VirtualKey.Escape };
         escape.Invoked += (_, args) =>
         {
             args.Handled = true;
-            if (!_busy) back();
+            if (!_busy) { if(_compact&&_reading)CloseProfile();else back(); }
         };
         KeyboardAcceleratorPlacementMode = Microsoft.UI.Xaml.Input.KeyboardAcceleratorPlacementMode.Hidden;
         KeyboardAccelerators.Add(escape);
@@ -460,57 +585,37 @@ internal sealed partial class PartyFormationScreen : Grid
 
     private void ShowDetail()
     {
-        _traits = null;
-        if (Selected is not { } adventurer)
+        if(Selected is not { } adventurer){_detail.Content=null;return;}
+        var name=Heading(adventurer.Name,PageTitleSize);name.TextWrapping=TextWrapping.Wrap;
+        var portrait=RegistrationScreen.PortraitPicture(adventurer.Portrait);portrait.Width=112;portrait.Height=126;
+        var framed=PortraitFrame(portrait);framed.Padding=new Thickness(3);framed.VerticalAlignment=VerticalAlignment.Top;
+        var profile=adventurer.Profile;var person=adventurer.Inspector;
+        var level=Text($"Lv. {adventurer.Level}",SectionTitleSize,AccentText,role:FontRole.ProfileDetail);
+        var summary=Text(profile is null?person?.Traits??"":$"{profile.Sex}・{profile.Age}・{profile.Aptitude}{(profile.Race is { } race?$"・{race}":"")}",BodySize,Muted,role:FontRole.ProfileDetail);
+        summary.TextWrapping=TextWrapping.Wrap;
+        var identity=Columns(framed,Stack(5,name,level,summary));
+        var body=Stack(14,identity);body.MaxWidth=760;
+        string? traitText=profile is not null?(profile.Traits.Length==0?null:string.Join("、",profile.Traits)):person?.Notes;
+        if(!string.IsNullOrWhiteSpace(traitText))
         {
-            _detail.Content = null;
-            return;
+            var traits=Text(traitText,BodySize,role:FontRole.ProfileDetail);
+            traits.LineHeight=Math.Ceiling(traits.FontSize*1.6);traits.LineStackingStrategy=LineStackingStrategy.BlockLineHeight;
+            AutomationProperties.SetAutomationId(traits,"FormationTraits");
+            body.Children.Add(Stack(4,FieldLabel("特性"),traits));
         }
-
-        var name = Text(adventurer.Name, SectionTitleSize, display: true, role: FontRole.ProfileName);
-        var portrait = RegistrationScreen.PortraitPicture(adventurer.Portrait);
-        portrait.Width = 64;
-        portrait.Height = 70;
-        if (adventurer.Profile is not { } profile)
+        string? description=string.IsNullOrWhiteSpace(person?.Description)?adventurer.Description:person.Description;
+        if(!string.IsNullOrWhiteSpace(description))body.Children.Add(Stack(4,FieldLabel("解説"),Text(description,BodySize,role:FontRole.ProfileDetail)));
+        void Fold(string label,FrameworkElement content)
         {
-            var level = Text($"レベル {adventurer.Level}", NoteSize, Muted, role: FontRole.ProfileDetail);
-            _detail.Content = ProfileCard(name, portrait, string.IsNullOrEmpty(adventurer.Description) ? level :
-                Stack(6, level, new ScrollViewer { MaxHeight = 160, Content =
-                    Text(adventurer.Description, BodySize, role: FontRole.ProfileDetail) }), compact: true);
-            return;
+            var expander=new Expander{Header=Text(label,BodySize),Content=content,IsExpanded=false,HorizontalAlignment=HorizontalAlignment.Stretch,HorizontalContentAlignment=HorizontalAlignment.Stretch};
+            AutomationProperties.SetName(expander,label);PadNavigation.Register(expander,()=>expander.IsExpanded=!expander.IsExpanded);
+            if(!UseContrastTheme){expander.Background=Clear;expander.BorderBrush=Edge;expander.Resources["ExpanderHeaderBackground"]=Clear;expander.Resources["ExpanderHeaderBorderBrush"]=Edge;}
+            body.Children.Add(expander);
         }
-        var traits = Text(profile.Traits.Length == 0 ? "なし" : string.Join("、", profile.Traits), BodySize,
-            role: FontRole.ProfileDetail);
-        _minimumTraitHeight = Math.Ceiling(traits.FontSize * 1.6);
-        traits.LineHeight = _minimumTraitHeight;
-        traits.LineStackingStrategy = LineStackingStrategy.BlockLineHeight;
-        _traits = new ScrollViewer
-        {
-            Content = traits, MaxHeight = _minimumTraitHeight,
-            HorizontalContentAlignment = HorizontalAlignment.Stretch,
-            HorizontalScrollMode = ScrollMode.Disabled,
-            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
-            VerticalScrollBarVisibility = ScrollBarVisibility.Auto
-        };
-        ScrollViewer.SetIsVerticalScrollChainingEnabled(_traits, false);
-        AutomationProperties.SetName(_traits, "特性の本文");
-        AutomationProperties.SetAutomationId(_traits, "FormationTraits");
-        // Shape the complete Japanese summary as one text run, without a separate aptitude style.
-        var summary = new TextBlock
-        {
-            Text = $"レベル {adventurer.Level}　{profile.Sex}　{profile.Age}　{profile.Aptitude}{(profile.Race is { } race ? $"　{race}" : "")}",
-            Language = "ja-JP",
-            FontFamily = UiFonts.For(FontRole.ProfileDetail),
-            FontSize = UiFonts.Size(FontRole.ProfileDetail, NoteSize),
-            FontWeight = Microsoft.UI.Text.FontWeights.Normal,
-            Foreground = Muted,
-            TextWrapping = TextWrapping.Wrap,
-            TextAlignment = TextAlignment.Center
-        };
-        var framedPortrait = PortraitFrame(portrait);
-        framedPortrait.Padding = new Thickness(3);
-        _detail.Content = ProfileCard(name, framedPortrait, Stack(2, summary, Stack(0, FieldLabel("特性"), _traits)),
-            compact: true);
+        if(NumericDisplay.ShowNumbers && person?.Numeric is { } numeric)Fold("能力値",NumericInspector.Person(numeric));
+        if(person?.History is {Length:>0} history)Fold("経歴",Stack(5,history.Select(title=>(UIElement)Text(title,BodySize,role:FontRole.ProfileDetail)).ToArray()));
+        _detail.Content=new Grid{ColumnDefinitions={new ColumnDefinition{MaxWidth=760}},Children={body}};
+        _detailScroll.ChangeView(null,0,null,true);
     }
 
     private async Task ChangeAsync(string errorKey, Func<Task> change, Action updateControls, bool rosterChanges = true)

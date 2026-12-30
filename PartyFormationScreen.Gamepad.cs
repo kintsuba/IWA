@@ -13,23 +13,26 @@ internal sealed partial class PartyFormationScreen
     internal void HandlePad(PadAction action)
     {
         if (_busy || XamlRoot is not { } root || PadNavigation.Editing(root)) return;
-        if (action == PadAction.Back) { PadNavigation.Activate(_back); return; }
+        if (action == PadAction.Back) { if(_compact&&_reading)_closeProfile?.Invoke();else PadNavigation.Activate(_back); return; }
         if (action == PadAction.Inspect)
         {
-            DetailInspector.TryInspect(FocusManager.GetFocusedElement(root) as DependencyObject);
+            var focus=FocusManager.GetFocusedElement(root) as DependencyObject;
+            if(_compact&&_reading)return;
+            if(_compact&&PadNavigation.Within(focus,_roster)){_openProfile?.Invoke();return;}
+            DetailInspector.TryInspect(focus);
             return;
         }
         if (action is PadAction.ScrollUp or PadAction.ScrollDown)
         {
-            if (_traits is { } traits) PadNavigation.Scroll(traits, action == PadAction.ScrollUp ? -1 : 1);
+            if(!_compact||_reading)PadNavigation.Scroll(_detailScroll,action==PadAction.ScrollUp?-1:1);
             return;
         }
         var candidates = PadNavigation.Candidates(this);
         if (SelectedEnlistButton() is { } enlist)
             candidates = new[] { enlist }.Concat(candidates).Distinct().ToArray();
         var focused = PadNavigation.Focused(root, candidates);
-        if (focused == _roster && action == PadAction.Right)
-        { if (SelectedEnlistButton() is { } button) PadNavigation.Focus(button); return; }
+        if (focused == _roster && action is PadAction.Right or PadAction.Accept)
+        { if (SelectedEnlistButton() is { IsEnabled:true } button) PadNavigation.Focus(button);return; }
         if (focused == SelectedEnlistButton() && action == PadAction.Left)
         { PadNavigation.Focus(_roster); return; }
         PadNavigation.Route(action, root, this, candidates, preferred: _roster.Items.Count > 0 ? _roster : null);

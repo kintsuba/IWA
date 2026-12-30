@@ -434,6 +434,9 @@ try:
         wait("待機者",kind="ListItem")
         # Establish only the list focus via UIA, then A moves to the explicit enlist button.
         req("focus", name="待機者", type="ListItem");time.sleep(.4)
+        if args.narrow:
+            pad("Inspect");wait(id="FormationDetailBack");shot("profile-narrow")
+            pad("Back");wait("待機者",kind="ListItem");assert focused(name="待機者"),focus()
         pad("Accept");assert focused(name="待機者を編入"),focus()
         shot("enlist-ready");pad("Accept",1.2)
         wait("待機者",kind="Button");shot("enlisted")

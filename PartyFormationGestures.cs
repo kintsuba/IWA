@@ -1,3 +1,4 @@
+using CommunityToolkit.WinUI;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Automation.Peers;
@@ -24,6 +25,8 @@ internal sealed class PartyFormationGestures
     private FrameworkElement? _target;
     private FrameworkElement? _preview;
     private Point _position;
+    private bool _suppressClick;
+    internal bool IsDragging => _press?.Dragging == true || _suppressClick;
 
     internal PartyFormationGestures(FrameworkElement screen, Canvas overlay, ScrollViewer scroll,
         FrameworkElement party, FrameworkElement roster, PartyRow members,
@@ -40,6 +43,7 @@ internal sealed class PartyFormationGestures
         _dismiss = dismiss;
         _autoScroll.Tick += (_, _) => ScrollAtEdge();
         _screen.Unloaded += (_, _) => FinishPress();
+        _screen.SizeChanged += (_, _) => { if (_press?.Dragging == true) FinishPress(); };
         _screen.AddHandler(UIElement.PointerMovedEvent, new PointerEventHandler((_, args) => Track(args)), true);
         _screen.AddHandler(UIElement.PointerReleasedEvent, new PointerEventHandler(async (_, args) => await DropAsync(args)), true);
         if (_move is null && _dismiss is null) return;
@@ -50,7 +54,7 @@ internal sealed class PartyFormationGestures
     internal void AttachWaiting(ListViewItem item, AdventurerView adventurer)
     {
         if (_enlist is not null)
-            Attach(new Source(item, adventurer), () => _enlist(adventurer));
+            Attach(new Source(item, adventurer), null); // A row opens details; enlist is always explicit or a drag.
     }
 
     private void Attach(Source source, Func<Task>? doubleClick)
@@ -147,6 +151,7 @@ internal sealed class PartyFormationGestures
         if (_press is not { } press || press.PointerId != args.Pointer.PointerId) return;
         Track(args);
         var target = _target;
+        if(press.Dragging){_suppressClick=true;_screen.DispatcherQueue.TryEnqueue(()=>_suppressClick=false);}
         FinishPress();
         if (!press.Dragging) return;
         args.Handled = true;
@@ -165,8 +170,8 @@ internal sealed class PartyFormationGestures
 
     private FrameworkElement? TargetAt(Source source)
     {
-        if (source.Adventurer is not null) return Bounds(_party).Contains(_position) ? _party : null;
-        if (_dismiss is not null && Bounds(_scroll).Contains(_position) && Bounds(_roster).Contains(_position)) return _roster;
+        if (source.Adventurer is not null) return _party.Visibility==Visibility.Visible&&Bounds(_party).Contains(_position) ? _party : null;
+        if (_dismiss is not null && _roster.Visibility==Visibility.Visible && Bounds(_scroll).Contains(_position) && Bounds(_roster).Contains(_position)) return _roster;
         return _move is null ? null : _members.MemberButtons.FirstOrDefault(member =>
             member != source.Element && Bounds(member).Contains(_position));
     }
@@ -174,13 +179,15 @@ internal sealed class PartyFormationGestures
     private void ScrollAtEdge()
     {
         if (_press is not { Dragging: true } press) return;
-        var bounds = Bounds(_scroll);
+        var scroll = _roster.FindDescendant<ListView>()?.FindDescendant<ScrollViewer>() ?? _scroll;
+        if(!Bounds(scroll).Contains(_position))scroll=_scroll;
+        var bounds = Bounds(scroll);
         if (!bounds.Contains(_position)) return;
         const double edge = 40;
         double delta = _position.Y < bounds.Y + edge ? -18 : _position.Y > bounds.Bottom - edge ? 18 : 0;
         if (delta != 0)
         {
-            _scroll.ChangeView(null, Math.Clamp(_scroll.VerticalOffset + delta, 0, _scroll.ScrollableHeight), null, true);
+            scroll.ChangeView(null, Math.Clamp(scroll.VerticalOffset + delta, 0, scroll.ScrollableHeight), null, true);
             Highlight(TargetAt(press.Source));
         }
     }
