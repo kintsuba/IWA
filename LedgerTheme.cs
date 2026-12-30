@@ -60,7 +60,6 @@ internal static class LedgerTheme
     // Card stock stays light enough for the original artwork even in dark mode.
     internal static readonly SolidColorBrush CharacterCardPaper = Brush(0xE2D8C7);
     internal static readonly SolidColorBrush PlainSurface = Brush(WarmSurfaceLight);
-    internal static readonly SolidColorBrush BattleShelf = Brush(WarmSurfaceLight);
     internal static readonly SolidColorBrush RoundBadgePaper = new(ColorFromRgb(WarmControlLight)) { Opacity = .96 };
     internal static readonly SolidColorBrush BattleIntent = Brush(WarmControlLight);
     internal static readonly SolidColorBrush IntentSelected = Brush(DefaultSelectionLight);
@@ -146,7 +145,6 @@ internal static class LedgerTheme
         Set(CardPaper, 0xD2D1CB, 0x383532);
         Set(CharacterCardPaper, 0xE2D8C7, 0xD0C4B1);
         Set(PlainSurface, WarmSurfaceLight, WarmSurfaceDark);
-        Set(BattleShelf, WarmSurfaceLight, WarmSurfaceDark);
         Set(RoundBadgePaper, WarmControlLight, WarmFooterDark);
         Set(BattleIntent, WarmControlLight, WarmControlDark);
         Set(CaptionPaper, WarmControlLight, WarmControlDark);
@@ -258,9 +256,11 @@ internal static class LedgerTheme
         Padding = new Thickness(16, 4, 16, 4)
     };
 
+    internal static SolidColorBrush FooterRule => Brass;
+
     internal static Border Footer(UIElement child) => new()
     {
-        Child = child, Background = FooterPaper, BorderBrush = Brass,
+        Child = child, Background = FooterPaper, BorderBrush = FooterRule,
         BorderThickness = new Thickness(0, 2, 0, 0), Padding = new Thickness(18, 8, 18, 8)
     };
 
@@ -680,6 +680,10 @@ internal static class LedgerTheme
             Children.Add(_inset);
         }
 
+        // In a spread, the cover already supplies the decorative perimeter.
+        // Retain the inset geometry and the binding shadow, but paint only the page boundary.
+        internal void QuietFrame() => _inset.BorderBrush = Clear;
+
         internal void SetGutter(bool stacked)
         {
             if (_gutter is null || _gutterShade is null) return;
@@ -824,14 +828,15 @@ internal static class LedgerTheme
     {
         name.TextAlignment = TextAlignment.Center;
         var card = Stack(compact ? 2 : 4, name, portrait, details);
-        var face = new Grid { Background = Brush(0xF0E5D0), BorderBrush = Brush(0x47312C), BorderThickness = new Thickness(2) };
-        AddPaper(face);
+        var face = new Grid { Background = PlainSurface, BorderBrush = Edge, BorderThickness = new Thickness(1) };
+        if (!UseContrastTheme)
+            face.Children.Add(new Canvas { IsHitTestVisible = false, Background = Paper.Value, Opacity = .35 });
         face.Children.Add(new Border
         {
-            Child = card, BorderBrush = Brass, BorderThickness = new Thickness(1),
-            Padding = new Thickness(13, compact ? 6 : 12, 13, compact ? 8 : 14), Margin = new Thickness(4)
+            Child = card,
+            Padding = new Thickness(19, compact ? 12 : 18, 19, compact ? 14 : 20)
         });
-        var raised = WithShadow(face, blur: 14, depth: 6);
+        var raised = WithShadow(face, blur: 8, depth: 3);
         raised.MinWidth = 220;
         raised.MaxWidth = 300;
         raised.VerticalAlignment = VerticalAlignment.Top;
@@ -999,6 +1004,13 @@ internal static class LedgerTheme
         button.CharacterSpacing = 30;
         ApplyRaisedButtonPalette(button, primary);
         return button;
+    }
+
+    internal static void MarkIndexTab(Button button, bool selected)
+    {
+        if (UseContrastTheme) { ApplySelectionPalette(button, selected, tab: true); return; }
+        ApplySelectionPalette(button, selected, tab: true);
+        button.BorderThickness = new Thickness(0, 0, 0, 2);
     }
 
     internal static void ApplyFocusPalette(FrameworkElement element)

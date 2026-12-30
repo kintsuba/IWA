@@ -150,7 +150,7 @@ internal sealed class RegistrationScreen : Grid
 
         for (int i = 0; i < Steps.Length; i++)
             _steps.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(i == 0 ? 1.75 : 1, GridUnitType.Star) });
-        var heading = Heading("冒険者の登録", 22);
+        var heading = Heading("冒険者の登録", PageTitleSize);
         heading.VerticalAlignment = VerticalAlignment.Center;
         AutomationProperties.SetName(heading, "冒険者の登録");
         var header = Columns(new GridLength(1, GridUnitType.Star), 10);
@@ -195,6 +195,7 @@ internal sealed class RegistrationScreen : Grid
             HorizontalContentAlignment = HorizontalAlignment.Stretch,
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
         var cardPage = Page(reader, right: true);
+        writingPage.QuietFrame(); cardPage.QuietFrame();
         var footer = Footer(Stack(6, _error, actions));
         NotificationFooter = footer;
         Add(panes, writingPage, 0, 0);

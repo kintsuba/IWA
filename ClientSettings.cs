@@ -372,7 +372,7 @@ internal static class SettingsDialog
         }
         StackPanel Section(string label, params UIElement[] rows)
         {
-            var heading = Heading(label, 18);
+            var heading = Heading(label, SectionTitleSize);
             AutomationProperties.SetHeadingLevel(heading, AutomationHeadingLevel.Level2);
             return Stack(12, heading, Stack(16, rows));
         }
@@ -395,7 +395,7 @@ internal static class SettingsDialog
         var discordActivity = Check("Discord にプレイ状況を表示する", original.ShareDiscordActivity);
         discordActivity.Visibility = discordAvailable ? Visibility.Visible : Visibility.Collapsed;
         var statusBar = Check("スクリーンショットにステータスバーを含める", original.CaptureStatusBar);
-        var title = Heading("設定", 22);
+        var title = Heading("設定", PageTitleSize);
         var dialog = new CenteredActionDialog
         {
             XamlRoot = screen.XamlRoot, Title = title, PrimaryButtonText = "保存", CloseButtonText = "キャンセル",
@@ -458,6 +458,7 @@ internal static class SettingsDialog
             new(UiFonts.MsMincho, "MS 明朝"), new(UiFonts.MsGothic, "MS ゴシック"),
             new("UD Digi Kyokasho N", "UD デジタル 教科書体 N"));
         var categories = new SelectorBar();
+        StyleIndexTabs(categories);
         AutomationProperties.SetName(categories, "設定の分類");
         var pages = new Grid();
         var layout = new Grid
@@ -798,6 +799,16 @@ internal static class SettingsDialog
             Header = Text(label, BodySize, role: FontRole.FieldLabel),
             HorizontalAlignment = HorizontalAlignment.Stretch
         };
+        if (!UseContrastTheme)
+        {
+            // The toolkit renders the expander heading as a SettingsCard in its template.
+            group.Resources["SettingsCardBackground"] = PopupPaper;
+            group.Resources["SettingsCardBackgroundPointerOver"] = PaperHover;
+            group.Resources["SettingsCardBackgroundPressed"] = PaperPressed;
+            group.Resources["SettingsCardBorderBrush"] = Edge;
+            group.Resources["SettingsCardBorderBrushPointerOver"] = Edge;
+            group.Resources["SettingsCardBorderBrushPressed"] = SelectionOutline;
+        }
         AutomationProperties.SetName(group, label);
         foreach (var card in cards) group.Items.Add(card);
         return group;

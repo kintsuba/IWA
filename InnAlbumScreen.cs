@@ -13,11 +13,14 @@ internal sealed class InnAlbumScreen : Grid
         var layout = new Grid { RowSpacing = 10 };
         layout.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         layout.RowDefinitions.Add(new RowDefinition());
-        layout.Children.Add(bar);
+        layout.Children.Add(IndexHeader(bar));
         if (entries.Length == 0)
         {
             var empty = Text("まだ記録された冒険者はいません。", BodySize, Muted, role: FontRole.Status);
-            empty.VerticalAlignment = VerticalAlignment.Top;
+            empty.VerticalAlignment = VerticalAlignment.Center;
+            empty.HorizontalAlignment = HorizontalAlignment.Center;
+            empty.TextAlignment = TextAlignment.Center;
+            empty.Margin = new Thickness(16);
             Grid.SetRow(empty, 1);
             layout.Children.Add(empty);
         }
@@ -37,7 +40,7 @@ internal sealed class InnAlbumScreen : Grid
                 HorizontalContentAlignment = HorizontalAlignment.Stretch,
                 VerticalScrollBarVisibility = ScrollBarVisibility.Auto
             };
-            var spread = new Grid { ColumnSpacing = 18 };
+            var spread = new Grid { ColumnSpacing = 16, Padding = new Thickness(16, 4, 16, 12) };
             spread.ColumnDefinitions.Add(new ColumnDefinition());
             spread.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(2, GridUnitType.Star) });
             spread.RowDefinitions.Add(new RowDefinition());
@@ -67,7 +70,7 @@ internal sealed class InnAlbumScreen : Grid
             Grid.SetRow(spread, 1);
             layout.Children.Add(spread);
         }
-        Children.Add(Cover(Page(layout, compact: true), width: 1420, height: double.PositiveInfinity));
+        Children.Add(IndexPage(layout, width: 1420));
     }
 
     private static StackPanel Detail(AlbumEntry entry)

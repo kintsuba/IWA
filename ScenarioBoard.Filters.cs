@@ -295,7 +295,7 @@ internal sealed partial class ScenarioBoard
         };
         _moreActions.Visibility = Visibility.Collapsed;
 
-        var options = new Grid { Children = { _scopeTabs, _collection } };
+        var options = new Grid { VerticalAlignment = VerticalAlignment.Center, Children = { _scopeTabs, _collection } };
         var navigation = new Grid { VerticalAlignment = VerticalAlignment.Center };
         var title = Heading("貼紙", PageTitleSize);
         AlignNavigationTitle(title);

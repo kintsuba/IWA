@@ -136,7 +136,7 @@ internal sealed partial class BattlePanel : Grid
         controls.Children.Add(_actions);
         _shelf = new Border
         {
-            Background = BattleShelf, BorderBrush = Edge, BorderThickness = new Thickness(0, 2, 0, 0),
+            Background = FooterPaper, BorderBrush = FooterRule, BorderThickness = new Thickness(0, 2, 0, 0),
             Padding = new Thickness(10, 7, 10, 7), MaxWidth = TableWidth, Child = controls
         };
         _board = new Grid { RowSpacing = 5, Margin = new Thickness(14, 4, 14, 7) };

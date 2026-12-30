@@ -332,7 +332,7 @@ internal sealed partial class InventoryScreen : Grid
 
         static void Mark(Button button, bool active)
         {
-            ApplySelectionPalette(button, active);
+            MarkIndexTab(button, active);
             AutomationProperties.SetItemStatus(button, active ? "表示中" : "");
         }
     }

@@ -1,0 +1,40 @@
+"""Compare fixed fixture screenshots of the inn, roster, registration and records.
+
+Run separately for each version/theme. Uses the isolated Inspect-IWA test entry.
+"""
+import json,sys,time,subprocess
+from pathlib import Path
+root=Path(__file__).resolve().parents[1]
+app=Path(sys.argv[1]).resolve(); output=Path(sys.argv[2]).resolve();output.mkdir(parents=True,exist_ok=True)
+dark='--dark' in sys.argv; large='--large-text' in sys.argv
+inns=output/'Inns'; scenarios=output/'Scenario';inns.mkdir(exist_ok=True);scenarios.mkdir(exist_ok=True)
+settings=output/'settings.json';fonts=output/'fonts.json'
+settings.write_text(json.dumps(dict(PlayMusic=False,PlayEffects=False,InnAutoSave=False,OpenLastInn=False,ShareDiscordActivity=False,DarkMode=dark)),encoding='utf8')
+fonts.write_text(json.dumps({r:{'scale':1.5} for r in ('heading','input','status','button','listDetail','listItem','tab','body','fieldLabel')} if large else {}),encoding='utf8')
+(inns/'test.json').write_text(json.dumps(dict(format='reiwa-cardwirth-inn',version=8,name='統一デザインの宿',party=dict(money=123,backpack=[],members=[dict(name='冒険者'+str(i),level=3,coupons={}) for i in range(1,3)]),shared_money=4321,adventurers=[dict(name='待機者',level=2,coupons={},registration=dict(id=1,profile=dict(sex='女性',age='老人',aptitude='豪傑型',traits=['誠実'],portrait=None)))],gossips=[],completion_stamps=[],last_adventurer_id=2,album=[dict(name="退役者",level=7,coupons={"旅の証":0}),dict(name="記録者",level=3,coupons={})] if "--album-only" in sys.argv else [])),encoding='utf8')
+with subprocess.Popen(['powershell.exe','-NoProfile','-File',str(root/'Inspect-IWA.ps1'),'-Executable',str(app),'-InnDirectory',str(inns),'-ScenarioDirectory',str(scenarios),'-FontSettings',str(fonts)],stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True,encoding='utf8',cwd=root) as p:
+ assert json.loads(p.stdout.readline())['ready']
+ def req(command,**kw):
+  p.stdin.write(json.dumps(dict(command=command,**kw))+'\n');p.stdin.flush();r=json.loads(p.stdout.readline());assert r.get('ok'),(command,kw,r);return r['result']
+ def act(name,kind='Button'):
+  req('wait',name=name,type=kind);req('activate',name=name,type=kind);time.sleep(.3)
+ def shot(name):
+  time.sleep(.3);req('screenshot',path=str(output/(name+'.png')));(output/(name+'.json')).write_text(json.dumps(req('state',text=True,bounds=True),ensure_ascii=False),encoding='utf8');print(name,flush=True)
+ def both(name):
+  shot(name+'-wide');req('resize',width=650,height=540);shot(name+'-narrow');req('resize',width=1600,height=900);time.sleep(.2)
+ try:
+  if '--album-only' in sys.argv:
+   req('resize',width=1600,height=900);act('スタート');act('統一デザインの宿','ListItem');act('入る');act('アルバム');req('wait',name='退役者　Lv. 7',type='ListItem');act('退役者　Lv. 7','ListItem');both('album-record');print('PASS populated album',flush=True);sys.exit(0)
+  req('resize',width=1600,height=900);both('title');act('スタート');req('wait',name='統一デザインの宿',type='ListItem');both('picker');act('統一デザインの宿','ListItem');act('入る');both('inn')
+  act('パーティ編成');req('wait',name='待機者',type='ListItem');act('待機者','ListItem');both('formation');act('新規登録');req('wait',name='名前',type='Edit');both('registration');act('中止');req('wait',name='新規登録',type='Button');act('戻る')
+  act('アルバム');both('album');act('宿へ戻る')
+  act('セーブ');req('wait',name='セーブする',type='Button');both('snapshot');act('宿へ戻る')
+  act('設定');req('wait',name='保存',type='Button');both('settings')
+  act('画面','ListItem');both('settings-display');act('一般','ListItem');act('キャンセル')
+  print('PASS visual pages',flush=True)
+ except Exception:
+  try:shot('failure')
+  except Exception:pass
+  raise
+ finally:
+  assert req('force-quit')['exited'] is True

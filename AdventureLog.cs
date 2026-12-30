@@ -85,7 +85,7 @@ internal sealed class AdventureLog
         var close = DismissIconButton(Close);
         close.Foreground = Ivory;
         close.FocusVisualPrimaryBrush = Gold;
-        var title = Text("会話ログ", 24, Gold, role: FontRole.Heading);
+        var title = Text("会話ログ", PageTitleSize, Gold, role: FontRole.Heading);
         AutomationProperties.SetHeadingLevel(title, AutomationHeadingLevel.Level1);
         var header = new Grid { ColumnSpacing = 12, MinHeight = 56 };
         header.ColumnDefinitions.Add(new ColumnDefinition());

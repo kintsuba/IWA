@@ -32,8 +32,8 @@ internal sealed class InnSnapshotScreen : Grid
         _slots = slots;
         _multiSlot = multiSlot;
         _save.Width = _load.Width = 84;
-        ApplySelectionPalette(_save, true);
-        ApplySelectionPalette(_load, false);
+        MarkIndexTab(_save, true);
+        MarkIndexTab(_load, false);
         AutomationProperties.SetItemStatus(_save, "表示中");
         StyleList(_list);
         _list.ItemContainerStyle.Setters.Add(new Setter(Control.HorizontalContentAlignmentProperty, HorizontalAlignment.Stretch));
@@ -41,7 +41,7 @@ internal sealed class InnSnapshotScreen : Grid
         AutomationProperties.SetAutomationId(_list, "InnSnapshotSlotList");
         AutomationProperties.SetName(_list, "セーブデータの一覧");
 
-        var top = NavigationHeader(_back, Heading(name, 23));
+        var top = NavigationHeader(_back, Heading(name, PageTitleSize));
         var tabs = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 7, Children = { _save, _load } };
         var header = new StackPanel { Spacing = 8, Children = { top, tabs, _autosave } };
         AutomationProperties.SetAutomationId(_autosave, "InnSnapshotAutosave");
@@ -61,7 +61,7 @@ internal sealed class InnSnapshotScreen : Grid
         footer.Children.Add(_execute);
         Grid.SetColumn(_execute, 1);
 
-        var layout = new Grid { RowSpacing = 8 };
+        var layout = new Grid { RowSpacing = 8, Padding = new Thickness(16, 6, 16, 8) };
         layout.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         layout.RowDefinitions.Add(new RowDefinition());
         layout.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
@@ -72,7 +72,7 @@ internal sealed class InnSnapshotScreen : Grid
         layout.Children.Add(actions);
         Grid.SetRow(_list, 1);
         Grid.SetRow(actions, 2);
-        Children.Add(Cover(Page(layout, compact: true), width: 760, height: double.PositiveInfinity));
+        Children.Add(IndexPage(layout, width: 760));
 
         _back.Click += (_, _) => { if (!_busy) back(); };
         _save.Click += (_, _) => Switch(false);
@@ -122,8 +122,8 @@ internal sealed class InnSnapshotScreen : Grid
     {
         if (_busy || _loading == loading) return;
         _loading = loading;
-        ApplySelectionPalette(_save, !loading);
-        ApplySelectionPalette(_load, loading);
+        MarkIndexTab(_save, !loading);
+        MarkIndexTab(_load, loading);
         AutomationProperties.SetItemStatus(_save, loading ? "" : "表示中");
         AutomationProperties.SetItemStatus(_load, loading ? "表示中" : "");
         Fill();
@@ -175,7 +175,7 @@ internal sealed class InnSnapshotScreen : Grid
         Grid.SetColumn(description, 1);
         _autosave.Content = content;
         _autosave.IsEnabled = !_busy && _loading && CanUse(_automatic);
-        ApplySelectionPalette(_autosave, _automaticSelected, paper: true);
+        ApplySelectionPalette(_autosave, _automaticSelected, paper: false);
         AutomationProperties.SetName(_autosave, $"{title} {detail}");
         AutomationProperties.SetItemStatus(_autosave, _automaticSelected ? "選択中" : "");
     }

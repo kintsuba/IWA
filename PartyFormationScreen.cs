@@ -54,6 +54,7 @@ internal sealed partial class PartyFormationScreen : Grid
         spread.RowDefinitions.Add(new RowDefinition { Height = new GridLength(0) });
         var rosterPage = Page(hasEntries ? index : scroll, compact: true);
         var detailPage = Page(_detail, right: true);
+        rosterPage.QuietFrame(); detailPage.QuietFrame();
         Grid.SetColumn(detailPage, 1);
         if (hasEntries)
         {
@@ -67,7 +68,13 @@ internal sealed partial class PartyFormationScreen : Grid
         }
 
         var party = new StackPanel { Spacing = 6 };
-        var heading = Heading($"パーティ編成 {inn.Members.Length}\u00a0/\u00a06\u2060人", PageTitleSize);
+        var heading = Heading("", PageTitleSize);
+        heading.Inlines.Add(new Microsoft.UI.Xaml.Documents.Run { Text = "パーティ編成" });
+        heading.Inlines.Add(new Microsoft.UI.Xaml.Documents.Run
+        {
+            Text = $"  {inn.Members.Length}\u00a0/\u00a06\u2060人", FontSize = UiFonts.Size(FontRole.Heading, SectionTitleSize),
+            Foreground = Muted, FontWeight = Microsoft.UI.Text.FontWeights.Normal
+        });
 
         var up = MemberAction(Symbol.Back, "前へ");
         var down = MemberAction(Symbol.Forward, "後ろへ");
@@ -215,6 +222,7 @@ internal sealed partial class PartyFormationScreen : Grid
         }
         party.Children.Add(_message);
         var partyPage = Page(party, compact: true);
+        partyPage.QuietFrame();
         var book = new Grid();
         book.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         book.RowDefinitions.Add(new RowDefinition());
