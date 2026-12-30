@@ -188,7 +188,7 @@ internal sealed partial class ScenarioBoard : Grid
         spread.ColumnDefinitions.Add(new ColumnDefinition());
         spread.RowDefinitions.Add(new RowDefinition());
         spread.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        var indexPage = new Border { Background = PlainSurface, Padding = new Thickness(20, 16, 20, 12), Child = index };
+        var indexPage = new Border { Padding = new Thickness(16, 12, 16, 12), Child = index };
         var backToList = CompactIconButton(Symbol.Back, "一覧に戻る");
         backToList.HorizontalAlignment = HorizontalAlignment.Left;
         _detailBackPrompt = new BoardPadPrompt(backToList, PadAction.Back);
@@ -201,7 +201,7 @@ internal sealed partial class ScenarioBoard : Grid
         _detailCatalogLoading.Children.Add(_detailLoadingProgress);
         var detailContent = new Grid { Children = { _detail, _detailCatalogLoading } };
         Put(compactDetail, detailContent, 1);
-        var detailPage = new Border { Background = PlainSurface, BorderBrush = Edge, BorderThickness = new Thickness(1, 0, 0, 0), Padding = new Thickness(12, 10, 12, 10), Child = compactDetail };
+        var detailPage = new Border { BorderBrush = Edge, BorderThickness = new Thickness(1, 0, 0, 0), Padding = new Thickness(12, 10, 12, 10), Child = compactDetail };
         Put(spread, indexPage, 0);
         Put(spread, detailPage, 0, 1);
         Put(spread, _partyCheck, 1, 0);
@@ -342,13 +342,10 @@ internal sealed partial class ScenarioBoard : Grid
         SetHeaderActionContent(_refreshCatalog, Symbol.Refresh, "シナリオを再確認");
         SetHeaderActionContent(_importButton, Symbol.Add, "シナリオを追加");
         var header = SetupBoardHeader(backButton, headerActions);
-        Put(board, new Border { Background = PlainSurface, BorderBrush = Edge, BorderThickness = new Thickness(0, 0, 0, 1),
-            Padding = new Thickness(20, 3, 20, 3), Child = header }, 0);
+        Put(board, IndexHeader(header), 0);
         Put(board, spread, 1);
         Put(board, footer, 2);
-        Children.Add(new PageViewport(new Border { Background = PlainSurface, BorderBrush = Edge,
-            BorderThickness = new Thickness(1), MaxWidth = 1440, MaxHeight = 1120,
-            Margin = new Thickness(12), Child = board }, statusBar));
+        Children.Add(new PageViewport(IndexPage(board, height: 1120), statusBar));
 
         var escape = new Microsoft.UI.Xaml.Input.KeyboardAccelerator { Key = Windows.System.VirtualKey.Escape };
         escape.Invoked += (_, args) =>

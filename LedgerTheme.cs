@@ -232,6 +232,25 @@ internal static class LedgerTheme
         };
     }
 
+    // Index pages use the same binding and corner marks as the inn, but only
+    // one frame and a quiet paper texture behind the lists. No nested page inset.
+    internal static Border IndexPage(UIElement child, double width = 1440, double height = double.PositiveInfinity)
+    {
+        var page = new Grid { Background = PlainSurface };
+        if (!UseContrastTheme)
+            page.Children.Add(new Canvas { IsHitTestVisible = false, Background = Paper.Value, Opacity = .24 });
+        page.Children.Add(child);
+        var cover = Cover(page, width + 12, height);
+        cover.Margin = new Thickness(6);
+        return cover;
+    }
+
+    internal static Border IndexHeader(UIElement child) => new()
+    {
+        Child = child, BorderBrush = Edge, BorderThickness = new Thickness(0, 0, 0, 1),
+        Padding = new Thickness(16, 4, 16, 4)
+    };
+
     internal static Border Footer(UIElement child) => new()
     {
         Child = child, Background = FooterPaper, BorderBrush = Brass,

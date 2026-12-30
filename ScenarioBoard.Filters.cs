@@ -296,10 +296,16 @@ internal sealed partial class ScenarioBoard
 
         var options = new Grid { Children = { _scopeTabs, _collection } };
         var navigation = new Grid { VerticalAlignment = VerticalAlignment.Center };
+        var title = Heading("貼紙", PageTitleSize);
+        AlignNavigationTitle(title);
+        title.Margin = new Thickness(0, 0, 12, 0);
+        title.TextWrapping = TextWrapping.NoWrap;
+        navigation.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
         navigation.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
         navigation.ColumnDefinitions.Add(new());
-        Put(navigation, _scopePadHint, 0);
-        Put(navigation, options, 0, 1);
+        Put(navigation, title, 0);
+        Put(navigation, _scopePadHint, 0, 1);
+        Put(navigation, options, 0, 2);
         var header = Row(back, navigation, new Grid { Children = { actions, _moreActions } });
         // Keep navigation visible in preference to management commands.
         double tabsWidth = 0, actionsWidth = 0;
@@ -317,7 +323,8 @@ internal sealed partial class ScenarioBoard
                 actions.Measure(unbounded);
                 actionsWidth = actions.DesiredSize.Width;
             }
-            double room = header.ActualWidth - back.ActualWidth - 2 * header.ColumnSpacing
+            title.Measure(unbounded);
+            double room = header.ActualWidth - back.ActualWidth - 2 * header.ColumnSpacing - title.DesiredSize.Width
                 - (_scopePadHint.Visibility == Visibility.Visible ? _scopePadHint.Width : 0);
             bool full = room >= tabsWidth + actionsWidth;
             bool tabs = full || room >= tabsWidth + _moreActions.Width;
