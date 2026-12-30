@@ -92,8 +92,8 @@ internal sealed partial class AdventureScreen : Grid
         HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, HorizontalContentAlignment = HorizontalAlignment.Stretch,
         UseSystemFocusVisuals = false
     };
-    private readonly StackPanel _areaRows = new() { Spacing = CardGap };
-    private readonly List<Viewbox> _areaCards = [];
+    private const double TableGap = 5;
+    private readonly StackPanel _areaRows = new() { Spacing = TableGap };
     private HashSet<(int Id, string Label, string? ImagePath)> _visibleAreaCards = [];
     private readonly Canvas _positionedCards = CardPlane();
     private readonly Canvas _frontCards = CardPlane();
@@ -165,7 +165,6 @@ internal sealed partial class AdventureScreen : Grid
     private bool _hasAuthoredBackgroundContent;
     private Windows.UI.Color? _uniformEffectBackground;
     private readonly SolidColorBrush _adventureBackdropBrush = Brush(0x141615);
-    private int _areaColumns;
 
     internal AdventureScreen(ScenarioView work, InnView inn, EngineConnection engine, JsonNode arrival,
         GameAudio audio, Action toggleFullScreen, Func<Task> showSettings, Func<ClientSettings> getSettings,
@@ -438,11 +437,9 @@ internal sealed partial class AdventureScreen : Grid
             _sceneViewportHeight = args.NewSize.Height;
             FitSceneLayers(args.NewSize.Width, _sceneViewportHeight);
             double top = Math.Clamp(args.NewSize.Height * .14, 12, 100);
-            _area.Margin = new Thickness(CardInset, top, CardInset, 10);
             _campCards.Margin = new Thickness(CardInset, top, CardInset, 0);
             FitDialogue();
         };
-        _area.SizeChanged += (_, args) => ArrangeAreaCards(args.NewSize.Width);
         // Reserve the same reading position even when a scene hides its party.
         _scene.SizeChanged += (_, _) => FitDialogue();
         _viewport.SizeChanged += (_, _) => FitDialogue();
@@ -1052,7 +1049,7 @@ internal sealed partial class AdventureScreen : Grid
         _areaModes.Visibility = !_skinSystem && !_skinDeparture && _inArea && !_disconnected ? Visibility.Visible : Visibility.Collapsed;
         bool showCamp = _inArea && _camping && !_disconnected;
         bool showTable = (_inArea || _waitingForScenario || _wsnDialogueScenery) && !showCamp && !_disconnected;
-        _area.Visibility = showTable && _areaCards.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        _area.Visibility = showTable && _areaRows.Children.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         // Authored cells remain visible during dialogue/camp even when the
         // interactive menu cards in the same plane are hidden.
         foreach (var tile in _positionedTiles)
@@ -1697,21 +1694,20 @@ internal sealed partial class AdventureScreen : Grid
                     current.Add(key);
                     if (animateNew && !_visibleAreaCards.Contains(key)) newlyVisible.Add(view);
                 }
-                // RE supplies resolved x/y both for author positions and its own auto arrangement.
-                if (tableCard.Position is Windows.Foundation.Point position)
+                // Classic and WSN can omit coordinates for automatic placement.
+                var position = tableCard.Position;
+                double percentage = position.HasValue ? tableCard.LivePercentage : 100;
+                view.Width = (large ? 95 : TableCardWidth) * percentage / 100;
+                view.Height = (large ? 130 : TableCardHeight) * percentage / 100;
+                if (position.HasValue)
                 {
-                    double percentage = tableCard.LivePercentage;
-                    view.Width = (large ? 95 : TableCardWidth) * percentage / 100;
-                    view.Height = (large ? 130 : TableCardHeight) * percentage / 100;
                     view.StretchDirection = StretchDirection.Both;
-                    Place(view, position);
+                    Place(view, position.Value);
                     positioned.Add((tableCard.Layer, id, view));
                 }
                 else display.Add(view);
             }
         }
-        _areaCards.Clear();
-        _areaCards.AddRange(display);
         foreach (var tile in _positionedTiles)
         {
             _positionedCards.Children.Remove(tile);
@@ -1724,8 +1720,7 @@ internal sealed partial class AdventureScreen : Grid
             (layer > PartyLayer ? _frontCards : _positionedCards).Children.Add(view);
             _positionedTiles.Add(view);
         }
-        _areaColumns = 0;
-        ArrangeAreaCards(_area.ActualWidth);
+        ArrangeAreaCards(display);
         _area.ChangeView(null, 0, null, true);
         // A positioned dialogue table is visible but not interactive. Track
         // actual visibility so newly revealed scenery deals once and resuming
@@ -1737,34 +1732,35 @@ internal sealed partial class AdventureScreen : Grid
         }
     }
 
-    private void ArrangeAreaCards(double width)
+    private void ArrangeAreaCards(List<Viewbox> cards)
     {
-        const double minCardWidth = 96;
-        int maxColumns = Math.Clamp((int)((width + CardGap) / (minCardWidth + CardGap)), 1, 7);
-        int rowCount = Math.Max(1, (int)Math.Ceiling((double)_areaCards.Count / maxColumns));
-        int columns = Math.Max(1, (int)Math.Ceiling((double)_areaCards.Count / rowCount));
-        if (columns != _areaColumns)
+        _areaRows.Children.Clear();
+        if (cards.Count == 0) return;
+
+        // Match RE AutoLayout::Menu on the logical table. Only the scene scales
+        // with the window. Extra rows remain scrollable for oversized groups.
+        double width = cards.Max(card => card.Width);
+        double height = cards.Max(card => card.Height);
+        int capacity = (int)((SceneWidth + TableGap) / (width + TableGap));
+        int rows = cards.Count <= 6 ? 1 : Math.Max(2, (cards.Count + capacity - 1) / capacity);
+        double top = rows == 1 ? Math.Floor((285 - height) / 2) - 2 :
+            rows == 2 ? Math.Floor((285 - 2 * height - 10) / 2) : 0;
+        _area.Margin = new Thickness(0, top, 0, 0);
+        int offset = 0;
+        for (int i = 0; i < rows; i++)
         {
-            foreach (var row in _areaRows.Children.OfType<StackPanel>()) row.Children.Clear();
-            _areaRows.Children.Clear();
-            int baseRowSize = _areaCards.Count / rowCount;
-            int extraCards = _areaCards.Count % rowCount;
-            int offset = 0;
-            for (int index = 0; index < rowCount && offset < _areaCards.Count; index++)
+            int count = cards.Count / rows + (i < cards.Count % rows ? 1 : 0);
+            double left = Math.Floor((SceneWidth + TableGap - count * (width + TableGap)) / 2);
+            var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = TableGap,
+                Margin = new Thickness(left, 0, 0, 0) };
+            for (int j = 0; j < count; j++)
             {
-                int rowSize = baseRowSize + (index < extraCards ? 1 : 0);
-                var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = CardGap,
-                    HorizontalAlignment = HorizontalAlignment.Center };
-                for (int cardIndex = 0; cardIndex < rowSize; cardIndex++)
-                    row.Children.Add(_areaCards[offset++]);
-                _areaRows.Children.Add(row);
+                var card = cards[offset++];
+                card.Margin = new Thickness(width - card.Width, height - card.Height, 0, 0);
+                row.Children.Add(card);
             }
-            _areaColumns = columns;
+            _areaRows.Children.Add(row);
         }
-        int usedColumns = Math.Min(columns, _areaCards.Count);
-        if (usedColumns == 0) return;
-        double cardWidth = Math.Clamp((width - (usedColumns - 1) * CardGap) / usedColumns, 1, CardFace.DefaultWidth);
-        foreach (var card in _areaCards) card.Width = cardWidth;
     }
 
     private async Task<ImageSource?> ReadCardImageAsync(JsonObject card, bool portrait = false, int initialScale = 1)
