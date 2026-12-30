@@ -10,6 +10,7 @@ p.add_argument("--dark",action="store_true")
 p.add_argument("--large-text",action="store_true")
 p.add_argument("--pad",action="store_true")
 p.add_argument("--right-menu",action="store_true",help="Also inspect the right-click action menu.")
+p.add_argument("--context-key",action="store_true",help="Open the card context with Shift+F10 instead of moving the system pointer.")
 args=p.parse_args()
 root=Path(__file__).resolve().parents[1]
 run=root/"out"/("inventory-disposal-"+uuid.uuid4().hex[:8])
@@ -45,6 +46,9 @@ with subprocess.Popen(["powershell.exe","-NoProfile","-File",str(root/"Inspect-I
         q=dict(id=id) if id else dict(name=name,type=type)
         req("wait",until=until,**q)
     def shot(name):
+        # UIA visibility can precede the composition frame of a popup.
+        # Allow its opening animation to complete before visual evidence.
+        if name in ("operations","premium-protected","right-menu","menu-before","detail-protected","detail-before"):time.sleep(.35)
         req("screenshot",path=str(run/(name+".png")))
     def state():
         return req("state",text=True,bounds=True)
@@ -58,16 +62,37 @@ with subprocess.Popen(["powershell.exe","-NoProfile","-File",str(root/"Inspect-I
                 time.sleep(.05)
         time.sleep(.35)
     def open_menu(id):
+        # Dialog Closed is raised before its asynchronous ShowAsync continuation
+        # releases the mutation gate. The back button is enabled when that
+        # continuation has finished; the presence of the card is not sufficient.
+        wait("宿へ戻る")
         if args.pad:
-            req("focus",id=id);pad("Accept")
-            wait(id="InventoryDisposalMenu")
-            req("focus",id="InventoryDisposalMenu");pad("Accept")
+            req("focus",id=id);wait(id=id,until="focused");pad("Accept")
         else:
-            act(id=id);wait(id="InventoryDisposalMenu");act(id="InventoryDisposalMenu")
+            act(id=id)
+        wait(id="InventoryDisposalMenu")
+        # Every open, including the centered card with top placement, must
+        # expose this footer within the visible window at enlarged fonts.
+        v=state();bounds=next(c["bounds"] for c in v["controls"] if c["id"]=="InventoryDisposalMenu")
+        window=v["window"]
+        assert bounds["height"] >= 32 and bounds["y"] >= window["y"] and bounds["y"]+bounds["height"] <= window["y"]+window["height"],(bounds,window)
+        if id=="inventory-bag-item-1":shot("detail-protected")
+        if args.pad:
+            req("focus",id="InventoryDisposalMenu");wait(id="InventoryDisposalMenu",until="focused");pad("Accept")
+        else:
+            act(id="InventoryDisposalMenu")
         wait(id="InventoryDisposal-discard",until="visible")
     def read():
         return json.loads(save.read_text(encoding="utf-8-sig"))
     def right_click(id):
+        if args.context_key:
+            # Native key dispatch requires that the isolated test window is
+            # active, unlike UIA focus alone.
+            window=state()["window"]
+            req("left-click",x=round(window["width"]/2),y=58)
+            req("focus",id=id);wait(id=id,until="focused")
+            req("key",key="F10",shift=True)
+            return
         v=state();b=next(c["bounds"] for c in v["controls"] if c["id"]==id);w=v["window"]
         req("right-click",x=round(b["x"]+b["width"]/2-w["x"]),y=round(b["y"]+b["height"]/2-w["y"]))
     try:
@@ -76,35 +101,51 @@ with subprocess.Popen(["powershell.exe","-NoProfile","-File",str(root/"Inspect-I
         wait(id="inventory-bag-item-0");shot("inventory-initial")
         before=save.read_bytes()
         if args.baseline:
-            act(id="inventory-bag-item-0");wait("冒険者に渡す");shot("detail-before")
+            act(id="inventory-bag-item-0");wait("冒険者に渡す");wait(id="InventoryDisposalMenu",until="absent");shot("detail-before")
             assert save.read_bytes()==before
-            if args.right_menu:
+            if args.right_menu or args.context_key:
                 req("key",key="Escape");wait("冒険者に渡す",until="absent")
                 right_click("inventory-bag-item-0");act("カードの操作")
                 wait("複数選択",type="MenuItem");shot("menu-before")
             print("PASS baseline",flush=True)
         else:
             # Pad and pointer routes share the same confirmation dialog.
-            if args.right_menu:
+            if args.right_menu or args.context_key:
+                # Exercise this entry point itself (rather than immediately
+                # switching to the separate card-detail flyout).
                 right_click("inventory-bag-item-0");act("カードの操作")
-                wait(id="InventoryDisposal-sell");shot("right-menu")
-                req("key",key="Escape");wait(id="InventoryDisposal-sell",until="absent")
+                wait(id="InventoryDisposal-sell");wait(id="InventoryDisposal-discard")
+                if args.context_key:
+                    req("focus",id="InventoryDisposal-sell");wait(id="InventoryDisposal-sell",until="focused")
+                    req("key",key="Enter")
+                else:
+                    shot("right-menu");act(id="InventoryDisposal-sell")
+                wait("売却");wait("キャンセル");shot("right-sell-quote")
+                labels=[c["name"] for c in state()["controls"] if c["type"]=="Text"]
+                assert any("33 SPで売却" in name for name in labels),labels
+                act("キャンセル");wait("キャンセル",until="absent");wait("宿へ戻る")
+                assert save.read_bytes()==before
+                print("PASS context-menu quote and cancellation",flush=True)
+                raise SystemExit(0)
             open_menu("inventory-bag-item-0");shot("operations")
             if args.pad:
-                req("focus",id="InventoryDisposal-sell");pad("Accept")
+                req("focus",id="InventoryDisposal-sell");wait(id="InventoryDisposal-sell",until="focused");pad("Accept")
             else:act(id="InventoryDisposal-sell")
             wait("売却");wait("キャンセル");shot("sell-quote")
             labels=[c["name"] for c in state()["controls"] if c["type"]=="Text"]
-            assert any("33 spで売却" in s for s in labels),labels
-            assert any("120 → 153 sp" in s for s in labels),labels
+            assert any("33 SPで売却" in s for s in labels),labels
+            assert any("120 → 153 SP" in s for s in labels),labels
             assert any("3枚のうち1枚" in s for s in labels),labels
             if args.pad:pad("Back")
             else:act("キャンセル")
             wait("キャンセル",until="absent")
+            wait("宿へ戻る")
+            wait(id="inventory-bag-item-0",until="focused")
             assert save.read_bytes()==before
             open_menu("inventory-bag-item-0")
             act(id="InventoryDisposal-sell");wait("売却");act("売却")
             wait("売却",until="absent")
+            wait("宿へ戻る")
             until=time.monotonic()+5
             while read()["party"]["money"]!=153 and time.monotonic()<until:time.sleep(.1)
             saved=read()
@@ -114,6 +155,7 @@ with subprocess.Popen(["powershell.exe","-NoProfile","-File",str(root/"Inspect-I
             shot("discard-confirm")
             assert any("代金は受け取れません" in c["name"] for c in state()["controls"] if c["type"]=="Text")
             act("破棄");wait("破棄",until="absent")
+            wait("宿へ戻る")
             until=time.monotonic()+5
             while read()["party"]["backpack"][0]["quantity"]!=1 and time.monotonic()<until:time.sleep(.1)
             saved=read()

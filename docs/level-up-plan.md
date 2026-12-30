@@ -69,3 +69,13 @@ Py宿の `SuspendLevelUp` は現状、取込時に警告され、書出し時は
 | 既存宿に十分な点数がある | 読込だけでは変更せず、次の正常帰宿でまとめて成長。更新案内に明記 |
 
 REの自動テストとAPI例を先に確定後、IWAを対象REの `-EngineRoot` 指定でビルドする。検証専用宿で変更前後、回転途中、告知、再調節、帰宿後を `out` に残す。通常幅・狭幅、ライト・ダーク、100%・150%、文字拡大で顔、名前、Lv、HP、95:130の外枠とOKの字面を目視比較する。`tests/Test-GamepadScreens.py` の inn と flow で両幅の資金欄も確認し、検証用プロセスの終了を確認する。
+
+## 実装・検証記録
+
+RE 3dd2902 と IWA 00af169 を起点に通常帰宿処理を実装した。保存済みの状態から IWA が演出を再生し、告知の操作から成長要求を再送しない。成長停止はパーティ設定から切替できる。
+
+- REの return_growth.py で、Classic・NEXT・WSNの済印あり／なし、累計点の境界、上限、旧宿、負点、係数、調節・停止状態、保存失敗、同名人物、中断再開、戦闘中の直接終了と回復、次の冒険の技能回数を確認。Py宿の停止フラグの往復も合格。next_combat_cards.py で永久・一時離脱時に元の識別子と最終位置が一致することを確認。
+- 既存 skin_growth.py、inn_management.py、inn_import.py、coupon_roundtrip.py、defeat_acceptance.py、companion_recruitment.py、next_opening.py、wsn_scenario.py、protocol_contract.py も合格。成長済みのEPを次回に再加算しないことを統合テストでも確認。
+- 変更前の実画面ではレベルが上がらなかった。同じテスト宿で変更後は検証者Lv1→3、同伴者Lv1→2、各EP+20/+10。出発直後に終わるシナリオでも成長し、停止中は原点とEPを増加して実レベルを維持できることを確認。
+- 変更前画像 out/return-growth-5ea09dcc（1600×900）、out/return-growth-08300418（650×540、ダーク・拡大文字）。変更後の顔付き告知、HP、カード外枠、資金欄を目視確認した。模擬ゲームパッドを使用。物理ゲームパッド、OS倍率150%、原作そのものとの音やアニメーション速度の比較は未検証。
+- 最終セット版では停止設定の保存・取消・再表示時のチェック状態と文字倍率を確認（out/return-growth-6e47c7f0）。通常幅・即時終了の画像は out/return-growth-76254adf、out/return-growth-9d3c2036。旧REとの組み合わせで従来の帰宿ができることを確認（out/return-growth-645a427a）。宿・冒険の模擬ゲームパッドと資金欄の描画検査は通常幅・狭幅とも合格（out/gamepad-screen-inn-bc930bd3、out/gamepad-screen-inn-88684eca、out/gamepad-screen-flow-c17fd831、out/gamepad-screen-flow-760ee931）。

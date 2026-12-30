@@ -218,7 +218,7 @@ internal sealed partial class PartyFormationScreen : Grid
             {
                 if (_busy || XamlRoot is not { } root) return;
                 bool initial = (currentInn?.Invoke() ?? inn).LevelupSuspended;
-                var stopped = new PointerCheckBox { FontFamily = UiFonts.For(FontRole.Body), Content = "レベルアップを停止する", IsChecked = initial };
+                var stopped = new PointerCheckBox { FontFamily = UiFonts.For(FontRole.Body), FontSize = UiFonts.Size(FontRole.Body, BodySize), Content = "レベルアップを停止する", IsChecked = initial, VerticalContentAlignment = VerticalAlignment.Center };
                 AutomationProperties.SetAutomationId(stopped, "PartyLevelupSuspended");
                 var dialog = new CenteredActionDialog
                 {
@@ -226,8 +226,11 @@ internal sealed partial class PartyFormationScreen : Grid
                         Text("経験点・レベル原点・EPは通常どおり増えます。帰宿時に成長しても、実際のレベルは維持します。", BodySize)),
                     PrimaryButtonText = "保存", CloseButtonText = "キャンセル", DefaultButton = ContentDialogButton.Close
                 };
-                if (await dialog.ShowAsync() == ContentDialogResult.Primary && (stopped.IsChecked == true) != initial)
-                    await ChangeAsync("Error.InnReload", () => setLevelupSuspended(stopped.IsChecked == true), UpdateControls);
+                await ChangeAsync("Error.InnReload", async () =>
+                {
+                    if (await dialog.ShowAsync() == ContentDialogResult.Primary && (stopped.IsChecked == true) != initial)
+                        await setLevelupSuspended(stopped.IsChecked == true);
+                }, UpdateControls);
             });
         }
         Task Enlist(AdventurerView adventurer) =>

@@ -112,8 +112,8 @@ internal sealed partial class InventoryScreen
                 long amount = offer.Amount!.Value;
                 bool shared = offer.Account == "shared_money";
                 long balance = shared ? _inn.SharedMoney : _inn.PartyMoney;
-                Add($"{amount:N0} spで売却します。");
-                Add($"{(shared ? "共有資金" : "パーティ所持金")} {balance:N0} → {balance + amount:N0} sp");
+                Add($"{amount:N0} SPで売却します。");
+                Add($"{(shared ? "共有資金" : "パーティ所持金")} {balance:N0} → {balance + amount:N0} SP");
             }
             else Add("代金は受け取れません。");
             Add("この操作は取り消せません。");
@@ -136,7 +136,7 @@ internal sealed partial class InventoryScreen
             _inn = _inn with { Revision = inventory.Revision, PartyMoney = money, SharedMoney = sharedMoney };
             Apply(inventory);
             succeeded = true;
-            Feedback(selling ? $"「{source.Card.Name}」を{offer.Amount:N0} spで売却しました。"
+            Feedback(selling ? $"「{source.Card.Name}」を{offer.Amount:N0} SPで売却しました。"
                 : $"「{source.Card.Name}」を破棄しました。", InfoBarSeverity.Success);
         }
         catch (Exception error)
@@ -150,16 +150,33 @@ internal sealed partial class InventoryScreen
         }
         finally
         {
-            _busy = false; UpdateInformantAvailability(); _back.IsEnabled = true;
+            void ReleaseMutationGate()
+            {
+                _busy = false; UpdateInformantAvailability(); _back.IsEnabled = true;
+            }
             if (succeeded)
-                DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+            {
+                // The new card controls are realized after Apply. Finish scroll
+                // and focus restoration before allowing another card action;
+                // a queued restore must never override the next user choice.
+                if (!DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
                 {
-                    pane.Scroll.ChangeView(null,scroll,null,disableAnimation:true);
-                    if (pane.BatchCards.Count > 0)
-                        pane.BatchCards[Math.Min(position,pane.BatchCards.Count-1)].Button.Focus(FocusState.Programmatic);
-                    else pane.Search.Focus(FocusState.Programmatic);
-                });
-            else if (_inventory?.Revision == source.Revision) anchor.Focus(FocusState.Programmatic);
+                    try
+                    {
+                        if (!IsLoaded) return;
+                        pane.Scroll.ChangeView(null,scroll,null,disableAnimation:true);
+                        if (pane.BatchCards.Count > 0)
+                            pane.BatchCards[Math.Min(position,pane.BatchCards.Count-1)].Button.Focus(FocusState.Programmatic);
+                        else pane.Search.Focus(FocusState.Programmatic);
+                    }
+                    finally { ReleaseMutationGate(); }
+                })) ReleaseMutationGate();
+            }
+            else
+            {
+                try { if (_inventory?.Revision == source.Revision && anchor.IsLoaded) anchor.Focus(FocusState.Programmatic); }
+                finally { ReleaseMutationGate(); }
+            }
         }
     }
 }

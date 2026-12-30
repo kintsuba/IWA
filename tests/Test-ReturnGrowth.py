@@ -83,11 +83,18 @@ with subprocess.Popen(["powershell.exe","-NoProfile","-File",str(root/"Inspect-I
             act("パーティ編成");act(id="PartySettings")
             wait(id="PartyLevelupSuspended",typ="CheckBox");shot("setting-before")
             act(id="PartyLevelupSuspended",typ="CheckBox");act("キャンセル")
+            wait("キャンセル",until="absent");wait(id="PartySettings")
+            assert not json.loads(save.read_text(encoding="utf8"))["party"].get("levelup_suspended",False)
             act(id="PartySettings");act(id="PartyLevelupSuspended",typ="CheckBox");act("保存")
+            wait("保存",until="absent")
+            deadline=time.monotonic()+5
+            while not json.loads(save.read_text(encoding="utf8"))["party"].get("levelup_suspended",False):
+                assert time.monotonic()<deadline,"setting was not saved"
+                time.sleep(.1)
             wait(id="PartySettings");shot("setting-saved")
             # Formation rebuild after the update; re-open to confirm value,
             # then cancel without changing it.
-            act(id="PartySettings");shot("setting-reopened");act("キャンセル")
+            act(id="PartySettings");wait(id="PartyLevelupSuspended",typ="CheckBox");time.sleep(.2);shot("setting-reopened");act("キャンセル")
             act("戻る")
         wait("貼紙を見る");shot("inn-before");act("貼紙を見る")
         wait("成長の依頼","ListItem")

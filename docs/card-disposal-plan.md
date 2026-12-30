@@ -54,3 +54,14 @@
 REのAPI試験を通してから対象の EngineRoot を明示して Build-REIWA.ps1 を実行する。返された実行ファイルを Inspect-IWA.ps1 に渡し、テスト専用の InnDirectory で検証する。画像は out 以下に残し、宿の資金欄は Test-GamepadScreens.py の inn・flow を両幅で確認する。終了時は force-quit の exited を確認する。
 
 REのAPI・互換表・テストを #131、IWAの操作ガイド・実行結果・比較画像の保存先を #71 に記録する。両方を組み合わせて売却・破棄後の保存と再読込を確認し、残る一括操作の課題を各 #12 に引き継ぐ。
+
+## 実装・検証記録
+
+REの単品処分APIはローカル main の b19c891、IWAの操作画面は 9acc4bf を起点に実装した。既存の移動・複数選択とは独立した操作とし、取消時には保存内容を変更しない。価格・保護の互換条件は RE の client-api.md の inn_dispose_card に記載した。
+
+- REの card_disposal.py、inn_management.py、owned_materials.py、protocol_contract.py で、3種類のカード、3保管場所、山、金額・入金先、上限、保存失敗、編集の取消と確定、中断、競合、素材と再読込を確認した。
+- inn_disposal_growth_integration.py で、実際のWSN作品から価格101の薬を3枚獲得し、Lv1→2の成長後に50 SPで1枚売却、もう1枚を破棄、次の正常帰宿後も1枚と残高が維持されることを確認した。
+- 変更前画像（通常幅・狭幅、拡大文字）は out/inventory-disposal-a27a8828-baseline、out/inventory-disposal-ba4baaaf-baseline に保存。
+- 旧データで希少度や保護情報を確定できないカードは処分不可、価格だけ不明なカードは売却不可として扱う。Classic・NEXTで発売版情報が保存されていないものは、原作判定を復元できないためPyの版不明時の計算を採用した。NEXT実機の価格比較や物理ゲームパッド・OS表示倍率は未検証。
+- 最終セット版の通常幅（ライト）および狭幅550×600（ダーク・文字150%・模擬パッド）、売却の取消・実行、破棄、プレミア無効、帰宿後の残高に合格（out/inventory-disposal-26e9a40a、out/inventory-disposal-24e88d48）。狭幅で詳細が上方向に開く場合に固定フッターを表示し、その他の内容をスクロールできるようにした。確認ダイアログと固定フッターを目視確認。別ウィンドウとして表示されるMenuFlyoutはPrintWindow画像には写らないため、メニュー項目の表示・無効状態はUI Automationで確認した。
+- 右クリックとShift+F10の文脈メニューから売却額を確認し取消して元の宿を変更しないことを確認（out/inventory-disposal-2695c7ff、out/inventory-disposal-6357076c）。旧REで処分操作が出ないことと既存移動を確認（out/inventory-disposal-e912a513、gamepad-screen-inventory-6ed15323）。

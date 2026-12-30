@@ -806,17 +806,34 @@ internal sealed partial class InventoryScreen : Grid
         var descriptionStack = new StackPanel { Spacing = 5, Children = { description } };
         if (NumericDisplay.ShowNumbers && card.Numeric is { } numeric)
             descriptionStack.Children.Add(NumericInspector.Card(numeric));
-        var textScroll = new ScrollViewer { Content = descriptionStack, MaxHeight = 220, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+        var textScroll = new ScrollViewer { MaxHeight = 220, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
         var move = Button(source.Owner is not null ? "荷物袋に戻す"
             : _inn.Members.ElementAtOrDefault(_member) is { } member ? $"{member}に渡す" : "仲間に渡す", primary: true);
         move.IsEnabled = CanMove(source);
         PadNavigation.Bind(move, async () => await MoveAsync(source, target));
-        var stack = new StackPanel { Width = Math.Min(250, Math.Max(125, ActualWidth - 55)), Spacing = 7,
-            Children = { name, caption, textScroll } };
+        bool offersDisposal = OffersDisposal(source);
+        if (!offersDisposal) textScroll.Content = descriptionStack;
+        // Large-font move buttons can be wider than the ordinary detail
+        // panel; keep their full labels readable instead of clipping a glyph.
+        double detailWidth = Math.Min(offersDisposal ? Math.Max(250, UiFonts.Size(FontRole.Button, 18) * 11 + 30) : 250,
+            Math.Max(125, ActualWidth - 55));
+        var stack = new StackPanel { Width = detailWidth, Spacing = 7,
+            Children = { name, caption, offersDisposal ? (FrameworkElement)descriptionStack : textScroll } };
+        if (offersDisposal) WrapDetailButton(move);
+        static void WrapDetailButton(Button action)
+        {
+            if (action.Content is not string label) return;
+            AutomationProperties.SetName(action, label);
+            action.HorizontalAlignment = HorizontalAlignment.Stretch;
+            action.Content = new TextBlock { Text = label, TextWrapping = TextWrapping.Wrap,
+                TextAlignment = TextAlignment.Center, FontFamily = action.FontFamily, FontSize = action.FontSize,
+                FontWeight = action.FontWeight, CharacterSpacing = action.CharacterSpacing };
+        }
         if (OffersStorageMove(source))
         {
             var storageMove = Button(StorageMoveLabel(source), primary: source.FromStorage || _showStorage);
             storageMove.IsEnabled = CanMoveStorage(source);
+            if (offersDisposal) WrapDetailButton(storageMove);
             PadNavigation.Bind(storageMove, async () => await MoveStorageAsync(source));
             stack.Children.Add(storageMove);
             if (!storageMove.IsEnabled)
@@ -832,11 +849,26 @@ internal sealed partial class InventoryScreen : Grid
             stack.Children.Add(move);
             if (!move.IsEnabled) stack.Children.Add(Text(MoveUnavailableReason(source), 14, Muted));
         }
-        if (OffersDisposal(source))
+        var point = button.CoordinatesFrom(this);
+        double popupWidth = detailWidth + 30;
+        bool narrow = _narrowOwner.Visibility == Visibility.Visible;
+        bool rightCard = source.FromStorage || source.Owner is not null;
+        double leftEdge = !narrow && rightCard && _inn.Members.Length > 0 ? ActualWidth / 2 : 0;
+        double rightEdge = !narrow && !rightCard ? ActualWidth / 2 : ActualWidth;
+        double availableRight = rightEdge - point.X - button.ActualWidth;
+        double availableLeft = point.X - leftEdge;
+        var placement = availableRight >= popupWidth ? FlyoutPlacementMode.RightEdgeAlignedTop
+            : availableLeft >= popupWidth ? FlyoutPlacementMode.LeftEdgeAlignedTop
+            : point.Y > ActualHeight / 2 ? FlyoutPlacementMode.Top : FlyoutPlacementMode.Bottom;
+
+        FrameworkElement body = stack;
+        if (offersDisposal)
         {
-            // Place the two irreversible actions in their own small menu so the
-            // existing detail flyout and its move buttons remain usable at 150%.
+            // The popup may be anchored above or below a card with much less
+            // space than the full window. Keep the action visible and scroll
+            // the card details and ordinary move controls within that space.
             var disposal = Button("売却・破棄", ButtonRole.Standard);
+            WrapDetailButton(disposal);
             AutomationProperties.SetAutomationId(disposal, "InventoryDisposalMenu");
             PadNavigation.Bind(disposal, () =>
             {
@@ -848,12 +880,26 @@ internal sealed partial class InventoryScreen : Grid
                 operations.Closed += (_,_) => { if (_disposalPadMenu==padMenu) _disposalPadMenu=null; };
                 padMenu.Show();
             });
-            stack.Children.Add(disposal);
+            double verticalSpace = placement switch
+            {
+                FlyoutPlacementMode.Top => point.Y,
+                FlyoutPlacementMode.Bottom => ActualHeight - point.Y - button.ActualHeight,
+                _ => ActualHeight - 40
+            };
+            var layout = new Grid { Width = detailWidth, RowSpacing = 7,
+                MaxHeight = Math.Max(100, verticalSpace - 36) };
+            layout.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+            layout.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            stack.Width = double.NaN;
+            var scroll = new ScrollViewer { Content = stack,
+                HorizontalContentAlignment = HorizontalAlignment.Stretch,
+                HorizontalScrollMode = ScrollMode.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+            layout.Children.Add(scroll);
+            Grid.SetRow(disposal, 1);
+            layout.Children.Add(disposal);
+            body = layout;
         }
-        var flyout = new Flyout { Content = OffersDisposal(source) ? new ScrollViewer {
-            Content = stack, MaxHeight = Math.Max(100, ActualHeight - 80),
-            HorizontalScrollMode = ScrollMode.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Auto
-        } : stack, OverlayInputPassThroughElement = this };
+        var flyout = new Flyout { Content = body, Placement = placement, OverlayInputPassThroughElement = this };
         var style = new Style(typeof(FlyoutPresenter));
         style.Setters.Add(new Setter(Control.BackgroundProperty, PopupPaper));
         style.Setters.Add(new Setter(Control.BorderBrushProperty, Edge));
@@ -870,17 +916,6 @@ internal sealed partial class InventoryScreen : Grid
         _detail = flyout;
         _detailFace = button.Content as CardFace;
         _detailFace?.SetSelected(true);
-        var point = button.CoordinatesFrom(this);
-        double popupWidth = stack.Width + 30;
-        bool narrow = _narrowOwner.Visibility == Visibility.Visible;
-        bool rightCard = source.FromStorage || source.Owner is not null;
-        double leftEdge = !narrow && rightCard && _inn.Members.Length > 0 ? ActualWidth / 2 : 0;
-        double rightEdge = !narrow && !rightCard ? ActualWidth / 2 : ActualWidth;
-        double availableRight = rightEdge - point.X - button.ActualWidth;
-        double availableLeft = point.X - leftEdge;
-        flyout.Placement = availableRight >= popupWidth ? FlyoutPlacementMode.RightEdgeAlignedTop
-            : availableLeft >= popupWidth ? FlyoutPlacementMode.LeftEdgeAlignedTop
-            : point.Y > ActualHeight / 2 ? FlyoutPlacementMode.Top : FlyoutPlacementMode.Bottom;
         flyout.ShowAt(button);
     }
 
