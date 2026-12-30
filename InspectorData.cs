@@ -76,7 +76,7 @@ internal static class InspectorData
         raw["recycle"] is JsonValue b && b.TryGetValue<bool>(out bool recycle) && recycle);
 
     internal static bool ShowInn(FrameworkElement anchor, InnView inn, int slot,
-        Func<Task<(InnView Inn, InventoryView Inventory)>>? load = null, InventoryView? existing = null, Func<int, InspectorPerson, Task>? editDescription = null)
+        Func<Task<(InnView Inn, InventoryView Inventory)>>? load = null, InventoryView? existing = null, Func<int, InspectorPerson, Task>? editDescription = null, bool refresh = false)
     {
         var people = inn.Members.Select((name, index) =>
         {
@@ -102,6 +102,6 @@ internal static class InspectorData
                 }
             };
         }).ToArray();
-        return DetailInspector.ShowPeople(anchor, people, slot);
+        return refresh ? DetailInspector.RefreshPeople(anchor, people, slot) : DetailInspector.ShowPeople(anchor, people, slot);
     }
 }

@@ -1094,7 +1094,24 @@ internal sealed partial class MainWindow : WindowEx
                 WithCardSound(ShowInnSnapshots), ShowSettingsAsync, EditInnFundsAsync,
                 SelectedInn?.View.HasCheckpoint == true ? DiscardSuspendedAdventure : null, WithCardSound(OpenAlbum), SelectedInn is { } inspectionInn
                     ? () => EngineClient.GetInnInventoryAsync(inspectionInn.Path, EditIdFor(inspectionInn.Path)) : null,
-                SkinSystemAvailable(SelectedInn?.View) ? WithCardSound(OpenSkinSystem) : null);
+                SkinSystemAvailable(SelectedInn?.View) ? WithCardSound(OpenSkinSystem) : null,
+                SelectedInn is { } editInn ? async (revision, slot, text) =>
+                {
+                    try
+                    {
+                        var updated = await UpdateInnAsync(editInn.Path,
+                            _ => EngineClient.SetDescriptionAsync(editInn.Path, null, slot, text, revision, EditIdFor(editInn.Path)));
+                        ReplaceInn(editInn, updated, slot);
+                        ShowNotice("解説を更新しました。", InfoBarSeverity.Success);
+                        return updated;
+                    }
+                    catch (InnConflictException error)
+                    {
+                        OpenInn();
+                        ShowNotice(L.Get("Error.EditTitle"), ErrorMessages.Describe(error), InfoBarSeverity.Error, error);
+                        return null;
+                    }
+                } : null);
             ShowScreen(screen, bottomBar: screen.BottomBar);
         }
         void OpenTitle()

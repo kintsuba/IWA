@@ -32,7 +32,10 @@ internal sealed partial class DetailInspector : Grid
     private readonly Grid _toolbar = new() { ColumnSpacing = 8 };
     private readonly Border _closeFooter = new() { Visibility = Visibility.Collapsed };
     private readonly StackPanel _links = new() { Orientation = Orientation.Horizontal, Spacing = 8 };
+    private readonly StackPanel _toolbarActions = new() { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Right };
     private readonly Button _close;
+    private readonly Button _edit;
+    private bool _editingPerson;
     private readonly Button _previous;
     private readonly Button _next;
     private InspectorPerson[]? _people;
@@ -57,6 +60,10 @@ internal sealed partial class DetailInspector : Grid
         _overlay.Children.Add(_sheet);
         Children.Add(_overlay);
         _close = DismissIconButton(Close, ButtonRole.Standard);
+        _edit = Button("編集", ButtonRole.Standard, accessibleName: "冒険者を編集");
+        _edit.Visibility = Visibility.Collapsed;
+        AutomationProperties.SetAutomationId(_edit, "InspectorEdit");
+        PadNavigation.Bind(_edit, async () => await EditPersonAsync());
         _previous = StepIconButton(false, "前へ", () => Move(-1), ButtonRole.Standard);
         _next = StepIconButton(true, "次へ", () => Move(1), ButtonRole.Standard);
         AutomationProperties.SetName(_previous, "前へ");
@@ -84,8 +91,10 @@ internal sealed partial class DetailInspector : Grid
         _toolbar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         _toolbar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         _toolbar.Children.Add(_links);
-        _toolbar.Children.Add(_close);
-        SetColumn(_close, 1);
+        _toolbarActions.Children.Add(_edit);
+        _toolbarActions.Children.Add(_close);
+        _toolbar.Children.Add(_toolbarActions);
+        SetColumn(_toolbarActions, 1);
         _pane.Children.Add(_toolbar);
         _pane.Children.Add(_scroll);
         SetRow(_scroll, 1);
@@ -114,13 +123,13 @@ internal sealed partial class DetailInspector : Grid
         _pane.RowDefinitions[2].Height = wide ? new GridLength(0) : GridLength.Auto;
 
         // Reuse the same CLOSE control, so changing layout cannot reset the details or its tab.
-        if (_toolbar.Children.Contains(_close) == wide) return;
+        if (_toolbarActions.Children.Contains(_close) == wide) return;
         bool restoreCloseFocus = _close.FocusState != FocusState.Unfocused;
         if (wide)
         {
             _closeFooter.Child = null;
             _closeFooter.Visibility = Visibility.Collapsed;
-            _toolbar.Children.Add(_close);
+            _toolbarActions.Children.Add(_close);
             SetDismissGlyph(_close);
             _close.Width = IconSize;
             _close.Padding = new Thickness(0);
@@ -128,7 +137,7 @@ internal sealed partial class DetailInspector : Grid
         }
         else
         {
-            _toolbar.Children.Remove(_close);
+            _toolbarActions.Children.Remove(_close);
             _closeFooter.Child = _close;
             _closeFooter.Visibility = Visibility.Visible;
             _close.Content = "閉じる";
@@ -187,7 +196,7 @@ internal sealed partial class DetailInspector : Grid
             return true;
         }
         if (_overlay.Visibility != Visibility.Visible) return false;
-        if (_closingPerson || XamlRoot is not { } root) return true;
+        if (_closingPerson || _editingPerson || XamlRoot is not { } root) return true;
         if (action == PadAction.Back) Close();
         else if (action is PadAction.ScrollUp or PadAction.ScrollDown)
             PadNavigation.Scroll(_scroll, action == PadAction.ScrollUp ? -1 : 1);
@@ -204,6 +213,51 @@ internal sealed partial class DetailInspector : Grid
         host._tab = numericTab && NumericDisplay.ShowNumbers ? 3 : 0;
         host.Show(anchor, inspectionHighlight);
         return true;
+    }
+
+    internal static bool RefreshPeople(FrameworkElement anchor, IReadOnlyList<InspectorPerson> people, int selected)
+    {
+        if (Find(anchor) is not { } host || host._overlay.Visibility != Visibility.Visible ||
+            selected < 0 || selected >= people.Count || host._person != selected) return false;
+        host._people = people.ToArray();
+        host.Render();
+        if (host._tab == 2) host.FetchCards();
+        if (host._tab == 3) host.FetchNumeric();
+        return true;
+    }
+
+    private async Task EditPersonAsync()
+    {
+        if (_editingPerson || _closingPerson || _people is not { } people ||
+            people[_person].EditDescription is not { } edit) return;
+        _editingPerson = true;
+        SetEditControls();
+        try { await edit(); }
+        catch (Exception error)
+        {
+            NotificationHost.Report(this, L.Format("Error.Description", ErrorMessages.Describe(error)), InfoBarSeverity.Error, error: error);
+        }
+        finally
+        {
+            _editingPerson = false;
+            if (_people is not null && _overlay.Visibility == Visibility.Visible)
+            {
+                SetEditControls();
+                if (_edit.Visibility == Visibility.Visible) _edit.Focus(FocusState.Programmatic);
+            }
+            else _close.IsEnabled = true;
+        }
+    }
+
+    private void SetEditControls()
+    {
+        if (_people is not { } people) return;
+        bool editable = people[_person].EditDescription is not null;
+        _edit.Visibility = editable ? Visibility.Visible : Visibility.Collapsed;
+        _edit.IsEnabled = editable && !_editingPerson;
+        _previous.IsEnabled = !_editingPerson && _person > 0;
+        _next.IsEnabled = !_editingPerson && _person + 1 < people.Length;
+        _close.IsEnabled = !_editingPerson;
     }
 
     private void Show(FrameworkElement anchor, Action<bool>? inspectionHighlight = null)
@@ -237,7 +291,7 @@ internal sealed partial class DetailInspector : Grid
             FinishPersonClose(restoreFocus: false);
             return;
         }
-        if (_closingPerson) return;
+        if (_closingPerson || _editingPerson) return;
         _closingPerson = true;
         _sheet.IsHitTestVisible = false;
         AnimatePerson(opening: false);
@@ -255,6 +309,7 @@ internal sealed partial class DetailInspector : Grid
         _game.IsHitTestVisible = true;
         _scroll.Content = null;
         _people = null;
+        _edit.Visibility = Visibility.Collapsed;
         _tabs = [];
         if (restoreFocus && _source is Control { IsLoaded: true } target) target.Focus(FocusState.Programmatic);
         _source = null;
@@ -262,7 +317,7 @@ internal sealed partial class DetailInspector : Grid
 
     private void Move(int delta)
     {
-        if (_closingPerson) return;
+        if (_closingPerson || _editingPerson) return;
         if (_people is { } people) _person = Math.Clamp(_person + delta, 0, people.Length - 1);
         Render();
         var focus = delta < 0 ? _previous : _next;
@@ -322,10 +377,9 @@ internal sealed partial class DetailInspector : Grid
     {
         _links.Children.Clear();
         var people = _people!;
+        SetEditControls();
         if (people.Length > 1)
         {
-            _previous.IsEnabled = _person > 0;
-            _next.IsEnabled = _person + 1 < people.Length;
             _links.Children.Add(_previous);
             _links.Children.Add(_next);
         }
@@ -374,6 +428,7 @@ internal sealed partial class DetailInspector : Grid
             });
             var button = Button(groups[i], i == _tab ? ButtonRole.Primary : ButtonRole.Subtle, () =>
             {
+                if (_editingPerson) return;
                 _tab = index;
                 Render();
                 _tabs[index].Focus(FocusState.Programmatic);
@@ -394,14 +449,6 @@ internal sealed partial class DetailInspector : Grid
         body.Children.Add(tabGrid);
         if (_tab == 0)
         {
-            if (person.EditDescription is { } edit)
-            {
-                var button = Button("編集", ButtonRole.Subtle, accessibleName: "解説を編集");
-                AutomationProperties.SetAutomationId(button, "InspectorEditDescription");
-                button.HorizontalAlignment = HorizontalAlignment.Right;
-                PadNavigation.Bind(button, async () => await edit());
-                body.Children.Add(button);
-            }
             bool generated = FormationDescription.IsGenerated(person.Description, person.Aptitude, person.TraitNames);
             string description = generated ? FormationDescription.TraitsOnly(person.Description) : person.Description;
             if (description.Length > 0) body.Children.Add(Line(description, 16, Ink));

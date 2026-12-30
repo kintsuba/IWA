@@ -17,23 +17,20 @@ internal sealed class PartyRow : Grid
     private const double SideSpace = ActionSize + ActionGap;
     private const double SideGutter = SideSpace + 2;
     private const double CompactColumnGap = 8;
-    private const int TabStopsPerMember = 5;
+    private const int TabStopsPerMember = 4;
     private readonly List<MemberCard> _cards = [];
     private readonly bool _selectMember;
     private readonly bool _reserveEmptySpace;
     private readonly (Button Previous, Button Next, Button Remove)? _actions;
     private int _selected = -1;
-    private readonly Button? _details;
     private double _formationCardLimit = WideCardWidth;
-    private bool _reserveFormationActions = true;
     private readonly HashSet<int> _concealed = [];
 
     internal PartyRow(InnView inn, Action<int>? openMember = null,
         (Button Previous, Button Next, Button Remove)? actions = null,
-        Func<FrameworkElement, int, bool>? inspectMember = null, bool reserveEmptySpace = false, Button? details = null)
+        Func<FrameworkElement, int, bool>? inspectMember = null, bool reserveEmptySpace = false)
     {
         _actions = actions;
-        _details = details;
         _reserveEmptySpace = reserveEmptySpace;
         bool selectMember = actions.HasValue;
         _selectMember = selectMember;
@@ -110,14 +107,6 @@ internal sealed class PartyRow : Grid
                 button.HorizontalAlignment = HorizontalAlignment.Left;
                 button.VerticalAlignment = VerticalAlignment.Top;
                 overlay.Children.Add(button);
-            }
-            if (details is not null)
-            {
-                details.HorizontalAlignment = HorizontalAlignment.Left;
-                details.VerticalAlignment = VerticalAlignment.Top;
-                details.Width = Math.Max(48, FormSizing.TextWidth("詳細", details.FontFamily, details.FontSize) + details.Padding.Left + details.Padding.Right + 4);
-                details.Height = Math.Max(ActionSize, details.MinHeight);
-                overlay.Children.Add(details);
             }
             Children.Add(overlay);
             SizeChanged += (_, args) => PositionActions(args.NewSize.Width);
@@ -236,11 +225,6 @@ internal sealed class PartyRow : Grid
             actions.Previous.Visibility = slot > 0 ? Visibility.Visible : Visibility.Collapsed;
             actions.Next.Visibility = slot >= 0 && slot + 1 < _cards.Count ? Visibility.Visible : Visibility.Collapsed;
             actions.Remove.Visibility = slot >= 0 ? Visibility.Visible : Visibility.Collapsed;
-            if (_details is not null)
-            {
-                _details.Visibility = slot >= 0 ? Visibility.Visible : Visibility.Collapsed;
-                _details.TabIndex = TabStopsPerMember * slot + 4;
-            }
             if (slot >= 0)
             {
                 AutomationProperties.SetName(actions.Previous, $"{_cards[slot].Name}を前へ");
@@ -259,9 +243,8 @@ internal sealed class PartyRow : Grid
         if (!_selectMember || _cards.Count == 0 || availableHeight <= 0) return;
         // Reserve room for the roster and its controls before enlarging the top cards.
         double limit = Math.Clamp(Math.Floor(Math.Min((availableHeight - reservedHeight) / CardFace.CharacterHeightRatio, availableHeight * .17)), 64, 176);
-        bool reserve=availableHeight>=600;
-        if (Math.Abs(limit - _formationCardLimit) < 1 && reserve==_reserveFormationActions) return;
-        _formationCardLimit = limit;_reserveFormationActions=reserve;
+        if (Math.Abs(limit - _formationCardLimit) < 1) return;
+        _formationCardLimit = limit;
         PositionActions(ActualWidth);
     }
 
@@ -280,10 +263,9 @@ internal sealed class PartyRow : Grid
             card.View.Margin = placeAtSides ? new Thickness(0, 0, SideGutter, 0) : new Thickness(0);
             card.Face.SetCaptionActionHeight(placeAtSides ? actions.Remove.Height : 0);
         }
-        double detailSpace = _details is null ? 0 : _details.Height + ActionGap;
-        var reservedHeight = new GridLength(placeAtSides
-            ? (_selected >= 0 ? detailSpace : 0)
-            : (!_reserveFormationActions && _selected < 0 ? 0 : Math.Max(SideSpace, detailSpace)));
+        // Reserve the original narrow action strip even when no card is selected.
+        // Selection must never change the height of the roster below.
+        var reservedHeight = new GridLength(placeAtSides ? 0 : SideSpace);
         if (RowDefinitions[1].Height != reservedHeight) RowDefinitions[1].Height = reservedHeight;
         if (_selected < 0) return;
 
@@ -299,10 +281,6 @@ internal sealed class PartyRow : Grid
                 Math.Max(0, nameCenter - actions.Remove.Height / 2), 0, 0);
             actions.Previous.Margin = new Thickness(center - cardWidth / 2 - SideSpace, arrowTop, 0, 0);
             actions.Next.Margin = new Thickness(nextLeft, arrowTop, 0, 0);
-            // Leave the original side controls alone; only the new detail command goes under the card.
-            if (_details is not null)
-                _details.Margin = new Thickness(Math.Clamp(center - _details.Width / 2, 0, Math.Max(0, width - _details.Width)),
-                    cardHeight + ActionGap, 0, 0);
             return;
         }
 
@@ -313,14 +291,7 @@ internal sealed class PartyRow : Grid
             top + (ActionSize - actions.Remove.Height) / 2, 0, 0);
         actions.Previous.Margin = new Thickness(Math.Max(0, center - offset - ActionSize / 2), top, 0, 0);
         actions.Next.Margin = new Thickness(center + offset - ActionSize / 2, top, 0, 0);
-        if (_details is not null)
-        {
-            // Use whichever side of the original three controls has room, without moving them.
-            double left = (actions.Previous.Visibility == Visibility.Visible ? actions.Previous.Margin.Left : actions.Remove.Margin.Left) - ActionGap;
-            double rightEdge = (actions.Next.Visibility == Visibility.Visible ? actions.Next.Margin.Left + ActionSize : actions.Remove.Margin.Left + actions.Remove.Width) + ActionGap;
-            double detailLeft = rightEdge + _details.Width <= width ? rightEdge : Math.Max(0, left - _details.Width);
-            _details.Margin = new Thickness(detailLeft, top + (Math.Max(ActionSize, _details.Height) - _details.Height) / 2, 0, 0);
-        }
+
     }
 
     private void PositionCards()

@@ -514,14 +514,10 @@ function Test-Appearance($page, $beforeSelection) {
                 throw 'Remove button overlaps a move button.'
             }
         }
-        $detail = ($controls | Where-Object id -eq 'FormationMemberDetail').bounds
-        if (!$detail) { throw 'Missing member details.' }
-        foreach ($other in @($cards) + @($arrows) + @($remove)) {
-            if ($detail.x -lt $other.x + $other.width -and $detail.x + $detail.width -gt $other.x -and
-                $detail.y -lt $other.y + $other.height -and $detail.y + $detail.height -gt $other.y) {
-                throw 'Details overlaps another member control.'
-            }
-        }
+        if ($controls | Where-Object id -eq 'FormationMemberDetail') { throw 'The redundant details button must not take space.' }
+        $beforeSearch = ($beforeSelection | Where-Object { $_.name -eq '冒険者名で検索' -and $_.type -eq 'Edit' }).bounds
+        $afterSearch = ($controls | Where-Object { $_.name -eq '冒険者名で検索' -and $_.type -eq 'Edit' }).bounds
+        if (!$beforeSearch -or !$afterSearch -or $beforeSearch.y -ne $afterSearch.y) { throw 'Selecting a card moved the roster.' }
     } else {
         $sizes = @{ '保存' = 40; 'キャンセル' = 40; 'データの保存先を選択' = 36; 'データの保存先を既定に戻す' = 32 }
     }
@@ -618,12 +614,14 @@ try {
             Push-Button 'ロアン'
             Push-Button 'ロアンを前へ'
             Wait-Party
-            $null = Request activate @{ id = 'FormationMemberDetail' }
-            $null = Request wait @{ id = 'InspectorEditDescription' }
+            $state = Request state @{ bounds = $true }
+            $member = ($state.controls | Where-Object { $_.name -eq 'ロアン' -and $_.type -eq 'Button' }).bounds
+            $null = Request 'right-click' @{ x = [int]($member.x + $member.width/2 - $state.window.x); y = [int]($member.y + $member.height/2 - $state.window.y) }
+            $null = Request wait @{ id = 'InspectorEdit' }
             Start-Sleep -Milliseconds 350
             $null = Request screenshot @{ path = (Join-Path $run 'member-profile.png') }
             $null = Request activate @{ id = 'InspectorNext' }
-            $null = Request activate @{ id = 'InspectorEditDescription' }
+            $null = Request activate @{ id = 'InspectorEdit' }
             $null = Request wait @{ id = 'DescriptionText' }
             $null = Request set @{ id = 'DescriptionText'; value = "リサだけの解説。`r二行目。" }
             Push-Button '保存'
@@ -632,10 +630,10 @@ try {
                 $data.party.members[1].source_profile.description -ceq "リサだけの解説。`n二行目。" -and
                     !$data.party.members[0].source_profile
             }
-            $null = Request wait @{ id = 'InspectorEditDescription' }
+            $null = Request wait @{ id = 'InspectorEdit' }
             Start-Sleep -Milliseconds 300
             $null = Request screenshot @{ path = (Join-Path $run 'member-saved.png') }
-            $null = Request activate @{ id = 'InspectorEditDescription' }
+            $null = Request activate @{ id = 'InspectorEdit' }
             $null = Request wait @{ id = 'DescriptionText' }
             $null = Request set @{ id = 'DescriptionText'; value = '' }
             Push-Button '保存'

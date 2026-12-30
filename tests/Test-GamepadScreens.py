@@ -153,7 +153,7 @@ def verify_description(label, adventure=False):
     wait(id="InspectorClose"); time.sleep(.45)
     def description_names():
         controls = state()["controls"]
-        assert not any(c.get("id")=="InspectorEditDescription" for c in controls), controls
+        assert any(c.get("id")=="InspectorEdit" for c in controls) == (not adventure), controls
         return [c["name"] for c in controls if c["type"]=="Text"]
     names = description_names()
     shot(label+"-generated")
@@ -163,6 +163,29 @@ def verify_description(label, adventure=False):
     names = description_names()
     shot(label+"-authored")
     assert any("自由記述を残す。" in n and "知将型" in n for n in names), names
+    if not adventure:
+        state_with_bounds = req("state", bounds=True, text=True)["controls"]
+        edit_box = next(c["bounds"] for c in state_with_bounds if c.get("id")=="InspectorEdit")
+        close_box = next(c["bounds"] for c in state_with_bounds if c.get("id")=="InspectorClose")
+        if args.narrow: assert edit_box["y"] < close_box["y"], (edit_box,close_box)
+        else: assert edit_box["x"] + edit_box["width"] <= close_box["x"]+1 and abs(edit_box["y"]-close_box["y"]) <= 2, (edit_box,close_box)
+        savefile=inns/"test.json"
+        before=savefile.read_bytes()
+        value=generated + "\n自由記述を残す。\n宿から編集した。"
+        for action in ("キャンセル","保存"):
+            act(id="InspectorEdit"); wait(id="DescriptionText",kind="Edit")
+            if action=="キャンセル": shot(label+"-editor")
+            req("set",id="DescriptionText",value=value)
+            act(action);wait(id="DescriptionText",kind="Edit",until="absent")
+            wait(id="InspectorEdit")
+            if action=="キャンセル": assert savefile.read_bytes()==before
+        saved=json.loads(savefile.read_text(encoding="utf-8-sig"))
+        assert saved["party"]["members"][0]["source_profile"]["description"]==generated
+        assert saved["party"]["members"][1]["source_profile"]["description"]==value
+        assert any("宿から編集した。" in n for n in description_names()), description_names()
+        shot(label+"-edited")
+    else:
+        assert any("宿から編集した。" in n for n in names), names
     act(id="InspectorClose");wait(id="InspectorClose",until="absent")
 
 try:

@@ -18,7 +18,7 @@ internal sealed class InnScreen : Grid
 
     public InnScreen(InnView? inn, bool camping, Action<bool> changeMode,
         Action openFormation, Action<int> openMemberCards, Action openBoard, Action openInformant, Action openGuild, Action openInventory, Action openStorage,
-        Action resume, Action leave, Action save, Func<Task> showSettings, Func<Task> editFunds, Action? discardCheckpoint = null, Action? openAlbum = null, Func<Task<(InnView Inn, InventoryView Inventory)>>? loadInventory = null, Action? openSkinSystem = null)
+        Action resume, Action leave, Action save, Func<Task> showSettings, Func<Task> editFunds, Action? discardCheckpoint = null, Action? openAlbum = null, Func<Task<(InnView Inn, InventoryView Inventory)>>? loadInventory = null, Action? openSkinSystem = null, Func<string, int, string, Task<InnView?>>? saveMemberDescription = null)
     {
         bool party = inn?.Members.Length > 0;
         camping &= party;
@@ -114,8 +114,24 @@ internal sealed class InnScreen : Grid
         {
             RowDefinitions.Add(new RowDefinition());
             RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            InnView currentInn = inn;
+            Func<int, InspectorPerson, Task>? editDescription = null;
+            if (!inn.HasCheckpoint && inn.SupportsSetDescription && saveMemberDescription is not null)
+            {
+                editDescription = async (slot, person) =>
+                {
+                    if (XamlRoot is not { } root || slot < 0 || slot >= currentInn.Members.Length) return;
+                    string revision = currentInn.Revision;
+                    string? value = await AdventurerEditDialog.ShowDescriptionAsync(root, person.Name, person.Description);
+                    if (value is null || value == person.Description.ReplaceLineEndings("\n")) return;
+                    if (await saveMemberDescription(revision, slot, value) is not { } updated) return;
+                    currentInn = updated;
+                    // A description-only edit leaves the inn cards and the currently open drawer in place.
+                    InspectorData.ShowInn(this, currentInn, slot, loadInventory, editDescription: editDescription, refresh: true);
+                };
+            }
             var members = _members = new PartyRow(inn, openMemberCards, inspectMember: (anchor, slot) =>
-                InspectorData.ShowInn(anchor, inn, slot, loadInventory), reserveEmptySpace: true);
+                InspectorData.ShowInn(anchor, currentInn, slot, loadInventory, editDescription: editDescription), reserveEmptySpace: true);
             SetRow(members, 1);
             Children.Add(members);
         }

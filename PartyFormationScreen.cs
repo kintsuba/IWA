@@ -115,8 +115,6 @@ internal sealed partial class PartyFormationScreen : Grid
         AutomationProperties.SetAutomationId(down, "FormationMemberNext");
         var remove = MemberAction(Symbol.Cancel, "外す");
         AutomationProperties.SetAutomationId(remove, "FormationMemberRemove");
-        var memberDetail = Button("詳細", ButtonRole.Standard);
-        AutomationProperties.SetAutomationId(memberDetail, "FormationMemberDetail");
         if (!UseContrastTheme) remove.Resources["ButtonForegroundPointerOver"] = Brush(0xE13B38);
         var enlistButtons = new List<Button>();
         var growButton = _growButton = Button("年代変更", ButtonRole.Subtle);
@@ -158,24 +156,8 @@ internal sealed partial class PartyFormationScreen : Grid
             ChangeAsync("Error.Description", async () =>
             {
                 if (XamlRoot is not { } root || saveDescription is null) return;
-                var input = new TextBox
-                {
-                    AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, Text = initial,
-                    MinWidth = Math.Clamp(root.Size.Width - 130, 180, 460),
-                    Height = Math.Clamp(root.Size.Height * .38, 120, 340)
-                };
-                StyleEntry(input, BodySize);
-                AutomationProperties.SetName(input, "解説");
-                AutomationProperties.SetAutomationId(input, "DescriptionText");
-                var dialog = new CenteredActionDialog
-                {
-                    XamlRoot = root, Title = Text($"「{name}」の解説", 22, AccentText, role: FontRole.Heading),
-                    Content = input, PrimaryButtonText = "保存", CloseButtonText = "キャンセル",
-                    DefaultButton = ContentDialogButton.Primary
-                };
-                dialog.Opened += (_, _) => input.Focus(FocusState.Programmatic);
-                if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
-                string value = input.Text.ReplaceLineEndings("\n");
+                string? value = await AdventurerEditDialog.ShowDescriptionAsync(root, name, initial);
+                if (value is null) return;
                 if (value != initial.ReplaceLineEndings("\n"))
                 {
                     if (inspector) _restoreInspector = (id, memberSlot);
@@ -191,8 +173,7 @@ internal sealed partial class PartyFormationScreen : Grid
         {
             slot = memberSlot;
             UpdateControls();
-        }, (up, down, remove), InspectMember, details: memberDetail);
-        PadNavigation.Bind(memberDetail, () => InspectMember(memberDetail, slot));
+        }, (up, down, remove), InspectMember);
         row.SelectSlot(slot);
         if (restore?.InspectorSlot is int reopen && restore.InspectorId is null)
             Loaded += (_, _) => DispatcherQueue.TryEnqueue(() =>
@@ -206,7 +187,6 @@ internal sealed partial class PartyFormationScreen : Grid
             down.IsEnabled = !_busy && canEdit && slot >= 0 && slot < inn.Members.Length - 1;
             remove.IsEnabled = !_busy && canDismiss && slot >= 0;
             remove.Visibility = slot >= 0 && (inn.Members.Length > 1 || !inn.SupportsDissolveParty) ? Visibility.Visible : Visibility.Collapsed;
-            memberDetail.IsEnabled = !_busy && slot >= 0;
             dissolveButton.IsEnabled = !_busy && canEdit && hasParty && inn.SupportsDissolveParty;
             partyActions.IsEnabled = !_busy && canEdit && (canSwitch || inn.SupportsDissolveParty && hasParty);
             _back.IsEnabled = !_busy;
