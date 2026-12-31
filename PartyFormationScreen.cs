@@ -233,20 +233,24 @@ internal sealed partial class PartyFormationScreen : Grid
             // tabs for the same display/mode version, without replacing roster state.
             Task<InnView>? pending = null;
             long loadedDisplay = -1, loadedMode = -1;
+            string? loadedRevision = null;
             async Task<InnView> ReadInn() => (await loadInventory()).Inn;
             _loadDisplayPerson = async id =>
             {
                 if (!NumericDisplay.ShowNumbers) return null;
                 long display = NumericDisplay.DisplayVersion, mode = NumericDisplay.ModeVersion;
-                if (pending is null || pending.IsFaulted || pending.IsCanceled || loadedDisplay != display || loadedMode != mode)
+                string revision = currentInn?.Invoke().Revision ?? inn.Revision;
+                if (pending is null || pending.IsFaulted || pending.IsCanceled || loadedDisplay != display || loadedMode != mode || loadedRevision != revision)
                 {
                     loadedDisplay = display;
                     loadedMode = mode;
+                    loadedRevision = revision;
                     pending = ReadInn();
                 }
                 var latest = await pending;
                 return IsLoaded && NumericDisplay.ShowNumbers && display == NumericDisplay.DisplayVersion &&
-                    mode == NumericDisplay.ModeVersion && latest.Revision == inn.Revision
+                    mode == NumericDisplay.ModeVersion && latest.Revision == revision &&
+                    (currentInn?.Invoke().Revision ?? inn.Revision) == revision
                     ? latest.Adventurers.FirstOrDefault(a => a.Id == id)?.Inspector : null;
             };
         }
