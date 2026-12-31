@@ -65,11 +65,6 @@ internal sealed partial class ScenarioBoard : Grid
     private readonly string? _startProblem;
     private readonly string _innPath;
     private readonly string? _editId;
-    internal sealed record ReturnState(string Folder, int Scope, int Sort, string Query, string? Selected,
-        double Offset, uint? Min, uint? Max, bool Unspecified);
-    private ReturnState? _returnState;
-    private readonly Action<InformantScreen.State, ReturnState>? _openInformant;
-    private readonly Button _informantButton = Button("情報屋", ButtonRole.Standard, accessibleName: "情報屋");
     private ScenarioView? _initialWork;
     private readonly ScenarioView? _informantEvidence;
     private string? _staleEvidenceIdentity;
@@ -78,9 +73,9 @@ internal sealed partial class ScenarioBoard : Grid
 
     private readonly ListFirstPerf _listPerf = new("board");
 
-    internal ScenarioBoard(Action back, Func<ScenarioView, CancellationToken, Task> start, string? startProblem, FrameworkElement statusBar, string innPath, string? editId, InnView inn, ScenarioView? initialWork = null, ReturnState? returnState = null, Action<InformantScreen.State, ReturnState>? openInformant = null)
+    internal ScenarioBoard(Action back, Func<ScenarioView, CancellationToken, Task> start, string? startProblem, FrameworkElement statusBar, string innPath, string? editId, InnView inn, ScenarioView? initialWork = null)
     {
-        _listPerf.Mark("construct","poster",0,false); _preparedCatalogue = new(_lifetime.Token); _initialWork = initialWork; _informantEvidence = initialWork; _returnState = returnState; _openInformant = openInformant;
+        _listPerf.Mark("construct","poster",0,false); _preparedCatalogue = new(_lifetime.Token); _initialWork = initialWork; _informantEvidence = initialWork;
         _innPath = innPath;
         _editId = editId;
         _startProblem = startProblem;
@@ -162,14 +157,6 @@ internal sealed partial class ScenarioBoard : Grid
         toolbar.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
         Put(toolbar, searchField, 0);
         Put(toolbar, _filterButton, 0, 1);
-        if (_openInformant is not null) {
-            toolbar.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
-            SetHeaderActionContent(_informantButton, Symbol.Contact, "情報屋");
-            _informantButton.Background = CaptionPaper;
-            _informantButton.VerticalAlignment = VerticalAlignment.Stretch;
-            PadNavigation.Bind(_informantButton, () => SwitchScope(Advanced));
-            Put(toolbar, _informantButton, 0, 2);
-        }
         var index = new Grid { RowSpacing = 4 };
         index.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         index.RowDefinitions.Add(new RowDefinition());
@@ -602,8 +589,8 @@ internal sealed partial class ScenarioBoard : Grid
                 listComplete=page.ListDone&&page.ListComplete&&page.ListMissing==0&&delivered==page.ListWorks;
                 _listPerf.Mark("snapshot_end","poster",delivered,listComplete);
             }
-            bool publish=listFirst ? snapshotFinished || snapshotReady && changed && (page.Complete || now-lastPublish>=350) || page.Complete && (_folder is null || _initialWork is not null || _returnState is not null || changedPaths is { Length: > 0 })
-                : page.Complete || snapshotFinished && (_initialWork is not null || _returnState is not null) || changed && (_loading || now-lastPublish>=150);
+            bool publish=listFirst ? snapshotFinished || snapshotReady && changed && (page.Complete || now-lastPublish>=350) || page.Complete && (_folder is null || _initialWork is not null || changedPaths is { Length: > 0 })
+                : page.Complete || snapshotFinished && _initialWork is not null || changed && (_loading || now-lastPublish>=150);
             if (publish)
             {
                 bool initial = _folder is null;
@@ -623,7 +610,7 @@ internal sealed partial class ScenarioBoard : Grid
                     SetCatalogLoading(false);
                     UpdateImportControls();
                 }
-                _deferOpeningDetail=listFirst&&initial&&_initialWork is null&&_returnState is null;
+                _deferOpeningDetail=listFirst&&initial&&_initialWork is null;
                 try
                 {
                     ApplyCatalogRows(initial, page.Complete || listFirst && listComplete, initial || _visibleRows.Count == 0 || selectedChanged,
@@ -744,27 +731,7 @@ internal sealed partial class ScenarioBoard : Grid
             _missingWorks = _library.Entries.Where(b => !_knownWorks.ContainsKey(b.Identity) && !File.Exists(b.Path)).Select(b => b.Identity).ToHashSet(StringComparer.OrdinalIgnoreCase);
         InvalidateRowCandidates();
         _folder = initial ? folder : FindFolder(folder, folderPath) ?? folder;
-        if ((complete || snapshotReady) && _returnState is { } saved && (complete || saved.Selected is null ||
-            saved.Selected.StartsWith("folder:", StringComparison.Ordinal) && FindFolder(folder, saved.Selected[7..]) is not null ||
-            _knownWorks.Values.Any(w => "work:" + w.Identity == saved.Selected)))
-        {
-            _returnState = null;
-            _folder = FindFolder(folder, saved.Folder) ?? folder;
-            _scope = Math.Clamp(saved.Scope,0,2);
-            _appliedLevel = new(saved.Unspecified ? LevelMode.Unspecified :
-                saved.Min.HasValue || saved.Max.HasValue ? LevelMode.Range : LevelMode.Any, saved.Min,saved.Max);
-            _syncScope = true;
-            _scopeTabs.SelectedItem = _scopeTabs.Items[_scope]; _collection.SelectedIndex = _scope;
-            _sort.SelectedIndex = Math.Clamp(saved.Sort,0,2); _search.Text = saved.Query;
-            _syncScope = false;
-            object? preferred = saved.Selected is null ? null :
-                saved.Selected.StartsWith("folder:",StringComparison.Ordinal) ? FindFolder(folder,saved.Selected[7..]) :
-                _knownWorks.Values.FirstOrDefault(w => "work:" + w.Identity == saved.Selected);
-            RefreshRows(preferred,preserveViewport:false);
-            UpdateFilterIndicator();
-            DispatcherQueue.TryEnqueue(()=>EntriesScroll()?.ChangeView(null,saved.Offset,null,true));
-        }
-        else if ((complete || snapshotReady) && _initialWork is { } requested)
+        if ((complete || snapshotReady) && _initialWork is { } requested)
         {
             ScenarioFolder? FindContaining(ScenarioFolder candidate)
             {

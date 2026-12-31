@@ -442,16 +442,6 @@ internal sealed partial class ScenarioBoard
     private void SwitchScope(int scope)
     {
         if (!BoardControlsEnabled || scope == _scope) return;
-        if (scope == Advanced && _openInformant is not null)
-        {
-            var saved = new ReturnState(_folder?.DirectoryPath ?? _directory, _scope,_sort.SelectedIndex,_search.Text,
-                RowIdentity((_entries.SelectedItem as BoardEntry)?.Value),EntriesScroll()?.VerticalOffset ?? 0,
-                _appliedLevel.Min,_appliedLevel.Max,_appliedLevel.Mode == LevelMode.Unspecified);
-            var state = new InformantScreen.State { Target = 0, Scenario = new(All:_search.Text, Min:_appliedLevel.Min, Max:_appliedLevel.Max,
-                UnspecifiedLevel:_appliedLevel.Mode==LevelMode.Unspecified) };
-            _syncScope = true; _scopeTabs.SelectedItem = _scopeTabs.Items[_scope]; _collection.SelectedIndex = _scope; _syncScope = false;
-            DispatcherQueue.TryEnqueue(() => { if (!_lifetime.IsCancellationRequested) _openInformant(state,saved); }); return;
-        }
         if (_compact && _readingCompact) _returnToList();
         _scopeSelections[_scope] = (_entries.SelectedItem as BoardEntry)?.Value;
         _scopeOffsets[_scope] = EntriesScroll()?.VerticalOffset ?? 0;
@@ -485,7 +475,7 @@ internal sealed partial class ScenarioBoard
     {
         bool enabled = BoardControlsEnabled;
         _entries.IsEnabled = _search.IsEnabled = _sort.IsEnabled = _collection.IsEnabled =
-            _scopeTabs.IsEnabled = _searchTarget.IsEnabled = _moreActions.IsEnabled = _informantButton.IsEnabled =
+            _scopeTabs.IsEnabled = _searchTarget.IsEnabled = _moreActions.IsEnabled =
             _compactSort.IsEnabled = _filterButton.IsEnabled = _refreshCatalog.IsEnabled = enabled;
         _up.IsEnabled = enabled && _scope == 0 && _folder?.Parent is not null;
         if (!enabled && _filterOpen) _levelFlyout.Hide();

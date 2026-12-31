@@ -398,10 +398,11 @@ with subprocess.Popen(["powershell.exe","-NoProfile","-File",str(root/"Inspect-I
             if "--pad" in sys.argv:
                 pad("Next");req("wait",name="1人",type="Text");pad("Previous");req("wait",name="1枚",type="Text")
             if "--entrypoints" in sys.argv:
-                act("戻る");act("貼紙を見る");act("情報屋");req("wait",name="全体検索",type="Edit");shot("board-entry")
-                act("戻る");req("wait",name="シナリオを検索",type="Edit");act("宿へ戻る");act("荷物袋");act("アイテムを探す")
-                req("wait",name="1枚",type="Text");shot("bag-entry");act("戻る");req("wait",name="アイテムを探す",type="Button")
-                act("技能を探す");req("wait",name="3枚",type="Text");shot("member-entry");act("戻る")
+                act("戻る");act("貼紙を見る");req("wait",name="シナリオを検索",type="Edit")
+                absent("情報屋","Button");shot("board-entry")
+                act("宿へ戻る");act("荷物袋");req("wait",name="宿へ戻る",type="Button")
+                absent("アイテムを探す","Button");absent("技能を探す","Button");shot("bag-entry")
+                act("宿へ戻る");act("情報屋");req("wait",name="1枚",type="Text")
         print("PASS redesigned search",flush=True)
     except Exception:
         try:shot("failure")

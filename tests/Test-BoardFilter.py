@@ -118,15 +118,16 @@ with subprocess.Popen(["powershell.exe","-NoProfile","-File",str(root/"Inspect-I
         act("貼紙を見る")
         count(17);shot("01-wide")
         assert not find("シナリオフォルダーを選択")
+        assert not find("情報屋","Button")
         if "--advanced" in sys.argv:
             act("森のシナリオ","ListItem");act("開く");count(16)
             search("確認用");count(8)
-            act("情報屋")
+            act("宿へ戻る");act("情報屋");act("シナリオ","ListItem")
             def works(n):req("wait",name=f"{n}作品",type="Text")
             def query(text,n):
                 req("set",name="全体検索",type="Edit",value=text)
                 works(n)
-            works(16);shot("02-advanced")
+            query("確認用",16);shot("02-advanced")
             query("月の祈り　確認用",1)
             assert find("森の探索 18","ListItem")
             for word in ("風の鈴","銀の狼","浄化","祈り手","今宵の月 引き受ける"):
@@ -141,7 +142,7 @@ with subprocess.Popen(["powershell.exe","-NoProfile","-File",str(root/"Inspect-I
                 if find("作品を表示","Button"):act("作品を表示")
                 works(11);shot("04-"+str(width))
             req("resize",width=1600,height=900);time.sleep(.4)
-            act("戻る");count(8)
+            act("戻る");req("wait",name="貼紙を見る",type="Button")
             print("PASS advanced",flush=True)
             sys.exit(0)
         if "--sort-header-only" in sys.argv:

@@ -126,12 +126,14 @@ def trial(i):
             req('resize',width=650 if args.narrow else 1600,height=540 if args.narrow else 900)
             act('スタート');act('一覧の検証宿','ListItem');act('入る')
             t=time.perf_counter();act('貼紙を見る');measure(t,'board')
+            act('宿へ戻る');t=time.perf_counter();info_open=t;act('情報屋')
             if args.initial=='card':
-                act('宿へ戻る');t=time.perf_counter();info_open=t;act('情報屋');measure(t,'card')
+                measure(t,'card')
                 t=time.perf_counter();act('人物','ListItem');measure(t,'person')
                 t=time.perf_counter();act('シナリオ','ListItem');measure(t,'scenario')
             else:
-                t=time.perf_counter();info_open=t;act('情報屋');measure(t,'scenario')
+                # Include switching from the inn's default card tab in the first scenario timing.
+                act('シナリオ','ListItem');measure(t,'scenario')
                 t=time.perf_counter();act('カード','ListItem');measure(t,'card')
                 t=time.perf_counter();act('人物','ListItem');measure(t,'person')
             data['all_tabs_from_open_ms']=elapsed(info_open)
