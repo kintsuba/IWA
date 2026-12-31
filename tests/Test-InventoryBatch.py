@@ -66,7 +66,7 @@ with subprocess.Popen(["powershell.exe","-NoProfile","-File",str(root/"Inspect-I
     def act(name=None,kind="Button",id=None):
         q=dict(id=id) if id else dict(name=name,type=kind)
         req("wait",**q);req("activate",**q);time.sleep(.35)
-    def point(id,hold=False,by_name=False):
+    def point(id,hold=False,by_name=False,right=False):
         time.sleep(.3)
         def match(c):
             return c["type"]=="Button" and c["name" if by_name else "id"]==id and "bounds" in c
@@ -74,7 +74,7 @@ with subprocess.Popen(["powershell.exe","-NoProfile","-File",str(root/"Inspect-I
         b=next(c["bounds"] for c in view["controls"] if match(c))
         w=view["window"]
         x=round(b["x"]+b["width"]/2-w["x"]);y=round(b["y"]+b["height"]/2-w["y"])
-        req("hold-click" if hold else "left-click",x=x,y=y,**({"milliseconds":850} if hold else {}))
+        req("right-click" if right else "hold-click" if hold else "left-click",x=x,y=y,**({"milliseconds":850} if hold else {}))
         time.sleep(.35)
     def count(n):
         wait_for(lambda cs:any(c["id"]=="InventoryBatchCount" and c["name"]==f"{n}枚選択中" for c in cs),f"{n} selected")
@@ -120,7 +120,7 @@ with subprocess.Popen(["powershell.exe","-NoProfile","-File",str(root/"Inspect-I
             req("left-click",x=wide_width//2,y=58);time.sleep(.3)
             def select_pair(location,total):
                 first,second=(f"inventory-{location}-item-{i}" for i in (0,1))
-                point(first,True);act(id=second);count(total)
+                shot(f"resize-{location}-before-selection");point(first,right=True);act("カードの操作");act("複数選択","MenuItem");act(id=second);count(total)
                 check_marks(f"resize-{location}-wide",{first:True,second:True})
                 req("resize",width=650,height=720)
                 wait_for(lambda cs:any(c["id"]==first and c.get("itemStatus", "").startswith("選択中 ") for c in cs),

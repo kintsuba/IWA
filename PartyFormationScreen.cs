@@ -795,7 +795,27 @@ internal sealed partial class PartyFormationScreen : Grid
                 });
         }
         UpdateControls();
-        void RefreshNumeric() { if(Selected is not null)ShowDetail(); }
+        bool displayRefreshQueued = false;
+        bool previouslyDebug = NumericDisplay.Debug, previouslyNumbers = NumericDisplay.ShowNumbers;
+        void RefreshNumeric()
+        {
+            // One operation-mode change can raise both events. Rebuild once after
+            // the settings dialog's completion rather than reparenting the same
+            // profile controls twice in a single focus/UI Automation transition.
+            if ((previouslyDebug && !NumericDisplay.Debug) || (previouslyNumbers && !NumericDisplay.ShowNumbers))
+                _detail.Visibility = Visibility.Collapsed;
+            previouslyDebug = NumericDisplay.Debug;
+            previouslyNumbers = NumericDisplay.ShowNumbers;
+            if (displayRefreshQueued) return;
+            displayRefreshQueued = true;
+            void ApplyDisplay()
+            {
+                displayRefreshQueued = false;
+                if (IsLoaded && Selected is not null) ShowDetail();
+                _detail.Visibility = Visibility.Visible;
+            }
+            if (!DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, ApplyDisplay)) ApplyDisplay();
+        }
         Loaded+=(_,_)=>{NumericDisplay.Changed+=RefreshNumeric; NumericDisplay.OperationModeChanged+=RefreshNumeric;};
         Unloaded+=(_,_)=>{NumericDisplay.Changed-=RefreshNumeric; NumericDisplay.OperationModeChanged-=RefreshNumeric;};
 
