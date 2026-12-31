@@ -282,6 +282,15 @@ internal sealed partial class InventoryScreen : Grid
             bool noPartyStorage = hasStorage && !hasParty;
             double paneMinimum = Math.Max(360, ResponsiveLayout.TextWidth(FontRole.Input, 16)*22);
             bool sideBySide = !noPartyStorage && ResponsiveLayout.CanSplit(this, Math.Max(0,width-32), paneMinimum, paneMinimum, panes.ColumnSpacing);
+            // All selected cards share one source. Keep that source visible when
+            // the two-column layout collapses, without changing the right tab's
+            // preference when the selection came from the bag.
+            if (!sideBySide && _batch.Count > 0)
+            {
+                var source = _batch.Keys.First();
+                _showPocket = source.FromStorage || source.Owner.HasValue;
+                if (_showPocket) _showStorage = source.FromStorage;
+            }
             string heading = sideBySide ? (startStorage ? "カード置場" : "荷物袋")
                 : noPartyStorage || (_showPocket && _showStorage && hasStorage) ? "カード置場"
                 : _showPocket ? "所有カード" : "荷物袋";
@@ -308,6 +317,10 @@ internal sealed partial class InventoryScreen : Grid
             rightPane.Visibility = noPartyStorage || sideBySide || _showPocket ? Visibility.Visible : Visibility.Collapsed;
             _pocket.Root.Visibility = noPartyStorage || (_showStorage && hasStorage) ? Visibility.Collapsed : Visibility.Visible;
             _storage.Root.Visibility = (_showStorage || noPartyStorage) && hasStorage ? Visibility.Visible : Visibility.Collapsed;
+            // A pane which can no longer be displayed must not leave
+            // actionable selections or a delayed long press behind.
+            if (_batch.Keys.Any(source => !IsBatchSourceVisible(source))) ClearBatchSelection();
+            if (_press is { } press && !IsBatchSourceVisible(press.Source)) FinishPress();
             UpdatePaneButtons();
         }
         _arrange = () => ArrangePanes(body.ActualWidth);
@@ -948,9 +961,21 @@ internal sealed partial class InventoryScreen : Grid
         flyout.ShowAt(button);
     }
 
-    private bool CanChooseForBatch(DraggedCard source) =>
-        (_moveMany is not null && CanMove(source)) ||
-        (_moveStorageMany is not null && CanMoveStorage(source));
+    private bool IsBatchSourceVisible(DraggedCard source)
+    {
+        var pane = source.FromStorage ? _storage : source.Owner.HasValue ? _pocket : _bag;
+        if (source.Owner is int owner && owner != _member) return false;
+        // The right column itself collapses in the narrow bag layout. Its
+        // child roots can still have Visibility.Visible, so inspect ancestors.
+        for (DependencyObject? element = pane.Root; element is not null && element != this;
+             element = VisualTreeHelper.GetParent(element))
+            if (element is UIElement { Visibility: Visibility.Collapsed }) return false;
+        return true;
+    }
+
+    private bool CanChooseForBatch(DraggedCard source) => IsBatchSourceVisible(source) &&
+        ((_moveMany is not null && CanMove(source)) ||
+        (_moveStorageMany is not null && CanMoveStorage(source)));
 
     private async Task WaitForHoldAsync(CardPress press)
     {
@@ -1054,6 +1079,11 @@ internal sealed partial class InventoryScreen : Grid
     private async Task ChooseBatchDestinationAsync()
     {
         if (_busy || _batch.Count == 0) return;
+        if (_batch.Keys.Any(source => !IsBatchSourceVisible(source)))
+        {
+            ClearBatchSelection();
+            return;
+        }
         var first = _batch.Keys.First();
         if (first.FromStorage || first.Owner is not null)
         {
@@ -1083,6 +1113,13 @@ internal sealed partial class InventoryScreen : Grid
     private async Task MoveBatchAsync(int? target, bool storage)
     {
         if (_busy || _batch.Count == 0) return;
+        // Re-check at the mutation entry point, including a destination menu
+        // opened just before a layout change.
+        if (_batch.Keys.Any(source => !IsBatchSourceVisible(source)))
+        {
+            ClearBatchSelection();
+            return;
+        }
         var sources = _batch.Keys.ToArray();
         var first = sources[0];
         if (sources.Any(source => !SameSource(first, source) ||

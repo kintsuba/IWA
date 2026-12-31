@@ -11,12 +11,18 @@ import uuid
 root=Path(__file__).resolve().parents[1]
 app=Path(sys.argv[1]).resolve()
 dark="--dark" in sys.argv
+resize_only="--resize-only" in sys.argv
+large_text="--large-text" in sys.argv
+wide_width=1440 if large_text else 1120
 run=root/"out"/("inventory-batch-"+uuid.uuid4().hex[:8])
 inns=run/"Inns";inns.mkdir(parents=True)
 scenarios=run/"Scenario";scenarios.mkdir()
 cfg=run/"settings.json"
 cfg.write_text(json.dumps(dict(PlayMusic=False,PlayEffects=False,InnAutoSave=False,DarkMode=dark,
     OpenLastInn=False,ShareDiscordActivity=False)),encoding="utf8")
+fonts=run/"fonts.json"
+fonts.write_text(json.dumps({role:dict(scale=1.5) for role in
+    ("dialog","body","heading","button","status","input","cardCaption","menuItem","listItem","listDetail")} if large_text else {}),encoding="utf8")
 # Generate valid, distinct synthetic Classic cards using RE's test fixture writer.
 sys.path.insert(0,str(root.parent/"CardWirthRE"/"tests"))
 from next_combat_cards import classic_combat_card, life_motion
@@ -27,11 +33,15 @@ fixture=dict(format="reiwa-cardwirth-inn",version=8,name="一括移動確認の�
     party=dict(money=1000,backpack=[card("薬A",2,1),card("薬B",1,2),card("薬C",5,3),card("薬D",1,4)],
                members=[dict(name="低レベル",level=1,coupons={}),dict(name="高レベル",level=10,coupons={})]),
     shared_money=0,adventurers=[],storage=[card("保管薬",2,5)])
+if resize_only:
+    fixture["storage"].append(card("保管薬B",1,6))
+    fixture["party"]["members"][0]["items"]=[{k:v for k,v in card(name,1,idx).items() if k!="kind"}
+        for name,idx in (("所有薬A",7),("所有薬B",8))]
 (inns/"test.json").write_text(json.dumps(fixture,ensure_ascii=False),encoding="utf8")
 
 with subprocess.Popen(["powershell.exe","-NoProfile","-File",str(root/"Inspect-IWA.ps1"),
     "-Executable",str(app),"-InnDirectory",str(inns),"-ScenarioDirectory",str(scenarios),
-    "-FontSettings",str(cfg)],stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True,
+    "-FontSettings",str(fonts)],stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True,
     encoding="utf8",cwd=root) as p:
     ready=json.loads(p.stdout.readline());assert ready["ready"],ready
     print("artifacts:",run,flush=True)
@@ -100,7 +110,45 @@ with subprocess.Popen(["powershell.exe","-NoProfile","-File",str(root/"Inspect-I
                 assert amount(empty)>70,(label,id,amount(empty))
     try:
         focused="--checkboxes-only" in sys.argv
-        req("resize",width=1120,height=790)
+        if resize_only:
+            # Each case starts with a two-pane layout where the remembered
+            # narrow tab is NOT the selected source. All selected cards must
+            # remain visible after resizing, or the original bug is possible.
+            req("resize",width=wide_width,height=790)
+            act("スタート");act("一括移動確認の宿","ListItem");act("入る");act("カード置場")
+            wait_ids("bag",4); wait_ids("storage",2)
+            req("left-click",x=wide_width//2,y=58);time.sleep(.3)
+            def select_pair(location,total):
+                first,second=(f"inventory-{location}-item-{i}" for i in (0,1))
+                point(first,True);act(id=second);count(total)
+                check_marks(f"resize-{location}-wide",{first:True,second:True})
+                req("resize",width=650,height=720)
+                wait_for(lambda cs:any(c["id"]==first and c.get("itemStatus", "").startswith("選択中 ") for c in cs),
+                         f"{location} remains visible in narrow layout")
+                count(total)
+                check_marks(f"resize-{location}-narrow",{first:True,second:True})
+                hidden="storage" if location=="bag" else "bag"
+                wait_ids(hidden,0)
+            select_pair("bag",3)
+            act("宿のカード置場");cleared();wait_ids("storage",2)
+            # Remember the bag as narrow tab while keeping storage on the
+            # right of the next wide layout.
+            act("共有の荷物袋");req("resize",width=wide_width,height=790)
+            wait_ids("bag",4);wait_ids("storage",2)
+            select_pair("storage",3)
+            act("共有の荷物袋");cleared()
+            req("resize",width=wide_width,height=790);wait_ids("storage",2)
+            act("仲間の所有カード");act("アイテム");wait_ids("member-0",2)
+            req("resize",width=650,height=720);act("共有の荷物袋")
+            req("resize",width=wide_width,height=790);wait_ids("member-0",2)
+            select_pair("member-0",2)
+            # A still-visible selection can be moved normally at narrow width.
+            act(id="InventoryBatchMove");cleared();wait_ids("member-0",0)
+            act("共有の荷物袋");wait_ids("bag",6)
+            shot("resize-pocket-returned")
+            print("Bag, storage and pocket selections remain visible when narrowing; tab changes clear them and a visible selection can move.",flush=True)
+            raise SystemExit(0)
+        req("resize",width=wide_width,height=790)
         act("スタート");act("一括移動確認の宿","ListItem");act("入る")
         act("荷物袋" if focused else "カード置場")
         wait_ids("bag",4)
@@ -108,7 +156,7 @@ with subprocess.Popen(["powershell.exe","-NoProfile","-File",str(root/"Inspect-I
         check_marks("before-selection",{"inventory-bag-item-0":None,"inventory-bag-item-1":None})
         # UIA navigation does not necessarily activate the window. Focus the blank
         # cover above the cards before measuring a physical mouse hold.
-        req("left-click",x=560,y=58);time.sleep(.3)
+        req("left-click",x=wide_width//2,y=58);time.sleep(.3)
         point("inventory-bag-item-0",True);count(2)
         marks={"inventory-bag-item-0":True,"inventory-bag-item-1":False,"inventory-bag-item-2":False}
         if not focused: marks["inventory-storage-item-0"]=None
