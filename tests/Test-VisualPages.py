@@ -20,7 +20,7 @@ with subprocess.Popen(['powershell.exe','-NoProfile','-File',str(root/'Inspect-I
  def act(name,kind='Button'):
   req('wait',name=name,type=kind);req('activate',name=name,type=kind);time.sleep(.3)
  def shot(name):
-  time.sleep(.3);capture=req('screenshot',path=str(output/(name+'.png')));state=req('state',text=True,bounds=True);state['capture']=capture;(output/(name+'.json')).write_text(json.dumps(state,ensure_ascii=False),encoding='utf8');print(name,flush=True)
+  time.sleep(.3);capture=req('screenshot',path=str(output/(name+'.png')));state=req('state',text=True,bounds=True);state['capture']=capture;(output/(name+'.json')).write_text(json.dumps(state,ensure_ascii=False),encoding='utf8');print(name,flush=True);return state
  def both(name):
   if only is not None and name not in only:return
   shot(name+'-wide')
@@ -31,7 +31,24 @@ with subprocess.Popen(['powershell.exe','-NoProfile','-File',str(root/'Inspect-I
   req('resize',width=1600,height=900);time.sleep(.2)
  try:
   if '--album-only' in sys.argv:
-   req('resize',width=1600,height=900);act('スタート');act('統一デザインの宿','ListItem');act('入る');act('アルバム');req('wait',name='退役者　Lv. 7',type='ListItem');act('退役者　Lv. 7','ListItem');both('album-record');print('PASS populated album',flush=True);sys.exit(0)
+   req('resize',width=1600,height=900);act('スタート');act('統一デザインの宿','ListItem');act('入る');act('アルバム');req('wait',name='退役者　Lv. 7',type='ListItem');act('退役者　Lv. 7','ListItem')
+   if '--album-layout-check' in sys.argv:
+    # Exercise the transition near the split breakpoint and then return to stacked/wide.
+    for width,height,split in ((1600,900,True),(650,540,False),(850 if large else 700,700,True),(650,540,False),(1600,900,True)):
+     req('resize',width=width,height=height);state=shot(f'album-layout-{width}-{height}-{time.monotonic_ns()}')
+     row=next(c['bounds'] for c in state['controls'] if c['name']=='退役者　Lv. 7' and c['type']=='ListItem')
+     detail=next(c['bounds'] for c in state['controls'] if c['name']=='称号' and c['type']=='Text')
+     window=state['window']
+     if split:
+      assert row['width'] >= (288 if large else 220)-2,(row,detail,window)
+      assert detail['width'] >= (432 if large else 320)-2,(row,detail,window)
+      assert abs(detail['x']-row['x']-row['width']-16)<=2,(row,detail)
+     else:
+      assert abs(row['x']-detail['x'])<=2 and detail['y']>=row['y']+row['height'],(row,detail)
+      # A stacked list must fill the same usable width on both sides.
+      assert abs((row['x']-window['x'])-(window['x']+window['width']-row['x']-row['width']))<=3,(row,window)
+   else:both('album-record')
+   print('PASS populated album',flush=True);sys.exit(0)
   req('resize',width=1600,height=900);both('title');act('スタート');req('wait',name='統一デザインの宿',type='ListItem');both('picker');act('統一デザインの宿','ListItem');act('入る');both('inn')
   act('パーティ編成');req('wait',name='待機者',type='ListItem');act('待機者','ListItem');both('formation');act('新規登録');req('wait',name='名前',type='Edit');both('registration');act('中止');req('wait',name='新規登録',type='Button');act('戻る')
   act('アルバム');both('album');act('宿へ戻る')

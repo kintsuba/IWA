@@ -40,7 +40,8 @@ internal sealed class InnAlbumScreen : Grid
                 HorizontalContentAlignment = HorizontalAlignment.Stretch,
                 VerticalScrollBarVisibility = ScrollBarVisibility.Auto
             };
-            var spread = new Grid { ColumnSpacing = 16, Padding = new Thickness(16, 4, 16, 12) };
+            const double gutter = 16;
+            var spread = new Grid { ColumnSpacing = gutter, Padding = new Thickness(16, 4, 16, 12) };
             spread.ColumnDefinitions.Add(new ColumnDefinition());
             spread.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(2, GridUnitType.Star) });
             spread.RowDefinitions.Add(new RowDefinition());
@@ -49,10 +50,17 @@ internal sealed class InnAlbumScreen : Grid
             spread.Children.Add(detail);
             void Layout(double width)
             {
-                bool narrow = !ResponsiveLayout.CanSplit(this, Math.Max(0,width-32),
-                    Math.Max(220, ResponsiveLayout.TextWidth(FontRole.ListItem, 16)*12),
-                    Math.Max(320, ResponsiveLayout.TextWidth(FontRole.Body,16)*18),spread.ColumnSpacing);
-                spread.ColumnDefinitions[1].Width = narrow ? new GridLength(0) : new GridLength(2, GridUnitType.Star);
+                double contentWidth = ResponsiveLayout.Width(this, Math.Max(0, width - spread.Padding.Left - spread.Padding.Right));
+                double listMinimum = Math.Max(220, ResponsiveLayout.TextWidth(FontRole.ListItem, 16) * 12);
+                double detailMinimum = Math.Max(320, ResponsiveLayout.TextWidth(FontRole.Body, 16) * 18);
+                bool narrow = !ResponsiveLayout.CanSplit(this, contentWidth, listMinimum, detailMinimum, gutter);
+                // Keep the split threshold independent of the current layout's gap. A zero-width
+                // second column still reserves ColumnSpacing, so remove the gap when stacked.
+                spread.ColumnSpacing = narrow ? 0 : gutter;
+                double usable = contentWidth - gutter;
+                spread.ColumnDefinitions[0].Width = narrow ? new GridLength(1, GridUnitType.Star)
+                    : new GridLength(Math.Clamp(usable / 3, listMinimum, Math.Max(listMinimum, usable - detailMinimum)));
+                spread.ColumnDefinitions[1].Width = narrow ? new GridLength(0) : new GridLength(1, GridUnitType.Star);
                 double rowHeight = Math.Max(50, UiFonts.Size(FontRole.ListItem,19)*1.65);
                 double listHeight = Math.Max(rowHeight, Math.Min(entries.Length*rowHeight, Math.Max(rowHeight,spread.ActualHeight*.36)));
                 spread.RowDefinitions[0].Height = narrow ? new GridLength(listHeight+4) : new GridLength(1, GridUnitType.Star);
