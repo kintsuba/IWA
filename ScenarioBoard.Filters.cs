@@ -346,10 +346,18 @@ internal sealed partial class ScenarioBoard
         return header;
     }
 
+    private static void CenterScopeLabel(TextBlock label)
+    {
+        label.VerticalAlignment = VerticalAlignment.Center;
+        // Yu Mincho's ink sits above the centered line box. Move only the ink, keeping the toolbar height stable.
+        if (label.FontFamily.Source == "Yu Mincho")
+            label.RenderTransform = new TranslateTransform { Y = Math.Floor(label.FontSize * .19) };
+    }
+
     private Grid SetupScopeToolbar()
     {
         _folderLabel.Margin = new Thickness(4, 0, 4, 0);
-        _folderLabel.VerticalAlignment = VerticalAlignment.Center;
+        CenterScopeLabel(_folderLabel);
         _searchTarget.Background = CaptionPaper;
         ReserveCompactSelectorWidth(_searchTarget);
         _searchTarget.HorizontalAlignment = HorizontalAlignment.Left;
@@ -392,7 +400,7 @@ internal sealed partial class ScenarioBoard
         Put(sort, sortOptions, 0, 1);
         var right = Stack(8, sort, _count);
         right.Orientation = Orientation.Horizontal;
-        _count.VerticalAlignment = VerticalAlignment.Center;
+        CenterScopeLabel(_count);
         _upSlot.Child = _up;
         var bar = Row(_upSlot, location, right);
         bar.ColumnSpacing = 0;
