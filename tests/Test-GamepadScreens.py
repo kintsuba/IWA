@@ -18,7 +18,7 @@ from GamepadBattleAlignment import check_battle_prompts
 
 parser = argparse.ArgumentParser()
 parser.add_argument("app", type=Path)
-parser.add_argument("--case", choices=("flow", "battle", "inventory", "formation", "inn", "board", "defeat", "start-error"), default="flow")
+parser.add_argument("--case", choices=("flow", "battle", "inventory", "formation", "inn", "level", "board", "defeat", "start-error"), default="flow")
 parser.add_argument("--narrow", action="store_true")
 parser.add_argument("--member-count", type=int, choices=(1,2,6), default=2)
 parser.add_argument("--prebattle-only", action="store_true")
@@ -40,6 +40,8 @@ members = [dict(name=f"冒険者{i}", level=6, coupons={}) for i in range(1,(arg
 if args.case == "inn":
     for member, level in zip(members, (3, 10, 4, 8, 7, 2)):
         member["level"] = level
+if args.case == "level":
+    members[0].update(level=3, coupons={"＠レベル原点":5, "＠ＥＰ":30})
 if args.description_check:
     traits = ["秀麗", "誠実", "勤勉", "冷静沈着"]
     generated = "　"*8 + "知将型\n\n" + ("秀麗" + "　"*5 + "誠実" + "　"*5 + "勤勉\n冷静沈着")
@@ -48,6 +50,8 @@ if args.description_check:
         members[index]["source_profile"] = dict(description=generated if index == 0 else generated + "\n自由記述を残す。")
 waiting = [dict(name="待機者", level=2, coupons={}, registration=dict(
     id=1, profile=dict(sex="女性", age="老人", aptitude="豪傑型", traits=["誠実"], portrait=None)))]
+if args.case == "level":
+    waiting[0]["coupons"] = {"＠レベル原点":4}
 inn = dict(format="reiwa-cardwirth-inn", version=8, name="検証の宿",
     party=dict(money=123 if args.case=="inn" else 0, backpack=[], members=members), adventurers=waiting,
     shared_money=4321 if args.case=="inn" else 0,
@@ -259,7 +263,40 @@ try:
     print("artifacts:", run, flush=True)
     req("resize", width=550 if args.narrow else 1600, height=600 if args.narrow else 900)
     time.sleep(.5)
-    if args.case == "flow":
+    if args.case == "level":
+        savefile = inns / "test.json"
+        act("スタート"); act("検証の宿", kind="ListItem"); act("入る"); wait("貼紙を見る")
+        def inspect_first():
+            req("focus", name="冒険者1", type="Button")
+            pad("Inspect"); wait(id="InspectorAdjustLevel"); time.sleep(.5)
+        inspect_first()
+        shot("person")
+        before = savefile.read_bytes()
+        act(id="InspectorAdjustLevel"); wait("キャンセル"); shot("dialog")
+        act(id="DecreaseLevel"); act("キャンセル"); wait(id="InspectorAdjustLevel")
+        assert savefile.read_bytes() == before
+        act(id="InspectorAdjustLevel"); act(id="RestoreLevel"); shot("max")
+        act("保存"); wait("貼紙を見る")
+        restored = json.loads(savefile.read_bytes())["party"]["members"][0]
+        assert restored["level"] == 5 and restored["coupons"] == members[0]["coupons"]
+        inspect_first()
+        shot("saved")
+        act(id="InspectorAdjustLevel"); wait(id="RestoreLevel", until="disabled"); shot("disabled")
+        act(id="DecreaseLevel"); act(id="DecreaseLevel"); act(id="IncreaseLevel")
+        wait("Lv. 5  →  Lv. 4", kind="Text"); shot("lower")
+        act("保存"); wait("貼紙を見る")
+        assert json.loads(savefile.read_bytes())["party"]["members"][0]["level"] == 4
+        act("パーティ編成")
+        for _ in range(6):
+            if any(c.get("id") == "roster-adventurer-1" for c in state()["controls"]): break
+            pad("ScrollDown")
+        req("focus", id="roster-adventurer-1")
+        if args.narrow:
+            pad("Inspect"); wait(id="FormationDetailBack")
+        act(id="FormationAdjustLevel"); act(id="RestoreLevel"); shot("waiting")
+        act("保存"); wait(id="FormationAdjustLevel"); time.sleep(.5); shot("updated")
+        assert json.loads(savefile.read_bytes())["adventurers"][0]["level"] == 4
+    elif args.case == "flow":
         # Title, picker, then inn navigation without invoking mouse actions.
         pad("Accept")
         if focused(name="スタート"): pad("Accept")

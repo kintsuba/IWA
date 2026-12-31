@@ -21,7 +21,8 @@ internal sealed class InnScreen : Grid
 
     public InnScreen(InnView? inn, bool camping, Action<bool> changeMode,
         Action openFormation, Action<int> openMemberCards, Action openBoard, Action openInformant, Action openGuild, Action openInventory, Action openStorage,
-        Action resume, Action leave, Action save, Func<Task> showSettings, Func<Task> editFunds, Action? discardCheckpoint = null, Action? openAlbum = null, Func<Task<(InnView Inn, InventoryView Inventory)>>? loadInventory = null, Action? openSkinSystem = null, Func<string, int, string, Task<InnView?>>? saveMemberDescription = null, Action? toggleUtility = null, Action? toggleDebug = null, CouponEditorAccess? couponEditor = null)
+        Action resume, Action leave, Action save, Func<Task> showSettings, Func<Task> editFunds, Action? discardCheckpoint = null, Action? openAlbum = null, Func<Task<(InnView Inn, InventoryView Inventory)>>? loadInventory = null, Action? openSkinSystem = null, Func<string, int, string, Task<InnView?>>? saveMemberDescription = null, Action? toggleUtility = null, Action? toggleDebug = null, CouponEditorAccess? couponEditor = null,
+        Func<string, int, int, Task>? saveLevel = null)
     {
         bool party = inn?.Members.Length > 0;
         camping &= party;
@@ -120,6 +121,16 @@ internal sealed class InnScreen : Grid
             _currentInn = inn;
             Func<int, InspectorPerson, Task>? editDescription = null;
             Func<string, int, InspectorPerson, Task>? editCoupons = null;
+            Func<string, int, InspectorPerson, Task>? adjustLevel = null;
+            if (!inn.HasCheckpoint && saveLevel is not null)
+            {
+                adjustLevel = async (revision, slot, person) =>
+                {
+                    if (XamlRoot is not { } root) return;
+                    if (await AdventurerEditDialog.ShowLevelAsync(root, person, false) is int level)
+                        await saveLevel(revision, slot, level);
+                };
+            }
             if (!inn.HasCheckpoint && inn.SupportsSetDescription && saveMemberDescription is not null)
             {
                 editDescription = async (slot, person) =>
@@ -131,7 +142,7 @@ internal sealed class InnScreen : Grid
                     if (await saveMemberDescription(revision, slot, value) is not { } updated) return;
                     _currentInn = updated;
                     // A description-only edit leaves the inn cards and the currently open drawer in place.
-                    InspectorData.ShowInn(this, _currentInn!, slot, loadInventory, editDescription: editDescription, refresh: true, editCoupons: editCoupons);
+                    InspectorData.ShowInn(this, _currentInn!, slot, loadInventory, editDescription: editDescription, refresh: true, editCoupons: editCoupons, adjustLevel: adjustLevel);
                 };
             }
             if (couponEditor is not null && couponEditor.Available(_currentInn!))
@@ -144,11 +155,11 @@ internal sealed class InnScreen : Grid
                     if (updated is null) return;
                     _currentInn = updated;
                     InspectorData.ShowInn(this, _currentInn!, slot, loadInventory,
-                        editDescription: editDescription, refresh: true, editCoupons: editCoupons);
+                        editDescription: editDescription, refresh: true, editCoupons: editCoupons, adjustLevel: adjustLevel);
                 };
             }
             var members = _members = new PartyRow(inn, openMemberCards, inspectMember: (anchor, slot) =>
-                InspectorData.ShowInn(anchor, _currentInn!, slot, loadInventory, editDescription: editDescription, editCoupons: editCoupons),
+                InspectorData.ShowInn(anchor, _currentInn!, slot, loadInventory, editDescription: editDescription, editCoupons: editCoupons, adjustLevel: adjustLevel),
                 reserveEmptySpace: true, showLevels: true);
             SetRow(members, 1);
             Children.Add(members);

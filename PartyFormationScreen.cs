@@ -37,6 +37,7 @@ internal sealed partial class PartyFormationScreen : Grid
         _sort?.SelectedIndex ?? 0, Selected?.Id, Math.Max(0, _roster.SelectedIndex), _roster.FindDescendant<ScrollViewer>()?.VerticalOffset ?? 0, _compact && _reading, _detailScroll.VerticalOffset, _restoreInspector?.Id, _restoreInspector?.Slot);
     private bool _busy;
     private readonly Func<AdventurerView, Task>? _editDescription;
+    private readonly Func<AdventurerView, Task>? _adjustLevel;
     private readonly Func<AdventurerView, Task>? _editCoupons;
     private readonly Func<long, Task<string[]?>>? _loadDebugHistory;
     private Button? _growButton;
@@ -49,7 +50,8 @@ internal sealed partial class PartyFormationScreen : Grid
         Func<long, Task<InspectorCard[]>>? inspectAdventurer = null,
         Func<AdventurerView, Task>? grow = null, RosterState? restore = null,
         Func<long?, int, string, Task>? saveDescription = null, Func<InnView>? currentInn = null,
-        Func<bool, Task>? setLevelupSuspended = null, CouponEditorAccess? couponEditor = null)
+        Func<bool, Task>? setLevelupSuspended = null, CouponEditorAccess? couponEditor = null,
+        Func<string, long?, int, int, Task>? saveLevel = null)
     {
         StyleList(_roster);
         _roster.IsTabStop = true;
@@ -175,6 +177,32 @@ internal sealed partial class PartyFormationScreen : Grid
                 }
             }, UpdateControls);
 
+        async Task AdjustLevel(string revision, long? id, int memberSlot, InspectorPerson person, bool inspector = true)
+        {
+            if (_busy || saveLevel is null || XamlRoot is not { } root) return;
+            _busy = true;
+            UpdateControls();
+            try
+            {
+                if (await AdventurerEditDialog.ShowLevelAsync(root, person, id.HasValue) is not int level) return;
+                if (inspector) _restoreInspector = (id, memberSlot);
+                await saveLevel(revision, id, memberSlot, level);
+            }
+            finally { _restoreInspector = null; _busy = false; UpdateControls(); }
+        }
+
+        if (canEdit && saveLevel is not null)
+            _adjustLevel = async a =>
+            {
+                if (a.Inspector is not { } person) return;
+                try { await AdjustLevel(inn.Revision, a.Id, slot, person, inspector: false); }
+                catch (Exception error)
+                {
+                    NotificationHost.Report(this, "レベルを調節できませんでした。 " + ErrorMessages.Describe(error),
+                        InfoBarSeverity.Error, error: error);
+                }
+            };
+
         bool canEditCoupons = canEdit && couponEditor is not null && couponEditor.Available(inn);
         async Task EditCoupons(string revision, string name, long? id, int memberSlot, bool inspector = true)
         {
@@ -206,6 +234,7 @@ internal sealed partial class PartyFormationScreen : Grid
         bool InspectMember(FrameworkElement anchor, int selected) =>
             !_busy && InspectorData.ShowInn(anchor, inn, selected, loadInventory,
                 editDescription: canDescribe ? (i, p) => EditDescription(p.Name, null, i, p.Description, inspector: true) : null,
+                adjustLevel: canEdit && saveLevel is not null ? (revision, i, p) => AdjustLevel(revision, null, i, p) : null,
                 editCoupons: canEditCoupons ? (revision, i, p) => EditCoupons(revision, p.Name, null, i) : null);
         var row = new PartyRow(inn, memberSlot =>
         {
@@ -623,6 +652,7 @@ internal sealed partial class PartyFormationScreen : Grid
                         var person = a.Inspector ?? InspectorData.ReadPerson(null, a.Name, a.Portrait);
                         person = person with { EditDescription = canDescribe && (a.Inspector?.DescriptionKnown == true || a.Description is not null)
                             ? () => EditDescription(a.Name, a.Id, slot, a.Inspector is { DescriptionKnown: true } known ? known.Description : a.Description ?? "", inspector: true) : null,
+                            AdjustLevel = canEdit && saveLevel is not null ? () => AdjustLevel(openedRevision, a.Id, slot, person) : null,
                             EditCoupons = canEditCoupons ? () => EditCoupons(openedRevision, a.Name, a.Id, slot) : null,
                             LoadDebugHistory = loadInventory is null ? null : async () =>
                             {
@@ -785,6 +815,13 @@ internal sealed partial class PartyFormationScreen : Grid
         summary.TextWrapping=TextWrapping.Wrap;
         var identity=Columns(framed,Stack(5,name,level,summary));
         var body=Stack(14,identity);body.MaxWidth=760;
+        if (person?.LevelLimit > 1 && _adjustLevel is { } adjust)
+        {
+            var button = Button("レベルを調節する", ButtonRole.Standard);
+            AutomationProperties.SetAutomationId(button, "FormationAdjustLevel");
+            PadNavigation.Bind(button, async () => await adjust(adventurer));
+            body.Children.Add(button);
+        }
         string? traitText=profile is not null?(profile.Traits.Length==0?null:string.Join("、",profile.Traits)):person?.Notes;
         if(!string.IsNullOrWhiteSpace(traitText))
         {

@@ -19,7 +19,8 @@ internal sealed record InspectorPerson(string Name, int? Level, string Descripti
     Func<Task<JsonObject?>>? LoadNumeric = null, bool LoadingNumeric = false, bool NumericOnly = false,
     Func<FrameworkElement>? EnemyArt = null, HealthPresentation? EnemyHealth = null, bool EnemyDetails = false,
     string? Aptitude = null, string[]? TraitNames = null, Func<Task>? EditDescription = null, bool DescriptionKnown = false,
-    Func<Task>? EditCoupons = null, string[]? DebugHistory = null, Func<Task<string[]?>>? LoadDebugHistory = null);
+    Func<Task>? EditCoupons = null, string[]? DebugHistory = null, Func<Task<string[]?>>? LoadDebugHistory = null,
+    int? LevelLimit = null, Func<Task>? AdjustLevel = null);
 
 internal sealed partial class DetailInspector : Grid
 {
@@ -376,16 +377,16 @@ internal sealed partial class DetailInspector : Grid
         if (!_closingPerson && ReferenceEquals(_people, people) && _person == index && _tab == 3) Render();
     }
 
-    private async Task EditCouponsAsync(Button button, Func<Task> edit)
+    private async Task EditDetailAsync(Button button, Func<Task> edit, string failure)
     {
-        if (_editingPerson || _closingPerson || !NumericDisplay.UtilityEnabled) return;
+        if (_editingPerson || _closingPerson) return;
         _editingPerson = true;
         button.IsEnabled = false;
         SetEditControls();
         try { await edit(); }
         catch (Exception error)
         {
-            NotificationHost.Report(this, "称号を変更できませんでした。 " + ErrorMessages.Describe(error), InfoBarSeverity.Error, error: error);
+            NotificationHost.Report(this, failure + " " + ErrorMessages.Describe(error), InfoBarSeverity.Error, error: error);
         }
         finally
         {
@@ -393,8 +394,8 @@ internal sealed partial class DetailInspector : Grid
             if (_people is not null && _overlay.Visibility == Visibility.Visible)
             {
                 Render();
-                if (_tab == 1 && _scroll.Content is StackPanel body)
-                    body.Children.OfType<Button>().FirstOrDefault(b => AutomationProperties.GetAutomationId(b) == "InspectorCouponEdit")?.Focus(FocusState.Programmatic);
+                if (_scroll.Content is StackPanel body)
+                    body.Children.OfType<Button>().FirstOrDefault(b => AutomationProperties.GetAutomationId(b) == AutomationProperties.GetAutomationId(button))?.Focus(FocusState.Programmatic);
             }
             else _close.IsEnabled = true;
         }
@@ -493,6 +494,14 @@ internal sealed partial class DetailInspector : Grid
         body.Children.Add(tabGrid);
         if (_tab == 0)
         {
+            if (person.AdjustLevel is { } adjust && person.LevelLimit > 1)
+            {
+                var button = Button("レベルを調節する", ButtonRole.Standard);
+                AutomationProperties.SetAutomationId(button, "InspectorAdjustLevel");
+                button.IsEnabled = !_editingPerson;
+                PadNavigation.Bind(button, async () => await EditDetailAsync(button, adjust, "レベルを調節できませんでした。"));
+                body.Children.Add(button);
+            }
             bool generated = FormationDescription.IsGenerated(person.Description, person.Aptitude, person.TraitNames);
             string? traits = person.TraitNames is { Length: > 0 } names ? string.Join("、", names) : person.Notes;
             if (!string.IsNullOrWhiteSpace(traits))
@@ -514,7 +523,7 @@ internal sealed partial class DetailInspector : Grid
                 var button = Button("称号を編集", ButtonRole.Standard);
                 AutomationProperties.SetAutomationId(button, "InspectorCouponEdit");
                 button.IsEnabled = !_editingPerson;
-                PadNavigation.Bind(button, async () => await EditCouponsAsync(button, edit));
+                PadNavigation.Bind(button, async () => { if (NumericDisplay.UtilityEnabled) await EditDetailAsync(button, edit, "称号を変更できませんでした。"); });
                 body.Children.Add(button);
             }
             var titles = NumericDisplay.Debug ? person.DebugHistory ?? person.History : person.History;

@@ -110,6 +110,15 @@ internal static class EngineClient
     public static Task<InnView> EnlistAsync(string path, long id, string revision, string? editId = null) =>
         SendAsync(path, new() { ["command"] = "inn_enlist_adventurer", ["revision"] = revision, ["adventurer_id"] = id }, editId);
 
+    internal static Task<InnView> AdjustLevelAsync(string path, long? adventurerId, int slot, int level,
+        string revision, string? editId)
+    {
+        var request = new JsonObject { ["command"] = "inn_adjust_level", ["revision"] = revision, ["level"] = level };
+        if (adventurerId is long id) request["adventurer_id"] = id;
+        else request["member_slot"] = slot;
+        return SendAsync(path, request, editId);
+    }
+
     public static Task<InnView> SetDescriptionAsync(string path, long? adventurerId, int slot, string description,
         string revision, string? editId = null)
     {

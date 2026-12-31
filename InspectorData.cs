@@ -37,7 +37,7 @@ internal static class InspectorData
             Aptitude: Text(profile?["aptitude"]) ?? Text(details?["aptitude"]),
             TraitNames: profile?["traits"] is JsonArray ? Strings(profile["traits"]).ToArray() : null,
             DescriptionKnown: details is JsonObject || Text(member?["description"]) is not null,
-            DebugHistory: ReadDebugHistory(details));
+            DebugHistory: ReadDebugHistory(details), LevelLimit: Number(member?["level_limit"]));
     }
 
     internal static string[]? ReadDebugHistory(JsonNode? details) =>
@@ -81,7 +81,8 @@ internal static class InspectorData
         raw["recycle"] is JsonValue b && b.TryGetValue<bool>(out bool recycle) && recycle);
 
     internal static bool ShowInn(FrameworkElement anchor, InnView inn, int slot,
-        Func<Task<(InnView Inn, InventoryView Inventory)>>? load = null, InventoryView? existing = null, Func<int, InspectorPerson, Task>? editDescription = null, bool refresh = false, Func<string, int, InspectorPerson, Task>? editCoupons = null)
+        Func<Task<(InnView Inn, InventoryView Inventory)>>? load = null, InventoryView? existing = null, Func<int, InspectorPerson, Task>? editDescription = null, bool refresh = false, Func<string, int, InspectorPerson, Task>? editCoupons = null,
+        Func<string, int, InspectorPerson, Task>? adjustLevel = null)
     {
         var people = inn.Members.Select((name, index) =>
         {
@@ -89,6 +90,7 @@ internal static class InspectorData
                 ReadPerson(null, name, inn.MemberPortraits.ElementAtOrDefault(index));
             person = person with { EditDescription = editDescription is not null && inn.InspectorMembers?.ElementAtOrDefault(index) is { DescriptionKnown: true } loaded
                     ? () => editDescription(index, loaded) : null,
+                AdjustLevel = adjustLevel is null ? null : () => adjustLevel(inn.Revision, index, person),
                 EditCoupons = editCoupons is null ? null : () => editCoupons(inn.Revision, index, person),
                 LoadDebugHistory = load is null ? null : async () =>
                 {

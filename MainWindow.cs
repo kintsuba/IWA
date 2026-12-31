@@ -691,7 +691,10 @@ internal sealed partial class MainWindow : WindowEx
                     slot, _ => (_screenHost.Child as PartyFormationScreen)?.CaptureState().SelectedId ?? id, "解説を更新しました。"), () => inn.View,
                 stopped => UpdateFormation(
                     () => EngineClient.SetLevelupSuspendedAsync(inn.Path, inn.View.Revision, stopped, EditIdFor(inn.Path)),
-                    selectedSlot, _ => (_screenHost.Child as PartyFormationScreen)?.CaptureState().SelectedId ?? selectedId, "パーティ設定を更新しました。"), couponEditor: couponAccess),
+                    selectedSlot, _ => (_screenHost.Child as PartyFormationScreen)?.CaptureState().SelectedId ?? selectedId, "パーティ設定を更新しました。"), couponEditor: couponAccess,
+                saveLevel: (revision, id, slot, level) => UpdateFormation(
+                    () => EngineClient.AdjustLevelAsync(inn.Path, id, slot, level, revision, couponEditSession),
+                    slot, _ => id ?? selectedId, "レベルを調節しました。")),
                 inn.View);
             if (confirmation is not null) ShowNotice(confirmation, severity);
         }
@@ -1207,7 +1210,14 @@ internal sealed partial class MainWindow : WindowEx
                         ShowNotice(L.Get("Error.EditTitle"), ErrorMessages.Describe(error), InfoBarSeverity.Error, error);
                         return null;
                     }
-                } : null, toggleUtility: ToggleUtilityFromInn, toggleDebug: ToggleDebugFromMenu, couponEditor: couponAccess);
+                } : null, toggleUtility: ToggleUtilityFromInn, toggleDebug: ToggleDebugFromMenu, couponEditor: couponAccess,
+                saveLevel: SelectedInn is { } levelInn ? async (revision, slot, level) =>
+                {
+                    var updated = await UpdateInnAsync(levelInn.Path,
+                        _ => EngineClient.AdjustLevelAsync(levelInn.Path, null, slot, level, revision, EditIdFor(levelInn.Path)));
+                    ReplaceInn(levelInn, updated, slot);
+                    OpenInn();
+                } : null);
             ShowScreen(screen, bottomBar: screen.BottomBar);
         }
         void OpenTitle()
