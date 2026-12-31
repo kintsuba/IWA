@@ -40,6 +40,7 @@ internal sealed partial class CardFace : Grid
     private readonly bool _portrait;
     private readonly TextBlock _caption;
     private readonly Border _nameBand;
+    private readonly Grid? _levelLayers;
     private SolidColorBrush? _injuryPaper;
     private readonly List<FrameworkElement> _healthLayers = [];
     private Border? _healthStrip;
@@ -70,7 +71,7 @@ internal sealed partial class CardFace : Grid
     private readonly TranslateTransform _handLift = new();
 
     internal CardFace(string name, FrameworkElement art, bool portrait = false, string status = "", string count = "",
-        CardUses uses = default, CardNameStyle? sampleStyle = null)
+        CardUses uses = default, CardNameStyle? sampleStyle = null, int? innLevel = null)
     {
         _name = name;
         _portrait = portrait;
@@ -106,6 +107,16 @@ internal sealed partial class CardFace : Grid
         SetRowSpan(_fade, 3);
         Children.Add(_fade);
         Children.Add(_nameBand);
+        if (innLevel is int level)
+        {
+            _levelLayers = new Grid { HorizontalAlignment = HorizontalAlignment.Right,
+                VerticalAlignment = VerticalAlignment.Top, IsHitTestVisible = false };
+            var label = Caption($"Lv. {level}");
+            AutomationProperties.SetAccessibilityView(label, AccessibilityView.Raw);
+            _levelLayers.Children.Add(label);
+            SetRowSpan(_levelLayers, 3);
+            Children.Add(_levelLayers);
+        }
         Children.Add(_targetMark);
         _selectedOutline = new Border { BorderBrush = Brush(DefaultSelectionLight), BorderThickness = new Thickness(2),
             IsHitTestVisible = false, Visibility = Visibility.Collapsed };
@@ -714,7 +725,23 @@ internal sealed partial class CardFace : Grid
         _nameBand.Height = Math.Ceiling(size * 1.5) + 4;
         double available = Math.Max(0, width - BorderThickness.Left - BorderThickness.Right -
             _nameBand.Padding.Left - _nameBand.Padding.Right - _captionLayers.Padding.Left - _captionLayers.Padding.Right);
-        NameNeedsExpansion = MeasureCaption(size) > available;
+        double nameWidth = MeasureCaption(size);
+        if (_levelLayers is not null)
+        {
+            // Keep the full name width on small cards, dropping the level just below it if needed.
+            double levelSize = Math.Max(10, size * .82);
+            foreach (TextBlock layer in _levelLayers.Children) layer.FontSize = levelSize;
+            var label = (TextBlock)_levelLayers.Children.Last();
+            label.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            double besideLevel = available - label.DesiredSize.Width - 4;
+            bool fits = nameWidth <= besideLevel || MeasureCaption(size * .82) <= besideLevel;
+            _caption.FontSize = size;
+            if (fits) available = besideLevel;
+            double top = fits ? Math.Round((size - levelSize) / 2) : _nameBand.Height - 4;
+            _levelLayers.Margin = new Thickness(0, top, 3, 0);
+            SetCaptionActionHeight(top + label.DesiredSize.Height);
+        }
+        NameNeedsExpansion = nameWidth > available;
         if (NameNeedsExpansion)
         {
             double lower = size * 0.82;

@@ -37,6 +37,9 @@ scenarios.mkdir()
 script = run / "pad.txt"
 script.touch()
 members = [dict(name=f"冒険者{i}", level=6, coupons={}) for i in range(1,(args.member_count if args.case in ("inn","battle") else 2)+1)]
+if args.case == "inn":
+    for member, level in zip(members, (3, 10, 4, 8, 7, 2)):
+        member["level"] = level
 if args.description_check:
     traits = ["秀麗", "誠実", "勤勉", "冷静沈着"]
     generated = "　"*8 + "知将型\n\n" + ("秀麗" + "　"*5 + "誠実" + "　"*5 + "勤勉\n冷静沈着")
@@ -396,6 +399,9 @@ try:
         shot("inn-status"); view=req("state",bounds=True,text=True)
         (run/"inn-status.json").write_text(json.dumps(view,ensure_ascii=False),encoding="utf8")
         check_balance_alignment(view,run/"inn-status.png")
+        for member in members:
+            card = next(c for c in view["controls"] if c["type"] == "Button" and c["name"] == member["name"])
+            assert card.get("itemStatus") == f"レベル {member['level']}", card
         menus={"パーティ編成","アルバム","冒険の再開","冒険者のギルド","貼紙を見る","カード置場","荷物袋","情報屋","セーブ","宿を出る"}
         cards=[c for c in view["controls"] if c["type"]=="Button" and c["enabled"] and c["name"] in menus]
         rows={}

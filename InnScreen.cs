@@ -148,7 +148,8 @@ internal sealed class InnScreen : Grid
                 };
             }
             var members = _members = new PartyRow(inn, openMemberCards, inspectMember: (anchor, slot) =>
-                InspectorData.ShowInn(anchor, _currentInn!, slot, loadInventory, editDescription: editDescription, editCoupons: editCoupons), reserveEmptySpace: true);
+                InspectorData.ShowInn(anchor, _currentInn!, slot, loadInventory, editDescription: editDescription, editCoupons: editCoupons),
+                reserveEmptySpace: true, showLevels: true);
             SetRow(members, 1);
             Children.Add(members);
         }

@@ -66,20 +66,33 @@ internal sealed partial class CardFace
                 break;
             case CardNameStyle.Outline:
             case CardNameStyle.Shadow:
-                // Offset copies use the exact same font, trimming and bounds as the foreground.
-                foreach (var (x, y) in new[] { (-1, 0), (1, 0), (0, -1), (0, 1) })
-                {
-                    var layer = Caption(_caption.Text);
-                    layer.TextAlignment = TextAlignment.Left;
-                    layer.FontSize = _caption.FontSize;
-                    layer.Foreground = dark ? ink : white;
-                    layer.Opacity = dark ? 1 : 0.72;
-                    layer.RenderTransform = new TranslateTransform { X = x, Y = dark ? y : y + 0.6 };
-                    AutomationProperties.SetAccessibilityView(layer, AccessibilityView.Raw);
-                    _captionLayers.Children.Insert(0, layer);
-                }
+                AddOutline(_captionLayers, _caption, dark ? ink : white, dark);
                 break;
         }
+        if (_levelLayers is not null)
+        {
+            // The level stays legible over portraits without a separate label background.
+            var level = (TextBlock)_levelLayers.Children.Last();
+            while (_levelLayers.Children.Count > 1) _levelLayers.Children.RemoveAt(0);
+            level.Foreground = dark ? white : ink;
+            AddOutline(_levelLayers, level, dark ? ink : white, dark);
+        }
         if (ActualWidth > 0) FitCaption(ActualWidth);
+    }
+
+    private static void AddOutline(Grid layers, TextBlock text, SolidColorBrush color, bool dark)
+    {
+        // Offset copies use the exact same font, trimming and bounds as the foreground.
+        foreach (var (x, y) in new[] { (-1, 0), (1, 0), (0, -1), (0, 1) })
+        {
+            var layer = Caption(text.Text);
+            layer.TextAlignment = text.TextAlignment;
+            layer.FontSize = text.FontSize;
+            layer.Foreground = color;
+            layer.Opacity = dark ? 1 : 0.72;
+            layer.RenderTransform = new TranslateTransform { X = x, Y = dark ? y : y + 0.6 };
+            AutomationProperties.SetAccessibilityView(layer, AccessibilityView.Raw);
+            layers.Children.Insert(0, layer);
+        }
     }
 }

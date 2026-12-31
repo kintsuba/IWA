@@ -210,7 +210,7 @@ internal sealed class CardNamePreview : Canvas
         _band.Width = width;
         _band.Height = anchor.Height;
         SetLeft(_band, left);
-        SetTop(_band, anchor.Top);
+        SetTop(_band, top);
         _band.Visibility = Visibility.Visible;
         face.ShowInlineCaption(besideCaptionAction);
     }

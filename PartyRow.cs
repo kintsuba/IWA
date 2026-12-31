@@ -28,7 +28,7 @@ internal sealed class PartyRow : Grid
 
     internal PartyRow(InnView inn, Action<int>? openMember = null,
         (Button Previous, Button Next, Button Remove)? actions = null,
-        Func<FrameworkElement, int, bool>? inspectMember = null, bool reserveEmptySpace = false)
+        Func<FrameworkElement, int, bool>? inspectMember = null, bool reserveEmptySpace = false, bool showLevels = false)
     {
         _actions = actions;
         _reserveEmptySpace = reserveEmptySpace;
@@ -44,8 +44,9 @@ internal sealed class PartyRow : Grid
         foreach (var (name, slot) in inn.Members.Select((name, slot) => (name, slot)))
         {
             string? portrait = slot < inn.MemberPortraits.Length ? inn.MemberPortraits[slot] : null;
+            int? level = showLevels ? inn.InspectorMembers?.ElementAtOrDefault(slot)?.Level : null;
             var face = new CardFace(name, RegistrationScreen.PortraitPicture(portrait, Stretch.UniformToFill),
-                portrait: true);
+                portrait: true, innLevel: level);
             Button? button = null;
             if (openMember is not null)
             {
@@ -73,6 +74,8 @@ internal sealed class PartyRow : Grid
                 button.Resources["ButtonBackgroundPressed"] = LedgerTheme.Clear;
                 PadNavigation.Register(button, () => { }, $"party-member-{slot}");
             }
+            if (level.HasValue && button is not null)
+                AutomationProperties.SetItemStatus(button, $"レベル {level}");
             if (selectMember)
                 face.NameBand.SizeChanged += (_, _) =>
                 {
