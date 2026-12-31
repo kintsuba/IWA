@@ -94,7 +94,7 @@ internal sealed partial class ScenarioBoard
             radio.MinHeight = 36;
             radio.Checked += (_, _) => ValidateLevelDraft();
         }
-        _bounds.ColumnSpacing = 5;
+        _bounds.ColumnSpacing = 8;
         _bounds.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
         _bounds.ColumnDefinitions.Add(new() { MaxWidth=_minimumLevel.MaxWidth });
         _bounds.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
@@ -123,8 +123,11 @@ internal sealed partial class ScenarioBoard
         buttons.HorizontalAlignment = HorizontalAlignment.Right;
         var panel = Stack(6, Heading("対象レベル", 20), _anyLevel, _unsetLevel, _rangeLevel,
             _bounds, _levelError, _currentLevel, buttons);
-        double rangeWidth=_minimumLevel.MaxWidth+_maximumLevel.MaxWidth+20+new[]{lv,above,below}.Sum(l=>FormSizing.TextWidth(l.Text,l.FontFamily,l.FontSize));
-        panel.Width = Math.Max(320,rangeWidth);
+        double rangeWidth = _minimumLevel.MaxWidth + _maximumLevel.MaxWidth + 4 * _bounds.ColumnSpacing
+            + new[] { lv, above, below }.Sum(l => FormSizing.TextWidth(l.Text, l.FontFamily, l.FontSize));
+        // Let the presenter constrain the fields so enlarged text cannot push Apply out of view.
+        panel.MaxWidth = Math.Max(320, rangeWidth);
+        panel.MinWidth = 320;
         var style = new Style(typeof(FlyoutPresenter));
         style.Setters.Add(new Setter(Control.BackgroundProperty, PopupPaper));
         style.Setters.Add(new Setter(Control.BorderBrushProperty, Edge));
@@ -135,7 +138,7 @@ internal sealed partial class ScenarioBoard
         _levelFlyout.Placement = FlyoutPlacementMode.Bottom;
         _levelFlyout.Opening += (_, _) =>
         {
-            panel.Width=Math.Min(Math.Max(320,rangeWidth),Math.Max(240,(XamlRoot?.Size.Width??480)-40));
+            panel.MinWidth = Math.Min(320, Math.Max(240, (XamlRoot?.Size.Width ?? 480) - 40));
             _editingLevel = false;
             _anyLevel.IsChecked = _appliedLevel.Mode == LevelMode.Any;
             _unsetLevel.IsChecked = _appliedLevel.Mode == LevelMode.Unspecified;
@@ -171,7 +174,8 @@ internal sealed partial class ScenarioBoard
             }
         }), handledEventsToo: true);
         _filterButton.Flyout = _levelFlyout;
-        _filterButton.Width = double.NaN;
+        _filterButton.Width = _filterButton.Height = double.NaN;
+        _filterButton.VerticalAlignment = VerticalAlignment.Stretch;
         _filterButton.Padding = new Thickness(9, 2, 9, 2);
         _filterButton.MinWidth = 44;
         _filterButton.Loaded += (_, _) => ArrangeLevelFlyout();
@@ -185,7 +189,7 @@ internal sealed partial class ScenarioBoard
         var right = _filterButton.TransformToVisual(null).TransformPoint(new Windows.Foundation.Point(_filterButton.ActualWidth, 0));
         // Prefer the detail pane rather than covering search results when there is room.
         _levelFlyout.Placement = root.Size.Width - right.X >= 348
-            ? FlyoutPlacementMode.RightEdgeAlignedTop : FlyoutPlacementMode.Bottom;
+            ? FlyoutPlacementMode.RightEdgeAlignedTop : FlyoutPlacementMode.BottomEdgeAlignedRight;
     }
 
     private bool TryLevelDraft(out LevelFilter filter, out string error)
@@ -386,7 +390,7 @@ internal sealed partial class ScenarioBoard
         sort.ColumnDefinitions.Add(new());
         Put(sort, _sortPadHint, 0);
         Put(sort, sortOptions, 0, 1);
-        var right = Stack(6, sort, _count);
+        var right = Stack(8, sort, _count);
         right.Orientation = Orientation.Horizontal;
         _count.VerticalAlignment = VerticalAlignment.Center;
         _upSlot.Child = _up;

@@ -54,6 +54,9 @@ with subprocess.Popen(["powershell.exe","-NoProfile","-File",str(root/"Inspect-I
             base=pixels.getpixel((right-2,y+5))
             rows=[]
             for yy in range(y+3,y+h-3):
+                # Enlarged placeholder bounds can extend past the bottom border.
+                if max(abs(a-b) for a,b in zip(pixels.getpixel((x+3,yy)),base))>2:
+                    continue
                 n=0
                 for xx in range(left,right):
                     rgb=pixels.getpixel((xx,yy))

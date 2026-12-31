@@ -69,7 +69,7 @@ internal sealed partial class ScenarioBoard : Grid
         double Offset, uint? Min, uint? Max, bool Unspecified);
     private ReturnState? _returnState;
     private readonly Action<InformantScreen.State, ReturnState>? _openInformant;
-    private readonly Button _informantButton = Button("情報屋", ButtonRole.Standard);
+    private readonly Button _informantButton = Button("情報屋", ButtonRole.Standard, accessibleName: "情報屋");
     private ScenarioView? _initialWork;
     private readonly ScenarioView? _informantEvidence;
     private string? _staleEvidenceIdentity;
@@ -157,20 +157,24 @@ internal sealed partial class ScenarioBoard : Grid
         AutomationProperties.SetLiveSetting(_count, AutomationLiveSetting.Polite);
         AutomationProperties.SetName(this, "貼紙");
         var location = SetupScopeToolbar();
-        var toolbar = new Grid { ColumnSpacing = 5 };
-        toolbar.ColumnDefinitions.Add(new() { MaxWidth = FormSizing.Entry(_search,"作品名・作者名・タグなど長めの検索語を入力") });
+        var toolbar = new Grid { ColumnSpacing = 8 };
+        toolbar.ColumnDefinitions.Add(new());
         toolbar.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
         Put(toolbar, searchField, 0);
         Put(toolbar, _filterButton, 0, 1);
         if (_openInformant is not null) {
-            toolbar.ColumnDefinitions.Add(new() { Width=GridLength.Auto });
-            PadNavigation.Bind(_informantButton,()=>SwitchScope(Advanced)); Put(toolbar,_informantButton,0,2);
+            toolbar.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
+            SetHeaderActionContent(_informantButton, Symbol.Contact, "情報屋");
+            _informantButton.Background = CaptionPaper;
+            _informantButton.VerticalAlignment = VerticalAlignment.Stretch;
+            PadNavigation.Bind(_informantButton, () => SwitchScope(Advanced));
+            Put(toolbar, _informantButton, 0, 2);
         }
-        var index = new Grid { RowSpacing = 5 };
+        var index = new Grid { RowSpacing = 4 };
         index.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         index.RowDefinitions.Add(new RowDefinition());
         index.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        Put(index, Stack(4, toolbar, location, _catalogLoadingBar), 0);
+        Put(index, Stack(8, toolbar, location, _catalogLoadingBar), 0);
         AutomationProperties.SetAutomationId(_loadingProgress, "ScenarioLoadProgress");
         _catalogLoading.Children.Add(LoadingCaption(_loadingProgress));
         var listing = new Grid();
@@ -200,7 +204,7 @@ internal sealed partial class ScenarioBoard : Grid
         _detailCatalogLoading.Children.Add(LoadingCaption(_detailLoadingProgress));
         var detailContent = new Grid { Children = { _detail, _detailCatalogLoading } };
         Put(compactDetail, detailContent, 1);
-        var detailPage = new Border { BorderBrush = Edge, BorderThickness = new Thickness(1, 0, 0, 0), Padding = new Thickness(12, 10, 12, 10), Child = compactDetail };
+        var detailPage = new Border { BorderBrush = Edge, BorderThickness = new Thickness(1, 0, 0, 0), Padding = indexPage.Padding, Child = compactDetail };
         Put(spread, indexPage, 0);
         Put(spread, detailPage, 0, 1);
         Put(spread, _partyCheck, 1, 0);
@@ -354,7 +358,7 @@ internal sealed partial class ScenarioBoard : Grid
         board.RowDefinitions.Add(new RowDefinition());
         board.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         PadNavigation.Bind(_refreshCatalog, async () => await LoadAsync(preserveFolder: true, force: true));
-        var headerActions = Stack(6, _refreshCatalog, _importButton);
+        var headerActions = Stack(8, _refreshCatalog, _importButton);
         headerActions.Orientation = Orientation.Horizontal;
         SetHeaderActionContent(_refreshCatalog, Symbol.Refresh, "シナリオを再確認");
         SetHeaderActionContent(_importButton, Symbol.Add, "シナリオを追加");
