@@ -6,11 +6,12 @@ $probe = Join-Path ([IO.Path]::GetTempPath()) ("iwa-guild-test-" + [Guid]::NewGu
 New-Item -ItemType Directory -Path $probe | Out-Null
 $source = [Security.SecurityElement]::Escape((Resolve-Path (Join-Path $PSScriptRoot '..\AdventureGuildClient.cs')).Path)
 $cache = [Security.SecurityElement]::Escape((Resolve-Path (Join-Path $PSScriptRoot '..\GuildListingCache.cs')).Path)
+$detailCache = [Security.SecurityElement]::Escape((Resolve-Path (Join-Path $PSScriptRoot '..\GuildDetailCache.cs')).Path)
 @"
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup><TargetFramework>net9.0</TargetFramework><ImplicitUsings>enable</ImplicitUsings>
   <Nullable>enable</Nullable><OutputType>Exe</OutputType></PropertyGroup>
-  <ItemGroup><Compile Include="$source" Link="AdventureGuildClient.cs"/><Compile Include="$cache" Link="GuildListingCache.cs"/></ItemGroup>
+  <ItemGroup><Compile Include="$source" Link="AdventureGuildClient.cs"/><Compile Include="$cache" Link="GuildListingCache.cs"/><Compile Include="$detailCache" Link="GuildDetailCache.cs"/></ItemGroup>
 </Project>
 "@ | Set-Content -LiteralPath (Join-Path $probe 'GuildVerify.csproj')
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'GuildParserFixture.cs.txt') -Destination (Join-Path $probe 'Program.cs')

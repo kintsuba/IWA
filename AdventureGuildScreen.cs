@@ -158,7 +158,7 @@ internal sealed class AdventureGuildScreen : Grid
             _loaded = true;
             await SearchAsync();
         };
-        Unloaded += (_, _) => { _pending?.Cancel(); _pendingDetail?.Cancel(); };
+        Unloaded += (_, _) => { _pending?.Cancel(); _details.Cancel(); };
     }
 
     private void Arrange()
@@ -184,6 +184,9 @@ internal sealed class AdventureGuildScreen : Grid
         _returnToList.Visibility = _compact ? Visibility.Visible : Visibility.Collapsed;
         if (_options is not null)
             _options.MaxHeight = Math.Clamp(_spread.ActualHeight * .40, 72, 270);
+        // Selection can change while the detail pane is hidden in compact mode.
+        // On returning to two panes, display the selected entry rather than the previous detail.
+        if (wasCompact && !_compact) ShowSelectedEntry();
     }
 
     private void ReturnToList()
@@ -341,8 +344,8 @@ internal sealed class AdventureGuildScreen : Grid
     private ScrollViewer? _options;
     private GuildSearch? _activeQuery;
     private GuildPage? _activePage;
-    private CancellationTokenSource? _pendingDetail;
-    private readonly Dictionary<Uri, GuildEntry> _details = new();
+    private GuildEntry? _detailEntry;
+    private readonly GuildDetailCache _details = new();
     private bool _loaded;
 
     private GuildSearch CurrentQuery() => new(
@@ -377,17 +380,23 @@ internal sealed class AdventureGuildScreen : Grid
             GuildPage page = await AdventureGuildClient.SearchAsync(query, source.Token, refresh);
             if (source.IsCancellationRequested) return;
             _activeQuery = query;
+            // Keep the good details on failure, but never reuse them after a successful refresh.
+            if (refresh) _details.Invalidate();
             if (!ReferenceEquals(_activePage, page))
             {
-                _pendingDetail?.Cancel();
                 _activePage = page;
                 _reading = false;
+                ClearDetail();
                 _results.ItemsSource = page.Entries;
                 _results.SelectedItem = null;
-                _workHeader.Visibility = Visibility.Collapsed;
-                _workHeader.Children.Clear();
-                ShowDetailPlaceholder();
                 Arrange();
+            }
+            else if (refresh)
+            {
+                // The listing cache may return the same page during the refresh cooldown.
+                // A selected, visible detail still needs to be refreshed.
+                ClearDetail();
+                ShowSelectedEntry();
             }
             if (collapseOptions) ShowOptions(false);
             _status.Text = page.Entries.Count == 0 ? "0件"
@@ -486,52 +495,66 @@ internal sealed class AdventureGuildScreen : Grid
     private static string Metadata(params string[] fields) =>
         string.Join("  ·  ", fields.Where(value => !string.IsNullOrWhiteSpace(value)));
 
+    private void ClearDetail()
+    {
+        _details.Cancel();
+        _detailEntry = null;
+        _workHeader.Visibility = Visibility.Collapsed;
+        _workHeader.Children.Clear();
+        ShowDetailPlaceholder();
+    }
+
     private void ShowSelectedEntry()
     {
-        if (_results.SelectedItem is not GuildEntry entry) return;
+        if (_results.SelectedItem is not GuildEntry entry)
+        {
+            if (_detailEntry is not null) ClearDetail();
+            return;
+        }
+
+        if (ReferenceEquals(_detailEntry, entry)) return;
         if (!_compact || _reading) LoadDetail(entry);
+        else if (_detailEntry is not null) ClearDetail();
     }
 
     private async void LoadDetail(GuildEntry entry)
     {
-        _pendingDetail?.Cancel();
+        // A retry callback from an older detail must not change the current selection.
+        if (!ReferenceEquals(_results.SelectedItem, entry)) return;
+        _details.Cancel();
+        _detailEntry = entry;
         _detail.ChangeView(null, 0, null, disableAnimation: true);
         _workHeader.Children.Clear();
         var heading = Wrap(entry.Title, 22, prominent: true);
         heading.Foreground = AccentText;
         AutomationProperties.SetHeadingLevel(heading, AutomationHeadingLevel.Level2);
+        AutomationProperties.SetAutomationId(heading, "GuildDetailTitle");
         Put(_workHeader, heading, 0);
         var openWork = Button("ギルドで作品を開く", ButtonRole.Primary, () => OpenLink(entry.DetailUrl));
         openWork.VerticalAlignment = VerticalAlignment.Top;
         Put(_workHeader, openWork, 0, 1);
         _workHeader.Visibility = Visibility.Visible;
-        if (_details.TryGetValue(entry.DetailUrl, out GuildEntry? cached))
+        if (_details.Get(entry.DetailUrl) is { } cached)
         {
             _detail.Content = DetailContent(cached);
             return;
         }
-        var source = new CancellationTokenSource();
-        _pendingDetail = source;
+        using var source = _details.Begin();
         _detail.Content = DetailContent(entry, "紹介を読み込んでいます…");
         try
         {
             GuildEntry loaded = await AdventureGuildClient.DetailAsync(entry.DetailUrl, source.Token);
             loaded = loaded with { AuthorUrl = loaded.AuthorUrl ?? entry.AuthorUrl };
-            if (source.IsCancellationRequested) return;
-            _details[entry.DetailUrl] = loaded;
+            if (!_details.TryStore(source, entry.DetailUrl, loaded)) return;
             _detail.Content = DetailContent(loaded);
         }
         catch (OperationCanceledException) when (source.IsCancellationRequested) { }
         catch (Exception)
         {
-            if (!source.IsCancellationRequested)
+            if (_details.IsCurrent(source))
                 _detail.Content = DetailContent(entry, "紹介を読み込めませんでした。", () => LoadDetail(entry));
         }
-        finally
-        {
-            if (ReferenceEquals(_pendingDetail, source)) _pendingDetail = null;
-            source.Dispose();
-        }
+        finally { _details.End(source); }
     }
 
     private FrameworkElement DetailContent(GuildEntry entry, string? notice = null, Action? retry = null)

@@ -40,6 +40,41 @@ for (int i = 0; i < 32; i++) { clock.Advance(1); await Cached($"fill {i}"); }
 await Cached(key);
 Check(fetches == 41, "Cache has a bounded number of entries");
 
+// The screen's detail cache preserves previous successful detail on an ordinary
+// selection change, but cannot reuse or reinsert it after a listing refresh.
+var details = new GuildDetailCache();
+var urlA = new Uri("https://example.invalid/detail/a");
+var urlB = new Uri("https://example.invalid/detail/b");
+var detailA = new GuildEntry("作品 A", "作者 A", "", "", urlA, Description: "更新前");
+var detailB = new GuildEntry("作品 B", "作者 B", "", "", urlB);
+using (var requestA = details.Begin())
+{
+    Check(details.TryStore(requestA, urlA, detailA), "Current detail can be cached");
+    details.End(requestA);
+}
+using (var requestB = details.Begin())
+using (var refreshRequest = details.Begin())
+{
+    Check(requestB.IsCancellationRequested && !details.TryStore(requestB, urlB, detailB),
+        "Superseded selection cannot overwrite current detail");
+    details.End(requestB);
+    Check(details.IsCurrent(refreshRequest) && details.Get(urlA) == detailA,
+        "Ending an older request does not detach the current request or drop completed details");
+    details.Invalidate();
+    Check(refreshRequest.IsCancellationRequested && details.Get(urlA) is null &&
+        !details.TryStore(refreshRequest, urlA, detailA), "Successful refresh cancels requests and clears old details");
+    using var updatedRequest = details.Begin();
+    var updatedA = detailA with { Description = "更新後" };
+    details.End(refreshRequest);
+    Check(!details.TryStore(refreshRequest, urlA, detailA) &&
+        details.TryStore(updatedRequest, urlA, updatedA) &&
+        details.Get(urlA)?.Description == "更新後", "Late pre-refresh response cannot replace updated detail");
+    details.End(updatedRequest);
+}
+details.Invalidate();
+Check(details.Get(urlA) is null && details.Get(urlB) is null, "Detail invalidation clears all entries");
+Console.WriteLine("Guild detail cache fixtures passed.");
+
 const string marker = "<center>検索結果が表示されています。</center>";
 const string detailHref = "./search.cgi?SEARCH_MODE=DETAIL&amp;TITLE=%A4%BF%A4%CE%A4%B7%A4%A4";
 string query = AdventureGuildClient.BuildSearchBody(new(Title:"たのしい", Author:"A&+", Tags:"店 探索",
