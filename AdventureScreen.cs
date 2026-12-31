@@ -1129,10 +1129,73 @@ internal sealed partial class AdventureScreen : Grid
         });
         if (inventory is not null && _closing is null)
         {
-            var panel = new InventoryScreen(_inn, ClosePanel, inventory,
+            bool moves = inventory.SupportsSkillMoves && _engine.Supports("equip_skill") &&
+                _engine.Supports("unequip_skill") && _engine.Supports("finish_skill_moves");
+            async Task<InventoryView> Read(CancellationToken cancellation)
+            {
+                var result = await _engine.RequestAsync(new() { ["command"] = "adventure_inventory" }, cancellation);
+                return EngineClient.ReadInventory(result) with { Revision = Guid.NewGuid().ToString("N") };
+            }
+            // Use the already-read snapshot for the initial open; all later
+            // reads are live so a failed command cannot leave stale positions.
+            bool firstRead = true;
+            Task<InventoryView> Refresh() => firstRead
+                ? Task.FromResult(Initial()) : CampInventoryExchangeAsync(Read);
+            InventoryView Initial() { firstRead = false; return inventory with { Revision = Guid.NewGuid().ToString("N") }; }
+            Task<InventoryView> Move(InventoryCard card, int? owner, int slot) => CampInventoryExchangeAsync(async cancellation =>
+            {
+                if (!moves || card.Kind != "skill" || !card.Movable) throw new LocalizedException("このカードは移せません。");
+                var request = new JsonObject { ["command"] = owner.HasValue ? "unequip_skill" : "equip_skill",
+                    ["member_slot"] = owner ?? slot, [owner.HasValue ? "skill_index" : "backpack_index"] = card.Index,
+                    ["camp_skill_transfer"] = true };
+                var result = await _engine.RequestAsync(request, cancellation);
+                ApplyCampInventoryStatus(result);
+                return await Read(cancellation);
+            });
+            async Task Leave()
+            {
+                if (moves && !_disconnected)
+                    await CampInventoryExchangeAsync(async cancellation =>
+                    {
+                        var result = await _engine.RequestAsync(new() { ["command"] = "finish_skill_moves" }, cancellation);
+                        ApplyCampInventoryStatus(result);
+                        return true;
+                    });
+                ClosePanel();
+            }
+            var panel = new InventoryScreen(_inn, Leave, inventory,
                 (anchor, slot) => OpenMemberInspector(anchor, slot,
-                    _panel.Children.OfType<InventoryScreen>().FirstOrDefault()?.CurrentInventory ?? inventory));
+                    _panel.Children.OfType<InventoryScreen>().FirstOrDefault()?.CurrentInventory ?? inventory),
+                read: moves ? Refresh : null, move: moves ? Move : null);
             ShowPanel(panel, showStatusBar: false);
+        }
+    }
+
+    private async Task<T> CampInventoryExchangeAsync<T>(Func<CancellationToken, Task<T>> exchange)
+    {
+        if (_busy || !_camping || _disconnected || _closing is not null || _waitingForScenario)
+            throw new LocalizedException("キャンプの操作を完了できませんでした。");
+        _busy = true;
+        RefreshCamp();
+        try
+        {
+            var task = exchange(_lifetime.Token);
+            _pending = task;
+            return await task;
+        }
+        catch (EngineDisconnectedException error) { HandleDisconnect(error); throw; }
+        finally { _busy = false; if (_closing is null) RefreshCamp(); }
+    }
+
+    private void ApplyCampInventoryStatus(JsonNode result)
+    {
+        // Inventory changes update portraits/owned cards without replaying the
+        // surrounding area's audio, animations or changing the camp panel.
+        if (_inspectView is { } view)
+        {
+            foreach (string key in new[] { "members", "skill_members", "backpack", "party" })
+                if (result[key] is { } value) view[key] = value.DeepClone();
+            _party.ApplyAdventureStatus(view);
         }
     }
 

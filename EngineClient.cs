@@ -514,7 +514,8 @@ internal static class EngineClient
         return new(result["revision"]?.GetValue<string>() ?? "", result["has_checkpoint"]?.GetValue<bool>() ?? false,
             ReadCards(result["backpack"]), result["pockets"]!.AsArray().Select(ReadCards).ToArray(),
             result["storage"] is JsonArray storage ? ReadCards(storage) : null,
-            result["money"]?.GetValue<int>(), result["shared_money"]?.GetValue<int>());
+            result["money"]?.GetValue<int>(), result["shared_money"]?.GetValue<int>(),
+            result["supports_skill_moves"]?.GetValue<bool>() == true);
     }
 
     internal static InventoryCard[] ReadCards(JsonNode? cards) => cards!.AsArray().Select(card => new InventoryCard(

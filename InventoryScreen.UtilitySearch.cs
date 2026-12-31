@@ -4,7 +4,7 @@ internal sealed partial class InventoryScreen
 {
     private bool _inventoryDisplayRefreshNeeded, _inventoryDisplayRefreshQueued;
     private long _inventoryDisplayEpoch;
-    internal bool CanToggleUtilityOperation => _move is not null && !_busy &&
+    internal bool CanToggleUtilityOperation => !_adventureInventory && _move is not null && !_busy &&
         _inventory is { HasCheckpoint: false };
     internal InventoryView? CurrentInventory => _inventory;
 
@@ -34,7 +34,7 @@ internal sealed partial class InventoryScreen
         DrawCards(_bag, null);
         DrawCards(_pocket, _member);
         DrawCards(_storage, null);
-        _inventoryDisplayRefreshNeeded = _move is not null && NumericDisplay.ShowNumbers;
+        _inventoryDisplayRefreshNeeded = !_adventureInventory && _move is not null && NumericDisplay.ShowNumbers;
         TryQueueInventoryDisplayRefresh();
     }
 
@@ -99,7 +99,7 @@ internal sealed partial class InventoryScreen
     // update an open panel using the same display-version guarded read.
     internal void ApplyAdventureNumericInventory(InventoryView inventory)
     {
-        if (_move is null && IsLoaded && !_busy && NumericDisplay.ShowNumbers)
+        if (_adventureInventory && IsLoaded && !_busy && NumericDisplay.ShowNumbers)
             ApplyDisplayInventory(_inn, inventory);
     }
 

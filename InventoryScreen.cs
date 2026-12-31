@@ -23,7 +23,7 @@ internal sealed record InventoryCard(int Index, string Kind, string Name, string
     internal uint BatchQuantity => Kind == "item" ? Math.Max(1u, Quantity) : 1u;
 }
 internal sealed record InventoryView(string Revision, bool HasCheckpoint, InventoryCard[] Backpack, InventoryCard[][] Pockets,
-    InventoryCard[]? Storage = null, int? Money = null, int? SharedMoney = null);
+    InventoryCard[]? Storage = null, int? Money = null, int? SharedMoney = null, bool SupportsSkillMoves = false);
 
 internal sealed partial class InventoryScreen : Grid
 {
@@ -43,6 +43,7 @@ internal sealed partial class InventoryScreen : Grid
 
     private readonly Func<Task<(InnView Inn, InventoryView Inventory)>> _read;
     private readonly Func<DraggedCard, int, Task<InventoryView>>? _move;
+    private readonly bool _adventureInventory;
     private readonly Func<DraggedCard, Task<InventoryView>>? _moveStorage;
     private readonly Func<DraggedCard, string, bool, Task<InventoryView>>? _dispose;
     private readonly Func<DraggedCard[], int, Task<InventoryView>>? _moveMany;
@@ -108,10 +109,14 @@ internal sealed partial class InventoryScreen : Grid
             dispose: (source, action, allowPremiumDiscard) => EngineClient.DisposeCardAsync(path, source.Revision, source.Card, source.Owner, source.FromStorage, action, editId, allowPremiumDiscard),
             setUtilityFunds: (revision, shared, money) => EngineClient.SetUtilityFundsAsync(path, revision, shared, money, editId)) { }
 
-    internal InventoryScreen(InnView inn, Action leave, InventoryView inventory,
-        Func<FrameworkElement, int, bool>? inspectMember = null)
-        : this(inn, () => { leave(); return Task.CompletedTask; },
-            () => Task.FromResult((inn, inventory)), null, "キャンプへ戻る", inspectMember: inspectMember) { }
+    internal InventoryScreen(InnView inn, Func<Task> leave, InventoryView inventory,
+        Func<FrameworkElement, int, bool>? inspectMember = null,
+        Func<Task<InventoryView>>? read = null,
+        Func<InventoryCard, int?, int, Task<InventoryView>>? move = null)
+        : this(inn, leave,
+            async () => (inn, read is null ? inventory : await read()),
+            move is null ? null : (source, slot) => move(source.Card, source.Owner, slot),
+            "キャンプへ戻る", inspectMember: inspectMember, adventureInventory: true) { }
 
     private InventoryScreen(InnView inn, Func<Task> leave, Func<Task<(InnView Inn, InventoryView Inventory)>> read,
         Func<DraggedCard, int, Task<InventoryView>>? move, string backLabel, bool startStorage = false,
@@ -120,8 +125,9 @@ internal sealed partial class InventoryScreen : Grid
         Func<DraggedCard[], int, Task<InventoryView>>? moveMany = null,
         Func<DraggedCard[], Task<InventoryView>>? moveStorageMany = null,
         Func<DraggedCard, string, bool, Task<InventoryView>>? dispose = null,
-        Func<string, int, int, Task<InnView>>? setUtilityFunds = null)
+        Func<string, int, int, Task<InnView>>? setUtilityFunds = null, bool adventureInventory = false)
     {
+        _adventureInventory = adventureInventory;
         _read = read;
         _inspectMember = inspectMember;
         _move = move;
@@ -155,8 +161,12 @@ internal sealed partial class InventoryScreen : Grid
         _back = CompactIconButton(Symbol.Back, backLabel);
         PadNavigation.Bind(_back, async () =>
         {
+            if (_busy) return;
             _back.IsEnabled = false;
-            await leave();
+            _busy = true;
+            try { await leave(); }
+            catch (Exception error) { Feedback(ErrorMessages.Describe(error), InfoBarSeverity.Error, error); }
+            finally { _busy = false; if (IsLoaded) _back.IsEnabled = true; }
         });
 
         var bagTitle = new Grid { ColumnSpacing = 8 };
@@ -325,9 +335,14 @@ internal sealed partial class InventoryScreen : Grid
         AddHandler(PointerReleasedEvent, new PointerEventHandler(async (_, args) => await EndDragAsync(args)), true);
         PreviewKeyDown += (_, args) =>
         {
-            if (args.Key != Windows.System.VirtualKey.Escape || _batch.Count == 0 || _busy) return;
-            ClearBatchSelection();
+            if (args.Key != Windows.System.VirtualKey.Escape || _busy || args.KeyStatus.WasKeyDown) return;
+            if (_batch.Count > 0) { ClearBatchSelection(); args.Handled = true; return; }
+            if (!_adventureInventory) return;
+            if (_detail is not null) { DismissDetail(); args.Handled = true; return; }
+            if (DetailInspector.IsOpen(this) || XamlRoot is not { } root ||
+                VisualTreeHelper.GetOpenPopupsForXamlRoot(root).Any(popup => popup.IsOpen)) return;
             args.Handled = true;
+            PadNavigation.Activate(_back);
         };
         Loaded += (_, _) => NumericDisplay.OperationModeChanged += DrawFunds;
         Unloaded += (_, _) => NumericDisplay.OperationModeChanged -= DrawFunds;
@@ -371,6 +386,7 @@ internal sealed partial class InventoryScreen : Grid
                     ? Math.Max(0, Array.IndexOf(Kinds, pocket[0].Kind)) : 0;
             Apply(inventory);
             var availability = _move is null ? "冒険中のカード移動には未対応です。"
+                : _adventureInventory ? "キャンプでは技能カードのみ移動できます。"
                 : inventory.HasCheckpoint ? "冒険を中断している間はカードや資金を移せません。"
                 : inventory.Storage is not null && inn.Members.Length == 0 ? "パーティがいないため、カード置場からの移動はできません。"
                 : null;
@@ -671,7 +687,7 @@ internal sealed partial class InventoryScreen : Grid
                 () => button.DispatcherQueue.TryEnqueue(() => pointerClick = false))
             {
                 SelectOnRelease = _batch.Count > 0 ||
-                    args.KeyModifiers.HasFlag(Windows.System.VirtualKeyModifiers.Control)
+                    (!_adventureInventory && args.KeyModifiers.HasFlag(Windows.System.VirtualKeyModifiers.Control))
             };
             if (!_press.SelectOnRelease && CanChooseForBatch(source)) _ = WaitForHoldAsync(_press);
         }), true);
@@ -724,16 +740,16 @@ internal sealed partial class InventoryScreen : Grid
         menu.Items.Add(copy);
         var select = new MenuFlyoutItem { FontFamily = UiFonts.For(FontRole.MenuItem), Text = "複数選択" };
         select.Click += (_, _) => ToggleBatchSelection(button, source);
-        menu.Items.Add(select);
+        if (_moveMany is not null || _moveStorageMany is not null) menu.Items.Add(select);
 
         MenuFlyoutItemBase? move = null;
-        if (_move is not null && source.Owner is not null)
+        if (OffersMemberMove(source) && source.Owner is not null)
         {
             var putBack = new MenuFlyoutItem { FontFamily = UiFonts.For(FontRole.MenuItem), Text = "荷物袋に戻す" };
             putBack.Click += async (_, _) => await MoveAsync(source, null);
             move = putBack;
         }
-        else if (_move is not null && _inn.Members.Length > 0 && !source.FromStorage)
+        else if (OffersMemberMove(source) && _inn.Members.Length > 0 && !source.FromStorage)
         {
             var destinations = new MenuFlyoutSubItem { Text = "仲間に渡す" };
             foreach (var (name, slot) in _inn.Members.Select((name, slot) => (name, slot)))
@@ -825,40 +841,59 @@ internal sealed partial class InventoryScreen : Grid
         if (card.HasRarity) labels.Add(RarityRank(card) is int rank && rank >= 0 ? RarityNames[rank] : "レア度不明");
         if (card.Uses.Description.Length > 0) labels.Add(card.Uses.Description);
         if (IsDepleted(card, source.Owner)) labels.Add("使用不可");
-        var caption = Text(string.Join("　", labels), 15, Muted);
+        // Keep each metadata label whole at 150%: Japanese otherwise wraps
+        // a single trailing glyph (e.g. 満タン) onto a second line.
+        var caption = new CommunityToolkit.WinUI.Controls.WrapPanel { HorizontalSpacing = 12, VerticalSpacing = 4 };
+        foreach (var label in labels) caption.Children.Add(Text(label, 15, Muted));
         var description = Text(card.Description.Trim(), 16, Ink);
         description.TextWrapping = TextWrapping.Wrap;
         var descriptionStack = new StackPanel { Spacing = 5, Children = { description } };
         if (NumericDisplay.ShowNumbers && card.Numeric is { } numeric)
             descriptionStack.Children.Add(NumericInspector.Card(numeric));
         var textScroll = new ScrollViewer { MaxHeight = 220, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
-        var move = Button(source.Owner is not null ? "荷物袋に戻す"
-            : _inn.Members.ElementAtOrDefault(_member) is { } member ? $"{member}に渡す" : "仲間に渡す", primary: true);
+        var move = DetailAction(source.Owner is not null ? "荷物袋に戻す"
+            : _inn.Members.ElementAtOrDefault(_member) is { } member ? $"{member}に渡す" : "仲間に渡す");
         move.IsEnabled = CanMove(source);
         PadNavigation.Bind(move, async () => await MoveAsync(source, target));
         bool offersDisposal = OffersDisposal(source);
         if (!offersDisposal) textScroll.Content = descriptionStack;
-        // Large-font move buttons can be wider than the ordinary detail
-        // panel; keep their full labels readable instead of clipping a glyph.
-        double detailWidth = Math.Min(offersDisposal ? Math.Max(250, UiFonts.Size(FontRole.Button, 18) * 11 + 30) : 250,
+        // Keep long labels readable at the enlarged button font.
+        double detailWidth = Math.Min(Math.Max(250, UiFonts.Size(FontRole.Button, 18) * 11 + 30),
             Math.Max(125, ActualWidth - 55));
         var stack = new StackPanel { Width = detailWidth, Spacing = 7,
             Children = { name, caption, offersDisposal ? (FrameworkElement)descriptionStack : textScroll } };
-        if (offersDisposal) WrapDetailButton(move);
-        static void WrapDetailButton(Button action)
+        // The moves are peer actions, not a default/secondary decision. Keep
+        // the geometry independent of the destination and of disposal support.
+        static Button DetailAction(string label, bool opensMenu = false)
         {
-            if (action.Content is not string label) return;
-            AutomationProperties.SetName(action, label);
+            var action = Button(label, ButtonRole.Standard);
+            action.MinHeight = ButtonHeight(ButtonRole.Primary); // 40 epx hit target
             action.HorizontalAlignment = HorizontalAlignment.Stretch;
-            action.Content = new TextBlock { Text = label, TextWrapping = TextWrapping.Wrap,
-                TextAlignment = TextAlignment.Center, FontFamily = action.FontFamily, FontSize = action.FontSize,
+            action.HorizontalContentAlignment = HorizontalAlignment.Stretch;
+            AutomationProperties.SetName(action, label);
+            var text = new TextBlock { Text = label, TextWrapping = TextWrapping.Wrap,
+                TextAlignment = TextAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+                FontFamily = action.FontFamily, FontSize = action.FontSize,
                 FontWeight = action.FontWeight, CharacterSpacing = action.CharacterSpacing };
+            if (opensMenu)
+            {
+                // The existing MenuFlyout is anchored to the card after its
+                // detail flyout closes; retain that gamepad-safe route and the
+                // WinUI drop-down chevron affordance without nesting flyouts.
+                text.Margin = new Thickness(20, 0, 20, 0);
+                var icon = new FontIcon { FontFamily = new FontFamily("Segoe MDL2 Assets"), Glyph = "\uE70D",
+                    FontSize = 12, HorizontalAlignment = HorizontalAlignment.Right,
+                    VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 0, 4),
+                    IsHitTestVisible = false };
+                action.Content = new Grid { Children = { text, icon } };
+            }
+            else action.Content = text;
+            return action;
         }
         if (OffersStorageMove(source))
         {
-            var storageMove = Button(StorageMoveLabel(source), primary: source.FromStorage || _showStorage);
+            var storageMove = DetailAction(StorageMoveLabel(source));
             storageMove.IsEnabled = CanMoveStorage(source);
-            if (offersDisposal) WrapDetailButton(storageMove);
             PadNavigation.Bind(storageMove, async () => await MoveStorageAsync(source));
             stack.Children.Add(storageMove);
             if (!storageMove.IsEnabled)
@@ -869,7 +904,7 @@ internal sealed partial class InventoryScreen : Grid
                 stack.Children.Add(unavailable);
             }
         }
-        if (_move is not null && !source.FromStorage && !(source.Owner is null && _showStorage))
+        if (OffersMemberMove(source) && !source.FromStorage && !(source.Owner is null && _showStorage))
         {
             stack.Children.Add(move);
             if (!move.IsEnabled) stack.Children.Add(Text(MoveUnavailableReason(source), 14, Muted));
@@ -892,18 +927,27 @@ internal sealed partial class InventoryScreen : Grid
             // The popup may be anchored above or below a card with much less
             // space than the full window. Keep the action visible and scroll
             // the card details and ordinary move controls within that space.
-            var disposal = Button("売却・破棄", ButtonRole.Standard);
-            WrapDetailButton(disposal);
+            var disposal = DetailAction("売却・破棄", opensMenu: true);
             AutomationProperties.SetAutomationId(disposal, "InventoryDisposalMenu");
             PadNavigation.Bind(disposal, () =>
             {
-                var operations = new MenuFlyout();
-                var padMenu = new PadFlyoutMenu(operations, button, () => {});
-                _disposalPadMenu = padMenu;
-                AddDisposalMenu(operations, source, button, separator: false, padMenu);
+                if (_detail is not { } closingDetail) return;
+                long modeVersion = NumericDisplay.ModeVersion;
+                // The parent flyout must finish closing before the next
+                // native popup opens, otherwise its light-dismiss can close
+                // the menu too (particularly in narrow windows).
+                closingDetail.Closed += (_, _) => DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+                {
+                    if (!button.IsLoaded || !IsLoaded || _detail is not null || _busy || _batch.Count > 0 ||
+                        _inventory?.Revision != source.Revision || modeVersion != NumericDisplay.ModeVersion) return;
+                    var operations = new MenuFlyout();
+                    var padMenu = new PadFlyoutMenu(operations, button, () => {});
+                    _disposalPadMenu = padMenu;
+                    AddDisposalMenu(operations, source, button, separator: false, padMenu);
+                    operations.Closed += (_,_) => { if (_disposalPadMenu==padMenu) _disposalPadMenu=null; };
+                    padMenu.Show();
+                });
                 DismissDetail();
-                operations.Closed += (_,_) => { if (_disposalPadMenu==padMenu) _disposalPadMenu=null; };
-                padMenu.Show();
             });
             double verticalSpace = placement switch
             {
@@ -1157,7 +1201,7 @@ internal sealed partial class InventoryScreen : Grid
         if (_press is not { } press || press.PointerId != args.Pointer.PointerId) return position;
         if (Math.Max(Math.Abs(position.X - press.Start.X), Math.Abs(position.Y - press.Start.Y)) >= DragThreshold)
             press.Moved = true;
-        if (press.Held || press.SelectOnRelease || _batch.Count > 0 || press.Source.FromStorage) return position;
+        if (press.Held || press.SelectOnRelease || _batch.Count > 0 || press.Source.FromStorage || !CanMove(press.Source)) return position;
         if (!press.Dragging && press.Moved)
         {
             press.Dragging = true;
@@ -1251,7 +1295,9 @@ internal sealed partial class InventoryScreen : Grid
         : _inventory?.Revision != source.Revision ? "カードの情報が更新されました。開き直してください。"
         : "このカードは移せません。";
 
-    private bool CanMove(DraggedCard source) => _move is not null && !_busy && !source.FromStorage &&
+    private bool OffersMemberMove(DraggedCard source) => _move is not null && (!_adventureInventory || source.Card.Kind == "skill");
+
+    private bool CanMove(DraggedCard source) => OffersMemberMove(source) && !_busy && !source.FromStorage &&
         _inn.Members.Length > 0 && source.Card.Movable && _inventory is { HasCheckpoint: false } inventory
         && inventory.Revision == source.Revision;
 
@@ -1321,7 +1367,7 @@ internal sealed partial class InventoryScreen : Grid
         CancelClick();
         DismissDetail();
         if (_busy || _batch.Count > 0 || _inventory?.Revision != source.Revision) return false;
-        if (_move is null || source.FromStorage) return false;
+        if (_move is null || !OffersMemberMove(source) || source.FromStorage) return false;
         if (!source.Card.Movable || _inventory.HasCheckpoint)
         {
             Feedback("このカードは移せません。", InfoBarSeverity.Warning);
@@ -1356,6 +1402,14 @@ internal sealed partial class InventoryScreen : Grid
         }
         catch (Exception error)
         {
+            if (_adventureInventory)
+            {
+                // A transport or follow-up read may fail after the move has
+                // committed. Invalidate the position snapshot, never resend.
+                _inventory = null;
+                DrawCards(_bag, null); DrawCards(_pocket, _member);
+                await ReloadAsync(resetMember: false);
+            }
             Feedback(L.Format("Error.MoveCard", ErrorMessages.Describe(error)), InfoBarSeverity.Error, error);
             return false;
         }

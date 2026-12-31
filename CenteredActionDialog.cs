@@ -10,6 +10,7 @@ internal sealed class CenteredActionDialog : ContentDialog
     private bool _opened, _submitting;
     private ContentDialogResult? _padResult;
     internal Func<Task<bool>>? BeforePrimaryAsync { get; set; }
+    internal ButtonRole? PrimaryActionRole { get; set; }
     internal bool PadCancelFromEmptyText { get; set; }
     // Opt in only for a text editor whose pad needs to reach the dialog footer.
     internal bool PadActionsFromText { get; set; }
@@ -148,7 +149,22 @@ internal sealed class CenteredActionDialog : ContentDialog
     private void SetActionLayout(string part, ContentDialogButton action)
     {
         if (GetTemplateChild(part) is not Button button) return;
-        if (DefaultButton != action) StyleButton(button, ButtonRole.Standard);
+        if (action == ContentDialogButton.Primary && PrimaryActionRole is { } role) StyleButton(button, role);
+        else if (DefaultButton != action || PrimaryActionRole == ButtonRole.Danger)
+        {
+            StyleButton(button, ButtonRole.Standard);
+            // Keep Cancel the safe default, but not a second red-accented
+            // button alongside the explicit destructive action.
+            if (DefaultButton == action && !UseContrastTheme)
+            {
+                button.Resources["AccentButtonBackgroundPointerOver"] = PaperHover;
+                button.Resources["AccentButtonBackgroundPressed"] = PaperPressed;
+                button.Resources["AccentButtonForegroundPointerOver"] = Ink;
+                button.Resources["AccentButtonForegroundPressed"] = Ink;
+                button.Resources["AccentButtonBorderBrushPointerOver"] = SelectionOutline;
+                button.Resources["AccentButtonBorderBrushPressed"] = AccentText;
+            }
+        }
         button.FontFamily = UiFonts.For(FontRole.Button);
         button.FontSize = ButtonFontSize(ButtonRole.Standard);
         button.BorderThickness = new Thickness(1);

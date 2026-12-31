@@ -5,6 +5,9 @@ from pathlib import Path
 p=argparse.ArgumentParser(description=__doc__)
 p.add_argument("app",type=Path)
 p.add_argument("--baseline",action="store_true")
+p.add_argument("--layout-only",action="store_true",help="Capture card action layout without changing the save.")
+p.add_argument("--layout-before",action="store_true",help="Capture legacy layout without asserting uniformity.")
+p.add_argument("--functional-only",action="store_true",help="Avoid screenshots/state snapshots while a transient popup is open (layout checked separately).")
 utility = p.add_mutually_exclusive_group()
 utility.add_argument("--utility",action="store_true",help="Exercise premium disposal in normal, utility and debug modes.")
 utility.add_argument("--utility-legacy",action="store_true",help="New IWA with pre-utility-disposal RE; no premium override should appear.")
@@ -54,7 +57,9 @@ with subprocess.Popen(["powershell.exe","-NoProfile","-File",str(root/"Inspect-I
     def shot(name):
         # UIA visibility can precede the composition frame of a popup.
         # Allow its opening animation to complete before visual evidence.
-        if name in ("operations","premium-protected","right-menu","menu-before","detail-protected","detail-before"):time.sleep(.35)
+        if name in ("operations","premium-protected","right-menu","menu-before","detail-protected","detail-before"):
+            if args.functional_only:return
+            time.sleep(.35)
         req("screenshot",path=str(run/(name+".png")))
     def state():
         return req("state",text=True,bounds=True)
@@ -79,9 +84,10 @@ with subprocess.Popen(["powershell.exe","-NoProfile","-File",str(root/"Inspect-I
         wait(id="InventoryDisposalMenu")
         # Every open, including the centered card with top placement, must
         # expose this footer within the visible window at enlarged fonts.
-        v=state();bounds=next(c["bounds"] for c in v["controls"] if c["id"]=="InventoryDisposalMenu")
-        window=v["window"]
-        assert bounds["height"] >= 32 and bounds["y"] >= window["y"] and bounds["y"]+bounds["height"] <= window["y"]+window["height"],(bounds,window)
+        if not args.functional_only:
+            v=state();bounds=next(c["bounds"] for c in v["controls"] if c["id"]=="InventoryDisposalMenu")
+            window=v["window"]
+            assert bounds["height"] >= 32 and bounds["y"] >= window["y"] and bounds["y"]+bounds["height"] <= window["y"]+window["height"],(bounds,window)
         if id=="inventory-bag-item-1":shot("detail-protected")
         if args.pad:
             req("focus",id="InventoryDisposalMenu");wait(id="InventoryDisposalMenu",until="focused");pad("Accept")
@@ -106,6 +112,25 @@ with subprocess.Popen(["powershell.exe","-NoProfile","-File",str(root/"Inspect-I
         act("スタート");act("売却確認の宿",type="ListItem");act("入る");act("荷物袋")
         wait(id="inventory-bag-item-0");shot("inventory-initial")
         before=save.read_bytes()
+        if args.layout_only:
+            act(id="inventory-bag-item-0");wait(id="InventoryDisposalMenu")
+            time.sleep(.15)
+            view=state(); controls=view["controls"]
+            names=("カード置場に1枚預ける","冒険者に渡す","売却・破棄")
+            rows=[next(c for c in controls if c["type"]=="Button" and c["name"]==name) for name in names]
+            bounds=[r["bounds"] for r in rows]; print("action bounds",json.dumps(bounds),flush=True)
+            (run/"action-layout.json").write_text(json.dumps(dict(window=view["window"],bounds=bounds)),encoding="utf8")
+            shot("action-layout")
+            if not args.layout_before:
+                for key in ("x","width","height"):
+                    assert max(b[key] for b in bounds)-min(b[key] for b in bounds)<=2,(key,bounds)
+                assert min(b["height"] for b in bounds)>=39,bounds
+            act(id="InventoryDisposalMenu");wait(id="InventoryDisposal-sell");shot("operations")
+            act(id="InventoryDisposal-discard");wait("破棄");wait("キャンセル");shot("discard-confirm")
+            act("キャンセル");wait("キャンセル",until="absent");wait("宿へ戻る")
+            assert save.read_bytes()==before
+            print("PASS action layout and cancel",flush=True)
+            raise SystemExit(0)
         if args.utility or args.utility_legacy:
             def return_inn():
                 pad("Back");wait(id="InventoryDisposal-discard",until="absent")

@@ -158,7 +158,7 @@ internal sealed partial class InventoryScreen
                 Content = new ScrollViewer { Content = lines, MaxHeight = Math.Max(120, ActualHeight - 220),
                     HorizontalScrollMode = ScrollMode.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Auto },
                 PrimaryButtonText = selling ? "売却" : "破棄", CloseButtonText = "キャンセル",
-                DefaultButton = ContentDialogButton.Close
+                DefaultButton = ContentDialogButton.Close, PrimaryActionRole = ButtonRole.Danger
             };
             AutomationProperties.SetName(dialog, selling ? "カードを売却" : "カードを破棄");
             if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
