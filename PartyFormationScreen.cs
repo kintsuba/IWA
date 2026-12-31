@@ -39,7 +39,7 @@ internal sealed partial class PartyFormationScreen : Grid
     private readonly Func<AdventurerView, Task>? _editDescription;
     private readonly Func<AdventurerView, Task>? _adjustLevel;
     private readonly Func<AdventurerView, Task>? _editCoupons;
-    private readonly Func<long, Task<string[]?>>? _loadDebugHistory;
+    private readonly Func<long, Task<InspectorPerson?>>? _loadDisplayPerson;
     private Button? _growButton;
     private (long? Id, int Slot)? _restoreInspector;
 
@@ -226,11 +226,30 @@ internal sealed partial class PartyFormationScreen : Grid
         }
 
         if (canEditCoupons) _editCoupons = adventurer => EditCoupons(inn.Revision, adventurer.Name, adventurer.Id, slot, inspector: false);
-        if (loadInventory is not null) _loadDebugHistory = async id =>
+        if (loadInventory is not null)
         {
-            var latest = await loadInventory();
-            return latest.Inn.Revision == inn.Revision ? latest.Inn.Adventurers.FirstOrDefault(a => a.Id == id)?.Inspector?.DebugHistory : null;
-        };
+            // Standard-mode records omit optional numbers and hidden titles.
+            // Share a read-only snapshot among the selected profile and inspector
+            // tabs for the same display/mode version, without replacing roster state.
+            Task<InnView>? pending = null;
+            long loadedDisplay = -1, loadedMode = -1;
+            async Task<InnView> ReadInn() => (await loadInventory()).Inn;
+            _loadDisplayPerson = async id =>
+            {
+                if (!NumericDisplay.ShowNumbers) return null;
+                long display = NumericDisplay.DisplayVersion, mode = NumericDisplay.ModeVersion;
+                if (pending is null || pending.IsFaulted || pending.IsCanceled || loadedDisplay != display || loadedMode != mode)
+                {
+                    loadedDisplay = display;
+                    loadedMode = mode;
+                    pending = ReadInn();
+                }
+                var latest = await pending;
+                return IsLoaded && NumericDisplay.ShowNumbers && display == NumericDisplay.DisplayVersion &&
+                    mode == NumericDisplay.ModeVersion && latest.Revision == inn.Revision
+                    ? latest.Adventurers.FirstOrDefault(a => a.Id == id)?.Inspector : null;
+            };
+        }
         bool InspectMember(FrameworkElement anchor, int selected) =>
             !_busy && InspectorData.ShowInn(anchor, inn, selected, loadInventory,
                 editDescription: canDescribe ? (i, p) => EditDescription(p.Name, null, i, p.Description, inspector: true) : null,
@@ -459,6 +478,8 @@ internal sealed partial class PartyFormationScreen : Grid
             double reserve = hasEntries ? RosterMinimum() : 120;
             row.FitFormationHeight(book.ActualHeight, reserve + fullHeader.ActualHeight + 52);
         }
+        double RosterPaneMinimumWidth() => Math.Max(360, ResponsiveLayout.TextWidth(FontRole.Body, 16) * 22);
+        double DetailPaneMinimumWidth() => Math.Max(350, ResponsiveLayout.TextWidth(FontRole.Body, 16) * 20);
         void ApplyPanes()
         {
             bool singleProfile = _compact && _reading && Selected is not null;
@@ -467,7 +488,14 @@ internal sealed partial class PartyFormationScreen : Grid
             detailHeader.Visibility=detailActions.Visibility=singleProfile ? Visibility.Visible : Visibility.Collapsed;
             partyPage.Visibility = singleProfile ? Visibility.Collapsed : Visibility.Visible;
             if (!hasEntries) return;
-            spread.ColumnDefinitions[0].Width = _compact ? new GridLength(1,GridUnitType.Star) : new GridLength(Math.Clamp(spread.ActualWidth*.47,350,1000));
+            double availableWidth = ResponsiveLayout.Width(this, spread.ActualWidth);
+            double minimumLeft = RosterPaneMinimumWidth();
+            // The split decision and actual allocation must promise the same
+            // minimum widths. Preserve the 47% preference when both panes fit.
+            double maximumLeft = Math.Max(minimumLeft,
+                Math.Min(Math.Max(minimumLeft, 1000), availableWidth - DetailPaneMinimumWidth()));
+            spread.ColumnDefinitions[0].Width = _compact ? new GridLength(1, GridUnitType.Star)
+                : new GridLength(Math.Clamp(availableWidth * .47, minimumLeft, maximumLeft));
             spread.ColumnDefinitions[1].Width = _compact ? new GridLength(0) : new GridLength(1,GridUnitType.Star);
             Grid.SetColumn(detailPage,_compact?0:1);
             detailPage.SetGutter(_compact);
@@ -477,9 +505,8 @@ internal sealed partial class PartyFormationScreen : Grid
         {
             bool wasCompact=_compact;
             var previousFocus=XamlRoot is { } activeRoot?FocusManager.GetFocusedElement(activeRoot) as DependencyObject:null;
-            bool single = hasEntries && !ResponsiveLayout.CanSplit(this,width,
-                Math.Max(360,ResponsiveLayout.TextWidth(FontRole.Body,16)*22),
-                Math.Max(350,ResponsiveLayout.TextWidth(FontRole.Body,16)*20));
+            bool single = hasEntries && !ResponsiveLayout.CanSplit(this, width,
+                RosterPaneMinimumWidth(), DetailPaneMinimumWidth());
             if(single && !_compact && XamlRoot is { } root)
             {
                 var focus=FocusManager.GetFocusedElement(root) as DependencyObject;
@@ -654,11 +681,10 @@ internal sealed partial class PartyFormationScreen : Grid
                             ? () => EditDescription(a.Name, a.Id, slot, a.Inspector is { DescriptionKnown: true } known ? known.Description : a.Description ?? "", inspector: true) : null,
                             AdjustLevel = canEdit && saveLevel is not null ? () => AdjustLevel(openedRevision, a.Id, slot, person) : null,
                             EditCoupons = canEditCoupons ? () => EditCoupons(openedRevision, a.Name, a.Id, slot) : null,
-                            LoadDebugHistory = loadInventory is null ? null : async () =>
-                            {
-                                var latest = await loadInventory();
-                                return latest.Inn.Revision == inn.Revision ? latest.Inn.Adventurers.FirstOrDefault(x => x.Id == a.Id)?.Inspector?.DebugHistory : null;
-                            } };
+                            LoadNumeric = a.Inspector?.Numeric is null && _loadDisplayPerson is { } loadNumeric
+                                ? async () => (await loadNumeric(a.Id))?.Numeric : null,
+                            LoadDebugHistory = _loadDisplayPerson is { } loadHistory
+                                ? async () => (await loadHistory(a.Id))?.DebugHistory : null };
                         return inspectAdventurer is null ? person : person with { LoadCards = () => inspectAdventurer(a.Id) };
                     }).ToArray(),
                     Array.FindIndex(inn.Adventurers, a => a.Id == adventurer.Id));
@@ -853,17 +879,26 @@ internal sealed partial class PartyFormationScreen : Grid
                 section.Children.Add(Text("解説はありません。", BodySize, Muted, role: FontRole.ProfileDetail));
             body.Children.Add(section);
         }
-        void Fold(string label,FrameworkElement content)
+        Expander Fold(string label,FrameworkElement content)
         {
             var expander=new Expander{Header=Text(label,BodySize),Content=content,IsExpanded=false,HorizontalAlignment=HorizontalAlignment.Stretch,HorizontalContentAlignment=HorizontalAlignment.Stretch};
             AutomationProperties.SetName(expander,label);PadNavigation.Register(expander,()=>expander.IsExpanded=!expander.IsExpanded);
             if(!UseContrastTheme){expander.Background=Clear;expander.BorderBrush=Edge;expander.Resources["ExpanderHeaderBackground"]=Clear;expander.Resources["ExpanderHeaderBorderBrush"]=Edge;}
             body.Children.Add(expander);
+            AutomationProperties.SetAutomationId(expander, "FormationNumericDetails");
+            return expander;
         }
-        if(NumericDisplay.ShowNumbers && person?.Numeric is { } numeric)Fold("能力値",NumericInspector.Person(numeric));
+        Expander? loadingNumeric = null;
+        if (NumericDisplay.ShowNumbers)
+        {
+            if (person?.Numeric is { } numeric) Fold("能力値", NumericInspector.Person(numeric));
+            else if (_loadDisplayPerson is not null)
+                loadingNumeric = Fold("能力値", Text("能力値を読み込んでいます…", BodySize, Muted, role: FontRole.ProfileDetail));
+        }
         if (_growButton is not null) body.Children.Add(_growButton);
         bool canEditTitles = NumericDisplay.UtilityEnabled && _editCoupons is not null;
         var titles = (NumericDisplay.Debug ? person?.DebugHistory : null) ?? person?.History ?? [];
+        Action<string[]>? refreshTitles = null;
         if (titles.Length > 0 || canEditTitles || NumericDisplay.Debug)
         {
             var titleList = Stack(5);
@@ -883,23 +918,32 @@ internal sealed partial class PartyFormationScreen : Grid
                 body.Children.Add(Stack(4, Header(heading, edit), titleList));
             }
             else body.Children.Add(Stack(4, heading, titleList));
-            if (NumericDisplay.Debug && person?.DebugHistory is null && _loadDebugHistory is { } load)
-            {
-                long version = NumericDisplay.ModeVersion;
-                DispatcherQueue.TryEnqueue(async () =>
-                {
-                    try
-                    {
-                        var rows = await load(adventurer.Id);
-                        if (rows is not null && NumericDisplay.Debug && version == NumericDisplay.ModeVersion &&
-                            Selected?.Id == adventurer.Id && titleList.IsLoaded) RenderTitles(rows);
-                    }
-                    catch (Exception error) { System.Diagnostics.Trace.TraceWarning("Debug titles: {0}", error.Message); }
-                });
-            }
+            if (NumericDisplay.Debug && person?.DebugHistory is null && _loadDisplayPerson is not null)
+                refreshTitles = RenderTitles;
         }
-        _detail.Content=new Grid{ColumnDefinitions={new ColumnDefinition{MaxWidth=760}},Children={body}};
+        var content = new Grid { ColumnDefinitions = { new ColumnDefinition { MaxWidth = 760 } }, Children = { body } };
+        _detail.Content = content;
         _detailScroll.ChangeView(null,0,null,true);
+        if ((loadingNumeric is not null || refreshTitles is not null) && _loadDisplayPerson is { } load)
+        {
+            long display = NumericDisplay.DisplayVersion, mode = NumericDisplay.ModeVersion;
+            bool IsCurrent() => IsLoaded && ReferenceEquals(_detail.Content, content) &&
+                Selected?.Id == adventurer.Id && NumericDisplay.ShowNumbers &&
+                display == NumericDisplay.DisplayVersion && mode == NumericDisplay.ModeVersion;
+            DispatcherQueue.TryEnqueue(async () =>
+            {
+                if (!IsCurrent()) return;
+                InspectorPerson? fresh = null;
+                try { fresh = await load(adventurer.Id); }
+                catch (Exception error) { System.Diagnostics.Trace.TraceWarning("Formation details: {0}", error.Message); }
+                if (!IsCurrent()) return;
+                if (loadingNumeric is not null)
+                    loadingNumeric.Content = fresh?.Numeric is { } value ? NumericInspector.Person(value)
+                        : Text("利用できる数値情報がありません。", BodySize, Muted, role: FontRole.ProfileDetail);
+                if (NumericDisplay.Debug && fresh?.DebugHistory is { } rows)
+                    refreshTitles?.Invoke(rows);
+            });
+        }
     }
 
     private async Task ChangeAsync(string errorKey, Func<Task> change, Action updateControls, bool rosterChanges = true)
