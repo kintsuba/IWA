@@ -3,12 +3,15 @@ import argparse,json,subprocess,time,uuid
 from pathlib import Path
 from zipfile import ZipFile
 ROOT=Path(__file__).resolve().parents[1]
-parser=argparse.ArgumentParser();parser.add_argument("app",type=Path);parser.add_argument("--narrow",action="store_true");parser.add_argument("--mid",action="store_true");args=parser.parse_args()
+parser=argparse.ArgumentParser();parser.add_argument("app",type=Path);parser.add_argument("--narrow",action="store_true");parser.add_argument("--mid",action="store_true");parser.add_argument("--member",action="store_true",help="Enable tracing while manual member selection is waiting");args=parser.parse_args()
+if args.member:args.mid=True
 run=ROOT/"out"/("trace-ui-"+uuid.uuid4().hex[:8]);inns=run/"Inns";inns.mkdir(parents=True);scenarios=run/"Scenario";scenarios.mkdir()
 with ZipFile(scenarios/"trace.wsn","w") as z:
     z.writestr("Summary.xml",'<Summary dataVersion="4"><Property><Name>Trace UI test</Name><Author>Test</Author><StartAreaId>1</StartAreaId></Property><Flags><Flag default="False"><Name>門</Name><True>開</True><False>閉</False></Flag></Flags></Summary>')
-    z.writestr("Area/01.xml",'<Area><Property><Id>1</Id><Name>Test</Name></Property><Events><Event><Ignitions><Number>1</Number></Ignitions><Contents><ContentsLine><Start/><Talk type="Message"><Text>First</Text></Talk><Set type="Flag" flag="門" value="True"/><Set type="Flag" flag="門" value="False"/><Talk type="Message"><Text>Second</Text></Talk><End complete="True"/></ContentsLine></Contents></Event></Events></Area>')
-(inns/"test.json").write_text(json.dumps(dict(format="reiwa-cardwirth-inn",version=8,name="Trace test",party=dict(money=100,members=[dict(name="Tester",level=3,coupons={})],backpack=[]),shared_money=0,storage=[])),encoding="utf8")
+    if args.member:
+        z.writestr("Area/01.xml",'<Area><Property><Id>1</Id><Name>Test</Name></Property><Events><Event><Ignitions><Number>1</Number></Ignitions><Contents><Branch type="Select" method="Manual" targetall="True"><Contents><Talk type="Message" name="×"><Text>Cancel</Text></Talk><Talk type="Message" name="○"><Text>Confirmed</Text></Talk></Contents></Branch></Contents></Event></Events></Area>')
+    else:z.writestr("Area/01.xml",'<Area><Property><Id>1</Id><Name>Test</Name></Property><Events><Event><Ignitions><Number>1</Number></Ignitions><Contents><ContentsLine><Start/><Talk type="Message"><Text>First</Text></Talk><Set type="Flag" flag="門" value="True"/><Set type="Flag" flag="門" value="False"/><Talk type="Message"><Text>Second</Text></Talk><End complete="True"/></ContentsLine></Contents></Event></Events></Area>')
+(inns/"test.json").write_text(json.dumps(dict(format="reiwa-cardwirth-inn",version=8,name="Trace test",party=dict(money=100,members=[dict(name=n,level=3,coupons={}) for n in (("Tester","Second") if args.member else ("Tester",))],backpack=[]),shared_money=0,storage=[])),encoding="utf8")
 (run/"settings.json").write_text(json.dumps(dict(PlayMusic=False,PlayEffects=False,InnAutoSave=True,OpenLastInn=False,ShareDiscordActivity=False,DarkMode=args.narrow)),encoding="utf8")
 fonts=run/"fonts.json";fonts.write_text(json.dumps({r:dict(scale=1.5) for r in ("dialog","body","heading","button","choice","listItem","listDetail","tab","status","input")} if args.narrow else {}),encoding="utf8")
 print("artifacts",run,flush=True)
@@ -30,7 +33,7 @@ try:
     if not args.mid:act(id="InnOperationMenu");act(id="ToggleDebugMode")
     act("貼紙を見る")
     if args.narrow:act("詳細")
-    act("依頼を受ける");req("wait",name="OK",type="Button")
+    act("依頼を受ける");req("wait",**(dict(id="AdventureChoice-1") if args.member else dict(name="OK",type="Button")))
     shot("dialog-before")
     if args.mid:act("冒険のメニュー");act(id="ToggleDebugMode")
     act("冒険のメニュー");act(id="AdventureTrace")
@@ -40,13 +43,19 @@ try:
     v=shot("trace-first");assert any("記録中" in c["name"] for c in v["controls"]),v
     assert req("close-secondary-window")["closed"]
     main();shot("dialog-still-first")
-    act("OK");req("wait",name="OK",type="Button")
+    if args.member:act(id="AdventureChoice-1")
+    else:act("OK")
+    req("wait",name="OK",type="Button")
     act("冒険のメニュー");act(id="AdventureTrace")
     debugger()
     if args.narrow:req("resize",width=500,height=480)
     time.sleep(1);act("最後の変更へ")
     v=shot("trace-second")
-    assert any("フラグ" in c["name"] and "門" in c["name"] for c in v["controls"]),v
+    if args.member:
+        assert any("選択中メンバ" in c["name"] and "Second" in c["name"] for c in v["controls"]),v
+        assert any("進行先：2番目の子" in c["name"] for c in v["controls"]),v
+        assert any(c["name"]=="呼び出し元へ" and not c["enabled"] for c in v["controls"]),v
+    else:assert any("フラグ" in c["name"] and "門" in c["name"] for c in v["controls"]),v
     if args.narrow:
         req("activate",id="TraceDetail");shot("trace-detail-narrow")
     main();req("wait",name="OK",type="Button");shot("dialog-still-second")
