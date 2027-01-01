@@ -44,6 +44,10 @@ internal sealed partial class InventoryScreen : Grid
     private readonly Func<Task<(InnView Inn, InventoryView Inventory)>> _read;
     private readonly Func<DraggedCard, int, Task<InventoryView>>? _move;
     private readonly bool _adventureInventory;
+    private readonly int? _fieldMember;
+    internal int? FieldMember => _fieldMember;
+    private readonly Func<InventoryCard, bool>? _canFieldUse;
+    private readonly Action<InventoryCard>? _fieldUse;
     private readonly Func<DraggedCard, Task<InventoryView>>? _moveStorage;
     private readonly Func<DraggedCard, string, bool, Task<InventoryView>>? _dispose;
     private readonly Func<DraggedCard[], int, Task<InventoryView>>? _moveMany;
@@ -112,11 +116,13 @@ internal sealed partial class InventoryScreen : Grid
     internal InventoryScreen(InnView inn, Func<Task> leave, InventoryView inventory,
         Func<FrameworkElement, int, bool>? inspectMember = null,
         Func<Task<InventoryView>>? read = null,
-        Func<InventoryCard, int?, int, Task<InventoryView>>? move = null)
+        Func<InventoryCard, int?, int, Task<InventoryView>>? move = null, int? fieldMember = null,
+        Func<InventoryCard, bool>? canFieldUse = null, Action<InventoryCard>? fieldUse = null)
         : this(inn, leave,
             async () => (inn, read is null ? inventory : await read()),
             move is null ? null : (source, slot) => move(source.Card, source.Owner, slot),
-            "キャンプへ戻る", inspectMember: inspectMember, adventureInventory: true) { }
+            fieldMember.HasValue ? "テーブルへ戻る" : "キャンプへ戻る", inspectMember: inspectMember, adventureInventory: true,
+            startMember: fieldMember, fieldMember: fieldMember, canFieldUse: canFieldUse, fieldUse: fieldUse) { }
 
     private InventoryScreen(InnView inn, Func<Task> leave, Func<Task<(InnView Inn, InventoryView Inventory)>> read,
         Func<DraggedCard, int, Task<InventoryView>>? move, string backLabel, bool startStorage = false,
@@ -125,8 +131,12 @@ internal sealed partial class InventoryScreen : Grid
         Func<DraggedCard[], int, Task<InventoryView>>? moveMany = null,
         Func<DraggedCard[], Task<InventoryView>>? moveStorageMany = null,
         Func<DraggedCard, string, bool, Task<InventoryView>>? dispose = null,
-        Func<string, int, int, Task<InnView>>? setUtilityFunds = null, bool adventureInventory = false)
+        Func<string, int, int, Task<InnView>>? setUtilityFunds = null, bool adventureInventory = false, int? fieldMember = null,
+        Func<InventoryCard, bool>? canFieldUse = null, Action<InventoryCard>? fieldUse = null)
     {
+        _fieldMember = fieldMember;
+        _canFieldUse = canFieldUse;
+        _fieldUse = fieldUse;
         _adventureInventory = adventureInventory;
         _read = read;
         _inspectMember = inspectMember;
@@ -207,7 +217,7 @@ internal sealed partial class InventoryScreen : Grid
         body.RowDefinitions.Add(new()); // cards
         body.RowDefinitions.Add(new() { Height = GridLength.Auto }); // batch selection
         body.RowDefinitions.Add(new() { Height = GridLength.Auto }); // feedback
-        var title = Heading(startStorage ? "カード置場" : "荷物袋", PageTitleSize);
+        var title = Heading(fieldMember is int owner ? $"{inn.Members[owner]}の所有カード" : startStorage ? "カード置場" : "荷物袋", PageTitleSize);
         var size = CardDisplaySize.Selector();
         var heading = NavigationHeader(_back, title, size);
         size.SelectionChanged += (_, _) =>
@@ -237,7 +247,7 @@ internal sealed partial class InventoryScreen : Grid
         }
         SetRow(_narrowOwner, 1);
         body.Children.Add(_narrowOwner);
-        var ownerBar = new Grid { ColumnSpacing = 20 };
+        var ownerBar = new Grid { ColumnSpacing = 20, Visibility = fieldMember.HasValue ? Visibility.Collapsed : Visibility.Visible };
         ownerBar.ColumnDefinitions.Add(new());
         ownerBar.ColumnDefinitions.Add(new());
         ownerBar.Children.Add(_funds);
@@ -270,6 +280,17 @@ internal sealed partial class InventoryScreen : Grid
 
         void ArrangePanes(double width)
         {
+            if (_fieldMember.HasValue)
+            {
+                if (panes.ColumnDefinitions.Count != 1)
+                {
+                    panes.ColumnDefinitions.Clear(); panes.ColumnDefinitions.Add(new());
+                    SetColumn(rightPane, 0);
+                }
+                _bag.Root.Visibility = divider.Visibility = _narrowOwner.Visibility = _members.Visibility = pocketTitle.Visibility = _storage.Root.Visibility = Visibility.Collapsed;
+                rightPane.Visibility = _pocket.Root.Visibility = Visibility.Visible;
+                return;
+            }
             bool hasParty = _inn.Members.Length > 0;
             bool hasStorage = _moveStorage is not null && _inventory?.Storage is not null;
             bool noPartyStorage = hasStorage && !hasParty;
@@ -375,7 +396,7 @@ internal sealed partial class InventoryScreen : Grid
     {
         try
         {
-            Availability("荷物袋を読み込んでいます…");
+            Availability(_fieldMember.HasValue ? "所有カードを読み込んでいます…" : "荷物袋を読み込んでいます…");
             var (inn, inventory) = await _read();
             if (inventory.Pockets.Length != inn.Members.Length)
                 throw new LocalizedException(L.Get("Error.InventoryChanged"));
@@ -385,7 +406,7 @@ internal sealed partial class InventoryScreen : Grid
                 _kind = inventory.Pockets.ElementAtOrDefault(_member) is { Length: > 0 } pocket
                     ? Math.Max(0, Array.IndexOf(Kinds, pocket[0].Kind)) : 0;
             Apply(inventory);
-            var availability = _move is null ? "冒険中のカード移動には未対応です。"
+            var availability = _fieldMember.HasValue ? null : _move is null ? "冒険中のカード移動には未対応です。"
                 : _adventureInventory ? "キャンプでは技能カードのみ移動できます。"
                 : inventory.HasCheckpoint ? "冒険を中断している間はカードや資金を移せません。"
                 : inventory.Storage is not null && inn.Members.Length == 0 ? "パーティがいないため、カード置場からの移動はできません。"
@@ -580,7 +601,7 @@ internal sealed partial class InventoryScreen : Grid
 
     private void SelectMember(int slot)
     {
-        if (slot == _member || _busy) return;
+        if (_fieldMember.HasValue || slot == _member || _busy) return;
         CancelClick();
         DismissDetail();
         ClearBatchSelection();
@@ -889,6 +910,21 @@ internal sealed partial class InventoryScreen : Grid
             }
             else action.Content = text;
             return action;
+        }
+        if (_fieldUse is not null && source.Owner == _fieldMember && card.Kind is "item" or "skill")
+        {
+            var use = DetailAction("使う");
+            use.IsEnabled = _canFieldUse?.Invoke(card) == true;
+            PadNavigation.Bind(use, () =>
+            {
+                if (!use.IsEnabled || _detail is not { } closing || _busy || _inventory?.Revision != source.Revision) return;
+                closing.Closed += (_, _) => DispatcherQueue.TryEnqueue(() =>
+                {
+                    if (IsLoaded && !_busy && _inventory?.Revision == source.Revision) _fieldUse(card);
+                });
+                DismissDetail();
+            });
+            stack.Children.Add(use);
         }
         if (OffersStorageMove(source))
         {

@@ -49,7 +49,7 @@ internal sealed class EngineConnection : IAsyncDisposable
     internal static readonly string[] ClientCapabilities =
     [
         "visual_playback", "yield_waits", "capture_stage", "scenario_catalog", ScenarioCachePages.Capability, ScenarioCachePages.ListCapability,
-        "effect_booster_playback", "effect_booster_blend_capture", "effect_booster_checkpoint", "effect_booster_live_overlay", "effect_booster_screen_overlay", "numeric_display", "experimental_auto_selection"
+        "effect_booster_playback", "effect_booster_blend_capture", "effect_booster_checkpoint", "effect_booster_live_overlay", "effect_booster_screen_overlay", "numeric_display", "experimental_auto_selection", "field_card_menu_target", "spend_noeffect_card"
     ];
     internal bool SupportsFormat(string format) => _formats.Contains(format);
     internal bool Supports(string command) => _commands?.Contains(command) == true;
@@ -170,8 +170,21 @@ internal sealed class EngineConnection : IAsyncDisposable
 
     internal void ConfigurePlayback(JsonObject request)
     {
-        foreach (string capability in ClientCapabilities.Where(c => c != "numeric_display" && c != "effect_booster_live_overlay" && c != "scenario_catalog" && c != ScenarioCachePages.Capability && c != ScenarioCachePages.ListCapability && c != "experimental_auto_selection"))
+        foreach (string capability in ClientCapabilities.Where(c => c != "numeric_display" && c != "effect_booster_live_overlay" && c != "scenario_catalog" && c != ScenarioCachePages.Capability && c != ScenarioCachePages.ListCapability && c != "experimental_auto_selection" && c != "field_card_menu_target" && c != "spend_noeffect_card"))
             request[capability] = HasCapability(capability);
+    }
+
+    internal JsonObject FieldCardUseRequest(string kind, int owner, int index, int? menu, int? member, bool next, bool spend)
+    {
+        if (kind is not ("item" or "skill") || owner < 0 || index < 0 || menu is < 0 || member is < 0 ||
+            (menu.HasValue && (member.HasValue || next || !HasCapability("field_card_menu_target"))))
+            throw new LocalizedException("このカードの対象を指定できません。");
+        var request = new JsonObject { ["command"] = "use_" + kind,
+            ["member_slot"] = owner, [kind + "_index"] = index };
+        if (menu is int id) request["target_menu_id"] = id;
+        if (member is int slot) request["target_member_slot"] = slot;
+        if (!next && !spend && HasCapability("spend_noeffect_card")) request["spend_noeffect_card"] = false;
+        return request;
     }
 
     private void ApplyOptionalFeatures(JsonObject result)

@@ -16,3 +16,10 @@ internal sealed class ClientSettings
 }
 
 internal sealed class LocalizedException(string message, Exception? inner = null) : InvalidOperationException(message, inner);
+
+// The scan implementation is UI-dependent; only its negotiated constants enter EngineConnection.
+internal static class ScenarioCachePages
+{
+    internal const string Capability = "scenario_cache_pages";
+    internal const string ListCapability = "scenario_list_rows";
+}

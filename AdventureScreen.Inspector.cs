@@ -78,9 +78,11 @@ internal sealed partial class AdventureScreen
                 _battle.RefreshNumericDisplay(snapshot);
                 if (NumericDisplay.ShowNumbers && _panel.Children.OfType<InventoryScreen>().FirstOrDefault() is { } panel)
                 {
-                    var result = await _engine.RequestAsync(new() { ["command"] = "adventure_inventory" }, _lifetime.Token);
+                    var inventory = panel.FieldMember is int slot
+                        ? await ReadFieldInventoryAsync(slot, _lifetime.Token)
+                        : EngineClient.ReadInventory(await _engine.RequestAsync(new() { ["command"] = "adventure_inventory" }, _lifetime.Token));
                     if (version == NumericDisplay.DisplayVersion && ReferenceEquals(view, _inspectView) && _panel.Children.Contains(panel))
-                        panel.ApplyAdventureNumericInventory(EngineClient.ReadInventory(result));
+                        panel.ApplyAdventureNumericInventory(inventory);
                 }
             }
             catch (EngineFailure error)

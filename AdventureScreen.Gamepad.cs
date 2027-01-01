@@ -11,7 +11,7 @@ internal sealed partial class AdventureScreen
 
     internal InventoryScreen? PadInventory => _panel.Visibility == Visibility.Visible ? _panel.Children.OfType<InventoryScreen>().FirstOrDefault() : null;
     internal object PadScope => (this, _inspectView, _busy, _camping, _waitingForScenario,
-        _menuPlayback, _panel.Visibility, _overlayOpen, _log.PadOpen, _battle.PadState, PadInventory?.PadScope);
+        _menuPlayback, _fieldTarget, _panel.Visibility, _overlayOpen, _log.PadOpen, _battle.PadState, PadInventory?.PadScope);
 
     internal void HandlePad(PadAction action)
     {
@@ -51,6 +51,12 @@ internal sealed partial class AdventureScreen
         {
             if (_effectBoosterRequiresClick && action == PadAction.Accept && _effectBoosterContinue.IsEnabled)
                 AcknowledgeEffectBoosterFrame(userClick: true);
+            return;
+        }
+        if (_fieldTarget is not null)
+        {
+            if (action == PadAction.Back) CancelFieldTarget();
+            else PadNavigation.Route(action, root, this, FieldTargetCandidates());
             return;
         }
         if (action == PadAction.Log)

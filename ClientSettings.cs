@@ -26,7 +26,7 @@ internal sealed record ClientSettings(int Music = 30, int Effects = 30, bool Pla
     string? ImportedPortraitFolder = null, bool HasFolderSettings = false, CardNameStyle NameStyle = CardFace.DefaultNameStyle,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? OriginalAudioFolder = null,
     string? MaterialFolder = null, bool DefaultClassicLayout = false, NumericDisplayMode NumericDisplay = NumericDisplayMode.Standard, int ThemePaletteVersion = 1,
-    bool RebootAutoSelection = false, GaugeStyle PartyGauge = GaugeStyle.Thin, string? ScenarioEditorPath = null)
+    bool RebootAutoSelection = false, GaugeStyle PartyGauge = GaugeStyle.Thin, string? ScenarioEditorPath = null, bool SpendNoEffectCard = true)
 {
     internal static string DirectoryPath
     {
@@ -408,6 +408,9 @@ internal static class SettingsDialog
         AutomationProperties.SetAutomationId(rebootAutoSelection, "RebootAutoSelection");
         var rebootHint = Text("WSNの戦闘で自動選択するカードや対象が変わります。次の自動選択から有効になります。Classic・NEXTでは変わりません。", NoteSize, Muted, role: FontRole.Status);
         var rebootSettings = Stack(4, rebootAutoSelection, rebootHint);
+        var spendNoEffect = Check("探索中、効果がなくても使用回数を減らす", original.SpendNoEffectCard);
+        AutomationProperties.SetAutomationId(spendNoEffect, "SpendNoEffectCard");
+        var spendSettings = Stack(4, spendNoEffect, Text("Classic・WSNの探索中に適用されます。NEXTと戦闘中の処理は変わりません。", NoteSize, Muted, role: FontRole.Status));
         var lastInn = Check("起動時に最後に開いた宿に入る", original.OpenLastInn);
         var discordActivity = Check("Discord にプレイ状況を表示する", original.ShareDiscordActivity);
         discordActivity.Visibility = discordAvailable ? Visibility.Visible : Visibility.Collapsed;
@@ -503,7 +506,7 @@ internal static class SettingsDialog
             pages.Children.Add(new ScrollViewer { Content = panel, Visibility = Visibility.Collapsed,
                 VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
         }
-        AddPage("一般", lastInn, innAutoSave, rebootSettings, debugMode, debugHint, discordActivity, statusBar, rootSettings, folderHint,
+        AddPage("一般", lastInn, innAutoSave, spendSettings, rebootSettings, debugMode, debugHint, discordActivity, statusBar, rootSettings, folderHint,
             copy, copyHint, details, materialFolder, materialHint, scenarioEditor);
         AddPage("画面", displaySettings);
         AddPage("会話", Stack(16, OptionRow("会話の表示方針", dialogueMode),
@@ -592,7 +595,7 @@ internal static class SettingsDialog
             OriginalAudioFolder: null, MaterialFolder: folders.MaterialFolder,
             DefaultClassicLayout: adventureLayout.SelectedIndex == 1, NumericDisplay: (NumericDisplayMode)numericDisplay.SelectedIndex,
             RebootAutoSelection: rebootAutoSelection.IsChecked == true, PartyGauge: (GaugeStyle)gauge.SelectedIndex,
-            ScenarioEditorPath: folders.ScenarioEditorPath);
+            ScenarioEditorPath: folders.ScenarioEditorPath, SpendNoEffectCard: spendNoEffect.IsChecked == true);
 
         resetSoundFont.Click += (_, _) =>
         {

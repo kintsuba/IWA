@@ -204,19 +204,12 @@ internal sealed partial class AdventureScreen : Grid
             parent.Children.Add(host);
         }
         AddLayers(this, _background, RowDefinitions.Count);
-        _party = new PartyRow(inn, inspectMember: OpenMemberInspector)
+        // Table portraits open the owner's cards. During single-choice
+        // dialogue the same gesture still advances the message.
+        _party = new PartyRow(inn, openMember: OnFieldMember, inspectMember: OpenMemberInspector)
         {
             RenderTransform = _partyMotionOffset
         };
-        // The focus-only portrait buttons do not have a game action in the
-        // field. On a single-message screen, clicking a portrait still advances
-        // the message just as clicking it did before it became a focus target.
-        foreach (var portrait in _party.MemberButtons)
-            portrait.Click += (_, _) =>
-            {
-                if (_advanceMessage is { } advance && !_busy && !_disconnected && _closing is null)
-                    advance();
-            };
         Grid.SetRow(_party, 1);
         Children.Add(_campShade);
         _scene.RowDefinitions.Add(new RowDefinition());
@@ -303,7 +296,7 @@ internal sealed partial class AdventureScreen : Grid
                 return;
             }
             if (!_busy && !_disconnected && _closing is null &&
-                _battle.TryCancelTargetFromBlank(args.OriginalSource as DependencyObject))
+                (CancelFieldTarget() || _battle.TryCancelTargetFromBlank(args.OriginalSource as DependencyObject)))
             {
                 args.Handled = true;
                 return;
@@ -808,7 +801,7 @@ internal sealed partial class AdventureScreen : Grid
 
     private async void RunInput(JsonObject input, string? reply = null, bool scriptedWait = false)
     {
-        if (_busy || _disconnected || _closing is not null || _waitingForScenario != scriptedWait) return;
+        if (_busy || _disconnected || _closing is not null || _fieldTarget is not null || _waitingForScenario != scriptedWait) return;
         bool selectingOrder = input["command"]?.GetValue<string>() == "set_battle_action";
         if (!scriptedWait) _audio.PlaySystemEffect("Click");
         _busy = true;
@@ -872,6 +865,7 @@ internal sealed partial class AdventureScreen : Grid
                 await PlayReturnAsync(result, cancellation);
                 return true;
             }
+            await PlayFieldMenuResultAsync(result, cancellation);
             await DisplayAsync(result, message, cancellation);
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
@@ -906,7 +900,7 @@ internal sealed partial class AdventureScreen : Grid
     private bool CanUseSkinBackground => _skinBackground && _inArea && !_busy && !_disconnected && _closing is null;
 
     private bool CanSwitchCamp(bool open) =>
-        !_busy && !_disconnected && _closing is null && _inArea && open != _camping && (!open || _campAllowed);
+        !_busy && !_disconnected && _closing is null && _inArea && _fieldTarget is null && open != _camping && (!open || _campAllowed);
 
     private async void RunCamp(bool open)
     {
@@ -1075,8 +1069,8 @@ internal sealed partial class AdventureScreen : Grid
         _effectBoosterContinue.IsEnabled = !_busy && !_disconnected && _effectBoosterFrameId is not null;
         _camp.IsChecked = _camping;
         _table.IsChecked = !_camping;
-        _camp.IsEnabled = !_busy && !_disconnected && _campAllowed;
-        _table.IsEnabled = !_busy && !_disconnected;
+        _camp.IsEnabled = !_busy && !_disconnected && _campAllowed && _fieldTarget is null;
+        _table.IsEnabled = !_busy && !_disconnected && _fieldTarget is null;
         _areaModes.Visibility = !_skinSystem && !_skinDeparture && _inArea && !_disconnected ? Visibility.Visible : Visibility.Collapsed;
         bool showCamp = _inArea && _camping && !_disconnected;
         bool showTable = (_inArea || _waitingForScenario || _wsnDialogueScenery) && !showCamp && !_disconnected;
@@ -1094,9 +1088,9 @@ internal sealed partial class AdventureScreen : Grid
         _campCards.IsHitTestVisible = !_busy;
         bool showSuspend = _canSave && !_disconnected && !showCamp;
         _leave.Content = showSuspend ? "冒険を中断" : _leaveLabel;
-        _abortAdventure.Visibility = showSuspend && !_busy ? Visibility.Visible : Visibility.Collapsed;
+        _abortAdventure.Visibility = showSuspend && !_busy && _fieldTarget is null ? Visibility.Visible : Visibility.Collapsed;
         _leave.Visibility = showCamp ? Visibility.Collapsed : Visibility.Visible;
-        _leave.IsEnabled = !showCamp && !_busy;
+        _leave.IsEnabled = !showCamp && !_busy && _fieldTarget is null;
         TryQueueNumericRefresh();
     }
 
@@ -1274,7 +1268,8 @@ internal sealed partial class AdventureScreen : Grid
         _scene.Visibility = Visibility.Visible;
         _footer.Visibility = Visibility.Visible;
         RefreshCamp();
-        _camp.Focus(FocusState.Programmatic);
+        if (_camping) _camp.Focus(FocusState.Programmatic);
+        else FocusCurrentAction();
     }
 
     private async void Save() => await RunCampActionAsync(async cancellation =>
@@ -1396,6 +1391,7 @@ internal sealed partial class AdventureScreen : Grid
     {
         cancellation.ThrowIfCancellationRequested();
         CheckUtilityBattleBoundary(result);
+        CancelFieldTarget(restoreFocus: false);
         bool wasShared = SharedTable;
         bool wasClassic = ClassicLayout;
         ReadSceneFraming(result);
@@ -1671,7 +1667,7 @@ internal sealed partial class AdventureScreen : Grid
                 if (!repeat && _battle.TryStartRoundFromKeyboard()) args.Handled = true;
                 break;
             case VirtualKey.Escape:
-                if (!repeat && _battle.TryCancelTarget()) args.Handled = true;
+                if (!repeat && (CancelFieldTarget() || _battle.TryCancelTarget())) args.Handled = true;
                 else if (!repeat && CanUseSkinBackground)
                 {
                     args.Handled = true;
@@ -1782,6 +1778,7 @@ internal sealed partial class AdventureScreen : Grid
         var positioned = new List<(int Layer, int Id, Viewbox View)>();
         var current = new HashSet<(int Id, string Label, string? ImagePath)>();
         var newlyVisible = new List<Viewbox>();
+        _fieldMenuButtons.Clear();
         bool atTable = _inArea && !_camping;
         if (cards is not null)
         {
@@ -1798,7 +1795,8 @@ internal sealed partial class AdventureScreen : Grid
                 if (dialogueScenery) card = new CardFace(label, art, portrait: large).Frame();
                 else
                 {
-                    card = CardFace.Command(label, "", _waitingForScenario ? null : () => RunInput("click", id), out var button, art, large: large);
+                    card = CardFace.Command(label, "", _waitingForScenario ? null : () => OnFieldMenu(id), out var button, art, large: large);
+                    _fieldMenuButtons[id] = button;
                     if (_skinSystem || _skinDeparture) AutomationProperties.SetAutomationId(button, $"SkinSystemCard{id}");
                     // System focus adorners paint above the scene, leaking the
                     // hidden authored hit regions. Keep CardFace's own keyboard

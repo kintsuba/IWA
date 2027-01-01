@@ -22,6 +22,14 @@ if (Environment.GetEnvironmentVariable("IWA_ENGINE_CONNECTION_FIXTURE") == "engi
             if (mode == "legacy") { Console.WriteLine("{\"version\":1,\"error\":\"unknown command\"}"); continue; }
             if (mode == "invalid") { Console.WriteLine("{\"version\":1,\"result\":{},\"error\":\"both\"}"); continue; }
             var commands = EngineConnection.RequiredCommands.Where(c => mode != "missing" || c != "inn_get").Concat(mode == "auto-selection" ? new[]{"ack_wait"} : Array.Empty<string>()).ToArray();
+            var caps = mode switch {
+                "auto-selection" => new[]{"experimental_auto_selection"},
+                "field-both" => new[]{"field_card_menu_target", "spend_noeffect_card"},
+                "field-menu" => new[]{"field_card_menu_target"},
+                "field-spend" => new[]{"spend_noeffect_card"},
+                _ => Array.Empty<string>()
+            };
+            var selectedCaps = caps.Where(cap => request?["client_capabilities"]!.AsArray().Any(c => c?.GetValue<string>() == cap) == true);
             Console.WriteLine(new JsonObject
             {
                 ["version"] = 1,
@@ -32,9 +40,8 @@ if (Environment.GetEnvironmentVariable("IWA_ENGINE_CONNECTION_FIXTURE") == "engi
                     ["engine_version"] = "fixture",
                     ["commands"] = new JsonArray(commands.Select(c => (JsonNode?)JsonValue.Create(c)).ToArray()),
                     ["scenario_formats"] = new JsonArray("Classic", "NEXT"),
-                    ["capabilities"] = mode == "auto-selection" ? new JsonArray("experimental_auto_selection") : new JsonArray(),
-                    ["selected_capabilities"] = mode == "auto-selection" && request?["client_capabilities"]!.AsArray().Any(c => c?.GetValue<string>() == "experimental_auto_selection") == true
-                        ? new JsonArray("experimental_auto_selection") : new JsonArray(),
+                    ["capabilities"] = new JsonArray(caps.Select(c => (JsonNode?)JsonValue.Create(c)).ToArray()),
+                    ["selected_capabilities"] = new JsonArray(selectedCaps.Select(c => (JsonNode?)JsonValue.Create(c)).ToArray()),
                 }
             }.ToJsonString());
             continue;
@@ -117,6 +124,26 @@ try
         EngineConnection.RebootAutoSelection = true;
         Check((await old.RequestAsync(Request("start"), default))["auto_selection"] is null, "unsupported engine unchanged");
         EngineConnection.RebootAutoSelection = false;
+    }
+    foreach (string mode in new[] { "field-both", "field-menu", "field-spend", "field-none" })
+    {
+        Environment.SetEnvironmentVariable("IWA_FIXTURE_MODE", mode);
+        await using var field = await EngineConnection.StartAsync(default);
+        bool menu = mode is "field-both" or "field-menu", spend = mode is "field-both" or "field-spend";
+        Check(field.HasCapability("field_card_menu_target") == menu && field.HasCapability("spend_noeffect_card") == spend, mode);
+        var start = Request("start"); field.ConfigurePlayback(start);
+        Check(!start.ContainsKey("field_card_menu_target") && !start.ContainsKey("spend_noeffect_card"), "request-only fields");
+        var req = field.FieldCardUseRequest("item", 1, 3, menu ? 0 : null, null, false, false);
+        Check(req["item_index"]!.GetValue<int>() == 3 && req["member_slot"]!.GetValue<int>() == 1, "kind index");
+        Check(req.ContainsKey("target_menu_id") == menu && (!menu || req["target_menu_id"]!.GetValue<int>() == 0), "menu ID zero");
+        Check(req.ContainsKey("spend_noeffect_card") == spend && (!spend || req["spend_noeffect_card"]!.GetValue<bool>() == false), "consume opt-out");
+        var next = field.FieldCardUseRequest("skill", 1, 0, null, 2, true, false);
+        Check(next["skill_index"]!.GetValue<int>() == 0 && next["target_member_slot"]!.GetValue<int>() == 2 && !next.ContainsKey("spend_noeffect_card"), "NEXT unchanged");
+        Check(!field.FieldCardUseRequest("skill", 0, 0, null, null, false, true).ContainsKey("spend_noeffect_card"), "default consume omitted");
+        bool refused = false;
+        try { field.FieldCardUseRequest("item", 0, 0, 0, 0, false, false); }
+        catch (LocalizedException) { refused = true; }
+        Check(refused, "two target types rejected");
     }
     Environment.SetEnvironmentVariable("IWA_FIXTURE_MODE", null);
     await using var unrelated = await EngineConnection.StartAsync(default);
