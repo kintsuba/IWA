@@ -75,6 +75,8 @@ class ReleaseTests(unittest.TestCase):
             self.assertIn("PATCH", args)
             self.assertIn("repos/kintsuba/IWA/releases/123", args)
             self.assertIn("draft=false", args)
+            self.assertIn("tag_name=" + self.tag, args)
+            self.assertIn("target_commitish=" + self.sha, args)
             self.assertIn("make_latest=false", args)
             self.writes.append("publish")
             self.releases[self.tag]["draft"] = False

@@ -176,6 +176,7 @@ def publish(candidate, engine, action, push_engine=False):
         return
     require(action == "publish" and tag not in state()[1], "Unexpected action or tag collision")
     run("gh", "api", "--hostname", "github.com", "--silent", "--method", "PATCH", "repos/" + endpoint,
+        "-f", "tag_name=" + tag, "-f", "target_commitish=" + sha,
         "-F", "draft=false", "-F", "prerelease=true", "-f", "make_latest=false")
     published = api(endpoint)
     check_release(published, tag, sha, files, digests, False)
