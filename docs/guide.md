@@ -396,6 +396,15 @@ powershell.exe -NoProfile -File .\Test-IWA-Formation.ps1 -Executable $iwa
 
 ### 検証する操作を絞る
 
+資金欄の確認には次の2回で宿と冒険の両方を撮影します。`$exe` にはセット版の IWA.exe のパスを指定します。
+
+```powershell
+python tests/Test-GamepadScreens.py $exe --case balance
+python tests/Test-GamepadScreens.py $exe --case balance --narrow
+```
+
+通常幅はライト・標準文字、狭幅はダーク・拡大文字です。宿から冒険に移っても共有資金 4,321 SP とパーティ所持金 123 SP が表示されることと字面の上下位置を検査します。ゲームパッドでの宿の移動や設定タブには `--case inn`、選択肢やログ、帰宿には `--case flow` を使います。`flow` で宿と冒険の資金欄も確認した幅では、追加の `balance` は不要です。
+
 `Test-IWA-Formation.ps1` の `-Case` で確認したい項目を一つ選びます。毎回、専用の宿と設定ファイルを作ります。失敗時はその時点の画面を `failure.png` に保存します。
 
 | ケース | 確認内容 | 成功時の画像 |

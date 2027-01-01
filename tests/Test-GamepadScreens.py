@@ -18,7 +18,7 @@ from GamepadBattleAlignment import check_battle_prompts
 
 parser = argparse.ArgumentParser()
 parser.add_argument("app", type=Path)
-parser.add_argument("--case", choices=("flow", "battle", "inventory", "formation", "inn", "level", "board", "defeat", "start-error"), default="flow")
+parser.add_argument("--case", choices=("balance", "flow", "battle", "inventory", "formation", "inn", "level", "board", "defeat", "start-error"), default="flow")
 parser.add_argument("--narrow", action="store_true")
 parser.add_argument("--member-count", type=int, choices=(1,2,6), default=2)
 parser.add_argument("--prebattle-only", action="store_true")
@@ -53,8 +53,8 @@ waiting = [dict(name="待機者", level=2, coupons={}, registration=dict(
 if args.case == "level":
     waiting[0]["coupons"] = {"＠レベル原点":4}
 inn = dict(format="reiwa-cardwirth-inn", version=8, name="検証の宿",
-    party=dict(money=123 if args.case=="inn" else 0, backpack=[], members=members), adventurers=waiting,
-    shared_money=4321 if args.case=="inn" else 0,
+    party=dict(money=123 if args.case in ("inn","balance") else 0, backpack=[], members=members), adventurers=waiting,
+    shared_money=4321 if args.case in ("inn","balance") else 0,
     gossips=[], completion_stamps=[], last_adventurer_id=len(members)+(1 if args.description_check else 0))
 if args.case == "inventory":
     data = base64.b64decode("AwAAAAAHAAAAlduKx5byAEKcAAABAAAAAAAAAAABAAAAAAACBAIAAAAAAAEAAAAACAQAAAAAAAIAAAAAAAAAAAAAAAAAAAAACQAAAIFpgsiCtYFqAAkAAACBaYLIgrWBagABAAAAAAEAAAAAAQAAAAABAAAAAAEAAAAAAAEAAAAAAQAAAAAAAAAAAAEAAAABAAAAAAAAAAAAAAAAAAAAAAAAAA==")
@@ -130,7 +130,9 @@ def pad(action, delay=.45):
             if attempt == 29: raise
             time.sleep(.03)
     time.sleep(delay)
-    print(action, focus(), flush=True)
+    current = focus()
+    print(action, current, flush=True)
+    return current
 
 def wait(name=None, id=None, kind="Button", until="enabled"):
     req("wait", **{k: v for k, v in dict(name=name, id=id, type=kind, until=until).items() if v is not None})
@@ -142,6 +144,18 @@ def act(name=None, id=None, kind="Button"):
 
 def shot(name):
     req("screenshot", path=str(run / (name + ".png")))
+
+def capture_balance(name, prefix):
+    shot(name)
+    view = req("state", bounds=True, text=True)
+    (run / (prefix.lower() + "-status.json")).write_text(json.dumps(view, ensure_ascii=False), encoding="utf8")
+    if args.case == "balance":
+        texts = {c["id"]: c["name"] for c in view["controls"] if c["type"] == "Text"}
+        assert texts.get(prefix+"SharedMoney") == "4,321 SP", texts
+        assert texts.get(prefix+"PartyMoney") == "123 SP", texts
+        assert {"共有資金", "パーティ所持金"} <= {c["name"] for c in view["controls"] if c["type"] == "Text"}
+    check_balance_alignment(view, run / (name + ".png"), prefix=prefix)
+    return view
 
 def focused(name=None, id=None):
     return any((name is None or n == name) and (id is None or i == id) for n, i in focus())
@@ -263,7 +277,17 @@ try:
     print("artifacts:", run, flush=True)
     req("resize", width=550 if args.narrow else 1600, height=600 if args.narrow else 900)
     time.sleep(.5)
-    if args.case == "level":
+    if args.case == "balance":
+        act("スタート"); act("検証の宿", kind="ListItem"); act("入る")
+        wait("貼紙を見る")
+        capture_balance("inn-status", "Inn")
+        act("貼紙を見る")
+        if args.narrow:
+            act("詳細")
+        act("依頼を受ける")
+        wait("一")
+        capture_balance("choice", "Adventure")
+    elif args.case == "level":
         savefile = inns / "test.json"
         act("スタート"); act("検証の宿", kind="ListItem"); act("入る"); wait("貼紙を見る")
         def inspect_first():
@@ -323,10 +347,7 @@ try:
         assert not focused(name="一") and not focused(name="二"), focus()
         pad("Accept"); assert focused(name="一")
         pad("Down"); assert focused(name="二")
-        shot("choice")
-        adventure_status=req("state",bounds=True,text=True)
-        (run/"adventure-status.json").write_text(json.dumps(adventure_status,ensure_ascii=False),encoding="utf8")
-        check_balance_alignment(adventure_status,run/"choice.png",prefix="Adventure")
+        capture_balance("choice", "Adventure")
         pad("Accept"); wait("OK")
         assert "二を選択" in json.dumps(state(), ensure_ascii=False)
         pad("Log"); wait(id="AdventureLogDialog", kind=None); shot("log")
@@ -433,9 +454,7 @@ try:
     elif args.case == "inn":
         act("スタート"); act("検証の宿",kind="ListItem"); act("入る")
         wait("貼紙を見る");time.sleep(.4)
-        shot("inn-status"); view=req("state",bounds=True,text=True)
-        (run/"inn-status.json").write_text(json.dumps(view,ensure_ascii=False),encoding="utf8")
-        check_balance_alignment(view,run/"inn-status.png")
+        view = capture_balance("inn-status", "Inn")
         for member in members:
             card = next(c for c in view["controls"] if c["type"] == "Button" and c["name"] == member["name"])
             assert card.get("itemStatus") == f"レベル {member['level']}", card
@@ -450,33 +469,46 @@ try:
         def set_focus(name):
             req("focus",name=name,type="Button");time.sleep(.2)
             assert focused(name=name),focus()
+        def check_move(direction, expected):
+            # UIA can briefly report no focus during a card transition.
+            current = pad(direction)
+            deadline = time.monotonic() + 1
+            while not current and time.monotonic() < deadline:
+                time.sleep(.05)
+                current = focus()
+            assert any(name in expected for name, _ in current), (direction, expected, current)
+        member_names = {m["name"] for m in members}
         for row in rows:
             first,last=row[0]["name"],row[-1]["name"]
-            set_focus(last); pad("Right"); assert focused(name=first),(row,focus())
-            pad("Left"); assert focused(name=last),(row,focus())
+            set_focus(last); check_move("Right", {first})
+            check_move("Left", {last})
         if not args.narrow:
             assert rows[0][0]["name"]=="パーティ編成" and rows[0][-1]["name"]=="貼紙を見る", rows
         for card in rows[-1]:
-            set_focus(card["name"]);pad("Down");assert focus()[0][0] in {m["name"] for m in members},(card,focus())
+            set_focus(card["name"]); check_move("Down", member_names)
         shot("member-focus")
         # Settings tabs: shoulder presses change the visible page, not the
         # footer focus or the contents of the previously selected tab.
         pad("Menu");wait("保存");time.sleep(.4)
         pages=[("一般","起動時に最後に開いた宿に入る"),("画面","表示モード"),("会話","会話の表示方針"),("サウンド","BGMを再生する")]
+        captured_pages = set()
         def page_selected(index):
             name, marker=pages[index]
             visible={c["name"] for c in state()["controls"]}
             assert marker in visible,(name,visible)
             assert not any(other in visible for _,other in pages if other!=marker),(name,visible)
-            shot("settings-"+str(index))
+            # Check both directions, but keep just one capture of each tab.
+            if index not in captured_pages:
+                shot("settings-"+str(index))
+                captured_pages.add(index)
         page_selected(0)
         for index in (1,2,3,0):pad("Next");page_selected(index)
         for index in (3,2,1,0):pad("Previous");page_selected(index)
         pad("Back");wait("保存",until="absent");wait("貼紙を見る")
         pad("ToggleCamp");wait("荷物袋");time.sleep(.3)
-        set_focus("荷物袋");pad("Left");assert focused(name="パーティ編成"),focus()
-        pad("Right");assert focused(name="荷物袋"),focus()
-        pad("Down");assert focus()[0][0] in {m["name"] for m in members},focus()
+        set_focus("荷物袋"); check_move("Left", {"パーティ編成"})
+        check_move("Right", {"荷物袋"})
+        check_move("Down", member_names)
         pad("Back");wait("貼紙を見る")
     elif args.case in ("defeat", "start-error"):
         act("スタート"); act("検証の宿", kind="ListItem"); act("入る")
