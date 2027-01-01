@@ -15,6 +15,39 @@ ZIPには「CardWirth REIWA」フォルダーが1つ入り、その中に起動�
 ZIP全体を読み返して元ファイルとの一致を確認してから出力し、既存のZIPは上書きしません。
 結果には保存先、SHA-256、IWAとRE双方のコミットが表示されます。
 
+## Windows α版の候補を作る
+
+PowerShell 7 で実行します。原作画像の出典一覧と両 ReadMe があるフォルダーを指定し、RE の references に CardWirthPy Classic を用意します。起動アイコンは含めません。
+
+```powershell
+$version = '0.1.0-alpha.1'
+$zip = "out/alpha/REIWA-win-x64-$version.zip"
+$assets = "$HOME/Downloads/REIWA-release-inputs"
+.\New-REIWAReleaseZip.ps1 -EngineRoot ..\CardWirthRE -OutputZip $zip -ReleaseVersion $version -ApprovedClassicAssets $assets -IncludeClassicMedia
+python -X utf8 tools/prepare-alpha-release.py $zip
+```
+
+最後のコマンドで本体 ZIP を検査します。合格すると同じ場所に、利用条件の事前確認用 `-terms.zip` とリリースノート `.md` ができます。ダウンロード前に読めるよう、IWA Releases の本文にノートを貼り、本体と条件の両方を添付します。条件の別冊は初回確認の対象原文と素材の説明を抜粋したものです。全通知は本体にあります。公開は自動では行いません。
+
+再ビルドでは本体の `App/versions.json` の両コミット、同じ画像と Classic スキンを用意し、出力先を別のディレクトリに変え、上のビルドに `-SoundFontReceipt "展開先/CardWirth REIWA/App/Audio/Fairytale-Release.json"` を加えます。記録したタグと SHA-256 を公式配布物と照合します。生成日時やコンパイラーの出力が変わり得るので、再ビルドごとに台帳のファイル一覧と差分を確認します。
+
+### 公開前の確認
+
+- RE の該当コミットで GitHub Actions の Tests を確認し、[カードの消費と自動選択](https://github.com/kintsuba/CardWirthRE/issues/17)の残る差異を評価します。
+- [配布条件の確認](https://github.com/kintsuba/CardWirthRE/issues/9)では、公開者自身が Microsoft の原文、補償義務や輸出関連の条件、配布先、ミラーの扱いを確認します。公開 Git の旧音源についても出典を確認します。利用者向けの案内にはギルドの通信と任意の Discord 連携を記載しています。
+- 開発環境や既存の設定がない Windows x64 で、公開予定の ZIP の SHA-256 を照合して展開します。最初に「いいえ」で起動せず終了することを確認します。内容を確認して同意する場合のみ、再度起動して続けます。
+- 試遊用の宿を新規作成し、冒険者を登録して編成します。別途用意したクラシック作品で購入して帰宿し、アプリを終了します。同じ宿を開き、隊列・残金・購入品を照合します。NEXT作品を受注して帰宿し、再起動後にクラシック側でもう一度確認します。
+- Windows の版、両作品の版、ZIP のハッシュ、各段階の結果を記録します。進行不能や宿の破損があれば公開を見送ります。
+
+### 0.1.0-alpha.1 のローカル検証記録
+
+2027-01-01、IWA `da5c5c8` と RE `adde559` で作成。本体 ZIP の SHA-256 は `507cc3f9323c2b004b32395b6b489f0548645ddc88674216746738e84defef43`。起動アイコンは未収録です。
+
+- ZIP 全673件、publish 出力511件、23パッケージの通知を検査。出典一覧の原作画像67件と追加の Classic 素材61件（BGM 10、効果音45、背景6）を同梱。Fairytale 2026-12-22 を指定した再ビルドでも検査に合格し、内容差は起動用 EXE とそのハッシュを含む release-inventory.json のみでした。
+- RE のローカル検査は Rust 97件成功・1件除外、結合101組、Node.js 10件成功。API と依存通知を照合。IWA は配布通知15件、音源11件、合成データでの同意処理5件成功。
+- 展開したエンジンで『アトリエ・オリヴィニス』v1.01.2 →『リューン大通りの探偵たち』v1.00.2 → 前者の順で、購入、帰宿、再起動後の残金と購入品、保存競合を確認。別途、技能習得と異なる形式での使用も確認。
+- 公開は保留。上記のクリーンな Windows での GUI 確認、対象コミットの GitHub Actions、#17 の残る比較と #9 の公開者判断は未完了です。
+
 ## α版に承認済み素材を加える場合
 
 - `-LauncherIcon` にREIWA用の `.ico`、`-LauncherIconRights` に出典・権利者の再配布許諾と対象ICOのSHA-256を記載した文書を指定すると、起動用EXE、本体EXE、本体ウィンドウに同じアイコンを適用します。A4やA4を参考にした描き起こしは原作EXEの図案に由来するため、原作Data素材の配布条件とは区別し、許諾確認まで同梱しません。
@@ -71,7 +104,7 @@ App/IWA.exeを直接起動した場合も、未同意なら起動用EXEから確
 
 ## SoundFont
 
-配布ZIPを作成するたびに、[Aspirin DX Soundbank - Fairytale Edition](https://github.com/NeoSoundFonts/Aspirin-DX-Soundbank/releases) の公式最新安定版をダウンロードします。ネット接続が必要です。キャッシュや旧版への自動切り替えはありません。
+既定では配布ZIPを作成するたびに、[Aspirin DX Soundbank - Fairytale Edition](https://github.com/NeoSoundFonts/Aspirin-DX-Soundbank/releases) の公式最新安定版をダウンロードします。版を指定した場合もネット接続が必要です。キャッシュや旧版への自動切り替えはありません。
 
 公式リリースに掲載されたSHA-256・ファイルサイズ、SF2形式、音源名とCC0表記、GMの128音色および標準ドラムセットを照合します。LICENSE、Credits.md、Readme.md の内容が変わった場合は、差分を確認して `tools/fetch-fairytale-soundfont.py` の確認済みハッシュを更新してください。変更や取得失敗時はZIP作成を中止します。素材の出典とライセンス原文、取得した版・ハッシュは `App/Audio/Fairytale-*` に残します。
 
