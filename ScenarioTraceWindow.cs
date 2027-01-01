@@ -280,12 +280,12 @@ internal sealed class ScenarioTraceWindow : WindowEx
     private void ConfigureDetails(JsonObject? row)
     {
         if (!_decisions)return;
-        _actionInfo.Text="";_variables.Clear();_variable.Items.Clear();_targets.Clear();_editorTarget.Items.Clear();
+        _actionInfo.Text="";_variables.Clear();_variable.Items.Clear();_variable.IsEnabled=false;_targets.Clear();_editorTarget.Items.Clear();
         if (row is null){_editor.IsEnabled=false;UpdateNavigation();return;}
         if (Text(row,"kind")=="variable") _variables.Add((Text(row,"variable_kind"),Text(row,"scope"),Text(row,"name")));
         foreach(var v in References(row).Distinct()) if(!_variables.Contains(v))_variables.Add(v);
         foreach(var v in _variables)_variable.Items.Add($"{v.Name} [{v.Scope} / {v.Kind}]");
-        if (_variables.Count>0)_variable.SelectedIndex=0;
+        if (_variables.Count>0){_variable.IsEnabled=true;_variable.SelectedIndex=0;}
         _targets.Add((null,null));_editorTarget.Items.Add("選択した履歴の実行位置");
         if(row["details"] is JsonArray array)
         {
@@ -341,18 +341,26 @@ internal sealed class ScenarioTraceWindow : WindowEx
                 case "reference":lines.Add($"参照：{Text(d,"name")} [{Text(d,"scope")}] = {Text(d,"value")}");break;
                 case "decision":
                     var fields=d["values"] as JsonObject;
+                    if (fields is not null && AppendDecisionDetails(lines,d,fields)) break;
                     string values=fields is null?"":string.Join(" · ",fields.Select(p=>$"{p.Key}：{p.Value?.ToString()??"不明"}"));
                     string outcome=Text(d,"result") switch{"true"=>"成立","false"=>"不成立",_=>"不明"};
                     lines.Add($"判定：{Text(d,"condition")} → {outcome} {values}");break;
                 case "keycode_ignition":
-                    lines.Add($"キーコード照合：{Text(d,"target")} / {string.Join("・",(d["keycodes"] as JsonArray??new()).Select(v=>v?.ToString()))}");
+                    lines.Add($"キーコード照合：{IgnitionTarget(d["target"])} / {string.Join("・",(d["keycodes"] as JsonArray??new()).Select(v=>v?.ToString()))}"+
+                        (d["keycodes_truncated"]?.GetValue<bool>()==true?" （一部省略）":""));
                     var candidates=(d["candidates"] as JsonArray)?.OfType<JsonObject>().ToList()??new();
                     if(d["adopted"] is JsonObject hit&&!candidates.Any(c=>Number(c,"index")==Number(hit,"index")))candidates.Add(hit);
                     foreach(var c in candidates)
                     {
                         string status=Text(c,"status") switch{"adopted"=>"採用","rejected"=>"不採用","no_condition"=>"条件なし",_=>Text(c,"status")};
-                        string cond=string.Join("、",(c["conditions"] as JsonArray??new()).OfType<JsonObject>().Select(x=>$"{Text(x,"code")}：{(Text(x,"matched")=="true"?"一致":"不一致")}"));
-                        lines.Add($"イベント {Number(c,"index")+1} · {status}（{Text(c,"mode")}） {cond} / 未評価 {Number(c,"unevaluated")} 件");
+                        string cond=string.Join("、",(c["conditions"] as JsonArray??new()).OfType<JsonObject>().Select(x=>$"#{Number(x,"index")+1} {Text(x,"code")}：{(Text(x,"matched")=="true"?"一致":"不一致")}"));
+                        long omitted=c["conditions_omitted"] is null
+                            ? Math.Max(0,Number(c,"evaluated")-((c["conditions"] as JsonArray)?.Count??0))
+                            : Number(c,"conditions_omitted");
+                        string mode=Text(c,"mode") switch {"all"=>"すべて","any"=>"いずれか",_=>""};
+                        lines.Add($"イベント {Number(c,"index")+1} · {status}"+(mode.Length==0?"":$"（{mode}）")+
+                            $" {cond}"+(omitted>0?$" / 評価済み {omitted} 件の詳細を省略":"")+
+                            $" / 未評価 {Number(c,"unevaluated")} 件");
                     }
                     if(Number(d,"unevaluated")>0)lines.Add($"イベント {Number(d,"evaluated")+1}～{Number(d,"candidate_count")} は未評価（先に成立）");
                     if(d["candidates_truncated"]?.GetValue<bool>()==true)lines.Add("候補の詳細は一部省略");
@@ -361,6 +369,86 @@ internal sealed class ScenarioTraceWindow : WindowEx
         }
         if(row["details_truncated"]?.GetValue<bool>()==true)lines.Add("詳細は保持上限により一部省略されました。");
         return string.Join("\n",lines);
+    }
+    private static string FighterName(JsonNode? actor)=>actor is null?"":Text(actor,"side") switch
+    {
+        "party"=>$"メンバー {Number(actor,"id")+1}人目",
+        "enemy"=>$"敵 {Number(actor,"id")+1}",
+        "companion"=>$"同行者 #{Text(actor,"id")}",
+        _=>Text(actor,"side")
+    };
+    private static string IgnitionTarget(JsonNode? target)
+    {
+        if(target is null)return "不明";
+        string source=Text(target,"source")=="effect"?"効果コンテント":Text(target,"card_name");
+        string actor=FighterName(target["actor"]);
+        string stage=Text(target,"stage") switch
+        {
+            "global"=>"全体イベント",
+            "menu"=>$"メニューカード {Number(target,"id")+1}",
+            "target"=>$"対象 {FighterName(target["target"])}",
+            "outcome"=>$"効果結果 {FighterName(target["target"])}",
+            var other=>other
+        };
+        return $"{source}"+(actor.Length>0?$" ({actor})":"")+$" → {stage}";
+    }
+    private static string ScopeName(string scope)=>scope switch
+    {
+        "Selected"=>"選択中","Random"=>"ランダム","Party"=>"パーティー",
+        "Backpack"=>"荷物袋","PartyAndBackpack"=>"パーティーと荷物袋",
+        "Field"=>"フィールド","FieldCasts"=>"フィールドのキャスト",
+        "Enemy"=>"敵","Companions"=>"同行者","scenario"=>"シナリオ","card"=>"カード内",_=>scope
+    };
+    private static string HolderName(JsonNode? holder)=>holder is null?"無し":Text(holder,"kind") switch
+    {
+        "backpack"=>"荷物袋",
+        "party"=>$"メンバー {Number(holder,"slot")+1}人目",
+        _=>Person(holder)
+    };
+    private static string OutcomeName(JsonNode? value)=>value?.ToString() switch
+    {
+        "true"=>"成立","false"=>"不成立",null=>"不明",var v=>v
+    };
+    private static bool AppendDecisionDetails(List<string> lines,JsonObject detail,JsonObject values)
+    {
+        string result=OutcomeName(detail["result"]);
+        switch(Text(detail,"condition"))
+        {
+            case "owned_card":
+                var kind=Text(values,"card_kind") switch{"ItemCard"=>"アイテム","SkillCard"=>"技能","BeastCard"=>"召喚獣",var other=>other};
+                lines.Add($"所持カード：{kind} {Text(values,"card_name")} (ID {Text(values,"card_id")}) → {result}");
+                lines.Add($"範囲：{ScopeName(Text(values,"scope"))} / 必要 {Number(values,"required")} 枚"+
+                    (values["invert"]?.GetValue<bool>()==true?" / 否定":""));
+                if(values["actual_count"] is not null)lines.Add($"確認した枚数：{Number(values,"actual_count")} 枚");
+                foreach(var holder in (values["holders"] as JsonArray??new()).OfType<JsonObject>())
+                    lines.Add($"  {HolderName(holder["holder"])}：{Number(holder,"count")} 枚 / {OutcomeName(holder["matched"])}");
+                if(Text(values,"reason")=="card_definition_missing")lines.Add("カードの定義が見つからない");
+                if(Text(values,"reason")=="no_selected_holder")lines.Add("選択対象なし");
+                if(Number(values,"holders_omitted")>0)lines.Add($"評価済み {Number(values,"holders_omitted")} 件の詳細を省略");
+                if(Number(values,"unevaluated")>0)lines.Add($"未評価の所持者 {Number(values,"unevaluated")} 件");
+                return true;
+            case "coupon" when values["targets"] is JsonArray targets:
+                lines.Add($"称号：{string.Join("・",(values["names"] as JsonArray??new()).Select(v=>v?.ToString()))} → {result}");
+                lines.Add($"範囲：{ScopeName(Text(values,"scope"))} / 条件 {Number(values,"name_count")} 件 / 対象 {Number(values,"target_count")} 人"+
+                    (values["invert"]?.GetValue<bool>()==true?" / 否定":""));
+                foreach(var target in targets.OfType<JsonObject>())
+                {
+                    lines.Add($"  {HolderName(target["target"])}：{OutcomeName(target["matched"])} ({Number(target,"matched_count")}/{Number(target,"checked")} 件一致)");
+                    foreach(var cond in (target["conditions"] as JsonArray??new()).OfType<JsonObject>())
+                        lines.Add($"    {Text(cond,"name")}：{(Text(cond,"matched")=="true"?"一致":"不一致")}");
+                    if(Number(target,"conditions_omitted")>0)lines.Add($"    評価済み {Number(target,"conditions_omitted")} 件の詳細を省略");
+                    if(Number(target,"unevaluated")>0)lines.Add($"    未評価 {Number(target,"unevaluated")} 件");
+                }
+                if(Number(values,"targets_omitted")>0)lines.Add($"評価済み {Number(values,"targets_omitted")} 人の詳細を省略");
+                if(Number(values,"unevaluated")>0)lines.Add($"未評価 {Number(values,"unevaluated")} 人");
+                return true;
+            case "compare_flags":
+            case "compare_steps":
+                lines.Add($"比較：{Text(values,"first")} [{ScopeName(Text(values,"first_scope"))}] = {Text(values,"first_value")} / "+
+                    $"{Text(values,"second")} [{ScopeName(Text(values,"second_scope"))}] = {Text(values,"second_value")} → {result}");
+                return true;
+            default:return false;
+        }
     }
     private static long Number(JsonNode? node,string key) => node?[key]?.GetValue<long>() ?? 0;
     private static string Text(JsonNode? node,string key) => node?[key]?.ToString() ?? "—";
@@ -382,6 +470,7 @@ internal sealed class ScenarioTraceWindow : WindowEx
             "Entry" => "エリア開始イベント", "Area" => $"エリアイベント #{part.Value}",
             "Package" or "ClassicPackage" => $"パッケージ {((part.Value is JsonArray a && a.Count > 0) ? a[0] : part.Value)}",
             "Menu" => $"メニューカード {((part.Value is JsonArray m && m.Count > 0) ? m[0] : part.Value)}",
+            "FieldMenu" when part.Value is JsonArray menu && menu.Count>=2 => $"メニューカード {(menu[0]?.GetValue<long>()??0)+1} / イベント {(menu[1]?.GetValue<long>()??0)+1}",
             "Battle" => "戦闘イベント", "Enemy" => "敵カードイベント",
             _ => obj.ToJsonString()
         };
@@ -396,6 +485,8 @@ internal sealed class ScenarioTraceWindow : WindowEx
         "ChangeStep" or "ChangeClassicStep" or "SetStep" or "StepUp" or "StepDown" => "ステップ変更",
         "BranchFlag" => "フラグ分岐", "BranchStep" or "BranchClassicStep" => "ステップ分岐",
         "SelectMember" or "SelectRatedMember" => "メンバ選択", "End" => "終了",
+        "WsnCardBranch" => "所持カード分岐", "WsnCouponBranch" => "称号分岐",
+        "CompareFlags" or "WsnCompareFlags" => "フラグ比較", "CompareSteps" => "ステップ比較",
         "CheckFlag" => "フラグ判定", "CheckStep" or "CheckClassicStep" => "ステップ判定",
         _ => command
     };
@@ -417,8 +508,14 @@ internal sealed class ScenarioTraceWindow : WindowEx
             "omitted" => "記録できない大きさのため省略",
             _ => kind
         };
-        var ignition=DetailRows(row).FirstOrDefault(d=>Text(d,"kind")=="keycode_ignition");
-        if(ignition is not null)message+=$" · キーコード照合 {(ignition["adopted"] is JsonObject adopted?$"イベント {Number(adopted,"index")+1} 採用":"不採用")}";
+        if(row["check_only"]?.GetValue<bool>()==true)message+=" (事前判定)";
+        var ignitions=DetailRows(row).Where(d=>Text(d,"kind")=="keycode_ignition").ToList();
+        if(ignitions.Count==1)
+        {
+            var ignition=ignitions[0];
+            message+=$" · キーコード照合 {(ignition["adopted"] is JsonObject adopted?$"イベント {Number(adopted,"index")+1} 採用":"不採用")}";
+        }
+        else if(ignitions.Count>1)message+=$" · キーコード照合 {ignitions.Count} 件（採用 {ignitions.Count(d=>d["adopted"] is JsonObject)}）";
         return $"#{Number(row,"seq")}  [{Number(row,"operation")}]  {message}";
     }
 }
