@@ -15,16 +15,15 @@ def release_notes(path, terms, version):
                           for item in (path, terms))
     return f"""{intro}
 
-### ダウンロード
+### ダウンロードと起動方法
 
-- 利用条件　`{terms.name}`
-- 本体　`{path.name}`
+1. `{terms.name}` を開き、利用条件とライセンスの原文をご確認ください。
+2. 利用条件に同意した方は、本体の `{path.name}` をダウンロードしてください。
+3. 本体の ZIP を展開して `CardWirth REIWA.exe` を起動してください。詳しい遊び方は同梱の「はじめに.txt」にあります。
 
-利用条件と原文を確認し、同意のうえ本体をダウンロードしてください。再配布の際も原文を添え、利用者に同意を求めてください。
+再配布する場合は、ライセンスの原文を添え、配布先の方にも利用条件への同意を求めてください。
 
-本体を展開して `CardWirth REIWA.exe` を起動してください。詳しくは同梱の「はじめに.txt」をご覧ください。
-
-[不具合の報告はこちら](https://github.com/kintsuba/IWA/issues)
+[不具合の報告先（GitHub Issues）](https://github.com/kintsuba/IWA/issues)
 
 <details>
 <summary>SHA-256</summary>
