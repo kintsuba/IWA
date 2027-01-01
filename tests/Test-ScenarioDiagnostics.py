@@ -49,14 +49,38 @@ try:
         act("冒険のメニュー");act(id="AdventureDiagnostics");diag()
         v=shot("cast-applied")
         assert v["controls"],v
+        act(id="DiagnosticReport");req("wait",id="DiagnosticReportPreview");v=shot("intervention-report")
+        assert any("手動介入あり" in c["name"] for c in v["controls"]),v
+        act("再現操作",kind="CheckBox");v=shot("intervention-report-without-operations")
+        assert any("手動介入あり" in c["name"] for c in v["controls"]),v
+        act("取消")
         assert req("close-secondary-window")["closed"]
-        print("PASS live battle diagnostics and cast order",flush=True)
+        print("PASS live battle diagnostics, cast order and mandatory intervention notice",flush=True)
     else:
         req("wait",name="OK",type="Button");shot("before-return")
+        # Save/restore a point after the reward, then follow the retained origin.
+        act("冒険のメニュー");act(id="AdventureDebugCheckpoints")
+        req("wait",id="DebugCheckpointName");req("set",id="DebugCheckpointName",value="Origin")
+        act("保存");req("wait",name="OK",type="Button")
+        act("冒険のメニュー");act(id="AdventureDebugCheckpoints")
+        req("wait",id="DebugCheckpointList")
+        rows=[c for c in req("state",text=True)["controls"] if c["type"]=="ListItem" and "Origin" in c["name"]]
+        assert rows
+        act(rows[0]["name"],kind="ListItem");act("復元");act("復元")
+        req("wait",name="OK",type="Button")
         # Capture the final report on return; re-open from the normal inn.
         act("OK");req("wait",name="貼紙を見る",type="Button")
         act(id="InnOperationMenu");act(id="InnLastDiagnostic")
         diag();shot("diagnostics")
+        rewards=[c for c in req("state",text=True)["controls"] if c["type"]=="ListItem" and "100 → 200" in c["name"]]
+        assert rewards,req("state",text=True)
+        act(rewards[0]["name"],kind="ListItem")
+        req("wait",id="DiagnosticOrigin",until="enabled");act(id="DiagnosticOrigin")
+        req("select-window",title="イベント実行履歴");req("wait",id="TraceStatus")
+        if args.narrow:req("resize",width=550,height=650)
+        v=shot("saved-origin");assert any("復元前の履歴も参照可能" in c["name"] for c in v["controls"]),v
+        assert req("close-secondary-window")["closed"]
+        time.sleep(.6);diag()
         act(id="DiagnosticCategory");act("宿に残った変更",kind="ListItem")
         result=shot("rewards")
         assert any("160" in c["name"] for c in result["controls"]),result

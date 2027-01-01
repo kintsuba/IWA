@@ -319,7 +319,7 @@ internal sealed class EngineConnection : IAsyncDisposable
         long? utilityVersion = null)
     {
         // Capture the generation before queuing to reject stale input after a restore.
-        if (DebugEnvironmentId is { } environment) { request["environment_id"] = environment; request["debug_generation"] = DebugGeneration; }
+        if (DebugEnvironmentId is { } environment) { request["environment_id"] ??= environment; request["debug_generation"] ??= DebugGeneration; }
         utilityVersion ??= UtilityRequestVersion(request);
         await _exchange.WaitAsync(cancellation).ConfigureAwait(false);
         try

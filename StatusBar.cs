@@ -10,6 +10,8 @@ namespace IWA;
 
 internal static class StatusBar
 {
+    private static ScenarioDiagnosticsWindow? _lastDiagnosticWindow;
+    private static DiagnosticCapture? _lastDiagnosticCapture;
     internal static Border ForInn(InnView inn, bool camping, Action<bool> changeMode, Func<Task> showSettings,
         Func<Task>? editFunds, Action? toggleUtility = null, Action? toggleDebug = null,
         Action<PadFlyoutMenu>? registerPadMenu = null, Action? openDebugCheckpoints = null)
@@ -94,7 +96,17 @@ internal static class StatusBar
         }
         var lastDiagnostic=new MenuFlyoutItem{Text="前回の診断",FontFamily=UiFonts.For(FontRole.MenuItem)};
         AutomationProperties.SetAutomationId(lastDiagnostic,"InnLastDiagnostic");
-        lastDiagnostic.Click+=(_,_)=>{if(DiagnosticCapture.Last is {} capture)new ScenarioDiagnosticsWindow(capture).Activate();};
+        lastDiagnostic.Click+=(_,_)=>{
+            if(DiagnosticCapture.Last is not {} capture)return;
+            if(_lastDiagnosticWindow is {} existing){
+                if(ReferenceEquals(_lastDiagnosticCapture,capture)){existing.Activate();return;}
+                existing.Close();
+            }
+            var window=new ScenarioDiagnosticsWindow(capture);
+            _lastDiagnosticWindow=window;_lastDiagnosticCapture=capture;
+            window.Closed+=(_,_)=>{if(ReferenceEquals(_lastDiagnosticWindow,window)){_lastDiagnosticWindow=null;_lastDiagnosticCapture=null;}};
+            window.Activate();
+        };
         menu.Items.Add(lastDiagnostic);
         menu.Opening+=(_,_)=>lastDiagnostic.Visibility=NumericDisplay.Debug&&DiagnosticCapture.Last is not null?Visibility.Visible:Visibility.Collapsed;
         registerPadMenu?.Invoke(pad);

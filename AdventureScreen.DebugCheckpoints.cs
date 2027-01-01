@@ -33,7 +33,7 @@ internal sealed partial class AdventureScreen
     }
     private async Task<bool> SetDiagnosticOrderAsync(JsonObject request)
     {
-        if(_busy||_closing is not null||_disconnected)return false;
+        if(_busy||_closing is not null||_disconnected||request["order_generation"]?.GetValue<long>()!=_engine.DebugGeneration)return false;
         bool accepted=false;
         await RunCampActionAsync(async token=>{var r=await _engine.RequestAsync(request,token);accepted=r["accepted"]?.GetValue<bool>()==true;});
         return accepted;
@@ -43,26 +43,9 @@ internal sealed partial class AdventureScreen
         if(_diagnosticsWindow is {} existing){existing.Activate();await existing.RefreshAsync();return;}
         var capture=await ReadDiagnosticsAsync();
         if(_closing is not null)return;
-        var window=new ScenarioDiagnosticsWindow(capture,ReadDiagnosticsAsync,_engine.Supports("debug_battle")?ReadDiagnosticOrdersAsync:null,SetDiagnosticOrderAsync,OpenDiagnosticOriginAsync,RestoreDiagnosticRoundAsync);
+        var window=new ScenarioDiagnosticsWindow(capture,ReadDiagnosticsAsync,_engine.Supports("debug_battle")?ReadDiagnosticOrdersAsync:null,SetDiagnosticOrderAsync,RestoreDiagnosticRoundAsync);
         _diagnosticsWindow=window;window.Closed+=(_,_)=>{if(ReferenceEquals(_diagnosticsWindow,window))_diagnosticsWindow=null;};
         window.Activate();
-    }
-    private async Task<bool> OpenDiagnosticOriginAsync(long generation,long seq)
-    {
-        if(_busy||_closing is not null||_traceRequest||_disconnected||!TraceSupported||!NumericDisplay.Debug)return false;
-        bool found=false;
-        await RunCampActionAsync(async token=>{
-            var window=_traceWindow;
-            if(window?.SelectSequence(generation,seq)==true){found=true;return;}
-            var result=await _engine.RequestAsync(new(){["command"]="debug_trace_read",["generation"]=generation,["after"]=Math.Max(0,seq-1),["limit"]=64,["details"]=true},token);
-            if(result["entries"] is not JsonArray entries||!entries.Any(v=>v?["seq"]?.GetValue<long>()==seq))return;
-            if(window is null){
-                window=new ScenarioTraceWindow(_scenarioName,DecisionsSupported,_engine.Supports("debug_trace_location")?OpenTraceEditorAsync:null);
-                _traceWindow=window;var created=window;window.Closed+=(_,_)=>{if(ReferenceEquals(_traceWindow,created))_traceWindow=null;};
-            }
-            window.Reset();window.Apply(result);found=window.SelectSequence(generation,seq);
-        });
-        return found;
     }
     private async Task<bool> RestoreDiagnosticRoundAsync(long instance,int round)
     {
