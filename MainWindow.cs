@@ -825,6 +825,7 @@ internal sealed partial class MainWindow : WindowEx
                     ["command"] = work is null ? "resume" : "start", ["inn_path"] = inn.Path,
                 };
                 engine.ConfigurePlayback(request);
+                if (NumericDisplay.Debug && engine.HasCapability("debug_trace")) request["debug_trace"] = true;
                 EngineClient.WithEdit(request, EditIdFor(inn.Path));
                 if (work is not null)
                 {

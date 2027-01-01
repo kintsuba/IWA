@@ -559,6 +559,7 @@ internal sealed partial class AdventureScreen : Grid
             NumericDisplay.SetDebug(!NumericDisplay.Debug);
             Report(NumericDisplay.Debug ? "デバッグモードを有効にしました。" : "デバッグモードを解除しました。", InfoBarSeverity.Informational);
         });
+        AddTraceMenu(documents);
         _modeSettingsButton = StatusBar.SettingsButton(async () =>
         {
             if (_closing is not null) return;
@@ -598,11 +599,13 @@ internal sealed partial class AdventureScreen : Grid
         Loaded += (_, _) =>
         {
             NumericDisplay.Changed += RequestNumericRefresh;
+            StartTraceMonitor();
             _pending = DisplayArrivalAsync(arrival, resumed, _lifetime.Token);
         };
         Unloaded += async (_, _) =>
         {
             NumericDisplay.Changed -= RequestNumericRefresh;
+            StopTraceMonitor();
             _partyMotion?.Stop();
             _partyMotion = null;
             await CloseAsync();
@@ -663,7 +666,7 @@ internal sealed partial class AdventureScreen : Grid
     }
 
     internal bool IsSkinSystem => _skinSystem;
-    internal Task CloseAsync() => _closing ??= ReleaseAsync();
+    internal Task CloseAsync() { StopTraceMonitor(); return _closing ??= ReleaseAsync(); }
 
     private async Task SaveScreenshotAsync()
     {

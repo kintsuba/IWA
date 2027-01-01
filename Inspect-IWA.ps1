@@ -1,4 +1,4 @@
-[CmdletBinding(DefaultParameterSetName = 'Launch')]
+﻿[CmdletBinding(DefaultParameterSetName = 'Launch')]
 param(
     [Parameter(ParameterSetName = 'Launch', Mandatory)]
     [string]$Executable,
@@ -372,6 +372,7 @@ try {
         if ($windowHandle -eq [IntPtr]::Zero) { Start-Sleep -Milliseconds 100 }
     } until ($windowHandle -ne [IntPtr]::Zero -or $startup.Elapsed.TotalSeconds -ge 15)
     if ($windowHandle -eq [IntPtr]::Zero) { throw 'The IWA window did not open.' }
+    $mainWindowHandle = $windowHandle
     $versionPath = Join-Path (Split-Path $program) 'versions.json'
     $versions = if (Test-Path -LiteralPath $versionPath -PathType Leaf) {
         Get-Content -LiteralPath $versionPath -Raw | ConvertFrom-Json
@@ -391,10 +392,36 @@ try {
             }
             if ($process.HasExited) { throw 'IWA has closed.' }
             $result = switch -CaseSensitive ($request.command) {
+                'select-window' {
+                    if ($request.main -eq $true) { $windowHandle = $mainWindowHandle }
+                    else {
+                        if ($request.title -isnot [string] -or !$request.title) { throw 'Specify a nonempty window title prefix.' }
+                        $condition = [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::ProcessIdProperty, [int]$process.Id)
+                        $match = $null
+                        for ($attempt = 0; $attempt -lt 25 -and !$match; $attempt++) {
+                            $match = @([System.Windows.Automation.AutomationElement]::RootElement.FindAll('Children',$condition) | Where-Object {
+                                $_.Current.Name.StartsWith($request.title,[StringComparison]::Ordinal)
+                            }) | Select-Object -First 1
+                            if (!$match) { Start-Sleep -Milliseconds 100 }
+                        }
+                        if (!$match) { throw 'Window not found for inspected IWA.' }
+                        $windowHandle = [IntPtr]$match.Current.NativeWindowHandle
+                    }
+                    @{ handle = $windowHandle.ToInt64() }
+                }
+                'close-secondary-window' {
+                    if ($windowHandle -eq $mainWindowHandle) { throw 'Cannot close the main IWA window using this command.' }
+                    $element = [System.Windows.Automation.AutomationElement]::FromHandle($windowHandle)
+                    $pattern = Get-Pattern $element ([System.Windows.Automation.WindowPattern]::Pattern)
+                    if (!$pattern) { throw 'Selected window cannot be closed.' }
+                    $pattern.Close()
+                    $windowHandle = $mainWindowHandle
+                    @{ closed = $true }
+                }
                 'state' {
                     $process.Refresh()
                     $state = @{
-                        title = $process.MainWindowTitle
+                        title = [System.Windows.Automation.AutomationElement]::FromHandle($windowHandle).Current.Name
                         controls = @(Get-Controls | ForEach-Object {
                             $control = $_.Current
                             # A row can disappear between enumeration and reading its UIA properties.
