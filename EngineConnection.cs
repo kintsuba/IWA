@@ -284,12 +284,24 @@ internal sealed class EngineConnection : IAsyncDisposable
                 else
                 {
                     var history=await ExchangeAsync(new() { ["command"]="debug_trace_read", ["environment_id"]=DebugEnvironmentId, ["debug_generation"]=DebugGeneration, ["limit"]=32, ["details"]=true },cancellation,null).ConfigureAwait(false);
-                    mode=await window.WaitForActionAsync(result,history,cancellation).ConfigureAwait(false);
-                    if(mode!="disable")
+                    string? conditionError=null;
+                    while(true)
                     {
+                        mode=await window.WaitForActionAsync(result,history,cancellation,conditionError).ConfigureAwait(false);
+                        if(mode=="disable" || window.DisableRequested) { mode="disable"; break; }
                         var configure=DebugRequest("debug_step","configure");
                         configure["enabled"]=true;configure["conditions"]=window.Conditions();
-                        await ExchangeAsync(configure,cancellation,null).ConfigureAwait(false);
+                        try
+                        {
+                            await ExchangeAsync(configure,cancellation,null).ConfigureAwait(false);
+                            break;
+                        }
+                        catch(EngineFailure error) when(error.Code=="debug_step.rejected")
+                        {
+                            // RE rejected only the condition edit, not the parked operation.
+                            // Keep its continuation ID and let the user correct or disable it.
+                            conditionError=error.Message;
+                        }
                     }
                 }
                 var next=DebugRequest("debug_step","continue");

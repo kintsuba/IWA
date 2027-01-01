@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.Json.Nodes;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
@@ -17,12 +18,13 @@ internal sealed class DebugStepWindow : WindowEx
     private readonly TextBlock _details = new() { TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true };
     private readonly Button _pause, _resume, _into, _over, _return, _disable, _add, _toggle, _delete;
     private readonly ComboBox _kind = new() { HorizontalAlignment = HorizontalAlignment.Stretch };
-    private readonly CenteredEntry _name = new() { PlaceholderText = "変数名", MaxLength = 200 };
+    private readonly CenteredEntry _name = new() { PlaceholderText = "変数名", MaxLength = 512 };
     private readonly ListView _conditions = new() { MaxHeight = 126, SelectionMode = ListViewSelectionMode.Single };
     private readonly object _conditionLock = new();
     private readonly JsonArray _rows = new();
     private TaskCompletionSource<string>? _next;
     private JsonNode? _stop;
+    private string _stopStatus = "";
     private int _pauseRequested, _disableRequested;
     private volatile bool _closed;
 
@@ -91,10 +93,11 @@ internal sealed class DebugStepWindow : WindowEx
     {
         bool stopped=_stop is not null;
         _pause.IsEnabled=!stopped&&!DisableRequested;
-        _resume.IsEnabled=_into.IsEnabled=_over.IsEnabled=stopped;
+        _resume.IsEnabled=stopped;
+        _into.IsEnabled=_over.IsEnabled=stopped&&_stop?["at_operation_end"]?.GetValue<bool>()!=true;
         _return.IsEnabled=stopped&&_stop?["can_step_return"]?.GetValue<bool>()==true;
         _name.IsEnabled=stopped&&_kind.SelectedIndex is >=1 and <=3;
-        _add.IsEnabled=stopped&&(_kind.SelectedIndex!=0||_stop?["source_verified"]?.GetValue<bool>()==true);
+        _add.IsEnabled=stopped&&(_kind.SelectedIndex!=0||(_stop?["source_verified"]?.GetValue<bool>()==true&&_stop?["at_operation_end"]?.GetValue<bool>()!=true));
         _toggle.IsEnabled=_delete.IsEnabled=stopped&&_conditions.SelectedIndex>=0;
         _kind.IsEnabled=stopped;
     }
@@ -113,16 +116,22 @@ internal sealed class DebugStepWindow : WindowEx
         var v=new JsonObject{["id"]=Guid.NewGuid().ToString("N"),["enabled"]=true};
         if(i==0)
         {
-            if(_stop["source_verified"]?.GetValue<bool>()!=true)return;
+            if(_stop["source_verified"]?.GetValue<bool>()!=true||_stop["at_operation_end"]?.GetValue<bool>()==true)return;
             v["kind"]="position";v["location"]=_stop["position"]?.DeepClone();v["fingerprint"]=_stop["source_fingerprint"]?.DeepClone();
         }
         else if(i is >=1 and <=3)
         {
-            if(string.IsNullOrWhiteSpace(_name.Text))return;
-            v["kind"]="variable";v["variable_kind"]=i==1?"flag":i==2?"step":"variant";v["scope"]="scenario";v["name"]=_name.Text.Trim();
+            var name=_name.Text.Trim();
+            if (name.Length==0 || Encoding.UTF8.GetByteCount(name)>512)
+            {
+                _status.Text=name.Length==0?"停止中：変数名を入力してください。":"停止中：変数名が長すぎます（UTF-8で512バイトまで）。";
+                return;
+            }
+            v["kind"]="variable";v["variable_kind"]=i==1?"flag":i==2?"step":"variant";v["scope"]="scenario";v["name"]=name;
         }
         else v["kind"]=i==4?"selection":i==5?"keycode":"card_gain";
         lock(_conditionLock){if(_rows.Count>=64)return;_rows.Add(v);}
+        _status.Text=_stopStatus;
         Rebuild();
     }
     private void EditCondition(bool delete)
@@ -134,6 +143,7 @@ internal sealed class DebugStepWindow : WindowEx
             if(delete)_rows.RemoveAt(index);
             else if(_rows[index] is JsonObject row)row["enabled"]=row["enabled"]?.GetValue<bool>()!=true;
         }
+        _status.Text=_stopStatus;
         Rebuild();
     }
     private void Rebuild()
@@ -193,7 +203,7 @@ internal sealed class DebugStepWindow : WindowEx
     {
         _dispatcher.TryEnqueue(()=>{if(!_closed)Close();});
     }
-    internal async Task<string> WaitForActionAsync(JsonNode stop,JsonNode? history,CancellationToken cancellation)
+    internal async Task<string> WaitForActionAsync(JsonNode stop,JsonNode? history,CancellationToken cancellation,string? conditionError=null)
     {
         if(_closed||DisableRequested)return "disable";
         var completion=new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -202,11 +212,13 @@ internal sealed class DebugStepWindow : WindowEx
             if(_closed||DisableRequested){completion.TrySetResult("disable");return;}
             _next=completion;_stop=stop.DeepClone();
             var command=stop["command"]?.GetValue<string>();
-            var caption=command switch{"Start"=>"スタート","Message"=>"メッセージ","ChangeFlag" or "SetFlag"=>"フラグ変更","ChangeStep" or "SetStep"=>"ステップ変更","PackageCall" or "ClassicPackageCall"=>"パッケージ呼び出し","LocalCall"=>"スタート呼び出し",_=>command};
-            _status.Text="停止中："+caption+(caption==command?"":$" ({command})");
+            var caption=command switch{"OperationEnd"=>"イベント処理終了","Start"=>"スタート","Message"=>"メッセージ","ChangeFlag" or "SetFlag"=>"フラグ変更","ChangeStep" or "SetStep"=>"ステップ変更","PackageCall" or "ClassicPackageCall"=>"パッケージ呼び出し","LocalCall"=>"スタート呼び出し",_=>command};
+            _stopStatus="停止中："+caption+(caption==command?"":$" ({command})");
+            _status.Text=_stopStatus;
+            if(conditionError is not null) _status.Text+="\n停止条件を登録できませんでした。編集・削除して再試行してください。";
             var lines=new List<string>();
             if(stop["source_verified"]?.GetValue<bool>()==false)lines.Add("作品が変更されたため、この試行は保存できません。");
-            lines.Add("現在の位置："+Location(stop["position"]));
+            lines.Add((stop["at_operation_end"]?.GetValue<bool>()==true?"最後の実行位置：":"現在の位置：")+Location(stop["position"]));
             if(stop["reasons"] is JsonArray reasons)foreach(var reason in reasons)lines.Add("停止理由："+Reason(reason));
             if(stop["frames"] is JsonArray frames)
             {
