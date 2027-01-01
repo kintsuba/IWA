@@ -820,14 +820,18 @@ internal sealed partial class MainWindow : WindowEx
                     await engine.DisposeAsync();
                     return;
                 }
-                bool isolated = false;
+                bool isolated = false, stepAtStart = false;
                 if (work is not null && NumericDisplay.Debug && engine.SupportsDebugCheckpoints && _layout.XamlRoot is { } debugRoot)
                 {
+                    var description=new TextBlock{Text="検証用の宿は現在のパーティを複製し、通常の宿を更新しません。",TextWrapping=TextWrapping.Wrap,FontFamily=UiFonts.For(FontRole.Dialog)};
+                    var step=new CheckBox{Content="検証開始時に最初の命令で停止",Visibility=engine.SupportsDebugStepping?Visibility.Visible:Visibility.Collapsed,FontFamily=UiFonts.For(FontRole.Dialog)};
+                    Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(step,"DebugStepAtStart");
                     var choice = await new CenteredActionDialog { XamlRoot = debugRoot, Title = "シナリオを開始",
-                        Content = "検証用の宿は現在のパーティを複製し、通常の宿を更新しません。",
+                        Content = new StackPanel{Spacing=8,Children={description,step}},
                         PrimaryButtonText = "検証する", SecondaryButtonText = "通常プレイ", CloseButtonText = "取消", DefaultButton = ContentDialogButton.Primary }.ShowAsync();
                     if (choice == ContentDialogResult.None) { await engine.DisposeAsync(); return; }
                     isolated = choice == ContentDialogResult.Primary;
+                    stepAtStart = isolated && step.IsChecked == true;
                 }
                 InnView playInn = inn.View;
                 if (isolated)
@@ -836,6 +840,7 @@ internal sealed partial class MainWindow : WindowEx
                     if (EditIdFor(inn.Path) is { } edit) create["edit_id"]=edit;
                     var prepared=await engine.RequestAsync(create,cancellation);
                     playInn=EngineClient.ReadInn(inn.Path,prepared["prepared_inn"]!);
+                    if(stepAtStart)await engine.OpenDebugStepperAsync(cancellation);
                 }
                 var request = new JsonObject { ["command"] = work is null ? "resume" : "start" };
                 if (!isolated) request["inn_path"]=inn.Path;

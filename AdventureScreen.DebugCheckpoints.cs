@@ -24,6 +24,13 @@ internal sealed partial class AdventureScreen
         AutomationProperties.SetAutomationId(item,"AdventureDebugCheckpoints");
         item.Click+=async(_,_)=>await OpenDebugCheckpointsAsync();
         menu.Items.Add(item);
+        if (_engine.SupportsDebugStepping)
+        {
+            var stepping=new MenuFlyoutItem{Text="ステップ実行",FontFamily=UiFonts.For(FontRole.MenuItem)};
+            AutomationProperties.SetAutomationId(stepping,"AdventureDebugStep");
+            stepping.Click+=async(_,_)=>await RunCampActionAsync(cancellation=>_engine.OpenDebugStepperAsync(cancellation));
+            menu.Items.Add(stepping);
+        }
     }
     private void ApplyDebugSaveAvailability(JsonNode state)
     {

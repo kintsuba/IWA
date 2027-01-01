@@ -49,7 +49,7 @@ internal sealed class EngineConnection : IAsyncDisposable
     internal static readonly string[] ClientCapabilities =
     [
         "visual_playback", "yield_waits", "capture_stage", "scenario_catalog", ScenarioCachePages.Capability, ScenarioCachePages.ListCapability,
-        "effect_booster_playback", "effect_booster_blend_capture", "effect_booster_checkpoint", "effect_booster_live_overlay", "effect_booster_screen_overlay", "numeric_display", "experimental_auto_selection", "field_card_menu_target", "spend_noeffect_card", "debug_trace", "debug_trace_decisions", "debug_checkpoints"
+        "effect_booster_playback", "effect_booster_blend_capture", "effect_booster_checkpoint", "effect_booster_live_overlay", "effect_booster_screen_overlay", "numeric_display", "experimental_auto_selection", "field_card_menu_target", "spend_noeffect_card", "debug_trace", "debug_trace_decisions", "debug_checkpoints", "debug_stepping"
     ];
     internal bool SupportsFormat(string format) => _formats.Contains(format);
     internal bool Supports(string command) => _commands?.Contains(command) == true;
@@ -171,7 +171,7 @@ internal sealed class EngineConnection : IAsyncDisposable
 
     internal void ConfigurePlayback(JsonObject request)
     {
-        foreach (string capability in ClientCapabilities.Where(c => c != "numeric_display" && c != "effect_booster_live_overlay" && c != "scenario_catalog" && c != ScenarioCachePages.Capability && c != ScenarioCachePages.ListCapability && c != "experimental_auto_selection" && c != "field_card_menu_target" && c != "spend_noeffect_card" && c != "debug_trace" && c != "debug_trace_decisions" && c != "debug_checkpoints"))
+        foreach (string capability in ClientCapabilities.Where(c => c != "numeric_display" && c != "effect_booster_live_overlay" && c != "scenario_catalog" && c != ScenarioCachePages.Capability && c != ScenarioCachePages.ListCapability && c != "experimental_auto_selection" && c != "field_card_menu_target" && c != "spend_noeffect_card" && c != "debug_trace" && c != "debug_trace_decisions" && c != "debug_checkpoints" && c != "debug_stepping"))
             request[capability] = HasCapability(capability);
     }
 
@@ -248,6 +248,59 @@ internal sealed class EngineConnection : IAsyncDisposable
     internal long DebugGeneration { get; private set; }
     internal string? DebugEnvironmentName { get; private set; }
     internal bool SupportsDebugCheckpoints => HasCapability("debug_checkpoints") && Supports("debug_environment") && Supports("debug_checkpoint");
+    internal bool SupportsDebugStepping => SupportsDebugCheckpoints && HasCapability("debug_stepping") && Supports("debug_step");
+    private DebugStepWindow? _stepWindow;
+
+    internal async Task OpenDebugStepperAsync(CancellationToken cancellation)
+    {
+        if (!SupportsDebugStepping || DebugEnvironmentId is null) return;
+        if (_stepWindow is { ClosedForStepping:false } existing) { existing.Activate(); existing.RequestPause(); return; }
+        var window = new DebugStepWindow();
+        _stepWindow = window;
+        try
+        {
+            await RequestAsync(new() { ["command"]="debug_step", ["debug_action"]="configure", ["enabled"]=true, ["pause"]=true, ["conditions"]=new JsonArray() }, cancellation);
+            window.Activate();
+        }
+        catch { window.CloseOnDispatcher(); throw; }
+    }
+
+    private JsonObject DebugRequest(string command, string action)
+        => new() { ["command"]=command, ["debug_action"]=action, ["environment_id"]=DebugEnvironmentId, ["debug_generation"]=DebugGeneration };
+
+    private async Task<JsonNode> ResolveDebugStepsAsync(JsonNode result, CancellationToken cancellation)
+    {
+        // Keep the exchange semaphore for the original operation. Other
+        // game input cannot be queued into the parked RE interpreter.
+        try
+        {
+            while (result["phase"]?.GetValue<string>() is "debug_yield" or "debug_paused")
+            {
+                var window=_stepWindow;
+                bool paused=result["phase"]?.GetValue<string>()=="debug_paused";
+                string mode;
+                if(window is null || window.DisableRequested) mode="disable";
+                else if(!paused) mode=window.TakePause()?"pause":"slice";
+                else
+                {
+                    var history=await ExchangeAsync(new() { ["command"]="debug_trace_read", ["environment_id"]=DebugEnvironmentId, ["debug_generation"]=DebugGeneration, ["limit"]=32, ["details"]=true },cancellation,null).ConfigureAwait(false);
+                    mode=await window.WaitForActionAsync(result,history,cancellation).ConfigureAwait(false);
+                    if(mode!="disable")
+                    {
+                        var configure=DebugRequest("debug_step","configure");
+                        configure["enabled"]=true;configure["conditions"]=window.Conditions();
+                        await ExchangeAsync(configure,cancellation,null).ConfigureAwait(false);
+                    }
+                }
+                var next=DebugRequest("debug_step","continue");
+                next["continuation_id"]=result["continuation_id"]?.DeepClone();next["mode"]=mode;
+                result=await ExchangeAsync(next,cancellation,null).ConfigureAwait(false);
+                if(mode=="disable")_stepWindow=null;
+            }
+            return result;
+        }
+        catch { Stop(); throw; } // A partially continued command is never retried.
+    }
 
     internal async Task<JsonNode> RequestAsync(JsonObject request, CancellationToken cancellation, TimeSpan? operationTimeout = null,
         long? utilityVersion = null)
@@ -286,7 +339,22 @@ internal sealed class EngineConnection : IAsyncDisposable
             // Read-only compatibility preflight and semaphore waits must not
             // make a previously authorized editing operation valid again.
             CheckUtilityRequestVersion(utilityVersion);
+            if (_stepWindow is { } step && command is not ("debug_step" or "debug_environment" or "debug_checkpoint" or "debug_trace_read" or "debug_trace_location" or "debug_trace_set"))
+            {
+                if (step.DisableRequested)
+                {
+                    var off=DebugRequest("debug_step","configure");off["enabled"]=false;
+                    await ExchangeAsync(off,cancellation,null).ConfigureAwait(false);_stepWindow=null;
+                }
+                else if (step.TakePause())
+                {
+                    var pause=DebugRequest("debug_step","configure");pause["enabled"]=true;pause["pause"]=true;
+                    await ExchangeAsync(pause,cancellation,null).ConfigureAwait(false);
+                }
+            }
             var result = await ExchangeAsync(request, cancellation, operationTimeout).ConfigureAwait(false);
+            if (SupportsDebugStepping && DebugEnvironmentId is not null)
+                result=await ResolveDebugStepsAsync(result,cancellation).ConfigureAwait(false);
             var debug = result["debug_environment"] ?? (command == "debug_environment" ? result : null);
             if (debug?["environment_id"] is JsonValue debugId && debug["debug_generation"] is JsonValue generation)
             { DebugEnvironmentId = debugId.GetValue<string>(); DebugGeneration = generation.GetValue<long>(); DebugEnvironmentName = debug["name"]?.GetValue<string>(); }
@@ -335,7 +403,7 @@ internal sealed class EngineConnection : IAsyncDisposable
                  phaseName is not ("area" or "battle" or "battle_defeat" or "capture_stage" or
                     "defeat_accepted" or "effect_booster_playback" or "game_over" or "member_selection" or
                     "message" or "skill_learning" or "skin_system_cancelled" or "skin_system_closed" or
-                    "suspended" or "wait" or "finished")))
+                    "suspended" or "wait" or "finished" or "debug_paused" or "debug_yield")))
                 throw new JsonException("CardWirthRE から未対応の画面状態が返されました。");
             if (_commands is not null) ApplyOptionalFeatures(result);
             return result;
@@ -355,6 +423,7 @@ internal sealed class EngineConnection : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
+        _stepWindow?.CloseOnDispatcher();
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(2));
         try
         {

@@ -1,0 +1,57 @@
+"""RE #135 through IWA's real isolated adventure entry and debugger window."""
+import argparse,json,subprocess,time,uuid
+from pathlib import Path
+ROOT=Path(__file__).resolve().parents[1]
+p=argparse.ArgumentParser();p.add_argument("app",type=Path);p.add_argument("--narrow",action="store_true");args=p.parse_args()
+run=ROOT/"out"/("step-ui-"+uuid.uuid4().hex[:8]);inns=run/"Inns";inns.mkdir(parents=True);scenarios=run/"Scenario";scenarios.mkdir()
+scenario=scenarios/"Step";(scenario/"Area").mkdir(parents=True)
+(scenario/"Summary.xml").write_text('<Summary dataVersion="4"><Property><Name>Step</Name><Author>Verifier</Author><StartAreaId>1</StartAreaId></Property><Flags><Flag default="False"><Name>Probe</Name><True>Y</True><False>N</False></Flag></Flags></Summary>',encoding="utf8")
+(scenario/"Area"/"1.xml").write_text('<Area><Property><Id>1</Id><Name>Room</Name></Property><Events><Event><Ignitions><Number>1</Number></Ignitions><Contents><ContentsLine><Start/><Talk type="Message"><Text>First</Text></Talk><Set type="Flag" flag="Probe" value="True"/><Set type="Flag" flag="Probe" value="False"/><Talk type="Message"><Text>Second</Text></Talk><End complete="True"/></ContentsLine></Contents></Event></Events></Area>',encoding="utf8")
+inn=inns/"inn.json";inn.write_text(json.dumps(dict(format="reiwa-cardwirth-inn",version=8,name="Step test",party=dict(money=100,members=[dict(name="Alice",level=3,coupons={})],backpack=[]),shared_money=0,storage=[])),encoding="utf8");original=inn.read_bytes()
+(run/"settings.json").write_text(json.dumps(dict(PlayMusic=False,PlayEffects=False,InnAutoSave=True,OpenLastInn=False,ShareDiscordActivity=False,DarkMode=args.narrow)),encoding="utf8")
+fonts=run/"fonts.json";fonts.write_text(json.dumps({r:dict(scale=1.5) for r in ("dialog","body","heading","button","choice","listItem","listDetail","tab","status","input")} if args.narrow else {}),encoding="utf8")
+print("artifacts",run,flush=True)
+proc=subprocess.Popen(["powershell.exe","-NoProfile","-File",str(ROOT/"Inspect-IWA.ps1"),"-Executable",str(args.app.resolve()),"-InnDirectory",str(inns),"-ScenarioDirectory",str(scenarios),"-FontSettings",str(fonts)],stdin=subprocess.PIPE,stdout=subprocess.PIPE,encoding="utf8",cwd=ROOT)
+def req(command,**kw):
+    proc.stdin.write(json.dumps(dict(command=command,**kw))+"\n");proc.stdin.flush();r=json.loads(proc.stdout.readline());assert r.get("ok"),(command,kw,r);return r["result"]
+def act(name=None,id=None,kind="Button"):
+    q=dict(id=id) if id else dict(name=name,type=kind);req("wait",**q);req("activate",**q);time.sleep(.25)
+def shot(name):
+    time.sleep(.25);req("screenshot",path=str(run/(name+".png")));v=req("state",text=True,bounds=True);(run/(name+".json")).write_text(json.dumps(v,ensure_ascii=False),encoding="utf8");return v
+def main():req("select-window",main=True)
+def debugger():
+    req("select-window",title="シナリオのステップ実行");req("wait",id="DebugStepStatus")
+    if args.narrow:req("resize",width=500,height=650)
+def stopped(label):
+    for _ in range(30):
+        v=req("state",text=True,bounds=True)
+        if any(c["id"]=="DebugStepStatus" and label in c["name"] for c in v["controls"]):return
+        time.sleep(.15)
+    raise AssertionError(v)
+try:
+    assert json.loads(proc.stdout.readline())["ready"]
+    req("resize",width=650 if args.narrow else 1600,height=680 if args.narrow else 900)
+    act("スタート");act("Step test",kind="ListItem");act("入る")
+    act(id="InnOperationMenu");act(id="ToggleDebugMode")
+    act("貼紙を見る")
+    if args.narrow:act("詳細")
+    act("依頼を受ける");shot("start")
+    act(id="DebugStepAtStart");act("検証する")
+    debugger();stopped("Start");shot("first-stop")
+    act(id="DebugStepConditionAdd");shot("position-added")
+    act(id="DebugStepInto");stopped("Message");shot("message-stop")
+    act(id="DebugStepInto");main();req("wait",name="OK",type="Button");shot("first-message")
+    act("OK");debugger();stopped("ChangeFlag");shot("flag-stop")
+    act(id="DebugStepInto");stopped("ChangeFlag");shot("second-flag")
+    assert req("close-secondary-window")["closed"]
+    main();req("wait",name="OK",type="Button");v=shot("second-message")
+    assert any("Second" in c["name"] for c in v["controls"]),v
+    act("OK");req("wait",name="貼紙を見る",type="Button")
+    assert inn.read_bytes()==original
+    print("PASS initial stop, steps across game input, position condition and close-to-resume; original inn unchanged",flush=True)
+except Exception:
+    try:shot("failure")
+    except Exception:pass
+    raise
+finally:
+    assert req("force-quit")["exited"];proc.stdin.close();proc.wait(timeout=15)
