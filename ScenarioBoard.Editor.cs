@@ -34,7 +34,7 @@ internal static class ScenarioEditor
         return null;
     }
 
-    internal static ProcessStartInfo BuildStartInfo(ScenarioView work, string? executable)
+    internal static ProcessStartInfo BuildStartInfo(ScenarioView work, string? executable, string? cwxpath=null)
     {
         if ((ScenarioProblem(work) ?? ExecutableProblem(executable)) is string problem)
             throw new InvalidOperationException(problem);
@@ -47,6 +47,12 @@ internal static class ScenarioEditor
             WorkingDirectory = Path.GetDirectoryName(editor)!
         };
         start.ArgumentList.Add(Path.GetFullPath(Path.GetDirectoryName(work.Path)!));
+        if (cwxpath is not null)
+        {
+            if (cwxpath.Length>1024 || !System.Text.RegularExpressions.Regex.IsMatch(cwxpath,@"\A(?:area|battle|package):id:-?[0-9]+(?:/(?:menucard|enemycard):[0-9]+)?/event:[0-9]+(?:/:[0-9]+)*\z"))
+                throw new InvalidOperationException("確認できないCWXPathです。");
+            start.ArgumentList.Add(cwxpath);
+        }
         return start;
     }
 }

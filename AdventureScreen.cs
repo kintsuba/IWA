@@ -175,6 +175,7 @@ internal sealed partial class AdventureScreen : Grid
         _engine = engine;
         _inn = inn;
         _scenarioName = work.Name;
+        _traceWork = work;
         _hasSavedAdventure = inn.HasCheckpoint;
         _next = work.Format == "NEXT";
         _wsn = work.Format == "WSN";
