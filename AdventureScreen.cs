@@ -758,6 +758,7 @@ internal sealed partial class AdventureScreen : Grid
         _audio.StopEffectBoosterSound();
         _lifetime.Cancel();
         await _pending;
+        await FinishDiagnosticsAsync();
         await _audio.ReleaseScenarioAsync();
         await _engine.DisposeAsync();
         _lifetime.Dispose();
@@ -2116,6 +2117,8 @@ internal sealed partial class AdventureScreen : Grid
         cancellation.ThrowIfCancellationRequested();
         int missingCount = missing.Count(name => _reportedBackground.Add("missing:" + name));
         int invalidCount = invalid.Count(name => _reportedBackground.Add("invalid:" + name));
+        if (missingCount > 0) AddDiagnosticWarning("image_missing",count:missingCount);
+        if (invalidCount > 0) AddDiagnosticWarning("image_failed",count:invalidCount);
         if (missingCount > 0)
             Report(missingCount == 1 ? "背景画像のファイルが見つかりません。" : $"背景画像のファイルが{missingCount}件見つかりません。",
                 InfoBarSeverity.Warning);
@@ -2165,6 +2168,9 @@ internal sealed partial class AdventureScreen : Grid
         if (_closing is null) NotificationHost.Report(this, message, severity, error: error, onceKey: onceKey);
     }
 
-    private void ReportAudio(string message, string key) =>
+    private void ReportAudio(string message, string key)
+    {
+        AddDiagnosticWarning("audio",message);
         Report(message, InfoBarSeverity.Warning, onceKey: key);
+    }
 }

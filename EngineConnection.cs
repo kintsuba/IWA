@@ -49,7 +49,7 @@ internal sealed class EngineConnection : IAsyncDisposable
     internal static readonly string[] ClientCapabilities =
     [
         "visual_playback", "yield_waits", "capture_stage", "scenario_catalog", ScenarioCachePages.Capability, ScenarioCachePages.ListCapability,
-        "effect_booster_playback", "effect_booster_blend_capture", "effect_booster_checkpoint", "effect_booster_live_overlay", "effect_booster_screen_overlay", "numeric_display", "experimental_auto_selection", "field_card_menu_target", "spend_noeffect_card", "debug_trace", "debug_trace_decisions", "debug_checkpoints", "debug_stepping"
+        "effect_booster_playback", "effect_booster_blend_capture", "effect_booster_checkpoint", "effect_booster_live_overlay", "effect_booster_screen_overlay", "numeric_display", "experimental_auto_selection", "field_card_menu_target", "spend_noeffect_card", "debug_trace", "debug_trace_decisions", "debug_checkpoints", "debug_stepping", "debug_diagnostics"
     ];
     internal bool SupportsFormat(string format) => _formats.Contains(format);
     internal bool Supports(string command) => _commands?.Contains(command) == true;
@@ -171,7 +171,7 @@ internal sealed class EngineConnection : IAsyncDisposable
 
     internal void ConfigurePlayback(JsonObject request)
     {
-        foreach (string capability in ClientCapabilities.Where(c => c != "numeric_display" && c != "effect_booster_live_overlay" && c != "scenario_catalog" && c != ScenarioCachePages.Capability && c != ScenarioCachePages.ListCapability && c != "experimental_auto_selection" && c != "field_card_menu_target" && c != "spend_noeffect_card" && c != "debug_trace" && c != "debug_trace_decisions" && c != "debug_checkpoints" && c != "debug_stepping"))
+        foreach (string capability in ClientCapabilities.Where(c => c != "numeric_display" && c != "effect_booster_live_overlay" && c != "scenario_catalog" && c != ScenarioCachePages.Capability && c != ScenarioCachePages.ListCapability && c != "experimental_auto_selection" && c != "field_card_menu_target" && c != "spend_noeffect_card" && c != "debug_trace" && c != "debug_trace_decisions" && c != "debug_checkpoints" && c != "debug_stepping" && c != "debug_diagnostics"))
             request[capability] = HasCapability(capability);
     }
 
@@ -249,6 +249,7 @@ internal sealed class EngineConnection : IAsyncDisposable
     internal string? DebugEnvironmentName { get; private set; }
     internal bool SupportsDebugCheckpoints => HasCapability("debug_checkpoints") && Supports("debug_environment") && Supports("debug_checkpoint");
     internal bool SupportsDebugStepping => SupportsDebugCheckpoints && HasCapability("debug_stepping") && Supports("debug_step");
+    internal bool SupportsDebugDiagnostics=>SupportsDebugCheckpoints&&HasCapability("debug_diagnostics")&&Supports("debug_diagnostics");
     private DebugStepWindow? _stepWindow;
 
     internal async Task OpenDebugStepperAsync(CancellationToken cancellation)
@@ -351,7 +352,7 @@ internal sealed class EngineConnection : IAsyncDisposable
             // Read-only compatibility preflight and semaphore waits must not
             // make a previously authorized editing operation valid again.
             CheckUtilityRequestVersion(utilityVersion);
-            if (_stepWindow is { } step && command is not ("debug_step" or "debug_environment" or "debug_checkpoint" or "debug_trace_read" or "debug_trace_location" or "debug_trace_set"))
+            if (_stepWindow is { } step && command is not ("debug_step" or "debug_environment" or "debug_checkpoint" or "debug_trace_read" or "debug_trace_location" or "debug_trace_set" or "debug_diagnostics" or "debug_battle"))
             {
                 if (step.DisableRequested)
                 {

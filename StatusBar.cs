@@ -92,6 +92,11 @@ internal static class StatusBar
             menu.Items.Add(debug);
             menu.Opening += (_, _) => debug.Visibility = NumericDisplay.Debug ? Visibility.Visible : Visibility.Collapsed;
         }
+        var lastDiagnostic=new MenuFlyoutItem{Text="前回の診断",FontFamily=UiFonts.For(FontRole.MenuItem)};
+        AutomationProperties.SetAutomationId(lastDiagnostic,"InnLastDiagnostic");
+        lastDiagnostic.Click+=(_,_)=>{if(DiagnosticCapture.Last is {} capture)new ScenarioDiagnosticsWindow(capture).Activate();};
+        menu.Items.Add(lastDiagnostic);
+        menu.Opening+=(_,_)=>lastDiagnostic.Visibility=NumericDisplay.Debug&&DiagnosticCapture.Last is not null?Visibility.Visible:Visibility.Collapsed;
         registerPadMenu?.Invoke(pad);
         PadNavigation.Register(more, pad.Show);
         var right = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, Children = { more, settings } };

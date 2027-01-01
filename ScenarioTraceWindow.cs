@@ -189,6 +189,11 @@ internal sealed class ScenarioTraceWindow : WindowEx
         _status.Text = "履歴を取得しています…";
     }
 
+    internal bool SelectSequence(long generation,long seq)
+    {
+        if(_generation!=generation||!_rows.Any(r=>Number(r,"seq")==seq))return false;
+        _kind.SelectedIndex=0;_search.Text="";Rebuild(seq);Activate();return true;
+    }
     internal long Generation => _generation;
     internal long Cursor => _cursor;
     internal void SetStatus(string message) => _status.Text = message;
