@@ -49,7 +49,7 @@ internal sealed class EngineConnection : IAsyncDisposable
     internal static readonly string[] ClientCapabilities =
     [
         "visual_playback", "yield_waits", "capture_stage", "scenario_catalog", ScenarioCachePages.Capability, ScenarioCachePages.ListCapability,
-        "effect_booster_playback", "effect_booster_blend_capture", "effect_booster_checkpoint", "effect_booster_live_overlay", "effect_booster_screen_overlay", "numeric_display", "experimental_auto_selection", "field_card_menu_target", "spend_noeffect_card", "debug_trace", "debug_trace_decisions", "debug_checkpoints", "debug_stepping", "debug_diagnostics"
+        "effect_booster_playback", "effect_booster_blend_capture", "effect_booster_checkpoint", "effect_booster_live_overlay", "effect_booster_screen_overlay", "numeric_display", "experimental_auto_selection", "field_card_menu_target", "spend_noeffect_card", "debug_trace", "debug_trace_decisions", "debug_checkpoints", "debug_stepping", "debug_diagnostics", "debug_cases"
     ];
     internal bool SupportsFormat(string format) => _formats.Contains(format);
     internal bool Supports(string command) => _commands?.Contains(command) == true;
@@ -150,6 +150,7 @@ internal sealed class EngineConnection : IAsyncDisposable
         if (!selected.IsSubsetOf(capabilities) || selected.Any(c => !ClientCapabilities.Contains(c)))
             throw new LocalizedException("CardWirthRE の接続確認で、未提示の表示機能が選択されました。");
         _selected = selected;
+        DebugCaseCapabilityAvailable=SupportsDebugCases;
         if (!Supports("scenario_scan_begin") || !Supports("scenario_scan_poll") || !Supports("scenario_scan_cancel"))
         {
             _selected.Remove("scenario_catalog");
@@ -249,6 +250,8 @@ internal sealed class EngineConnection : IAsyncDisposable
     internal string? DebugEnvironmentName { get; private set; }
     internal bool SupportsDebugCheckpoints => HasCapability("debug_checkpoints") && Supports("debug_environment") && Supports("debug_checkpoint");
     internal bool SupportsDebugStepping => SupportsDebugCheckpoints && HasCapability("debug_stepping") && Supports("debug_step");
+    internal static volatile bool DebugCaseCapabilityAvailable;
+    internal bool SupportsDebugCases=>HasCapability("debug_cases")&&Supports("debug_case")&&Supports("debug_run")&&Supports("debug_coverage");
     internal bool SupportsDebugDiagnostics=>SupportsDebugCheckpoints&&HasCapability("debug_diagnostics")&&Supports("debug_diagnostics");
     private DebugStepWindow? _stepWindow;
 
@@ -352,7 +355,7 @@ internal sealed class EngineConnection : IAsyncDisposable
             // Read-only compatibility preflight and semaphore waits must not
             // make a previously authorized editing operation valid again.
             CheckUtilityRequestVersion(utilityVersion);
-            if (_stepWindow is { } step && command is not ("debug_step" or "debug_environment" or "debug_checkpoint" or "debug_trace_read" or "debug_trace_location" or "debug_trace_set" or "debug_diagnostics" or "debug_battle"))
+            if (_stepWindow is { } step && command is not ("debug_step" or "debug_environment" or "debug_checkpoint" or "debug_trace_read" or "debug_trace_location" or "debug_trace_set" or "debug_diagnostics" or "debug_battle" or "debug_case" or "debug_run" or "debug_coverage"))
             {
                 if (step.DisableRequested)
                 {

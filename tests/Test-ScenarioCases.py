@@ -1,0 +1,68 @@
+"""Record and replay a treasure test using the actual IWA screens."""
+import argparse,json,subprocess,time,uuid,sys
+from pathlib import Path
+ROOT=Path(__file__).resolve().parents[1]
+sys.path.insert(0,str(ROOT.parent/"CardWirthRE"/"tests"))
+from debug_cases import treasure
+p=argparse.ArgumentParser();p.add_argument("app",type=Path);p.add_argument("--narrow",action="store_true");args=p.parse_args()
+run=ROOT/"out"/("case-ui-"+uuid.uuid4().hex[:8]);inns=run/"Inns";inns.mkdir(parents=True);scenarios=run/"Scenario";scenarios.mkdir()
+_,area=treasure(scenarios/"Treasure")
+inn=inns/"inn.json";inn.write_text(json.dumps(dict(format="reiwa-cardwirth-inn",version=8,name="Case test",party=dict(money=100,members=[dict(name="Alice",level=3,coupons={})],backpack=[]),shared_money=0,storage=[])),encoding="utf8");original=inn.read_bytes()
+(run/"settings.json").write_text(json.dumps(dict(PlayMusic=False,PlayEffects=False,InnAutoSave=True,OpenLastInn=False,ShareDiscordActivity=False,DarkMode=args.narrow)),encoding="utf8")
+fonts=run/"fonts.json";fonts.write_text(json.dumps({r:dict(scale=1.5) for r in ("dialog","body","heading","button","choice","listItem","listDetail","tab","status","input")} if args.narrow else {}),encoding="utf8")
+print("artifacts",run,flush=True)
+proc=subprocess.Popen(["powershell.exe","-NoProfile","-File",str(ROOT/"Inspect-IWA.ps1"),"-Executable",str(args.app.resolve()),"-InnDirectory",str(inns),"-ScenarioDirectory",str(scenarios),"-FontSettings",str(fonts)],stdin=subprocess.PIPE,stdout=subprocess.PIPE,encoding="utf8",cwd=ROOT)
+def req(command,**kw):
+    proc.stdin.write(json.dumps(dict(command=command,**kw))+"\n");proc.stdin.flush();r=json.loads(proc.stdout.readline());assert r.get("ok"),(command,kw,r);return r["result"]
+def act(name=None,id=None,kind="Button"):
+    q=dict(id=id) if id else dict(name=name,type=kind);req("wait",**q);req("activate",**q);time.sleep(.2)
+def shot(name):
+    time.sleep(.25);req("screenshot",path=str(run/(name+".png")));v=req("state",text=True,bounds=True);(run/(name+".json")).write_text(json.dumps(v,ensure_ascii=False),encoding="utf8");return v
+def wait_name(fragment,seconds=60):
+    end=time.monotonic()+seconds
+    while time.monotonic()<end:
+        v=req("state",text=True)
+        if any(fragment in c.get("name","") for c in v["controls"]):return v
+        time.sleep(.2)
+    raise AssertionError((fragment,v))
+try:
+    assert json.loads(proc.stdout.readline())["ready"]
+    req("resize",width=650 if args.narrow else 1600,height=680 if args.narrow else 900)
+    act("スタート");act("Case test",kind="ListItem");act("入る")
+    act(id="InnOperationMenu");act(id="ToggleDebugMode")
+    act("貼紙を見る")
+    if args.narrow:act("詳細")
+    act("依頼を受ける");act("検証する")
+    act("Chest");act("Open");act("OK")
+    act("冒険のメニュー");act(id="AdventureDebugCase")
+    req("wait",id="DebugCaseName");req("set",id="DebugCaseName",value="Treasure test");shot("record")
+    act("帰還時に保存")
+    act("冒険のメニュー");act(id="AdventureDebugCaseCycle");req("wait",name="中断・再開",type="Button");shot("cycle-confirm");act("中断・再開")
+    req("wait",name="Chest",type="Button");act("Chest");act("OK");act("Finish")
+    req("wait",name="貼紙を見る",type="Button")
+    act(id="InnOperationMenu");act(id="InnDebugCases")
+    req("select-window",title="シナリオテスト");req("wait",id="CaseList")
+    if args.narrow:req("resize",width=550,height=680)
+    wait_name("Treasure test");shot("case-list")
+    act(id="CaseRun");act("開始");wait_name("一致 1 件");shot("replay")
+    act(id="CaseCoverage");wait_name("未通過");shot("coverage")
+    act(id="CaseCoverageState");act("未通過",kind="ListItem");shot("coverage-filter")
+    act(id="CaseHistory");wait_name("一致");shot("history")
+    old=area.read_text(encoding="utf8")
+    area.write_text(old.replace('<Talk type="Message" name="○"><Text>Already opened</Text></Talk>','<Start name="○"><Contents><ContentsLine><Get type="Item" id="1" targets="Backpack"/><Talk type="Message"><Text>Already opened</Text></Talk></ContentsLine></Contents></Start>'),encoding="utf8")
+    act(id="CaseMode");act("修正版との比較",kind="ListItem");act(id="CaseRun");act("開始")
+    wait_name("差あり 1 件");shot("difference")
+    req("wait",id="CaseOrigin",until="enabled");act(id="CaseOrigin")
+    req("select-window",title="イベント実行履歴");req("wait",id="TraceStatus")
+    if args.narrow:req("resize",width=550,height=650)
+    shot("difference-source");assert req("close-secondary-window")["closed"]
+    time.sleep(.5);req("select-window",title="シナリオテスト")
+    assert req("close-secondary-window")["closed"]
+    req("select-window",main=True);assert inn.read_bytes()==original
+    print("PASS IWA case recording, normal suspend/resume, separate process replay, coverage and original inn unchanged",flush=True)
+except Exception:
+    try:shot("failure")
+    except Exception:pass
+    raise
+finally:
+    assert req("force-quit")["exited"];proc.stdin.close();proc.wait(timeout=15)

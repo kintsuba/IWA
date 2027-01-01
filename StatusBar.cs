@@ -94,6 +94,10 @@ internal static class StatusBar
             menu.Items.Add(debug);
             menu.Opening += (_, _) => debug.Visibility = NumericDisplay.Debug ? Visibility.Visible : Visibility.Collapsed;
         }
+        var cases=new MenuFlyoutItem{Text="シナリオテスト",FontFamily=UiFonts.For(FontRole.MenuItem)};
+        AutomationProperties.SetAutomationId(cases,"InnDebugCases");
+        cases.Click+=async(_,_)=>await ScenarioCaseWindow.OpenAsync();
+        menu.Items.Add(cases);menu.Opening+=(_,_)=>cases.Visibility=NumericDisplay.Debug&&EngineConnection.DebugCaseCapabilityAvailable?Visibility.Visible:Visibility.Collapsed;
         var lastDiagnostic=new MenuFlyoutItem{Text="前回の診断",FontFamily=UiFonts.For(FontRole.MenuItem)};
         AutomationProperties.SetAutomationId(lastDiagnostic,"InnLastDiagnostic");
         lastDiagnostic.Click+=(_,_)=>{

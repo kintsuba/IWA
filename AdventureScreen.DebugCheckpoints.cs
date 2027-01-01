@@ -9,6 +9,42 @@ namespace IWA;
 internal sealed partial class AdventureScreen
 {
     private ScenarioDiagnosticsWindow? _diagnosticsWindow;
+    private string? _caseName;
+    private async Task RecordCaseAsync()
+    {
+        if(XamlRoot is not {} root)return;
+        await RunCampActionAsync(async token=>{
+            var state=await _engine.RequestAsync(new(){["command"]="debug_case",["debug_action"]="status"},token);
+            if(state["available"]?.GetValue<bool>()!=true){Report("この試行は再実行用に記録できません。再テストからやり直してください。",InfoBarSeverity.Warning);return;}
+            bool hasSteps=(state["steps"]?.GetValue<int>()??0)>0;
+            var entry=new CenteredEntry{MaxLength=80,Text=_caseName??"",PlaceholderText="例：宝箱の二重取得"};
+            AutomationProperties.SetAutomationId(entry,"DebugCaseName");
+            var dialog=new CenteredActionDialog{XamlRoot=root,Title="テストケースの保存",Content=new StackPanel{Spacing=8,Children={Text($"開始から {state["steps"]} 件の操作を記録しています。",14),Text("ケース名",14),entry}},PrimaryButtonText="帰還時に保存",SecondaryButtonText="途中保存",CloseButtonText="取消",IsPrimaryButtonEnabled=!string.IsNullOrWhiteSpace(entry.Text),IsSecondaryButtonEnabled=hasSteps&&!string.IsNullOrWhiteSpace(entry.Text)};
+            entry.TextChanged+=(_,_)=>{dialog.IsPrimaryButtonEnabled=!string.IsNullOrWhiteSpace(entry.Text);dialog.IsSecondaryButtonEnabled=hasSteps&&dialog.IsPrimaryButtonEnabled;};
+            var result=await dialog.ShowAsync();
+            if(result==ContentDialogResult.Primary){_caseName=entry.Text.Trim();Report("帰還時にテストケースを保存します。",InfoBarSeverity.Informational);}
+            else if(result==ContentDialogResult.Secondary){
+                await _engine.RequestAsync(new(){["command"]="debug_case",["debug_action"]="save",["name"]=entry.Text.Trim()},token);
+                Report("テストケースを保存しました。",InfoBarSeverity.Success);
+            }
+        });
+    }
+    private async Task DebugCaseCycleAsync()
+    {
+        if(XamlRoot is not {} root||!_canSave)return;
+        await RunCampActionAsync(async token=>{
+            var confirm=new CenteredActionDialog{XamlRoot=root,Title="通常の中断・再開を検証",Content=Text("検証用の宿に通常の中断データを保存し、そこから再開します。通常の宿には影響しません。",14),PrimaryButtonText="中断・再開",CloseButtonText="取消"};
+            if(await confirm.ShowAsync()!=ContentDialogResult.Primary)return;
+            var result=await _engine.RequestAsync(new(){["command"]="debug_case",["debug_action"]="cycle"},token,TimeSpan.FromMinutes(2));
+            CloseTraceWindow();_audio.StopEffects();_audio.StopEffectBoosterSound();_holdCtrl.Stop();_scenarioWaitTimer.Stop();ResetEffectBoosterInput();ClearEffectBoosterBackdrop();ClearEffectBoosterOverlay();
+            await _audio.ReleaseScenarioAsync();
+            await _audio.ApplyScenarioResponseAsync(result,AssetPath,ReportAudio,_scenarioMaterialIdentity,_packedScenario,(request,t)=>_engine.RequestAsync(request,t),token);
+            var message=new AdventureMessage(result);await message.DecodeGlyphsAsync(token);_log.Clear();_log.AddMessage(message);
+            if(_panel.Visibility==Visibility.Visible)ClosePanel();
+            await DisplayAsync(result,message,token,resumed:true);
+            Report(result["case_resume_check"]?["equal"]?.GetValue<bool>()==true?"中断・再開前後の状態が一致しました。":"中断・再開前後に差があります。",result["case_resume_check"]?["equal"]?.GetValue<bool>()==true?InfoBarSeverity.Success:InfoBarSeverity.Warning);
+        });
+    }
     private DiagnosticCapture? _lastDiagnostic;
     private readonly JsonArray _diagnosticWarnings=new();
     private void AddDiagnosticWarning(string reason,string? path=null,int count=1)
@@ -69,6 +105,12 @@ internal sealed partial class AdventureScreen
     private async Task FinishDiagnosticsAsync()
     {
         var window=_diagnosticsWindow;_diagnosticsWindow=null;window?.Close();
+        if(_engine.SupportsDebugCases&&_caseName is {} name&&_engine.DebugEnvironmentId is not null&&!_disconnected){
+            using var caseTimeout=new CancellationTokenSource(TimeSpan.FromSeconds(8));
+            try{await _engine.RequestAsync(new(){["command"]="debug_case",["debug_action"]="save",["name"]=name},caseTimeout.Token);ScenarioCaseWindow.LastSaveMessage="テストケースを保存しました。";}
+            catch(Exception){ScenarioCaseWindow.LastSaveMessage="テストケースを保存できませんでした。";}
+            _caseName=null;
+        }
         if(!_engine.SupportsDebugDiagnostics||_engine.DebugEnvironmentId is null)return;
         // Use a separate timeout: the adventure lifetime is already cancelled.
         // Never retry a scenario operation to obtain its diagnostics.
@@ -98,6 +140,13 @@ internal sealed partial class AdventureScreen
             var diagnostics=new MenuFlyoutItem{Text="シナリオの診断",FontFamily=UiFonts.For(FontRole.MenuItem)};
             AutomationProperties.SetAutomationId(diagnostics,"AdventureDiagnostics");diagnostics.Click+=async(_,_)=>await OpenDiagnosticsAsync();
             menu.Items.Add(diagnostics);
+        }
+        if(_engine.SupportsDebugCases){
+            var record=new MenuFlyoutItem{Text="テストケースの保存",FontFamily=UiFonts.For(FontRole.MenuItem)};
+            AutomationProperties.SetAutomationId(record,"AdventureDebugCase");record.Click+=async(_,_)=>await RecordCaseAsync();menu.Items.Add(record);
+            var cycle=new MenuFlyoutItem{Text="通常の中断・再開を検証",FontFamily=UiFonts.For(FontRole.MenuItem)};
+            AutomationProperties.SetAutomationId(cycle,"AdventureDebugCaseCycle");cycle.Click+=async(_,_)=>await DebugCaseCycleAsync();menu.Items.Add(cycle);
+            menu.Opening+=(_,_)=>cycle.IsEnabled=_canSave;
         }
         if (_engine.SupportsDebugStepping)
         {
