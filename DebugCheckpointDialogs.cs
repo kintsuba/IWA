@@ -57,12 +57,17 @@ internal static class DebugCheckpointDialogs
         },root);
         bool canSave=active && state["can_save"]?.GetValue<bool>()==true && state["source_verified"]?.GetValue<bool>()==true;
         var content=new StackPanel { Spacing=8 };
-        content.Children.Add(Label(state["source_verified"]?.GetValue<bool>()==true?"作品ファイル一致（外部素材は未確認）":"シナリオの版が変わったか、確認できません。復元時に再確認します。"));
+        bool tainted = state["source_tainted"]?.GetValue<bool>() == true;
+        content.Children.Add(Label(tainted
+            ? "この試行中にシナリオが変更されました。保存には復元または再テストが必要です。"
+            : state["source_verified"]?.GetValue<bool>() == true
+                ? "作品ファイル一致（外部素材は未確認）"
+                : "シナリオの版が変わったか、確認できません。復元時に再確認します。"));
         content.Children.Add(list);
         if(rows.Count==0)content.Children.Add(Label("保存地点がありません。"));
         var entry=new CenteredEntry{MaxLength=80,PlaceholderText="例：宝箱を開ける前"};
         StyleEntry(entry,16);AutomationProperties.SetAutomationId(entry,"DebugCheckpointName");AutomationProperties.SetName(entry,"保存名");
-        if(active){content.Children.Add(Label("保存名"));content.Children.Add(entry);entry.IsEnabled=canSave;if(!canSave)content.Children.Add(Label("現在の状態では保存できません。入力待ちの地点でお試しください。"));}
+        if(active){content.Children.Add(Label("保存名"));content.Children.Add(entry);entry.IsEnabled=canSave;if(!canSave && !tainted)content.Children.Add(Label("現在の状態では保存できません。入力待ちの地点でお試しください。"));}
         var delete=Button("地点を削除…",ButtonRole.Standard);
         AutomationProperties.SetAutomationId(delete,"DebugCheckpointDelete");
         delete.IsEnabled=false;

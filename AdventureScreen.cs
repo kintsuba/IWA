@@ -1280,11 +1280,13 @@ internal sealed partial class AdventureScreen : Grid
 
     private async void Save() => await RunCampActionAsync(async cancellation =>
     {
+        bool debug = _engine.DebugEnvironmentId is not null;
+        if (debug && !await RefreshDebugSaveAvailabilityAsync(cancellation)) return;
         var details = new StackPanel { Spacing = 8 };
         details.Children.Add(new TextBlock { FontFamily = UiFonts.For(FontRole.Dialog), Text = _scenarioName, TextWrapping = TextWrapping.Wrap });
-        details.Children.Add(new TextBlock { FontFamily = UiFonts.For(FontRole.Dialog), Text = $"保存先　{_inn.Name}", TextWrapping = TextWrapping.Wrap });
-        if (_hasSavedAdventure)
-            details.Children.Add(new TextBlock { FontFamily = UiFonts.For(FontRole.Dialog), Text = "前回の冒険の記録に上書きします。", TextWrapping = TextWrapping.Wrap });
+        details.Children.Add(new TextBlock { FontFamily = UiFonts.For(FontRole.Dialog), Text = debug ? "保存先　検証用の宿" : $"保存先　{_inn.Name}", TextWrapping = TextWrapping.Wrap });
+        if (debug || _hasSavedAdventure)
+            details.Children.Add(new TextBlock { FontFamily = UiFonts.For(FontRole.Dialog), Text = debug ? "検証用の宿に新しい保存地点を追加します。以前の保存地点は残ります。" : "前回の冒険の記録に上書きします。", TextWrapping = TextWrapping.Wrap });
 
         var confirmation = new CenteredActionDialog
         {
@@ -1295,8 +1297,8 @@ internal sealed partial class AdventureScreen : Grid
         if (await confirmation.ShowAsync() != ContentDialogResult.Primary) return;
 
         await _engine.RequestAsync(new() { ["command"] = "save_adventure" }, cancellation);
-        _hasSavedAdventure = true;
-        Report("冒険を保存しました。", InfoBarSeverity.Success);
+        if (!debug) _hasSavedAdventure = true;
+        Report(debug ? "チェックポイントを保存しました。" : "冒険を保存しました。", InfoBarSeverity.Success);
     });
 
     private async void Suspend()
@@ -1305,6 +1307,7 @@ internal sealed partial class AdventureScreen : Grid
         bool suspended = false;
         await RunCampActionAsync(async cancellation =>
         {
+            if (_engine.DebugEnvironmentId is not null && !await RefreshDebugSaveAvailabilityAsync(cancellation)) return;
             var confirmation = new CenteredActionDialog
             {
                 XamlRoot = XamlRoot, Title = "冒険を中断しますか？",
@@ -1396,7 +1399,10 @@ internal sealed partial class AdventureScreen : Grid
     private async Task DisplayAsync(JsonNode result, AdventureMessage message, CancellationToken cancellation, bool resumed = false, bool returnPresentation = false)
     {
         cancellation.ThrowIfCancellationRequested();
-        if(result["debug_checkpoint_warning"]?.GetValue<string>() is { } warning) Report("自動保存できませんでした。"+warning,InfoBarSeverity.Warning);
+        if (result["debug_checkpoint_warning"]?.GetValue<string>() is { } warning)
+            Report(result["source_verified"]?.GetValue<bool>() == false
+                ? "シナリオが変更されたため、この試行は保存できません。復元または再テストしてください。"
+                : "自動保存できませんでした。" + warning, InfoBarSeverity.Warning);
         CheckUtilityBattleBoundary(result);
         CancelFieldTarget(restoreFocus: false);
         bool wasShared = SharedTable;

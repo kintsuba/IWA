@@ -25,6 +25,26 @@ internal sealed partial class AdventureScreen
         item.Click+=async(_,_)=>await OpenDebugCheckpointsAsync();
         menu.Items.Add(item);
     }
+    private void ApplyDebugSaveAvailability(JsonNode state)
+    {
+        bool canSave = state["can_save"]?.GetValue<bool>() == true;
+        if (_canSave == canSave) return;
+        _canSave = canSave;
+        if (_inArea && !_skinSystem && !_skinDeparture) FillCampCards();
+        RefreshCamp();
+    }
+
+    private async Task<bool> RefreshDebugSaveAvailabilityAsync(CancellationToken cancellation)
+    {
+        var state = await _engine.RequestAsync(new() { ["command"] = "debug_checkpoint", ["debug_action"] = "list" }, cancellation);
+        ApplyDebugSaveAvailability(state);
+        if (_canSave) return true;
+        Report(state["source_tainted"]?.GetValue<bool>() == true
+            ? "シナリオが変更されたため、この試行は保存できません。復元または再テストしてください。"
+            : "現在の状態では保存できません。", InfoBarSeverity.Warning);
+        return false;
+    }
+
     private async Task OpenDebugCheckpointsAsync()
     {
         if(XamlRoot is not { } root || _engine.DebugEnvironmentId is null || _waitingForScenario || _traceRequest)return;
@@ -33,6 +53,7 @@ internal sealed partial class AdventureScreen
             while(!cancellation.IsCancellationRequested)
             {
                 var state=await _engine.RequestAsync(new(){["command"]="debug_checkpoint",["debug_action"]="list"},cancellation);
+                ApplyDebugSaveAvailability(state);
                 var choice=await DebugCheckpointDialogs.CheckpointAsync(root,state,true);
                 if(choice is null)return;
                 JsonObject request;

@@ -4,9 +4,9 @@ from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT.parent/"CardWirthRE"/"tests"))
 from debug_checkpoints import fixture
-p=argparse.ArgumentParser();p.add_argument("app",type=Path);p.add_argument("--narrow",action="store_true");p.add_argument("--variables",action="store_true");args=p.parse_args()
+p=argparse.ArgumentParser();p.add_argument("app",type=Path);p.add_argument("--narrow",action="store_true");p.add_argument("--variables",action="store_true");p.add_argument("--camp-save",action="store_true");p.add_argument("--baseline",action="store_true");args=p.parse_args()
 run=ROOT/"out"/("debug-replay-"+uuid.uuid4().hex[:8]);inns=run/"Inns";inns.mkdir(parents=True);scenarios=run/"Scenario";scenarios.mkdir()
-if args.variables:
+if args.variables or args.camp_save:
     path=scenarios/"Replay";(path/"Area").mkdir(parents=True)
     (path/"Summary.xml").write_text('<Summary dataVersion="4"><Property><Name>Replay</Name><Author>Verifier</Author><StartAreaId>1</StartAreaId></Property><Flags><Flag default="False"><Name>Safe</Name><True>Y</True><False>N</False></Flag></Flags></Summary>',encoding="utf8")
     (path/"Area"/"1.xml").write_text('<Area><Property><Id>1</Id><Name>Room</Name></Property><MenuCards><MenuCard><Property><Name>Check</Name></Property><Events><Event><Ignitions><Number>1</Number></Ignitions><Contents><Branch type="Flag" flag="Safe"><Contents><Talk type="Message" name="&#9675;"><Text>yes</Text></Talk><Talk type="Message" name="&#215;"><Text>no</Text></Talk></Contents></Branch></Contents></Event></Events></MenuCard></MenuCards></Area>',encoding="utf8")
@@ -45,6 +45,34 @@ try:
     if args.narrow:act("\u8a73\u7d30")
     act("\u4f9d\u983c\u3092\u53d7\u3051\u308b");shot("start")
     act("\u691c\u8a3c\u3059\u308b")
+    if args.camp_save:
+        req("wait",name="Check",type="Button")
+        act(id="AdventureCamp");shot("camp")
+        for i in range(2):
+            act("\u30bb\u30fc\u30d6");req("wait",name="\u4fdd\u5b58\u3057\u3066\u7d9a\u3051\u308b",type="Button")
+            v=shot("camp-save-"+str(i))
+            names=[x["name"] for x in v["controls"]]
+            if not args.baseline:
+                assert any("\u691c\u8a3c" in n and "\u8ffd\u52a0" in n for n in names),names
+                assert not any("\u4e0a\u66f8\u304d" in n for n in names),names
+            act("\u4fdd\u5b58\u3057\u3066\u7d9a\u3051\u308b")
+        menu();req("wait",id="DebugCheckpointList");v=shot("camp-points")
+        if not args.baseline:
+            assert sum("名前付き · セーブ" in x["name"] for x in v["controls"] if x["type"]=="ListItem")==2,v
+            req("key",key="Escape");req("wait",id="DebugCheckpointList",until="absent")
+            area=path/"Area"/"1.xml"
+            old=area.read_bytes()
+            area.write_bytes(old.replace(b"Room",b"Test"))
+            menu();req("wait",id="DebugCheckpointList");v=shot("changed")
+            assert any("\u3053\u306e\u8a66\u884c\u4e2d" in x["name"] for x in v["controls"]),v
+            req("key",key="Escape");req("wait",id="DebugCheckpointList",until="absent")
+            area.write_bytes(old)
+            menu();req("wait",id="DebugCheckpointList");v=shot("reverted")
+            assert any("\u3053\u306e\u8a66\u884c\u4e2d" in x["name"] for x in v["controls"]),v
+            select_named("\u30bb\u30fc\u30d6");act("\u5fa9\u5143");act("\u5fa9\u5143");req("wait",name="Check",type="Button");shot("clean-restored")
+        assert inn.read_bytes()==original
+        print("PASS camp save UI",flush=True)
+        sys.exit(0)
     if args.variables:
         req("wait",name="Check",type="Button");shot("area")
         menu();req("wait",id="DebugCheckpointVariables");act(id="DebugCheckpointVariables");req("wait",id="DebugVariables");select_named("Safe");req("set",id="DebugVariableValue",value="true");shot("variable");act("\u5909\u66f4")
