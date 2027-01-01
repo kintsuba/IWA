@@ -8,7 +8,9 @@
 
 ### 1. リリースを指示されたとき
 
-まず `python -X utf8 tools/release.py next` で版番号を確認し、`docs/releases/<版>.md`（[初回の例](releases/0.1.0-alpha.1.md)）に前回からの変更点や注意点をプレイヤー向けに短くまとめ、コミットして push します。タイトルは GitHub 側に表示され、ダウンロード案内・報告先・折りたたみの SHA-256 は自動で付きます。操作手順の全文は ZIP 内の「はじめに.txt」に残します。
+まず `python -X utf8 tools/release.py next` で版番号を確認し、`docs/releases/<版>.md`に前回からの変更点や注意点をプレイヤー向けに短くまとめ、コミットして push します。タイトルは GitHub 側に表示され、ダウンロード案内・報告先・折りたたみの SHA-256 は自動で付きます。操作手順の全文は ZIP 内の「はじめに.txt」に残します。
+
+対応形式と宿の移行条件は [操作ガイド](guide.md) と実際の「取込」画面で確認します。配布用の案内は [alpha-guide.txt](alpha-guide.txt)、起動手順は [New-REIWAReleaseZip.ps1](../New-REIWAReleaseZip.ps1) から生成します。過去の下書きは流用せず、更新があれば配布サイトと両リポジトリの README にも反映します。
 
 ```powershell
 python -X utf8 tools/release.py release
@@ -60,7 +62,7 @@ ZIP全体を読み返して元ファイルとの一致を確認してから出�
 PowerShell 7 で実行します。原作画像の出典一覧と両 ReadMe があるフォルダーを指定し、RE の references に CardWirthPy Classic を用意します。起動アイコンは含めません。
 
 ```powershell
-$version = '0.1.0-alpha.1'
+$version = python -X utf8 tools/release.py next
 $zip = "out/alpha/REIWA-win-x64-$version.zip"
 $assets = "$HOME/Downloads/REIWA-release-inputs"
 .\New-REIWAReleaseZip.ps1 -EngineRoot ..\CardWirthRE -OutputZip $zip -ReleaseVersion $version -ApprovedClassicAssets $assets -IncludeClassicMedia
@@ -81,14 +83,20 @@ python -X utf8 tools/prepare-alpha-release.py $zip
 - 試遊用の宿を新規作成し、冒険者を登録して編成します。別途用意したクラシック作品で購入して帰宿し、アプリを終了します。同じ宿を開き、隊列・残金・購入品を照合します。NEXT作品を受注して帰宿し、再起動後にクラシック側でもう一度確認します。
 - Windows の版、両作品の版、ZIP のハッシュ、各段階の結果を記録します。進行不能や宿の破損があれば公開を見送ります。
 
-### 0.1.0-alpha.1 のローカル検証記録
+### 公開済みのアルファ版
+
+[v0.1.0-alpha.1](https://github.com/kintsuba/IWA/releases/tag/v0.1.0-alpha.1) は2027年1月1日に公開しました。IWA `44bc7c1`、[RE `adde559` の CI](https://github.com/kintsuba/CardWirthRE/actions/runs/53095435156) と両 ZIP のハッシュを照合済みです。公開時の本文と SHA-256 はリリースページにあります。
+
+この版の「はじめに.txt」には、Py専用シナリオと宿の取り込みについて古い記述があります。現在の案内は [README](../README.md) を参照してください。公開済みの ZIP は変更していません。
+
+### 公開前の別ビルドでの検証記録
 
 2027-01-01、IWA `da5c5c8` と RE `adde559` で作成。本体 ZIP の SHA-256 は `507cc3f9323c2b004b32395b6b489f0548645ddc88674216746738e84defef43`。起動アイコンは未収録です。
 
 - ZIP 全673件、publish 出力511件、23パッケージの通知を検査。出典一覧の原作画像67件と追加の Classic 素材61件（BGM 10、効果音45、背景6）を同梱。Fairytale 2026-12-22 を指定した再ビルドでも検査に合格し、内容差は起動用 EXE とそのハッシュを含む release-inventory.json のみでした。
 - RE のローカル検査は Rust 97件成功・1件除外、結合101組、Node.js 10件成功。API と依存通知を照合。IWA は配布通知15件、音源11件、合成データでの同意処理5件成功。
 - 展開したエンジンで『アトリエ・オリヴィニス』v1.01.2 →『リューン大通りの探偵たち』v1.00.2 → 前者の順で、購入、帰宿、再起動後の残金と購入品、保存競合を確認。別途、技能習得と異なる形式での使用も確認。
-- 公開は保留。上記のクリーンな Windows での GUI 確認、対象コミットの GitHub Actions、#17 の残る比較と #9 の公開者判断は未完了です。
+- この記録にはクリーンな Windows での GUI 確認や #9 の公開者判断の結果は含まれません。
 
 ## α版に承認済み素材を加える場合
 
@@ -101,9 +109,9 @@ python -X utf8 tools/prepare-alpha-release.py $zip
 
 - BGM・効果音・背景を加える場合は `-ApprovedClassicAssets` と `-IncludeClassicMedia` を併用します。エンジン側の `references/CardWirthPy/Data/Skin/Classic` 内で [同梱リスト](../tools/ClassicMedia.txt) にある素材を同梱します。SoundFontは下記の手順で取得します。
 
-初期設定ではSoundFont以外の外部素材を使用しません。GitHub Actionsで実行する場合はWindowsランナーで
+`New-REIWAReleaseZip.ps1` を素材指定なしで直接実行した場合、SoundFont以外の外部素材は使用しません。GitHub Actionsで実行する場合はWindowsランナーで
 両リポジトリのコミットを固定してチェックアウトし、同じコマンドで生成したZIPを成果物にできます。
-このスクリプトはGitHub ReleaseやBowlRollへの公開は行いません。
+ZIPの作成だけでは GitHub Releases に公開されません。
 
 ## 同梱ライブラリと利用条件
 

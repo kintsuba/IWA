@@ -1,6 +1,6 @@
 # IWA ゲームパッド対応設計書
 
-実装前の設計。基準は IWA `5487da7`。対象は [ゲームパッド対応 #15](https://github.com/kintsuba/IWA/issues/15) と [キーボード操作 #22](https://github.com/kintsuba/IWA/issues/22) の共通部分。以下の型名は新設案、既存ファイル内の識別子は接続先の目印とする。
+初期設計と実装後の検証記録。基準は IWA `5487da7`。対象は [ゲームパッド対応 #15](https://github.com/kintsuba/IWA/issues/15) と [キーボード操作 #22](https://github.com/kintsuba/IWA/issues/22) の共通部分。以下の型名は新設案、既存ファイル内の識別子は接続先の目印とする。
 
 ## 1. 目的と完成条件
 

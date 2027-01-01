@@ -260,9 +260,11 @@ $date
 2. 展開先の「CardWirth REIWA」フォルダーで「CardWirth REIWA.exe」を開きます。
    App フォルダーは起動ファイルと同じ場所に置いたままにしてください。
 3. 初回起動時は App\DistributionLicenses\DistributionTerms.txt と記載のライセンス原文を確認し、同意する場合のみ起動してください。
-4. 「スタート」から新しい宿を作り、「パーティ編成」で冒険者を登録してパーティを組みます。
-5. 作者の案内に従って入手した作品を展開し、作品フォルダーを App\Scenario に置きます。Scenario がなければ作成してください。
-6. 宿で「貼紙を見る」から作品を選び、「依頼を受ける」を押します。
+4. 「スタート」で宿の選択画面を開きます。新しい宿を作るか、「取込」で既存の宿を取り込みます。
+5. 新しい宿では「パーティ編成」で冒険者を登録し、パーティを組みます。
+6. 宿の「貼紙を見る」を開き、シナリオのフォルダーやZIPをドロップして追加します。
+   展開済みの作品は App\Scenario に置くこともできます。Scenario がなければ作成してください。
+7. 遊びたい作品を選び、「依頼を受ける」を押します。
 
 $(Get-Content -LiteralPath (Join-Path $PSScriptRoot 'docs/alpha-guide.txt') -Raw -Encoding UTF8)
 

@@ -1,19 +1,17 @@
 # IWA
 
-IWA は CardWirth REIWA の Windows クライアントです。[CardWirthRE](https://github.com/kintsuba/CardWirthRE) と組み合わせて、宿で冒険者を登録し、パーティを編成してシナリオを遊べます。現在は開発中です。
+IWA は CardWirth REIWA の Windows クライアントです。[CardWirthRE](https://github.com/kintsuba/CardWirthRE) と組み合わせて、クラシック 1.50、NEXT 1.60、Py（WSN）のシナリオを同じパーティで遊べます。
 
 ## セット版で遊ぶ
 
-1. Windows x64 で配布ZIPをすべて展開し、`CardWirth REIWA.exe` を起動します。自分でビルドした場合は `IWA.exe` を起動します。
-2. 「スタート」から宿を選ぶか、新しい宿を作ります。
-3. 「パーティ編成」で冒険者を登録してパーティを組みます。
-4. 「貼紙を見る」でシナリオを選び、「依頼を受ける」を押します。
+Windows x64 向けのアルファ版を [GitHub Releases](https://github.com/kintsuba/IWA/releases) で配布しています。[利用条件とライセンス](https://kintsuba.github.io/cardwirth-reiwa-site/terms/)をご確認のうえ、同意いただける場合は本体の ZIP をダウンロードしてください。シナリオは別途ご用意ください。
 
-展開したシナリオは `IWA.exe` と同じ場所の `Scenario` フォルダー（配布ZIPでは `App/Scenario`）に置くか、貼紙のフォルダーアイコンから保存場所を選びます。
+1. ZIP をすべて展開し、`CardWirth REIWA.exe` を起動します。
+2. 「スタート」で宿の選択画面を開きます。新しい宿を作るか、「取込」で[既存の宿を取り込みます](docs/guide.md#既存の宿を取り込む)。
+3. 新しい宿では「パーティ編成」で冒険者を登録し、パーティを組みます。
+4. 「貼紙を見る」を開き、シナリオのフォルダーや ZIP をドロップして追加します。遊びたい作品を選び、「依頼を受ける」を押します。
 
-α版は新規の宿とクラシック1.50・NEXT1.60の検証済み範囲を対象にします。Py専用WSNは読み込めますが、試験対応で動作保証の対象外です。[共有荷物袋、技能の習得、既存の宿などの制限と不具合の報告先](docs/alpha-guide.txt)をご確認ください。
-
-原作画像を同梱する場合、その著作権は groupAsk にあります。詳しくは、起動ファイルの隣にある「著作権・利用条件.txt」をご覧ください。
+[荷物袋と技能カードの扱い](docs/alpha-guide.txt)もご確認ください。宿の取り込みや戦闘などで原作と異なる挙動に気づいたら、[GitHub Issues](https://github.com/kintsuba/IWA/issues) にご報告ください。
 
 ## 詳細ガイド
 
