@@ -2,6 +2,8 @@
 param(
     [Parameter(Mandatory)][string]$EngineRoot,
     [Parameter(Mandatory)][string]$OutputZip,
+    [ValidatePattern('^\d+\.\d+\.\d+-alpha\.\d+$')][string]$ReleaseVersion,
+    [string]$SoundFontReceipt,
     [string]$LauncherIcon,
     [string]$LauncherIconRights,
     [switch]$IncludeClassicMedia,
@@ -100,7 +102,8 @@ $musicNote = if ($IncludeClassicMedia) {
         Add-ReleaseFile (Join-Path $skin $relative) "App/$folder/$($Matches[2])"
     }
     'BGM・効果音・追加背景は CardWirthPy Classic に収録された素材です。
-著作権は groupAsk と赤塚晋也氏にあります。ループ情報などはハルキゲニア氏が変更しています。
+「システム・スクリーンショット.ogg」は同スキンの説明書でパブリックドメインと明記されています。
+その他の同梱素材の著作権は groupAsk と赤塚晋也氏にあります。ループ情報などはハルキゲニア氏が変更しています。
 一部の効果音は含まれません。
 素材の利用条件は App\CardWirthPy-Classic-Skin-ReadMe.txt に記載されています。
 MIDI音源については下記のSoundFontの項をご覧ください。'
@@ -178,9 +181,9 @@ $releaseInventory = Join-Path $scratch 'release-inventory.json'
 $soundFontFiles = @('Aspirin.sf2', 'SoundFont.txt', 'Fairytale-LICENSE.txt', 'Fairytale-Credits.md', 'Fairytale-Readme.md', 'Fairytale-Release.json')
 $temporaryZip = Join-Path $outputDir ".$id.tmp"
 try {
-    # Resolve the current official release on every packaging run. Never use an old cached bank.
-    python -X utf8 (Join-Path $PSScriptRoot 'tools/fetch-fairytale-soundfont.py') --output $scratch | Out-Host
-    if ($LASTEXITCODE) { throw 'Could not verify the latest Fairytale SoundFont; no ZIP was created.' }
+    $bankArgs = if ($SoundFontReceipt) { @('--receipt', (Resolve-Path -LiteralPath $SoundFontReceipt).Path) } else { @() }
+    python -X utf8 (Join-Path $PSScriptRoot 'tools/fetch-fairytale-soundfont.py') --output $scratch @bankArgs | Out-Host
+    if ($LASTEXITCODE) { throw 'Could not verify the Fairytale SoundFont; no ZIP was created.' }
     foreach ($name in $soundFontFiles) { Add-ReleaseFile (Join-Path $scratch $name) "App/Audio/$name" }
     $bank = Get-Content -LiteralPath (Join-Path $scratch 'Fairytale-Release.json') -Raw -Encoding UTF8 | ConvertFrom-Json
     $compilerArgs = @('/nologo', '/target:winexe', '/platform:x64', '/optimize+', '/codepage:65001',
@@ -247,7 +250,7 @@ SHA-256: $($bank.sha256)
     Add-ReleaseFile $notice $noticeName
     $date = [DateTime]::UtcNow.AddHours(9).ToString('yyyy-MM-dd', [Globalization.CultureInfo]::InvariantCulture)
     $contents = @"
-CardWirth REIWA α版（Windows x64）
+CardWirth REIWA α版（Windows x64） $ReleaseVersion
 $date
 
 素材の出典と利用条件は「$noticeName」をご覧ください。
@@ -257,7 +260,11 @@ $date
 2. 展開先の「CardWirth REIWA」フォルダーで「CardWirth REIWA.exe」を開きます。
    App フォルダーは起動ファイルと同じ場所に置いたままにしてください。
 3. 初回起動時は App\DistributionLicenses\DistributionTerms.txt と記載のライセンス原文を確認し、同意する場合のみ起動してください。
-4. 「スタート」から試遊用の新しい宿を作ります。作品はゲーム内の取り込みで追加してください。
+4. 「スタート」から新しい宿を作り、「パーティ編成」で冒険者を登録してパーティを組みます。
+5. 作者の案内に従って入手した作品を展開し、作品フォルダーを App\Scenario に置きます。Scenario がなければ作成してください。
+6. 宿で「貼紙を見る」から作品を選び、「依頼を受ける」を押します。
+
+$(Get-Content -LiteralPath (Join-Path $PSScriptRoot 'docs/alpha-guide.txt') -Raw -Encoding UTF8)
 
 ■ このα版について
 シナリオ、宿データは同梱していません。MIDI音源はAspirin DX Soundbank - Fairytale Editionです。起動アイコンは別途出典・利用条件を確認できた素材に限り同梱します。

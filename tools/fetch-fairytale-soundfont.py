@@ -106,8 +106,16 @@ def validate_bank(data):
     return len(presets) - 1
 
 
-def prepare(output):
-    tag, asset = choose_release(json.loads(fetch(LATEST, 1024 * 1024)))
+def prepare(output, receipt_path=None):
+    url = LATEST
+    if receipt_path:
+        expected = json.loads(receipt_path.read_text(encoding="utf-8"))
+        if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", expected["tag"]):
+            raise ValueError("Invalid Fairytale tag")
+        url = LATEST.removesuffix("latest") + "tags/" + expected["tag"]
+    tag, asset = choose_release(json.loads(fetch(url, 1024 * 1024)))
+    if receipt_path and (tag != expected["tag"] or asset["digest"] != "sha256:" + expected["sha256"]):
+        raise ValueError("Fairytale release differs from the pinned receipt")
     documents = {}
     for remote, (local, approved_hash) in DOCUMENTS.items():
         data = fetch(f"https://raw.githubusercontent.com/{REPO}/{tag}/{remote}", 256 * 1024)
@@ -138,8 +146,9 @@ def prepare(output):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--receipt", type=Path)
     args = parser.parse_args()
     try:
-        prepare(args.output)
+        prepare(args.output, args.receipt)
     except (OSError, ValueError, KeyError, TypeError) as exc:
         parser.exit(1, f"Fairytale download failed: {exc}\n")

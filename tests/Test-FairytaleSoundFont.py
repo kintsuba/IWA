@@ -64,6 +64,17 @@ class FetchTests(unittest.TestCase):
             self.prepare()
         self.assertEqual(list(self.out.iterdir()), [])
 
+    def test_rebuild_matches_pinned_release(self):
+        receipt = self.prepare()
+        path = self.out / "Fairytale-Release.json"
+        url = F.LATEST.removesuffix("latest") + "tags/" + self.tag
+        with patch.object(F, "fetch", side_effect=lambda u, n: self.fetch(F.LATEST if u == url else u, n)) as fetch:
+            self.assertEqual(F.prepare(self.out, path), receipt)
+            self.assertEqual(fetch.call_args_list[0].args[0], url)
+            self.asset["digest"] = "sha256:" + "0" * 64
+            with self.assertRaisesRegex(ValueError, "pinned"):
+                F.prepare(self.out, path)
+
     def test_each_run_fetches_latest_and_preserves_receipt(self):
         receipt = self.prepare()
         self.assertEqual(receipt["tag"], self.tag)
