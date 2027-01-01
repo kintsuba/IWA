@@ -64,6 +64,17 @@ class FetchTests(unittest.TestCase):
             self.prepare()
         self.assertEqual(list(self.out.iterdir()), [])
 
+    def test_retry_timeout_only(self):
+        with patch.object(F.urllib.request, "build_opener") as opener:
+            response = opener.return_value.open.return_value
+            response.__enter__.return_value.read.side_effect = [TimeoutError(), b"ok"]
+            self.assertEqual(F.fetch(F.LATEST, 3), b"ok")
+            self.assertEqual(opener.call_count, 2)
+            opener.return_value.open.side_effect = F.urllib.error.URLError("blocked")
+            with self.assertRaises(F.urllib.error.URLError):
+                F.fetch(F.LATEST, 3)
+            self.assertEqual(opener.call_count, 3)
+
     def test_rebuild_matches_pinned_release(self):
         receipt = self.prepare()
         path = self.out / "Fairytale-Release.json"

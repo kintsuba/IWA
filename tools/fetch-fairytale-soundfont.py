@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 import re
 import struct
+import urllib.error
 import urllib.request
 from urllib.parse import urlsplit
 
@@ -40,8 +41,15 @@ class GitHubRedirect(urllib.request.HTTPRedirectHandler):
 def fetch(url, MAX):
     request = urllib.request.Request(url, headers={"User-Agent": "REIWA-release-builder",
                                                     "Accept": "application/vnd.github+json"})
-    with urllib.request.build_opener(GitHubRedirect()).open(request, timeout=60) as response:
-        data = response.read(MAX + 1)
+    for attempt in range(3):
+        try:
+            with urllib.request.build_opener(GitHubRedirect()).open(request, timeout=60) as response:
+                data = response.read(MAX + 1)
+            break
+        except (TimeoutError, urllib.error.URLError) as exc:
+            if attempt == 2 or not isinstance(getattr(exc, "reason", exc), TimeoutError):
+                raise
+            print(f"Fairytale download timed out, retrying ({attempt + 1}/2)", flush=True)
     if not data or len(data) > MAX:
         raise ValueError("Missing or oversized upstream download")
     return data
