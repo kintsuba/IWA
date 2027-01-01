@@ -67,7 +67,9 @@ $assets = "$HOME/Downloads/REIWA-release-inputs"
 python -X utf8 tools/prepare-alpha-release.py $zip
 ```
 
-最後のコマンドで本体 ZIP を検査します。合格すると同じ場所に、利用条件の事前確認用 `-terms.zip` とリリースノート `.md` ができます。ダウンロード前に読めるよう、IWA Releases の本文にノートを貼り、本体と条件の両方を添付します。条件の別冊は初回確認の対象原文と素材の説明を抜粋したものです。全通知は本体にあります。公開は自動では行いません。
+最後のコマンドで本体 ZIP を検査します。合格すると同じ場所に、保存用の `-terms.zip` とリリースノート `.md` ができます。IWA Releases には本体と条件の両方を添付します。全通知は本体にあります。公開は自動では行いません。
+
+リリースノートからは[利用条件とライセンス](https://kintsuba.github.io/cardwirth-reiwa-site/terms/)に案内します。別冊のファイル名や内容が変わった場合は、代わりに別冊を案内します。条件を更新するときは、旧版のリンク先を残し、配布サイトに新しいページを用意します。公開内容と同梱文書を照合してから `tools/prepare-alpha-release.py` の `TERMS_URL` と `PUBLISHED_TERMS`（`terms_digest` の戻り値）を更新してください。
 
 再ビルドでは本体の `App/versions.json` の両コミット、同じ画像と Classic スキンを用意し、出力先を別のディレクトリに変え、上のビルドに `-SoundFontReceipt "展開先/CardWirth REIWA/App/Audio/Fairytale-Release.json"` を加えます。記録したタグと SHA-256 を公式配布物と照合します。生成日時やコンパイラーの出力が変わり得るので、再ビルドごとに台帳のファイル一覧と差分を確認します。
 

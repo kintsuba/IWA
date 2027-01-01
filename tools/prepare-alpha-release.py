@@ -8,6 +8,26 @@ import sys
 import zipfile
 
 
+TERMS_URL = "https://kintsuba.github.io/cardwirth-reiwa-site/terms/"
+PUBLISHED_TERMS = "cc72bc71c3a97975bc915a86999f50fdb7189821b09d36aa5d181a26d104ddd3"
+
+
+def terms_digest(terms):
+    # ZIP timestamps and entry order may change between builds.
+    digest = hashlib.sha256()
+    with zipfile.ZipFile(terms) as archive:
+        for name in sorted(archive.namelist()):
+            digest.update(name.encode("utf-8") + b"\0")
+            digest.update(hashlib.sha256(archive.read(name)).digest())
+    return digest.hexdigest()
+
+
+def terms_instruction(terms):
+    if terms_digest(terms) == PUBLISHED_TERMS:
+        return f"[利用条件とライセンス原文]({TERMS_URL})をご確認ください。"
+    return f"`{terms.name}` を開き、利用条件とライセンスの原文をご確認ください。"
+
+
 def release_notes(path, terms, version):
     changes = Path(__file__).resolve().parents[1] / "docs" / "releases" / f"{version}.md"
     intro = changes.read_text(encoding="utf-8").strip() if changes.exists() else "Windows 64bit 版です。"
@@ -17,7 +37,7 @@ def release_notes(path, terms, version):
 
 ### ダウンロードと起動方法
 
-1. `{terms.name}` を開き、利用条件とライセンスの原文をご確認ください。
+1. {terms_instruction(terms)}
 2. 利用条件に同意した方は、本体の `{path.name}` をダウンロードしてください。
 3. 本体の ZIP を展開して `CardWirth REIWA.exe` を起動してください。詳しい遊び方は同梱の「はじめに.txt」にあります。
 
