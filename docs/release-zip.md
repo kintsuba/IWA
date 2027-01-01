@@ -1,5 +1,43 @@
 # Windows配布ZIPの作成
 
+## リリース指示から公開まで
+
+「リリースして」で **IWA の GitHub Releases に下書きを作成**します。一般公開には別の「公開して」という指示が必要です。通常の push でリリースは始まりません。
+
+下記のビルド環境に加え、PowerShell 7、Node.js、GitHub CLI（gh）を用意します。Git で CardWirthRE に push でき、gh で RE の Actions を参照、IWA の Releases を編集できるアカウントを使います。IWA と隣の CardWirthRE はどちらも main で変更をコミットし、IWA は origin/main とそろえます。コマンドは IWA のルートから実行します。
+
+### 1. リリースを指示されたとき
+
+```powershell
+python -X utf8 tools/release.py release
+```
+
+1. IWA のタグと下書きを含むリリースから次の版を決めます。初回は `0.1.0-alpha.1`、以降は最大のα版の末尾を1増やします。既にα版の下書きがあれば自動採番での作成は止まります。版を指定する場合は `release --version 0.1.0-alpha.2` の形式です。既存の版は上書きしません。
+2. 毎回 `out/releases/<版>-<固有ID>/` に本体 ZIP、利用条件 ZIP、本文用 Markdown を作ります。原作画像は既定で `~/Downloads/REIWA-release-inputs`、音声・追加背景は RE の Classic スキンから同梱します。必要なら `--assets` で画像のフォルダーを指定します。
+3. ZIP と同梱通知を検査し、展開したエンジンと独立クライアントでテスト用の宿作成・受注・帰宿を確認します。`candidate.json` に版と3ファイルの SHA-256 を保存します。公開が済むまでこのフォルダーを保管してください。
+4. RE の main に対象コミットまで通常の push を行い、同じコミットの Tests が成功するまで最大20分待ちます。既にリモートと一致する場合は push を省きます。失敗や時間切れの場合は下書きを作りません。
+5. IWA の対象コミットに対して `v<版>` のプレリリース下書きを作り、両 ZIP と本文を照合します。GitHub には ZIP 2点だけを添付します。下書き URL と候補フォルダーを記録し、下の「公開前の確認」を進めます。
+
+### 2. 公開を別途指示されたとき
+
+公開前の確認結果と対象の下書きを照合し、先ほど出力されたパスを指定します。
+
+```powershell
+$candidate = 'out/releases/<版>-<固有ID>/candidate.json'
+python -X utf8 tools/release.py publish $candidate
+```
+
+再ビルドや RE の push はしません。ローカルの3ファイル、下書きの本文と両 ZIP の SHA-256、IWA の対象コミット、同梱 RE の CI 成功を再確認し、該当する下書きだけをプレリリースとして公開します。公開後にタグの参照先と添付内容を確認します。下書きがない場合や内容が違う場合は公開しません。
+
+### 確認だけ行う場合と中断後の再開
+
+- `python -X utf8 tools/release.py next` は版番号の確認、`prepare` はローカル候補の作成までです。どちらも GitHub への書き込みはありません。
+- `python -X utf8 tools/release.py check $candidate` は両 main と CI を読み取り確認します。RE の未 push 分があると停止します。
+- リリース指示後に CI 待ちなどで止まったら、同じ候補で `python -X utf8 tools/release.py draft $candidate --push-engine` を実行します。完全に一致する既存の下書きは再利用します。添付漏れや差異がある下書きは自動削除・上書きせず、GitHub 上の状態を確認します。
+- 公開処理の通信が途切れたら、再試行前に GitHub 側の公開状態とタグを確認します。
+
+## ビルド環境と ZIP 単体の作成
+
 Windows x64で、Rust/Cargo、.NET 10 SDK、Windows SDK（10.0.19041.0のライセンス・第三者通知を含む）、Python 3.10以降、Gitを用意します。
 IWAとCardWirthREの必要なコミットをそれぞれチェックアウトし、両方の作業ツリーをクリーンにしてください。
 IWAのルートで次を実行します。
