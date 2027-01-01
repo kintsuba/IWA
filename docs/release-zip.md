@@ -32,7 +32,7 @@ python -X utf8 tools/release.py publish $candidate
 ### 確認だけ行う場合と中断後の再開
 
 - `python -X utf8 tools/release.py next` は版番号の確認、`prepare` はローカル候補の作成までです。どちらも GitHub への書き込みはありません。
-- `python -X utf8 tools/release.py check $candidate` は両 main と CI を読み取り確認します。RE の未 push 分があると停止します。
+- `python -X utf8 tools/release.py check $candidate` は下書き作成前は両 main と CI を読み取り確認します。下書き作成後は main が進んでも、下書きに固定した版の本文・添付ファイルと同梱 RE の CI を確認します。
 - リリース指示後に CI 待ちなどで止まったら、同じ候補で `python -X utf8 tools/release.py draft $candidate --push-engine` を実行します。完全に一致する既存の下書きは再利用します。添付漏れや差異がある下書きは自動削除・上書きせず、GitHub 上の状態を確認します。
 - 公開処理の通信が途切れたら、再試行前に GitHub 側の公開状態とタグを確認します。
 

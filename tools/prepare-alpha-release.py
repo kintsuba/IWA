@@ -17,7 +17,7 @@ def prepare(path):
         raise FileExistsError("Choose a new candidate name")
     folder = "CardWirth REIWA/"
     with zipfile.ZipFile(path) as source:
-        guide = source.read(folder + "はじめに.txt").decode("utf-8-sig")
+        guide = source.read(folder + "はじめに.txt").decode("utf-8-sig").replace("\r\n", "\n")
         version = re.search(r"（Windows x64） (\d+\.\d+\.\d+-alpha\.\d+)$", guide.splitlines()[0])
         if not version or not path.stem.endswith("-" + version[1]):
             raise ValueError("Missing or inconsistent alpha version")
@@ -41,7 +41,7 @@ def prepare(path):
     with zipfile.ZipFile(terms) as archive:
         if {n: archive.read(n) for n in archive.namelist()} != data:
             raise ValueError("Terms archive differs from the candidate")
-    with notes.open("x", encoding="utf-8") as out:
+    with notes.open("x", encoding="utf-8", newline="\n") as out:
         out.write(f"""# CardWirth REIWA {version[1]}（Windows x64）
 
 同じ冒険者でクラシックとNEXTの依頼に挑み、帰宿後に持ち帰ったカードを次の冒険で使えます。Gitや開発環境は不要です。

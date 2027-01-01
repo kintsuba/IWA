@@ -138,17 +138,19 @@ def check_release(release, tag, sha, files, digests, draft):
 def publish(candidate, engine, action, push_engine=False):
     require(action in ("check", "draft", "publish"), "Unknown action")
     require(not push_engine or action == "draft", "Only drafting can push RE")
-    tag, versions, files, digests = verify(candidate, engine, pinned=action == "publish")
-    sha, engine_sha = versions["IWA"], versions["CardWirthRE"]
     releases, tags = state()
+    requested = "v" + json.loads(candidate.read_text(encoding="utf-8"))["version"]
+    tag, versions, files, digests = verify(candidate, engine, pinned=requested in releases)
+    sha, engine_sha = versions["IWA"], versions["CardWirthRE"]
+    require(tag == requested, "Candidate version changed")
     require(tag not in tags, f"Tag already exists: {tag}")
     existing = releases.get(tag)
     require(action != "publish" or existing, "No existing draft to publish")
     if existing:
         check_release(existing, tag, sha, files, digests, True)
-    if action != "publish":
+    if not existing:
         require(api(f"{IWA}/commits/main")["sha"] == sha, "IWA main differs from candidate")
-    if action != "publish" and api(f"{RE}/commits/main")["sha"] != engine_sha:
+    if not existing and api(f"{RE}/commits/main")["sha"] != engine_sha:
         require(push_engine, "RE main differs from candidate. Push RE first.")
         run("git", "-C", engine, "push", f"https://github.com/{RE}.git", engine_sha + ":refs/heads/main")
         require(api(f"{RE}/commits/main")["sha"] == engine_sha, "RE push not confirmed")

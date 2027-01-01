@@ -150,6 +150,12 @@ class ReleaseTests(unittest.TestCase):
             self.invoke("publish")
         self.assertEqual(self.writes, ["draft"])
 
+    def test_existing_draft_checks_its_pinned_revisions_after_main_advances(self):
+        self.invoke()
+        with patch.object(r, "revision", return_value="new main"):
+            self.invoke("check")
+        self.assertEqual(self.writes, ["draft"])
+
     def test_ci_waits_for_matching_run(self):
         run = dict(head_sha=self.engine, status="completed", conclusion="success", html_url="mock CI")
         with patch.object(r, "api", side_effect=[{"workflow_runs": []}, {"workflow_runs": [run]}]), \
