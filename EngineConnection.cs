@@ -49,7 +49,7 @@ internal sealed class EngineConnection : IAsyncDisposable
     internal static readonly string[] ClientCapabilities =
     [
         "visual_playback", "yield_waits", "capture_stage", "scenario_catalog", ScenarioCachePages.Capability, ScenarioCachePages.ListCapability,
-        "effect_booster_playback", "effect_booster_blend_capture", "effect_booster_checkpoint", "effect_booster_live_overlay", "effect_booster_screen_overlay", "numeric_display", "experimental_auto_selection", "field_card_menu_target", "spend_noeffect_card", "debug_trace", "debug_trace_decisions"
+        "effect_booster_playback", "effect_booster_blend_capture", "effect_booster_checkpoint", "effect_booster_live_overlay", "effect_booster_screen_overlay", "numeric_display", "experimental_auto_selection", "field_card_menu_target", "spend_noeffect_card", "debug_trace", "debug_trace_decisions", "debug_checkpoints"
     ];
     internal bool SupportsFormat(string format) => _formats.Contains(format);
     internal bool Supports(string command) => _commands?.Contains(command) == true;
@@ -77,6 +77,7 @@ internal sealed class EngineConnection : IAsyncDisposable
         if (ClientSettings.Load().MaterialFolder is { } material)
             start.Environment["CARDWIRTH_MATERIAL_ROOT"] = material;
         start.Environment["CARDWIRTH_SKIN_ROOT"] = DataFolders.Current.Skins;
+        start.Environment["CARDWIRTH_DEBUG_ROOT"] = Path.Combine(ClientSettings.DirectoryPath, "ScenarioDebug");
         // Test inns isolate catalogue data from the normal profile just like settings.
         start.Environment["CARDWIRTHRE_CATALOG_CACHE"] = Path.Combine(ClientSettings.DirectoryPath, "Cache", "scenario-catalog-v1.sqlite3");
         lock (SelectionLock)
@@ -170,7 +171,7 @@ internal sealed class EngineConnection : IAsyncDisposable
 
     internal void ConfigurePlayback(JsonObject request)
     {
-        foreach (string capability in ClientCapabilities.Where(c => c != "numeric_display" && c != "effect_booster_live_overlay" && c != "scenario_catalog" && c != ScenarioCachePages.Capability && c != ScenarioCachePages.ListCapability && c != "experimental_auto_selection" && c != "field_card_menu_target" && c != "spend_noeffect_card" && c != "debug_trace" && c != "debug_trace_decisions"))
+        foreach (string capability in ClientCapabilities.Where(c => c != "numeric_display" && c != "effect_booster_live_overlay" && c != "scenario_catalog" && c != ScenarioCachePages.Capability && c != ScenarioCachePages.ListCapability && c != "experimental_auto_selection" && c != "field_card_menu_target" && c != "spend_noeffect_card" && c != "debug_trace" && c != "debug_trace_decisions" && c != "debug_checkpoints"))
             request[capability] = HasCapability(capability);
     }
 
@@ -243,9 +244,16 @@ internal sealed class EngineConnection : IAsyncDisposable
             throw new LocalizedException("操作モードが変更されたため、操作を取り消しました。");
     }
 
+    internal string? DebugEnvironmentId { get; private set; }
+    internal long DebugGeneration { get; private set; }
+    internal string? DebugEnvironmentName { get; private set; }
+    internal bool SupportsDebugCheckpoints => HasCapability("debug_checkpoints") && Supports("debug_environment") && Supports("debug_checkpoint");
+
     internal async Task<JsonNode> RequestAsync(JsonObject request, CancellationToken cancellation, TimeSpan? operationTimeout = null,
         long? utilityVersion = null)
     {
+        // Capture the generation before queuing to reject stale input after a restore.
+        if (DebugEnvironmentId is { } environment) { request["environment_id"] = environment; request["debug_generation"] = DebugGeneration; }
         utilityVersion ??= UtilityRequestVersion(request);
         await _exchange.WaitAsync(cancellation).ConfigureAwait(false);
         try
@@ -279,6 +287,9 @@ internal sealed class EngineConnection : IAsyncDisposable
             // make a previously authorized editing operation valid again.
             CheckUtilityRequestVersion(utilityVersion);
             var result = await ExchangeAsync(request, cancellation, operationTimeout).ConfigureAwait(false);
+            var debug = result["debug_environment"] ?? (command == "debug_environment" ? result : null);
+            if (debug?["environment_id"] is JsonValue debugId && debug["debug_generation"] is JsonValue generation)
+            { DebugEnvironmentId = debugId.GetValue<string>(); DebugGeneration = generation.GetValue<long>(); DebugEnvironmentName = debug["name"]?.GetValue<string>(); }
             if (command == "inn_get" && preflight is not null &&
                 result["revision"]?.GetValue<string>() != preflight["revision"]?.GetValue<string>())
                 throw new InnConflictException("事前確認のあとで宿が更新されました。開き直してください。");

@@ -554,7 +554,7 @@ internal static class EngineClient
         return ReadInn(path, result);
     }
 
-    private static InnView ReadInn(string path, JsonNode result)
+    internal static InnView ReadInn(string path, JsonNode result)
     {
         return new(result["name"]?.GetValue<string>() ?? Path.GetFileNameWithoutExtension(path),
             result["members"]!.AsArray().Select((member, i) =>

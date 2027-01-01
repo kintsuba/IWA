@@ -38,7 +38,7 @@ try:
     act(id="InnOperationMenu");act(id="ToggleDebugMode")
     act("貼紙を見る")
     if args.narrow:act("詳細")
-    act("依頼を受ける");req("wait",name="OK",type="Button");act("OK");req("wait",name="OK",type="Button")
+    act("依頼を受ける");act("通常プレイ");req("wait",name="OK",type="Button");act("OK");req("wait",name="OK",type="Button")
     act("冒険のメニュー");act(id="AdventureTrace");req("select-window",title="イベント実行履歴")
     if args.narrow:req("resize",width=500,height=480)
     time.sleep(1.3)

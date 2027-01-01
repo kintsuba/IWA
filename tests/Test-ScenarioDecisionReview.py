@@ -52,6 +52,7 @@ try:
     act("\u8cbc\u7d19\u3092\u898b\u308b")
     if args.narrow:act("\u8a73\u7d30")
     act("\u4f9d\u983c\u3092\u53d7\u3051\u308b")
+    act("通常プレイ")
     req("wait",name="Visible",type="Button")
     act(id="AdventurePartyMember0");act(id="inventory-member-0-item-0");act("\u4f7f\u3046");act(id="FieldMenuTarget0")
     req("wait",name="OK",type="Button")

@@ -41,6 +41,7 @@ internal sealed class AdventureLog
     internal static bool ShouldCloseOnWheel(int delta, double distanceToEnd, long elapsed)
         => delta < 0 && distanceToEnd <= 0.5 && elapsed >= 180;
 
+    internal void Clear() => _entries.Clear();
     internal void AddBattle(string action) => _entries.Add((action, Kind.Battle, null));
 
     internal async Task ShowAsync(Grid host, UIElement dialogue)

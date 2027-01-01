@@ -1,0 +1,74 @@
+"""Issue #134: isolated scenario replay through the real IWA client."""
+import argparse,json,sys,subprocess,time,uuid
+from pathlib import Path
+ROOT=Path(__file__).resolve().parents[1]
+sys.path.insert(0,str(ROOT.parent/"CardWirthRE"/"tests"))
+from debug_checkpoints import fixture
+p=argparse.ArgumentParser();p.add_argument("app",type=Path);p.add_argument("--narrow",action="store_true");p.add_argument("--variables",action="store_true");args=p.parse_args()
+run=ROOT/"out"/("debug-replay-"+uuid.uuid4().hex[:8]);inns=run/"Inns";inns.mkdir(parents=True);scenarios=run/"Scenario";scenarios.mkdir()
+if args.variables:
+    path=scenarios/"Replay";(path/"Area").mkdir(parents=True)
+    (path/"Summary.xml").write_text('<Summary dataVersion="4"><Property><Name>Replay</Name><Author>Verifier</Author><StartAreaId>1</StartAreaId></Property><Flags><Flag default="False"><Name>Safe</Name><True>Y</True><False>N</False></Flag></Flags></Summary>',encoding="utf8")
+    (path/"Area"/"1.xml").write_text('<Area><Property><Id>1</Id><Name>Room</Name></Property><MenuCards><MenuCard><Property><Name>Check</Name></Property><Events><Event><Ignitions><Number>1</Number></Ignitions><Contents><Branch type="Flag" flag="Safe"><Contents><Talk type="Message" name="&#9675;"><Text>yes</Text></Talk><Talk type="Message" name="&#215;"><Text>no</Text></Talk></Contents></Branch></Contents></Event></Events></MenuCard></MenuCards></Area>',encoding="utf8")
+else:fixture(scenarios/"Replay","WSN")
+inn=inns/"inn.json";inn.write_text(json.dumps(dict(format="reiwa-cardwirth-inn",version=8,name="Normal",party=dict(money=100,members=[dict(name="Alice",level=3,coupons={}),dict(name="Bob",level=3,coupons={})],backpack=[]),shared_money=0,storage=[])),encoding="utf8")
+original=inn.read_bytes()
+(run/"settings.json").write_text(json.dumps(dict(PlayMusic=False,PlayEffects=False,InnAutoSave=True,OpenLastInn=False,ShareDiscordActivity=False,DarkMode=args.narrow)),encoding="utf8")
+fonts=run/"fonts.json";fonts.write_text(json.dumps({r:dict(scale=1.5) for r in ("dialog","body","heading","button","choice","listItem","listDetail","tab","status","input")} if args.narrow else {}),encoding="utf8")
+print("artifacts",run,flush=True)
+proc=subprocess.Popen(["powershell.exe","-NoProfile","-File",str(ROOT/"Inspect-IWA.ps1"),"-Executable",str(args.app.resolve()),"-InnDirectory",str(inns),"-ScenarioDirectory",str(scenarios),"-FontSettings",str(fonts)],stdin=subprocess.PIPE,stdout=subprocess.PIPE,encoding="utf8",cwd=ROOT)
+def req(command,**kw):
+    proc.stdin.write(json.dumps(dict(command=command,**kw))+"\n");proc.stdin.flush();r=json.loads(proc.stdout.readline());assert r.get("ok"),(command,kw,r);return r["result"]
+def act(name=None,id=None,kind="Button"):
+    q=dict(id=id) if id else dict(name=name,type=kind);req("wait",**q);req("activate",**q);time.sleep(.25)
+def shot(name):
+    time.sleep(.25);req("screenshot",path=str(run/(name+".png")));v=req("state",text=True,bounds=True);(run/(name+".json")).write_text(json.dumps(v,ensure_ascii=False),encoding="utf8");return v
+def select_named(fragment):
+    v=req("state",text=True,bounds=True);rows=[r for r in v["controls"] if r["type"]=="ListItem" and fragment in r["name"]]
+    assert rows,(fragment,v)
+    act(rows[0]["name"],kind="ListItem")
+def menu():
+    req("select-window",main=True)
+    act("\u5192\u967a\u306e\u30e1\u30cb\u30e5\u30fc")
+    try:act(id="AdventureDebugCheckpoints")
+    except AssertionError:
+        # A desktop flyout can close if focus changes during the UIA invoke.
+        req("select-window",main=True);act("\u5192\u967a\u306e\u30e1\u30cb\u30e5\u30fc");act(id="AdventureDebugCheckpoints")
+try:
+    assert json.loads(proc.stdout.readline())["ready"]
+    req("resize",width=650 if args.narrow else 1600,height=680 if args.narrow else 900)
+    act("\u30b9\u30bf\u30fc\u30c8");act("Normal",kind="ListItem");act("\u5165\u308b")
+    last=inns/"last-inn.txt";before_last=last.read_bytes() if last.exists() else None
+    history=run/"scenario-library.json";before_history=history.read_bytes() if history.exists() else None
+    act(id="InnOperationMenu");act(id="ToggleDebugMode")
+    act("\u8cbc\u7d19\u3092\u898b\u308b")
+    if args.narrow:act("\u8a73\u7d30")
+    act("\u4f9d\u983c\u3092\u53d7\u3051\u308b");shot("start")
+    act("\u691c\u8a3c\u3059\u308b")
+    if args.variables:
+        req("wait",name="Check",type="Button");shot("area")
+        menu();req("wait",id="DebugCheckpointVariables");act(id="DebugCheckpointVariables");req("wait",id="DebugVariables");select_named("Safe");req("set",id="DebugVariableValue",value="true");shot("variable");act("\u5909\u66f4")
+        req("wait",name="Check",type="Button");act("Check");req("wait",name="OK",type="Button");v=shot("edited")
+        assert any("yes" in c["name"] for c in v["controls"]),v
+        assert inn.read_bytes()==original
+        print("PASS variable edit through actual UI",flush=True)
+        sys.exit(0)
+    req("wait",name="A",type="Button");shot("trial")
+    menu();req("wait",id="DebugCheckpointName");req("set",id="DebugCheckpointName",value="Before-A");shot("save")
+    act("\u4fdd\u5b58");req("wait",name="A",type="Button")
+    act("A");req("wait",name="OK",type="Button");shot("branch-a")
+    menu();select_named("Before-A");shot("restore");act("\u5fa9\u5143");act("\u5fa9\u5143");req("wait",name="B",type="Button");shot("restored")
+    act("B");req("wait",name="OK",type="Button");shot("branch-b")
+    act("OK");req("wait",name="\u8cbc\u7d19\u3092\u898b\u308b",type="Button")
+    assert inn.read_bytes()==original,"normal inn changed"
+    assert (history.read_bytes() if history.exists() else None)==before_history,"normal history changed"
+    assert (last.read_bytes() if last.exists() else None)==before_last,"last inn changed"
+    act(id="InnOperationMenu");act(id="InnDebugCheckpoints");req("wait",id="DebugEnvironmentList");select_named("Replay");shot("environments");act("\u958b\u304f");req("wait",id="DebugCheckpointList")
+    select_named("Before-A");act("\u5fa9\u5143");act("\u5fa9\u5143");req("wait",name="A",type="Button");shot("reopened")
+    print("PASS: checkpoint save, restore, different branch, reopened, original inn unchanged",flush=True)
+except Exception:
+    try:shot("failure")
+    except Exception:pass
+    raise
+finally:
+    assert req("force-quit")["exited"];proc.stdin.close();proc.wait(timeout=15)

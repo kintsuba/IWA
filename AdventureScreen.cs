@@ -561,6 +561,7 @@ internal sealed partial class AdventureScreen : Grid
             Report(NumericDisplay.Debug ? "デバッグモードを有効にしました。" : "デバッグモードを解除しました。", InfoBarSeverity.Informational);
         });
         AddTraceMenu(documents);
+        AddDebugCheckpointMenu(documents);
         _modeSettingsButton = StatusBar.SettingsButton(async () =>
         {
             if (_closing is not null) return;
@@ -583,6 +584,7 @@ internal sealed partial class AdventureScreen : Grid
         SetRowSpan(_numericEffectLayer, 2);
         Children.Add(_numericEffectLayer);
         Children.Add(_panel);
+        AddDebugCheckpointBadge();
         SizeChanged += (_, args) =>
         {
             double width = args.NewSize.Width, height = args.NewSize.Height;
@@ -1309,7 +1311,7 @@ internal sealed partial class AdventureScreen : Grid
                 Content = new TextBlock
                 {
                     FontFamily = UiFonts.For(FontRole.Dialog),
-                    Text = _hasSavedAdventure
+                    Text = _engine.DebugEnvironmentId is not null ? "検証地点として保存し、通常の宿に戻ります。検証用の宿から再開できます。" : _hasSavedAdventure
                         ? "現在の状態で中断データを上書きして宿に戻ります。宿の「冒険の再開」から続きを遊べます。"
                         : "現在の状態を保存して宿に戻ります。宿の「冒険の再開」から続きを遊べます。",
                     TextWrapping = TextWrapping.Wrap
@@ -1394,6 +1396,7 @@ internal sealed partial class AdventureScreen : Grid
     private async Task DisplayAsync(JsonNode result, AdventureMessage message, CancellationToken cancellation, bool resumed = false, bool returnPresentation = false)
     {
         cancellation.ThrowIfCancellationRequested();
+        if(result["debug_checkpoint_warning"]?.GetValue<string>() is { } warning) Report("自動保存できませんでした。"+warning,InfoBarSeverity.Warning);
         CheckUtilityBattleBoundary(result);
         CancelFieldTarget(restoreFocus: false);
         bool wasShared = SharedTable;

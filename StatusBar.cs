@@ -12,7 +12,7 @@ internal static class StatusBar
 {
     internal static Border ForInn(InnView inn, bool camping, Action<bool> changeMode, Func<Task> showSettings,
         Func<Task>? editFunds, Action? toggleUtility = null, Action? toggleDebug = null,
-        Action<PadFlyoutMenu>? registerPadMenu = null)
+        Action<PadFlyoutMenu>? registerPadMenu = null, Action? openDebugCheckpoints = null)
     {
         bool hasParty = inn.Members.Length > 0;
         var camp = ModeButton("キャンプ");
@@ -84,6 +84,14 @@ internal static class StatusBar
         more.Flyout = menu;
         var pad = new PadFlyoutMenu(menu, more, () => { });
         OperationModeMenu.Add(menu, () => !inn.HasCheckpoint, toggleUtility, toggleDebug, pad);
+        if (openDebugCheckpoints is not null)
+        {
+            var debug = new MenuFlyoutItem { Text = "検証用の宿", FontFamily = UiFonts.For(FontRole.MenuItem) };
+            AutomationProperties.SetAutomationId(debug, "InnDebugCheckpoints");
+            debug.Click += (_, _) => openDebugCheckpoints();
+            menu.Items.Add(debug);
+            menu.Opening += (_, _) => debug.Visibility = NumericDisplay.Debug ? Visibility.Visible : Visibility.Collapsed;
+        }
         registerPadMenu?.Invoke(pad);
         PadNavigation.Register(more, pad.Show);
         var right = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, Children = { more, settings } };

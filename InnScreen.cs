@@ -22,7 +22,7 @@ internal sealed class InnScreen : Grid
     public InnScreen(InnView? inn, bool camping, Action<bool> changeMode,
         Action openFormation, Action<int> openMemberCards, Action openBoard, Action openInformant, Action openGuild, Action openInventory, Action openStorage,
         Action resume, Action leave, Action save, Func<Task> showSettings, Func<Task> editFunds, Action? discardCheckpoint = null, Action? openAlbum = null, Func<Task<(InnView Inn, InventoryView Inventory)>>? loadInventory = null, Action? openSkinSystem = null, Func<string, int, string, Task<InnView?>>? saveMemberDescription = null, Action? toggleUtility = null, Action? toggleDebug = null, CouponEditorAccess? couponEditor = null,
-        Func<string, int, int, Task>? saveLevel = null)
+        Func<string, int, int, Task>? saveLevel = null, Action? openDebugCheckpoints = null)
     {
         bool party = inn?.Members.Length > 0;
         camping &= party;
@@ -207,7 +207,7 @@ internal sealed class InnScreen : Grid
                 IsCamping = showCamp;
                 ShowMode(showCamp);
                 changeMode(showCamp);
-            }, showSettings, editFunds, toggleUtility, toggleDebug, menu => PadOperationMenu = menu);
+            }, showSettings, editFunds, toggleUtility, toggleDebug, menu => PadOperationMenu = menu, openDebugCheckpoints);
         }
         var cover = Cover(Page(page), width: coverWidth, height: double.PositiveInfinity);
         cover.VerticalAlignment = VerticalAlignment.Center;

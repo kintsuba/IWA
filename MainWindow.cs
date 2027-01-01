@@ -820,13 +820,28 @@ internal sealed partial class MainWindow : WindowEx
                     await engine.DisposeAsync();
                     return;
                 }
-                var request = new JsonObject
+                bool isolated = false;
+                if (work is not null && NumericDisplay.Debug && engine.SupportsDebugCheckpoints && _layout.XamlRoot is { } debugRoot)
                 {
-                    ["command"] = work is null ? "resume" : "start", ["inn_path"] = inn.Path,
-                };
+                    var choice = await new CenteredActionDialog { XamlRoot = debugRoot, Title = "シナリオを開始",
+                        Content = "検証用の宿は現在のパーティを複製し、通常の宿を更新しません。",
+                        PrimaryButtonText = "検証する", SecondaryButtonText = "通常プレイ", CloseButtonText = "取消", DefaultButton = ContentDialogButton.Primary }.ShowAsync();
+                    if (choice == ContentDialogResult.None) { await engine.DisposeAsync(); return; }
+                    isolated = choice == ContentDialogResult.Primary;
+                }
+                InnView playInn = inn.View;
+                if (isolated)
+                {
+                    var create = new JsonObject { ["command"]="debug_environment", ["debug_action"]="create", ["source_path"]=inn.Path, ["name"]=new string(work!.Name.Where(c=>!char.IsControl(c)).Take(80).ToArray()) };
+                    if (EditIdFor(inn.Path) is { } edit) create["edit_id"]=edit;
+                    var prepared=await engine.RequestAsync(create,cancellation);
+                    playInn=EngineClient.ReadInn(inn.Path,prepared["prepared_inn"]!);
+                }
+                var request = new JsonObject { ["command"] = work is null ? "resume" : "start" };
+                if (!isolated) request["inn_path"]=inn.Path;
                 engine.ConfigurePlayback(request);
                 if (NumericDisplay.Debug && engine.HasCapability("debug_trace")) request["debug_trace"] = true;
-                EngineClient.WithEdit(request, EditIdFor(inn.Path));
+                if (!isolated) EngineClient.WithEdit(request, EditIdFor(inn.Path));
                 if (work is not null)
                 {
                     if (work.Format is { } format && !engine.SupportsFormat(format))
@@ -859,13 +874,13 @@ internal sealed partial class MainWindow : WindowEx
                 }
                 NumericDisplay.ExitUtility();
                 _audio.StopEffects();
-                var adventure = new AdventureScreen(work, inn.View, engine, arrival, _audio, ToggleFullScreen,
+                var adventure = new AdventureScreen(work, playInn, engine, arrival, _audio, ToggleFullScreen,
                     ShowSettingsAsync, () => _settings, SaveBattleRoundPreference,
-                    disconnected => ReloadAndOpenInnAsync(inn, disconnected), this,
+                    isolated ? _ => { OpenInn(); return Task.CompletedTask; } : disconnected => ReloadAndOpenInnAsync(inn, disconnected), this,
                     resumed: request["command"]?.GetValue<string>() == "resume");
-                Title = "CardWirth REIWA · " + work.Name;
+                Title = "CardWirth REIWA · " + (isolated ? "検証中 · " : "") + work.Name;
                 ShowScreen(adventure, showStatusBar: false);
-                if (request["command"]?.GetValue<string>() == "start")
+                if (!isolated && request["command"]?.GetValue<string>() == "start")
                 {
                     try { ScenarioLibrary.RecordPlay(work); }
                     catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
@@ -1212,7 +1227,7 @@ internal sealed partial class MainWindow : WindowEx
                         _ => EngineClient.AdjustLevelAsync(levelInn.Path, null, slot, level, revision, EditIdFor(levelInn.Path)));
                     ReplaceInn(levelInn, updated, slot);
                     OpenInn();
-                } : null);
+                } : null, openDebugCheckpoints: () => _ = OpenDebugEnvironmentsAsync(OpenInn));
             ShowScreen(screen, bottomBar: screen.BottomBar);
         }
         void OpenTitle()
