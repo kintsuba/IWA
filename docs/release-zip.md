@@ -33,6 +33,8 @@ python -X utf8 tools/release.py publish $candidate
 
 再ビルドや RE の push はしません。ローカルの3ファイル、下書きの本文と両 ZIP の SHA-256、IWA の対象コミット、同梱 RE の CI 成功を再確認し、該当する下書きだけをプレリリースとして公開します。公開後にタグの参照先と添付内容を確認します。下書きがない場合や内容が違う場合は公開しません。
 
+公開後は[配布サイト](https://kintsuba.github.io/cardwirth-reiwa-site/)の上下にあるダウンロードボタンも更新します。`publish` では自動で切り替わりません。[index.html](https://github.com/kintsuba/cardwirth-reiwa-site/blob/main/index.html) の両方のリンク先に、公開した本体 ZIP（`REIWA-win-x64-<版>.zip`）の `browser_download_url` を指定します。各ボタン下の「利用規約」がその版の条件を示していることを確認し、サイト反映後に両方のリンクから本体 ZIP を直接取得できることを確認します。
+
 ### 確認だけ行う場合と中断後の再開
 
 - `python -X utf8 tools/release.py next` は版番号の確認、`prepare` はローカル候補の作成までです。どちらも GitHub への書き込みはありません。
