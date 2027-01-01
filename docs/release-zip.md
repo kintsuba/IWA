@@ -8,6 +8,8 @@
 
 ### 1. リリースを指示されたとき
 
+まず `python -X utf8 tools/release.py next` で版番号を確認し、`docs/releases/<版>.md`（[初回の例](releases/0.1.0-alpha.1.md)）に前回からの変更点や注意点をプレイヤー向けに短くまとめ、コミットして push します。タイトルは GitHub 側に表示され、ダウンロード案内・報告先・折りたたみの SHA-256 は自動で付きます。操作手順の全文は ZIP 内の「はじめに.txt」に残します。
+
 ```powershell
 python -X utf8 tools/release.py release
 ```

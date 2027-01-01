@@ -8,6 +8,35 @@ import sys
 import zipfile
 
 
+def release_notes(path, terms, version):
+    changes = Path(__file__).resolve().parents[1] / "docs" / "releases" / f"{version}.md"
+    intro = changes.read_text(encoding="utf-8").strip() if changes.exists() else "Windows 64bit 版です。"
+    checksums = "\n".join(f"{hashlib.sha256(item.read_bytes()).hexdigest()}  {item.name}"
+                          for item in (path, terms))
+    return f"""{intro}
+
+### ダウンロード
+
+- 利用条件　`{terms.name}`
+- 本体　`{path.name}`
+
+利用条件と原文を確認し、同意のうえ本体をダウンロードしてください。再配布の際も原文を添え、利用者に同意を求めてください。
+
+本体を展開して `CardWirth REIWA.exe` を起動してください。詳しくは同梱の「はじめに.txt」をご覧ください。
+
+[不具合の報告はこちら](https://github.com/kintsuba/IWA/issues)
+
+<details>
+<summary>SHA-256</summary>
+
+```text
+{checksums}
+```
+
+</details>
+"""
+
+
 def prepare(path):
     check = Path(__file__).resolve().parents[1] / "tests/Test-DistributionNotices.py"
     subprocess.run([sys.executable, "-X", "utf8", check, path], check=True)
@@ -42,18 +71,7 @@ def prepare(path):
         if {n: archive.read(n) for n in archive.namelist()} != data:
             raise ValueError("Terms archive differs from the candidate")
     with notes.open("x", encoding="utf-8", newline="\n") as out:
-        out.write(f"""# CardWirth REIWA {version[1]}（Windows x64）
-
-同じ冒険者でクラシックとNEXTの依頼に挑み、帰宿後に持ち帰ったカードを次の冒険で使えます。Gitや開発環境は不要です。
-
-## ダウンロード前に
-
-先に添付の「{terms.name}」を展開し、{conditions} と記載の原文をご確認ください。同意する場合のみ本体をダウンロードしてご利用ください。ミラーなどで再配布する場合も原文を添え、利用者と再配布者に同意を求めてください。
-
-""")
-        for item in (path, terms):
-            out.write(f"- {item.name} SHA-256 {hashlib.sha256(item.read_bytes()).hexdigest()}\n")
-        out.write("\n~~~text\n" + guide.rstrip() + "\n~~~\n")
+        out.write(release_notes(path, terms, version[1]))
 
 
 if __name__ == "__main__":
