@@ -233,11 +233,12 @@ internal sealed class ScenarioTraceWindow : WindowEx
         };
         return type && (string.IsNullOrWhiteSpace(_search.Text) || (Label(row).Contains(_search.Text.Trim(),StringComparison.OrdinalIgnoreCase) || Text(row,"command").Contains(_search.Text.Trim(),StringComparison.OrdinalIgnoreCase) || DetailText(row).Contains(_search.Text.Trim(),StringComparison.OrdinalIgnoreCase)));
     }
-    private void Rebuild()
+    private void Rebuild(long? selection = null)
     {
-        long selected = _list.SelectedIndex >= 0 && _list.SelectedIndex < _visible.Count ? Number(_visible[_list.SelectedIndex],"seq") : 0;
+        if (_updating) return;
+        long selected = selection ?? (_list.SelectedIndex >= 0 && _list.SelectedIndex < _visible.Count ? Number(_visible[_list.SelectedIndex],"seq") : 0);
         _updating = true;
-        _visible.Clear(); _lines.Clear();
+        _list.SelectedIndex = -1; _visible.Clear(); _lines.Clear();
         foreach (var row in _rows.Where(Matches)) { _visible.Add(row); _lines.Add(Label(row)); }
         _updating = false;
         if (selected != 0) Select(_visible.FindIndex(r => Number(r,"seq")==selected));
@@ -317,7 +318,8 @@ internal sealed class ScenarioTraceWindow : WindowEx
         bool MatchesVariable(JsonObject r) => write ? Text(r,"kind")=="variable"&&(Text(r,"variable_kind"),Text(r,"scope"),Text(r,"name"))==key:References(r).Contains(key);
         var match=previous?_rows.LastOrDefault(r=>Number(r,"seq")<seq&&MatchesVariable(r)):_rows.FirstOrDefault(r=>Number(r,"seq")>seq&&MatchesVariable(r));
         if(match is null){_actionInfo.Text=$"保持中の履歴に{(previous?"前":"次")}の{(write?"変更":"参照")}がありません。"+(write&&previous?"初期値とは断定できません。":"");return;}
-        _kind.SelectedIndex=0;_search.Text="";Select(_visible.FindIndex(r=>Number(r,"seq")==Number(match,"seq")));
+        _updating=true;_kind.SelectedIndex=0;_search.Text="";_updating=false;
+        Rebuild(Number(match,"seq"));
     }
     internal bool IsLocationSelected(long gen,long seq,int? detail,long? candidate)=>
         gen==Generation&&SelectedRow is {} row&&Number(row,"seq")==seq&&_editorTarget.SelectedIndex>=0&&_editorTarget.SelectedIndex<_targets.Count&&_targets[_editorTarget.SelectedIndex]==(detail,candidate);

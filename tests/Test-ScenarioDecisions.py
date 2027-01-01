@@ -26,9 +26,11 @@ def shot(name):
     time.sleep(.4);req("screenshot",path=str(run/(name+".png")));v=state();(run/(name+".json")).write_text(json.dumps(v,ensure_ascii=False),encoding="utf8");return v
 def scroll(percent):req("scroll",id="TraceDetailScroll",percent=percent)
 def bring(id):
-    try:req("wait",id=id,until="visible",timeout=1000)
-    except Exception:scroll(100)
-    act(id=id)
+    for percent in (55,40,70,25,85,100,0,10,20,30,50,60,80,90):
+        scroll(percent);time.sleep(.15)
+        if any(c["id"]==id for c in state()["controls"]):
+            act(id=id);return
+    raise AssertionError(f"{id} is not reachable in the detail pane")
 try:
     assert json.loads(proc.stdout.readline())["ready"]
     req("resize",width=650 if args.narrow else 1600,height=600 if args.narrow else 900)
@@ -50,15 +52,13 @@ try:
     v=shot("decision")
     assert any("TrapCleared" in c["name"] for c in v["controls"]),v
     # Detail controls can be below the scroll viewport.
-    scroll(55)
-    try:act(id="TracePreviousWrite")
-    except Exception:scroll(100);act(id="TracePreviousWrite")
-    v=shot("previous-write")
-    assert any("TrapCleared" in c["name"] and "true" in c["name"] and "false" in c["name"] for c in v["controls"]),v
-    scroll(55)
-    try:act(id="TraceNextReference")
-    except Exception:scroll(100);act(id="TraceNextReference")
-    scroll(100);act(id="TraceOpenEditor")
+    bring("TracePreviousWrite")
+    scroll(0);v=shot("previous-write")
+    assert any(c["name"].startswith("#13 ") and "TrapCleared" in c["name"] and "true" in c["name"] and "false" in c["name"] for c in v["controls"]),v
+    bring("TraceNextReference")
+    scroll(0);v=shot("next-reference")
+    assert any(c["name"].startswith("#15 ") for c in v["controls"]),v
+    bring("TraceOpenEditor")
     for i in range(30):
         if received.exists():break
         time.sleep(.2)
@@ -68,7 +68,7 @@ try:
     v=shot("editor-verified")
     before=received.stat().st_mtime_ns
     summary.write_bytes(summary.read_bytes()+b" ")
-    act(id="TraceOpenEditor");time.sleep(.8)
+    bring("TraceOpenEditor");time.sleep(.8)
     assert received.stat().st_mtime_ns==before
     shot("editor-blocked")
     req("select-window",main=True);req("wait",name="OK",type="Button")
