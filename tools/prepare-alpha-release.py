@@ -9,7 +9,7 @@ import zipfile
 
 
 TERMS_URL = "https://kintsuba.github.io/cardwirth-reiwa-site/terms/"
-PUBLISHED_TERMS = "cc72bc71c3a97975bc915a86999f50fdb7189821b09d36aa5d181a26d104ddd3"
+PUBLISHED_TERMS = "0c117b5a72b3ac329ea7bdafa588b1f2b1ea70feb4634e79bbdfbd96ad92d064"
 
 
 def terms_digest(terms):
