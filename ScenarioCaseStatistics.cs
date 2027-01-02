@@ -4,9 +4,26 @@ namespace IWA;
 
 internal static class ScenarioCaseStatistics
 {
-    internal static string Format(JsonArray results)
+    private static string? Fingerprint(JsonNode? result) =>
+        result is JsonObject row && row["fingerprint"] is JsonValue value && value.TryGetValue<string>(out var fingerprint)
+        && !string.IsNullOrWhiteSpace(fingerprint) ? fingerprint : null;
+
+    // Pin the first trial's actual source version, not the version at case recording.
+    // A changed or unverifiable version ends the whole batch, even if no trial passed yet.
+    internal static bool CheckVersion(ref string? baseline, JsonNode result)
     {
-        var valid=results.OfType<JsonObject>().Where(r=>r["status"]?.ToString()=="sample_completed"
+        var fingerprint=Fingerprint(result);
+        if(fingerprint is null)return false;
+        baseline??=fingerprint;
+        return string.Equals(baseline,fingerprint,StringComparison.Ordinal)
+            &&result["status"]?.ToString()!="source_changed";
+    }
+
+    internal static string Format(JsonArray results, string? baseline)
+    {
+        var valid=results.OfType<JsonObject>().Where(r=>baseline is not null
+            &&string.Equals(baseline,Fingerprint(r),StringComparison.Ordinal)
+            &&r["status"]?.ToString()=="sample_completed"
             &&r["outcome"] is JsonObject outcome&&outcome["rewards"]?["incomplete"]?.GetValue<bool>()==false).ToArray();
         long wins=0,losses=0,escape=0;
         foreach(var r in valid){

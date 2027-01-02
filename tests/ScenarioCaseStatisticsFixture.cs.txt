@@ -2,8 +2,8 @@ using System.Text.Json.Nodes;
 using IWA;
 
 var results = new JsonArray();
-void Add(string status, long wins, long defeats, long escapes, bool incomplete=false) =>
-    results.Add(new JsonObject { ["status"]=status, ["outcome"]=new JsonObject {
+void Add(string status, long wins, long defeats, long escapes, bool incomplete=false, string? fingerprint="first-version") =>
+    results.Add(new JsonObject { ["status"]=status, ["fingerprint"]=fingerprint, ["outcome"]=new JsonObject {
         ["battle_outcomes"]=new JsonObject { ["victory"]=wins, ["defeat"]=defeats, ["escape"]=escapes },
         ["rewards"]=new JsonObject { ["incomplete"]=incomplete }
     }});
@@ -12,7 +12,29 @@ Add("sample_completed",1,0,0);
 foreach(string status in new[]{"source_changed","cancelled","timeout","input_mismatch","error","indeterminate","different"})
     Add(status,10,20,30);
 Add("sample_completed",50,50,50,true);
-string actual=ScenarioCaseStatistics.Format(results);
+string actual=ScenarioCaseStatistics.Format(results,"first-version");
 if(!actual.Contains("有効 2 回 / 対象外 8 回")||!actual.Contains("勝利 3/5・敗北 1・逃走 1"))throw new Exception(actual);
-if(!ScenarioCaseStatistics.Format(new JsonArray()).Contains("戦闘結果なし"))throw new Exception("Empty statistics");
+if(!ScenarioCaseStatistics.Format(new JsonArray(),null).Contains("戦闘結果なし"))throw new Exception("Empty statistics");
 Console.WriteLine("PASS statistics: valid trials only, denominator and excluded count");
+
+// Distinct full fingerprints, even with the same displayed twelve-character prefix.
+var first = "123456789012-old";
+var edited = "123456789012-new";
+string? baseline=null;
+JsonObject Start(string? version,string status="running") => new() { ["fingerprint"]=version, ["status"]=status };
+if(!ScenarioCaseStatistics.CheckVersion(ref baseline,Start(first))||baseline!=first)throw new Exception("Pin actual first version");
+if(!ScenarioCaseStatistics.CheckVersion(ref baseline,Start(first,"sample_completed")))throw new Exception("Same version");
+if(ScenarioCaseStatistics.CheckVersion(ref baseline,Start(edited))||baseline!=first)throw new Exception("Stop when next trial starts with changed version");
+if(ScenarioCaseStatistics.CheckVersion(ref baseline,Start(first,"source_changed")))throw new Exception("Stop when edited within trial");
+if(ScenarioCaseStatistics.CheckVersion(ref baseline,Start(null)))throw new Exception("Unknown version must stop");
+results.Clear();
+Add("sample_completed",2,0,0,fingerprint:first);
+Add("sample_completed",100,200,300,fingerprint:edited);
+Add("sample_completed",11,22,33,fingerprint:null);
+actual=ScenarioCaseStatistics.Format(results,baseline);
+if(!actual.Contains("有効 1 回 / 対象外 2 回")||!actual.Contains("勝利 2/2・敗北 0・逃走 0"))throw new Exception(actual);
+results.Clear();
+Add("sample_completed",100,200,300,fingerprint:null);
+Add("sample_completed",1,0,0,fingerprint:first);
+if(!ScenarioCaseStatistics.Format(results,null).Contains("有効 0 回 / 対象外 2 回"))throw new Exception("Missing baseline must not be replaced");
+Console.WriteLine("PASS statistics: version pinning, source changes, full fingerprint equality and missing fingerprint");

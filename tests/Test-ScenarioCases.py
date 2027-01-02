@@ -1,5 +1,5 @@
 """Record and replay a treasure test using the actual IWA screens."""
-import argparse,json,subprocess,time,uuid,sys
+import argparse,json,subprocess,time,uuid,sys,threading
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT.parent/"CardWirthRE"/"tests"))
@@ -68,6 +68,50 @@ try:
     wait_name("有効 1 回 / 対象外 0 回");shot("statistics")
     act(id="CaseManageResults");act(id="CaseResultSelection");act("すべてのケースの全結果",kind="ListItem");act("確認");act("削除")
     wait_name("残り 256 / 256");shot("results-all-deleted")
+    # A stable five-run batch includes every result, even if the saved case is older.
+    area.write_text(old.replace("Got treasure","Got treasure!"),encoding="utf8")
+    act(id="CaseSamples");act("5回",kind="ListItem");act(id="CaseRun");act("開始")
+    wait_name("有効 5 回 / 対象外 0 回");shot("statistics-five")
+    act(id="CaseManageResults");act(id="CaseResultSelection");act("すべてのケースの全結果",kind="ListItem");act("確認");act("削除")
+    wait_name("残り 256 / 256")
+    # Change the authored work only after the first completed result is persisted.
+    # The second trial must not contribute to the first version's statistics.
+    result_dir=run/"ScenarioDebug"/"cases"
+    changed=threading.Event()
+    stop=threading.Event()
+    def edit_between_trials():
+        while not stop.wait(.005):
+            for path in result_dir.glob("*.result"):
+                try: result=json.loads(path.read_text(encoding="utf8"))
+                except (OSError,ValueError):continue
+                if result.get("status")=="sample_completed":
+                    area.write_text(old,encoding="utf8")
+                    changed.set()
+                    return
+    watcher=threading.Thread(target=edit_between_trials,daemon=True);watcher.start()
+    try:
+        act(id="CaseRun");act("開始")
+        end=time.monotonic()+60
+        while time.monotonic()<end:
+            state=req("state",text=True)
+            controls={v.get("id"):v for v in state["controls"]}
+            if controls.get("CaseRun",{}).get("enabled") and any(x in controls.get("CaseStatus",{}).get("name","") for x in ("終了：","中止：")):break
+            time.sleep(.2)
+        else:raise AssertionError(("batch did not end",state))
+        shot("statistics-version-change")
+    finally:
+        stop.set();watcher.join(timeout=3)
+    assert changed.is_set(),"No edit was made after the first completed trial"
+    rows=[json.loads(path.read_text(encoding="utf8")) for path in result_dir.glob("*.result")]
+    summary=[(r["status"],r["fingerprint"],r["step"]) for r in sorted(rows,key=lambda r:r["created"])]
+    assert len(rows)==2,summary
+    assert len({r["fingerprint"] for r in rows})==2,summary
+    assert [r[0] for r in summary]==["sample_completed","cancelled"],summary
+    assert summary[1][2]==0,summary
+    print("PASS version switch between trials:",summary,flush=True)
+    wait_name("作品変更のため中止")
+    wait_name("有効 1 回 / 対象外 1 回")
+    wait_name("残り 254 / 256")
     act(id="CaseDelete");req("wait",name="削除",type="Button");shot("case-delete-confirm");act("削除")
     wait_name("登録済み 0 件");shot("case-empty")
     assert req("close-secondary-window")["closed"]

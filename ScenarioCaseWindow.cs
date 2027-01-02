@@ -186,7 +186,9 @@ internal sealed class ScenarioCaseWindow : WindowEx
         var confirm=new CenteredActionDialog{XamlRoot=root,Title="テストの実行",Content=Text($"{selected["name"]}：{total} 回。検証用の作業データから実行し、通常の宿は更新しません。",14),PrimaryButtonText="開始",CloseButtonText="取消"};
         if(await confirm.ShowAsync()!=ContentDialogResult.Primary)return;
         _running=true;_cancelRequested=false;Enable();var results=new JsonArray();
-        for(int sample=0;sample<total&&!_cancelRequested;sample++){
+        string? statisticsVersion=null;
+        bool statisticsStopped=false;
+        for(int sample=0;sample<total&&!_cancelRequested&&!statisticsStopped;sample++){
             EngineConnection? engine=null;
             JsonNode result;
             try{
@@ -194,16 +196,20 @@ internal sealed class ScenarioCaseWindow : WindowEx
                 var request=new JsonObject{["command"]="debug_run",["debug_action"]="start",["case_id"]=id,["mode"]=mode};
                 if(alternate is not null)request[mode=="condition"?"condition_case_id":"sample_run_id"]=alternate;
                 result=await engine.RequestAsync(request,_life.Token,TimeSpan.FromSeconds(30));
+                // The RE start response identifies the version actually opened. Stop
+                // before replaying inputs if another version was opened between trials.
+                if(mode=="statistics"&&!statisticsStopped&&!ScenarioCaseStatistics.CheckVersion(ref statisticsVersion,result))statisticsStopped=true;
                 while(result["status"]?.ToString() is "running" or "reconnect"){
                     if(_closed)return;
                     _status.Text=$"{sample+1}/{total} 回：操作 {result["step"]}/{result["total"]}";
-                    if(result["status"]?.ToString()=="reconnect"&&!_cancelRequested){
+                    if(result["status"]?.ToString()=="reconnect"&&!_cancelRequested&&!statisticsStopped){
                         await engine.DisposeAsync();engine=null;
                         engine=await EngineConnection.StartAsync(_life.Token);
                         result=await engine.RequestAsync(new(){["command"]="debug_run",["debug_action"]="reconnect",["run_id"]=result["run_id"]?.DeepClone()},_life.Token,TimeSpan.FromSeconds(30));
                     }else{
-                        result=await engine.RequestAsync(new(){["command"]="debug_run",["debug_action"]=_cancelRequested?"cancel":"step",["run_id"]=result["run_id"]?.DeepClone()},_life.Token,TimeSpan.FromSeconds(30));
+                        result=await engine.RequestAsync(new(){["command"]="debug_run",["debug_action"]=_cancelRequested||statisticsStopped?"cancel":"step",["run_id"]=result["run_id"]?.DeepClone()},_life.Token,TimeSpan.FromSeconds(30));
                     }
+                    if(mode=="statistics"&&!statisticsStopped&&!ScenarioCaseStatistics.CheckVersion(ref statisticsVersion,result))statisticsStopped=true;
                     await Task.Yield();
                 }
             }finally{if(engine is not null)await engine.DisposeAsync();}
@@ -213,9 +219,12 @@ internal sealed class ScenarioCaseWindow : WindowEx
         }
         if(_closed)return;
         var counts=results.OfType<JsonObject>().GroupBy(v=>v["status"]?.ToString()??"unknown").Select(g=>$"{Status(g.Key)} {g.Count()} 件");
-        _status.Text=$"{(_cancelRequested?"取消":"終了")}：{results.Count}/{total} 回　"+string.Join(" / ",counts);
+        string completion=statisticsStopped?"作品変更のため中止":_cancelRequested?"取消":"終了";
+        _status.Text=$"{completion}：{results.Count}/{total} 回"+(statisticsStopped?"":"　"+string.Join(" / ",counts));
         if(mode=="statistics"){
-            _details.Text=ScenarioCaseStatistics.Format(results)+"\n\n"+ResultText(results);
+            _details.Text=ScenarioCaseStatistics.Format(results,statisticsVersion)
+                +(statisticsStopped?"\n変更前の試行のみ集計（結果は保存済み）":"")
+                +"\n\n"+ResultText(results);
         }
         await RefreshCapacityAsync();
     }
