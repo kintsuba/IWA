@@ -129,6 +129,22 @@ with subprocess.Popen(["powershell.exe","-NoProfile","-File",str(root/"Inspect-I
             act(id="InventoryDisposal-discard");wait("破棄");wait("キャンセル");shot("discard-confirm")
             act("キャンセル");wait("キャンセル",until="absent");wait("宿へ戻る")
             assert save.read_bytes()==before
+            if not args.layout_before:
+                # Both destinations are peers. Only their outlines use the selection colour.
+                from PIL import Image
+                from collections import Counter
+                edge = (169,194,155) if args.dark else (82,97,77)
+                window = view["window"]
+                with Image.open(run/"action-layout.png") as capture:
+                    image = capture.convert("RGB")
+                    for index,b in enumerate(bounds):
+                        x,y = round(b["x"]-window["x"]),round(b["y"]-window["y"])
+                        w,h = round(b["width"]),round(b["height"])
+                        pixels = Counter(image.crop((x,y,x+w,y+h)).getdata())
+                        outline = sum(n for rgb,n in pixels.items() if max(abs(v-ref) for v,ref in zip(rgb,edge))<=2)
+                        assert (outline>w/2)==(index<2), (names[index],outline)
+                        for fill in ((121,45,58),(236,164,175),edge):
+                            assert pixels[fill]<w*h/4, (names[index],fill,pixels[fill])
             print("PASS action layout and cancel",flush=True)
             raise SystemExit(0)
         if args.utility or args.utility_legacy:

@@ -875,7 +875,7 @@ internal sealed partial class InventoryScreen : Grid
         var move = DetailAction(source.Owner is not null ? "荷物袋に戻す"
             : _inn.Members.ElementAtOrDefault(_member) is { } member ? $"{member}に渡す" : "仲間に渡す");
         move.IsEnabled = CanMove(source);
-        EmphasizeAction(move,true);
+        OutlineMove(move);
         PadNavigation.Bind(move, async () => await MoveAsync(source, target));
         bool offersDisposal = OffersDisposal(source);
         if (!offersDisposal) textScroll.Content = descriptionStack;
@@ -932,7 +932,7 @@ internal sealed partial class InventoryScreen : Grid
         {
             var storageMove = DetailAction(StorageMoveLabel(source));
             storageMove.IsEnabled = CanMoveStorage(source);
-            EmphasizeAction(storageMove,true);
+            OutlineMove(storageMove);
             PadNavigation.Bind(storageMove, async () => await MoveStorageAsync(source));
             stack.Children.Add(storageMove);
             if (!storageMove.IsEnabled)

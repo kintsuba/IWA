@@ -622,6 +622,19 @@ internal sealed partial class CardFace : Grid
             frame.Children.Add(_actorMarker);
             frame.Children.Add(_assignedMarker);
             _handSelectionMark = SelectionCorner();
+            if (!_portrait && !UseContrastTheme)
+            {
+                // Scale the outside tab with the hand without covering the caption or changing the card ratio.
+                void SizeMark(double width)
+                {
+                    _handSelectionMark.Width = Math.Clamp(width * .34, 16, 46);
+                    _handSelectionMark.Height = Math.Clamp(width * .10, 6, 12);
+                    _handSelectionMark.Margin = new Thickness(0, -_handSelectionMark.Height + 2, 3, 0);
+                    _battleOutline.BorderThickness = new Thickness(Math.Clamp(Math.Round(width / 30), 2, 4));
+                }
+                SizeMark(frame.Width);
+                frame.SizeChanged += (_, e) => SizeMark(e.NewSize.Width);
+            }
             frame.Children.Add(_handSelectionMark);
         }
         _battleSelection = actor || hand;

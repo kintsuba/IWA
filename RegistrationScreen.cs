@@ -244,8 +244,8 @@ internal sealed class RegistrationScreen : Grid
             label.TextAlignment = TextAlignment.Center;
             label.CharacterSpacing = 30;
             label.FontWeight = FontWeights.SemiBold;
-            Add(_steps, new Border { Child = label, BorderBrush = i == step ? SelectionOutline : Edge,
-                Background = i == step ? Selection : null, BorderThickness = new Thickness(0, 0, 0, 2),
+            Add(_steps, new Border { Child = label, BorderBrush = i == step ? ActiveSelection : Edge,
+                Background = i == step ? ChoiceFill : null, BorderThickness = new Thickness(0, 0, 0, 2),
                 Padding = new Thickness(5, 5, 5, 4) }, 0, i);
         }
         var content = _pages[step] ??= step switch { 0 => BasicInformation(), 1 => AptitudePage(), _ => TraitPage() };
@@ -843,7 +843,7 @@ internal sealed class RegistrationScreen : Grid
         content.ColumnDefinitions[0].Width = GridLength.Auto;
         var mark = Icon(Symbol.Accept);
         mark.Width = 20;
-        mark.Foreground = AccentText;
+        mark.Foreground = ActiveSelection;
         mark.Opacity = 0;
         button.Checked += (_, _) => mark.Opacity = 1;
         button.Unchecked += (_, _) => mark.Opacity = 0;
@@ -856,8 +856,8 @@ internal sealed class RegistrationScreen : Grid
         if (description is not null) AutomationProperties.SetHelpText(button, description);
         button.Resources["ToggleButtonBackgroundPointerOver"] = PaperHover;
         button.Resources["ToggleButtonBackgroundPressed"] = PaperPressed;
-        button.Resources["ToggleButtonBackgroundChecked"] = Selection;
-        button.Resources["ToggleButtonBackgroundCheckedPointerOver"] = SelectionHover;
-        button.Resources["ToggleButtonBackgroundCheckedPressed"] = SelectionPressed;
+        button.Resources["ToggleButtonBackgroundChecked"] = ChoiceFill;
+        button.Resources["ToggleButtonBackgroundCheckedPointerOver"] = ChoiceHover;
+        button.Resources["ToggleButtonBackgroundCheckedPressed"] = ChoicePressed;
     }
 }

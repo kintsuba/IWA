@@ -82,6 +82,10 @@ internal static class LedgerTheme
     internal static readonly SolidColorBrush Clear = new(Microsoft.UI.Colors.Transparent);
     internal static readonly SolidColorBrush ActionHover = Brush(0x904353);
     internal static readonly SolidColorBrush ActionPressed = Brush(0x542936);
+    internal static readonly SolidColorBrush PrimaryInk = Brush(0xFFF5DF);
+    internal static readonly SolidColorBrush ChoiceFill = Brush(0xDFE7D9);
+    internal static readonly SolidColorBrush ChoiceHover = Brush(0xD3DFCD);
+    internal static readonly SolidColorBrush ChoicePressed = Brush(0xC7D7BF);
     internal static readonly SolidColorBrush PrimaryFill = Brush(0x792D3A);
     internal static readonly SolidColorBrush PrimaryFillHover = Brush(0x913D4C);
     internal static readonly SolidColorBrush PrimaryFillPressed = Brush(0x5D222E);
@@ -112,14 +116,33 @@ internal static class LedgerTheme
                 new(Mix(0x272727, color, .29), Mix(0xC6C3C6, color, .30), Mix(0x16161B, color, .24)),
                 new(Mix(0x18181C, color, .25), Mix(0x101014, color, .20), Mix(0x8D898D, color, .40)))
         };
+        // Dark paper needs a light button face. Keep custom hues and danger buttons independent.
+        if (dark)
+        {
+            uint face = color == DefaultThemeColor ? 0xECA4AFu : Mix(palette.Accent, 0xFFFFFF, .60);
+            uint hover = Mix(face, 0xFFFFFF, .19), pressed = Mix(face, 0x202024, .12);
+            palette = palette with
+            {
+                Outline = pressed,
+                Button = new(face, hover, pressed),
+                ButtonHover = new(hover, Mix(hover, 0xFFFFFF, .20), face),
+                ButtonPressed = new(pressed, pressed, face)
+            };
+        }
+        Set(PrimaryInk, 0xFFF5DF, 0x2B1B20);
+        bool custom = color != DefaultThemeColor;
+        uint choicePaper = dark ? WarmSurfaceDark : WarmControlLight;
+        ChoiceFill.Color = ColorFromRgb(Mix(choicePaper, palette.Accent, dark ? .52 : .15));
+        ChoiceHover.Color = ColorFromRgb(Mix(choicePaper, palette.Accent, dark ? .66 : .20));
+        ChoicePressed.Color = ColorFromRgb(Mix(choicePaper, palette.Accent, dark ? .79 : .25));
         DisplayTheme = dark ? ElementTheme.Dark : ElementTheme.Light;
         Seal.Color = ColorFromRgb(palette.Accent);
         ActionHover.Color = ColorFromRgb(Mix(palette.Accent, 0xFFFFFF, .10));
         ActionPressed.Color = ColorFromRgb(Mix(palette.Accent, 0x000000, .24));
         // Only the default theme uses the icon's burgundy independently of the UI accent.
-        PrimaryFill.Color = color == DefaultThemeColor ? ColorFromRgb(palette.Button.Face) : Seal.Color;
-        PrimaryFillHover.Color = color == DefaultThemeColor ? ColorFromRgb(palette.ButtonHover.Face) : ActionHover.Color;
-        PrimaryFillPressed.Color = color == DefaultThemeColor ? ColorFromRgb(palette.ButtonPressed.Face) : ActionPressed.Color;
+        PrimaryFill.Color = dark || !custom ? ColorFromRgb(palette.Button.Face) : Seal.Color;
+        PrimaryFillHover.Color = dark || !custom ? ColorFromRgb(palette.ButtonHover.Face) : ActionHover.Color;
+        PrimaryFillPressed.Color = dark || !custom ? ColorFromRgb(palette.ButtonPressed.Face) : ActionPressed.Color;
         Set(DisabledInk, 0x746A5E, 0xB5AA9E);
         Set(DisabledOutline, 0xA49A8D, 0x796D63);
         Set(FocusOutline, 0x365D91, 0xA2BBF1);
@@ -138,7 +161,7 @@ internal static class LedgerTheme
         ModeSelectionHover.Color = ColorFromRgb(palette.Hover);
         ModeSelectionPressed.Color = ColorFromRgb(palette.Pressed);
         Selection.Color = ColorFromRgb(dark ? (color == DefaultThemeColor ? 0x514A3Fu : Mix(0x343230, color, .20)) : palette.Selected);
-        SelectionHover.Color = ColorFromRgb(dark ? (color == DefaultThemeColor ? 0x5A5346u : Mix(0x343230, color, .25)) : palette.Hover);
+        SelectionHover.Color = ColorFromRgb(dark ? (color == DefaultThemeColor ? 0x575044u : Mix(0x343230, color, .25)) : palette.Hover);
         SelectionPressed.Color = ColorFromRgb(dark ? (color == DefaultThemeColor ? 0x494337u : Mix(0x343230, color, .30)) : palette.Pressed);
         foreach (var (brush, selection) in new[] { (SelectedPaperButton, Selection), (SelectedPaperButtonHover, SelectionHover), (SelectedPaperButtonPressed, SelectionPressed) })
             foreach (var stop in brush.GradientStops) stop.Color = selection.Color;
@@ -146,7 +169,7 @@ internal static class LedgerTheme
         Recolor(PrimaryHover, palette.ButtonHover);
         Recolor(PrimaryPressed, palette.ButtonPressed);
         Set(Ink, 0x292721, 0xF1EEE7);
-        Set(Muted, 0x625E56, 0xC9C4B9);
+        Set(Muted, 0x514D46, 0xC9C4B9);
         Set(PopupPaper, WarmControlLight, WarmSurfaceDark);
         Set(InspectorPaper, WarmSurfaceLight, WarmSurfaceDark);
         Set(InjuryPaper, 0x48AEAA, 0x155856);
@@ -260,6 +283,7 @@ internal static class LedgerTheme
         if (!UseContrastTheme) tabs.Resources["SelectorBarItemPillFill"] = emphasized ? ActiveSelection : SelectionOutline;
         if (emphasized)
         {
+            if (!UseContrastTheme) tabs.Resources["SelectorBarItemForegroundSelected"] = ActiveSelection;
             void Update()
             {
                 foreach (var item in tabs.Items)
@@ -882,7 +906,7 @@ internal static class LedgerTheme
 
     internal static Border PortraitFrame(FrameworkElement portrait) => new()
     {
-        Child = portrait, Background = Brush(0x3E2B2E), BorderBrush = Brass,
+        Child = portrait, Background = Clear, BorderBrush = Brass,
         BorderThickness = new Thickness(2), Padding = new Thickness(5),
         HorizontalAlignment = HorizontalAlignment.Center
     };
@@ -1046,14 +1070,14 @@ internal static class LedgerTheme
         button.FontWeight = primary ? FontWeights.SemiBold : FontWeights.Normal;
         if (UseContrastTheme) return;
         button.Background = primary ? PrimaryFill : Clear;
-        button.Foreground = primary ? Ivory : Ink;
+        button.Foreground = primary ? PrimaryInk : Ink;
         button.BorderBrush = primary ? PrimaryEdge : subtle ? Clear : Edge;
         button.Resources["ButtonBackgroundPointerOver"] = primary ? PrimaryFillHover : PaperHover;
         button.Resources["ButtonBackgroundPressed"] = primary ? PrimaryFillPressed : PaperPressed;
         button.Resources["ButtonBorderBrushPointerOver"] = primary ? PrimaryEdge : SelectionOutline;
         button.Resources["ButtonBorderBrushPressed"] = primary ? PrimaryEdge : AccentText;
-        button.Resources["ButtonForegroundPointerOver"] = primary ? Ivory : Ink;
-        button.Resources["ButtonForegroundPressed"] = primary ? Ivory : Ink;
+        button.Resources["ButtonForegroundPointerOver"] = primary ? PrimaryInk : Ink;
+        button.Resources["ButtonForegroundPressed"] = primary ? PrimaryInk : Ink;
         button.Resources["ButtonBackgroundDisabled"] = primary ? ButtonDisabled : Clear;
         button.Resources["ButtonForegroundDisabled"] = DisabledInk;
         button.Resources["ButtonBorderBrushDisabled"] = subtle ? Clear : DisabledOutline;
@@ -1091,15 +1115,25 @@ internal static class LedgerTheme
             return;
         }
         button.Background = primary ? PrimaryFill : Clear;
-        button.Foreground = primary ? Ivory : Ink;
+        button.Foreground = primary ? PrimaryInk : Ink;
         button.BorderBrush = primary ? PrimaryEdge : Edge;
         button.Resources["ButtonBackgroundPointerOver"] = primary ? PrimaryFillHover : PaperHover;
         button.Resources["ButtonBackgroundPressed"] = primary ? PrimaryFillPressed : PaperPressed;
         button.Resources["ButtonBorderBrushPointerOver"] = primary ? PrimaryEdge : ActiveSelection;
         button.Resources["ButtonBorderBrushPressed"] = primary ? PrimaryEdge : ActiveSelection;
-        button.Resources["ButtonForegroundPointerOver"] = primary ? Ivory : Ink;
-        button.Resources["ButtonForegroundPressed"] = primary ? Ivory : Ink;
+        button.Resources["ButtonForegroundPointerOver"] = primary ? PrimaryInk : Ink;
+        button.Resources["ButtonForegroundPressed"] = primary ? PrimaryInk : Ink;
         button.Resources["ButtonBackgroundDisabled"] = Clear;
+    }
+
+    internal static void OutlineMove(Button button)
+    {
+        if (UseContrastTheme) return;
+        button.BorderBrush = ActiveSelection;
+        button.Resources["ButtonBorderBrushPointerOver"] = ActiveSelection;
+        button.Resources["ButtonBorderBrushPressed"] = ActiveSelection;
+        button.Resources["ButtonBackgroundPointerOver"] = ChoiceHover;
+        button.Resources["ButtonBackgroundPressed"] = ChoicePressed;
     }
 
     internal static void OutlineDanger(Button button)
@@ -1165,7 +1199,7 @@ internal static class LedgerTheme
     internal static void ApplyRaisedButtonPalette(Button button, bool primary, bool selected = false)
     {
         button.Background = selected ? SelectedPaperButton : primary ? Primary : PaperButton;
-        button.Foreground = primary && !selected ? Ivory : Ink;
+        button.Foreground = primary && !selected ? PrimaryInk : Ink;
         button.BorderBrush = selected ? SelectionOutline : primary ? PrimaryEdge : Brass;
         button.Resources["ButtonBackgroundPointerOver"] = selected ? SelectedPaperButtonHover : primary ? PrimaryHover : PaperButtonHover;
         button.Resources["ButtonBackgroundPressed"] = selected ? SelectedPaperButtonPressed : primary ? PrimaryPressed : PaperButtonPressed;
