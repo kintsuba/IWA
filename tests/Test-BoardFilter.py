@@ -58,7 +58,7 @@ with subprocess.Popen(["powershell.exe","-NoProfile","-File",str(root/"Inspect-I
         r=json.loads(p.stdout.readline());assert r.get("ok"),(command,kw,r)
         return r["result"]
     def act(name,typ="Button"):
-        req("wait",name=name,type=typ);req("activate",name=name,type=typ);time.sleep(.2)
+        req("activate",wait=True,name=name,type=typ);time.sleep(.2)
     def choose(name,choice):
         act(name,"ComboBox");act(choice,"ListItem")
     def st():return req("state",text=True,bounds=True)
@@ -78,6 +78,7 @@ with subprocess.Popen(["powershell.exe","-NoProfile","-File",str(root/"Inspect-I
     def search(v):
         req("set",name="シナリオを検索",type="Edit",value=v);time.sleep(.2)
     def set_level(lo,hi):
+        req("wait",name="対象レベルの下限",type="Edit")
         req("set",name="対象レベルの下限",type="Edit",value=str(lo))
         req("set",name="対象レベルの上限",type="Edit",value=str(hi))
     def open_level():
@@ -97,7 +98,7 @@ with subprocess.Popen(["powershell.exe","-NoProfile","-File",str(root/"Inspect-I
         else: choose("表示する作品",name)
     try:
         req("resize",width=1600,height=900)
-        act("スタート");act("絞り込み検証の宿","ListItem");act("入る")
+        req("open-screen",screen="inn" if "--informant" in sys.argv else "board",inn="絞り込み検証の宿")
         if "--informant" in sys.argv:
             if "--narrow" in sys.argv: req("resize",width=650,height=540)
             shot("inn")
@@ -120,7 +121,7 @@ with subprocess.Popen(["powershell.exe","-NoProfile","-File",str(root/"Inspect-I
             if "--advanced" not in sys.argv:
                 print("PASS informant",flush=True)
                 sys.exit(0)
-        act("貼紙を見る")
+            act("貼紙を見る")
         count(17);shot("01-wide")
         assert not find("シナリオフォルダーを選択")
         assert not find("情報屋","Button")
@@ -245,15 +246,12 @@ with subprocess.Popen(["powershell.exe","-NoProfile","-File",str(root/"Inspect-I
         range_draft(2,4);count(17);shot("02-draft");apply();count(16);shot("03-range")
         range_draft(7,2);count(16);req("wait",name="下限は上限以下にしてください。",type="Text");shot("04-invalid")
         act("キャンセル");count(16)
-        range_draft(0,4);req("wait",name="1以上の整数を入力してください。",type="Text")
-        act("キャンセル");count(16)
-        range_draft("",2);apply();count(8)
-        range_draft(4,"");apply();count(16)
-        range_draft(5,5);apply();count(16)
+        # Numeric boundaries are covered by Test-BoardLevels.ps1.
         open_level();act("レベル未設定の作品","RadioButton");apply();count(8)
         clear();count(17)
         search("街道");count(12);req("wait",name="街道の依頼",type="ListItem")
         act("街道の依頼","ListItem");act("添付文書")
+        req("wait",id="ScenarioDocumentReader")
         req("scroll",id="ScenarioDocumentReader",percent=100)
         range_draft(2,4);apply();count(7)
         req("wait",id="ScenarioDocumentReader")

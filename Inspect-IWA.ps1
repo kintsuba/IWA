@@ -347,6 +347,8 @@ function Get-Pattern($Element, $Pattern) {
 
 $ownsProcess = $PSCmdlet.ParameterSetName -eq 'Launch'
 $process = $null
+$sessionId = $null
+$setupUsed = $false
 try {
     if ($ownsProcess) {
         $program = (Resolve-Path -LiteralPath $Executable).Path
@@ -354,6 +356,8 @@ try {
         $start.UseShellExecute = $false
         $start.WorkingDirectory = [IO.Path]::GetDirectoryName($program)
         if ($InnDirectory) {
+            $sessionId = [Guid]::NewGuid().ToString('N')
+            $start.EnvironmentVariables['IWA_INSPECT_SESSION'] = $sessionId
             $start.EnvironmentVariables['IWA_INN_DIRECTORY'] = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($InnDirectory)
         }
         if ($FontSettings) {
@@ -400,6 +404,26 @@ try {
             }
             if ($process.HasExited) { throw 'IWA has closed.' }
             $result = switch -CaseSensitive ($request.command) {
+                'open-screen' {
+                    if (!$sessionId -or $setupUsed) { throw 'open-screen requires a fresh -InnDirectory launch.' }
+                    if ($request.screen -cnotin 'inn','board','inventory' -or $request.inn -isnot [string] -or
+                        [string]::IsNullOrWhiteSpace($request.inn)) { throw 'Specify screen (inn, board, inventory) and inn.' }
+                    $pipe = [IO.Pipes.NamedPipeClientStream]::new('.', "iwa-$sessionId", [IO.Pipes.PipeDirection]::InOut, [IO.Pipes.PipeOptions]::Asynchronous)
+                    try {
+                        $pipe.Connect(3000)
+                        $setupUsed = $true
+                        $writer = [IO.StreamWriter]::new($pipe, $utf8)
+                        $reader = [IO.StreamReader]::new($pipe, $utf8)
+                        $writer.WriteLine((ConvertTo-Json -Compress -InputObject @{ screen=$request.screen; inn=$request.inn }))
+                        $writer.Flush()
+                        $reply = $reader.ReadLineAsync()
+                        if (!$reply.Wait(30000)) { throw 'Timed out opening screen.' }
+                        if (!$reply.Result) { throw 'IWA closed the inspection connection.' }
+                        $opened = ConvertFrom-Json -InputObject $reply.Result
+                        if ($opened.error) { throw $opened.error }
+                        $opened
+                    } finally { $pipe.Dispose() }
+                }
                 'select-window' {
                     if ($request.main -eq $true) { $windowHandle = $mainWindowHandle }
                     else {
@@ -535,7 +559,7 @@ try {
                     $timeout = [Diagnostics.Stopwatch]::StartNew()
                     do {
                         $matchesFound = @(Find-Controls $request)
-                        if ($request.command -cne 'wait') { break }
+                        if ($request.command -cne 'wait' -and !($request.command -ceq 'activate' -and $request.wait -eq $true)) { break }
                         if ($until -ceq 'absent' -and !$matchesFound.Count) { break }
                         if ($matchesFound.Count -gt 1 -and $until -cne 'absent') { throw 'Ambiguous control.' }
                         if ($matchesFound.Count -eq 1) {
@@ -588,7 +612,7 @@ try {
                     }
                     @{ name = $name }
                 }
-                default { throw 'Unknown command. Use state, activate, focus, key, set, set-range, scroll, wait, resize, left-click, right-click, hold-click, wheel, screenshot, quit or force-quit.' }
+                default { throw 'Unknown command. See docs/guide.md for inspector commands.' }
             }
             Write-Reply @{ ok = $true; result = $result }
         } catch {

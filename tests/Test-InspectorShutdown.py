@@ -3,7 +3,6 @@ import json
 from pathlib import Path
 import subprocess
 import sys
-import time
 import uuid
 import psutil
 
@@ -71,11 +70,10 @@ def launch(label, keep=False):
 
 
 def adventure(p):
-    for name, kind in [("スタート", "Button"), ("Shutdown inn", "ListItem"), ("入る", "Button"),
-                      ("貼紙を見る", "Button"), ("依頼を受ける", "Button")]:
-        ok(p, "wait", name=name, type=kind)
-        ok(p, "activate", name=name, type=kind)
-        time.sleep(.25)
+    opened = ok(p, "open-screen", screen="board", inn="Shutdown inn")
+    assert opened == dict(screen="board", inn="Shutdown inn"), opened
+    assert not request(p, "open-screen", screen="inn", inn="Shutdown inn")["ok"]
+    ok(p, "activate", wait=True, name="依頼を受ける", type="Button")
     ok(p, "wait", name="OK", type="Button")
 
 
@@ -89,6 +87,9 @@ def assert_exited(p, client, children):
 try:
     # Keep a second test client alive while another is terminated.
     preserved, other = launch("preserved", keep=True)
+    missing = request(preserved, "open-screen", screen="inn", inn="Unknown inn")
+    assert not missing["ok"] and "found 0" in missing["error"], missing
+    ok(preserved, "wait", name="スタート", type="Button")
     ok(preserved, "quit")
     assert preserved.wait(timeout=15) == 0 and other.is_running()
 
@@ -120,6 +121,7 @@ try:
 
     p, attached = start("-ProcessId", other.pid)
     assert attached.pid == other.pid
+    assert not request(p, "open-screen", screen="inn", inn="Shutdown inn")["ok"]
     reply = request(p, "force-quit")
     assert not reply["ok"] and other.is_running(), reply
     ok(p, "quit")

@@ -20,7 +20,7 @@ def req(command,**kw):
     proc.stdin.write(json.dumps(dict(command=command,**kw))+"\n");proc.stdin.flush();r=json.loads(proc.stdout.readline());assert r.get("ok"),(command,kw,r);return r["result"]
 def act(name=None,id=None,kind="Button"):
     q=dict(id=id) if id else dict(name=name,type=kind)
-    req("wait",**q);req("activate",**q);time.sleep(.3)
+    req("activate",wait=True,**q)
 def state():return req("state",text=True,bounds=True)
 def shot(name):
     time.sleep(.4);req("screenshot",path=str(run/(name+".png")));v=state();(run/(name+".json")).write_text(json.dumps(v,ensure_ascii=False),encoding="utf8");return v
@@ -29,7 +29,7 @@ def debugger():req("select-window",title="イベント実行履歴")
 try:
     assert json.loads(proc.stdout.readline())["ready"]
     req("resize",width=650 if args.narrow else 1600,height=600 if args.narrow else 900)
-    act("スタート");act("Trace test",kind="ListItem");act("入る")
+    req("open-screen",screen="inn",inn="Trace test")
     if not args.mid:act(id="InnOperationMenu");act(id="ToggleDebugMode")
     act("貼紙を見る")
     if args.narrow:act("詳細")

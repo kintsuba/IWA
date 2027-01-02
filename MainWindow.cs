@@ -1164,7 +1164,8 @@ internal sealed partial class MainWindow : WindowEx
             finally { if (engine is not null) await engine.DisposeAsync(); _busy = false; UpdateControls(); }
         }
 
-        async void OpenInn()
+        async void OpenInn() => await OpenInnAsync();
+        async Task OpenInnAsync()
         {
             if (openingInn || closing) return;
             openingInn = true;
@@ -1434,6 +1435,9 @@ internal sealed partial class MainWindow : WindowEx
         ShowParty();
         _discord.SetEnabled(_settings.ShareDiscordActivity);
         DispatcherQueue.TryEnqueue(ApplyStartupSettings);
+#if !REIWA_DISTRIBUTION
+        _ = InspectStartupAsync(OpenInnAsync, () => OpenScenarioBoard(), () => OpenInventory());
+#endif
     }
 
     private static string LastInnFile => Path.Combine(EngineClient.InnDirectory, "last-inn.txt");

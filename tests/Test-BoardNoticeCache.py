@@ -31,7 +31,7 @@ with subprocess.Popen(['powershell.exe','-NoProfile','-File',str(root/'Inspect-I
     def req(command,**kw):
         proc.stdin.write(json.dumps(dict(command=command,**kw))+'\n');proc.stdin.flush();r=json.loads(proc.stdout.readline());assert r.get('ok'),(command,kw,r);return r['result']
     def act(name,typ='Button'):
-        req('wait',name=name,type=typ);req('activate',name=name,type=typ)
+        req("activate",wait=True,name=name,type=typ)
     def shot(label,color):
         req('wait',id='ScenarioOverview');time.sleep(.3)
         path=run/(label+'.png');req('screenshot',path=str(path))
@@ -41,7 +41,7 @@ with subprocess.Popen(['powershell.exe','-NoProfile','-File',str(root/'Inspect-I
         assert pixels>1000,(label,pixels);print(label,pixels,flush=True)
     handles=[]
     try:
-        req('resize',width=1600,height=900);act('スタート');act('挿絵確認の宿','ListItem');act('入る');act('貼紙を見る');act('Aの貼紙','ListItem');shot('01-first',red)
+        req('resize',width=1600,height=900);req("open-screen",screen="board",inn="挿絵確認の宿");act('Aの貼紙','ListItem');shot('01-first',red)
         act('Bの貼紙','ListItem');shot('02-second',green)
         for file in (scenarios/'Aの貼紙'/'Material').glob('*.png'):
             handle=open_file(str(file),0x80000000,0,None,3,0x80,None)

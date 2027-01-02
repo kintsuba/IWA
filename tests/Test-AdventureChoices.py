@@ -57,7 +57,7 @@ def req(command,**kwargs):
     p.stdin.write(json.dumps(dict(command=command,**kwargs))+"\n");p.stdin.flush()
     line=p.stdout.readline();assert line,(command,p.poll());r=json.loads(line);assert r.get("ok"),(command,kwargs,r);return r.get("result")
 def activate(name,kind="Button"):
-    req("wait",name=name,type=kind);req("activate",name=name,type=kind);time.sleep(.3)
+    req("activate",wait=True,name=name,type=kind)
 def snapshot(name):
     time.sleep(.4);v=req("state",text=True,bounds=True)
     req("screenshot",path=str(scratch/(name+".png")))
@@ -92,7 +92,7 @@ def toggle():
 try:
     assert json.loads(p.stdout.readline())["ready"]
     req("resize",width=1600,height=900)
-    activate("スタート");activate("選択肢試験の宿","ListItem");activate("入る");activate("貼紙を見る");activate("依頼を受ける")
+    req("open-screen",screen="board",inn="選択肢試験の宿");activate("依頼を受ける")
     req("wait",name=main[0],type="Button")
     req("wait",id="AdventureChoices",until="focused")
     initial=snapshot("normal-initial")

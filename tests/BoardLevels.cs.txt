@@ -1,0 +1,27 @@
+namespace IWA;
+
+internal sealed partial class ScenarioBoard
+{
+    public static void Main()
+    {
+        foreach (var (lower, upper, expected) in new[] { ("", "2", 8), ("4", "", 16), ("5", "5", 16), ("2", "4", 16) })
+        {
+            if (!TryRange(lower, upper, out var filter, out var error)) throw new Exception(error);
+            // Same 32 works as the board fixture, including eight without levels.
+            (uint?, uint?)[] levels = [(1, 3), (3, 5), (5, 8), (null, null)];
+            int count = levels.Count(pair => filter.Matches(pair.Item1, pair.Item2)) * 8;
+            if (count != expected) throw new Exception($"{lower}..{upper} matched {count}");
+        }
+        foreach (var (lower, upper, expected) in new[] {
+            ("0", "4", "1以上の整数を入力してください。"),
+            ("-1", "4", "1以上の整数を入力してください。"),
+            ("1", "4294967296", "1以上の整数を入力してください。"),
+            (" ", "", "下限か上限を入力してください。"),
+            ("7", "2", "下限は上限以下にしてください。") })
+            if (TryRange(lower, upper, out _, out var error) || error != expected)
+                throw new Exception($"Unexpected validation for {lower}..{upper}: {error}");
+        var unset = new LevelFilter(LevelMode.Unspecified);
+        if (!unset.Matches(null, null) || unset.Matches(0, 3)) throw new Exception("Unspecified levels");
+        Console.WriteLine("PASS board level filters");
+    }
+}

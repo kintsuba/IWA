@@ -276,15 +276,16 @@ try:
     assert json.loads(p.stdout.readline())["ready"]
     print("artifacts:", run, flush=True)
     req("resize", width=550 if args.narrow else 1600, height=600 if args.narrow else 900)
-    time.sleep(.5)
+    if args.case != "balance":
+        time.sleep(.5)
     if args.case == "balance":
-        act("スタート"); act("検証の宿", kind="ListItem"); act("入る")
+        req("open-screen", screen="inn", inn="検証の宿")
         wait("貼紙を見る")
         capture_balance("inn-status", "Inn")
-        act("貼紙を見る")
+        req("activate", name="貼紙を見る", type="Button")
         if args.narrow:
-            act("詳細")
-        act("依頼を受ける")
+            req("activate", wait=True, name="詳細", type="Button")
+        req("activate", wait=True, name="依頼を受ける", type="Button")
         wait("一")
         capture_balance("choice", "Adventure")
     elif args.case == "level":

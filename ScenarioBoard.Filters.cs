@@ -13,26 +13,9 @@ namespace IWA;
 
 internal sealed partial class ScenarioBoard
 {
-    private enum LevelMode { Any, Unspecified, Range }
-    private readonly record struct LevelFilter(LevelMode Mode, uint? Min = null, uint? Max = null)
+    private readonly partial record struct LevelFilter
     {
-        internal bool Matches(ScenarioView work) => Mode switch
-        {
-            LevelMode.Unspecified => work.Level is null,
-            LevelMode.Range => work.LevelMin is uint min && work.LevelMax is uint max
-                && (Min is null || max >= Min) && (Max is null || min <= Max),
-            _ => true
-        };
-
-        internal string Label => Mode switch
-        {
-            LevelMode.Unspecified => "レベル未設定",
-            LevelMode.Range when Min == Max => $"Lv. {Min}",
-            LevelMode.Range when Min is null => $"Lv. {Max}以下",
-            LevelMode.Range when Max is null => $"Lv. {Min}以上",
-            LevelMode.Range => $"Lv. {Min}–{Max}",
-            _ => "絞り込み"
-        };
+        internal bool Matches(ScenarioView work) => Matches(work.LevelMin, work.LevelMax);
     }
 
     private LevelFilter _appliedLevel;
@@ -197,23 +180,7 @@ internal sealed partial class ScenarioBoard
         filter = new(_unsetLevel.IsChecked == true ? LevelMode.Unspecified : LevelMode.Any);
         error = "";
         if (_rangeLevel.IsChecked != true) return true;
-        static bool Parse(string text, out uint? result)
-        {
-            result = null;
-            if (string.IsNullOrWhiteSpace(text)) return true;
-            if (!uint.TryParse(text.Trim(), out uint value) || value == 0) return false;
-            result = value;
-            return true;
-        }
-        bool validMin = Parse(_minimumLevel.Text, out uint? min);
-        bool validMax = Parse(_maximumLevel.Text, out uint? max);
-        if (!validMin || !validMax)
-            error = "1以上の整数を入力してください。";
-        else if (min is null && max is null) error = "下限か上限を入力してください。";
-        else if (min > max) error = "下限は上限以下にしてください。";
-        if (error.Length > 0) return false;
-        filter = new(LevelMode.Range, min, max);
-        return true;
+        return TryRange(_minimumLevel.Text, _maximumLevel.Text, out filter, out error);
     }
 
     private void ValidateLevelDraft()

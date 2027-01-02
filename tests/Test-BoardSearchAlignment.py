@@ -38,8 +38,6 @@ with subprocess.Popen(["powershell.exe","-NoProfile","-File",str(root/"Inspect-I
         p.stdin.write(json.dumps(dict(command=command,**kw))+"\n");p.stdin.flush()
         r=json.loads(p.stdout.readline());assert r.get("ok"),(command,kw,r)
         return r.get("result")
-    def act(name, kind="Button"):
-        req("wait",name=name,type=kind);req("activate",name=name,type=kind);time.sleep(.25)
     def capture(label):
         time.sleep(.6)
         view=req("state",text=True,bounds=True)
@@ -78,7 +76,7 @@ with subprocess.Popen(["powershell.exe","-NoProfile","-File",str(root/"Inspect-I
             return offset,(fill_rows[-1]-fill_rows[0]+1,filter_y,sort_y)
     try:
         req("resize",width=1100,height=760)
-        act("スタート");act("検索確認の宿","ListItem");act("入る");act("貼紙を見る")
+        req("open-screen",screen="board",inn="検索確認の宿")
         req("wait",name="シナリオを検索",type="Edit")
         for width,height in ((1100,760),(650,540)):
             req("resize",width=width,height=height)

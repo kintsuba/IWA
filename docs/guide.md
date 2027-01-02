@@ -342,7 +342,8 @@ $OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 | コマンド | 操作 |
 | --- | --- |
 | `state` | ウィンドウのタイトルと、画面上の操作要素の `name`、`id`、`type`、`enabled`、`hasFocus` を取得する。タブは選択状態 `selected` も返す |
-| `activate` | ボタンを押す、一覧項目を選ぶ、チェックを切り替える |
+| `open-screen` | 開発ビルドのタイトルから検証用の宿・貼紙・荷物袋を開く |
+| `activate` | ボタンを押す、一覧項目を選ぶ、チェックを切り替える。`"wait":true` で有効になるまで最大15秒待ってから操作する |
 | `set` | 入力欄に文字列の `value` を設定する |
 | `set-range` | スライダーに数値の `value` を設定する |
 | `wait` | 指定した操作要素が見えて有効になるまで最大15秒待つ |
@@ -397,6 +398,22 @@ Windows デスクトップでセット版の実行ファイルを指定します
 $iwa = .\Build-REIWA.ps1 -EngineRoot ..\CardWirthRE
 powershell.exe -NoProfile -File .\Test-IWA-Formation.ps1 -Executable $iwa
 ```
+
+### 検証用の画面から始める
+
+通常の `Build-REIWA.ps1` で作った開発ビルドを `-InnDirectory` 付きで起動し、検証用の設定で `OpenLastInn` を無効にします。タイトル画面から次の例で貼紙を開けます。宿の名前は検証用の保存先で一意にしてください。
+
+```jsonl
+{"command":"resize","width":1100,"height":760}
+{"command":"open-screen","screen":"board","inn":"検証の宿"}
+{"command":"wait","name":"シナリオを検索","type":"Edit"}
+{"command":"activate","name":"検証作品","type":"ListItem","wait":true}
+{"command":"activate","name":"依頼を受ける","type":"Button","wait":true}
+```
+
+`screen` は `inn`（宿）、`board`（貼紙）、`inventory`（荷物袋）から選びます。`open-screen` は起動時の準備専用です。アプリに要求を送れるのは失敗時も含めて1回で、配布ビルドと再接続では使えません。通常の宿読み込み・編集準備を通し、宿選択の操作と前回の宿の記録を省きます。画面の生成後も一覧の読込や描画が続くので、次に使う要素を待ちます。操作を繰り返すときは通常の画面操作を使い、最後に `force-quit` の `exited` を確認します。
+
+貼紙のレベル範囲の入力と境界値は `./tests/Test-BoardLevels.ps1` で確認できます。絞り込みの適用・取消・表示を変えたときは `python tests/Test-BoardFilter.py <IWA.exeのパス>` も実行します。
 
 ### 検証する操作を絞る
 
