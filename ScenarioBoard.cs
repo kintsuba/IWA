@@ -1022,7 +1022,7 @@ internal sealed partial class ScenarioBoard : Grid
         _entryPrompt?.ReplaceContent(_entryAction.Content, styleChanged: true);
         _entryAction.Visibility = isFolder || work is not null ? Visibility.Visible : Visibility.Collapsed;
         _entryAction.IsEnabled = !_starting && !_importing && !_loading && !_searchPending && !_utilityRecordBusy && problem is null;
-        _startStatus.Text = _starting ? "依頼を受けています…" : problem ?? "";
+        _startStatus.Text = problem ?? "";
         _startStatus.Visibility = _startStatus.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
     }
 

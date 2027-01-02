@@ -28,7 +28,7 @@ internal sealed partial class AdventureScreen
         var host = new Border
         {
             Background = UseContrastTheme ? null : PlainSurface,
-            Padding = new Thickness(10, 5, 10, 5), Child = row, RequestedTheme = DisplayTheme
+            Padding = new Thickness(10, 5, 10, 5), Child = row
         };
         var badge = Text("検証中", 14, Ink, role: FontRole.Status);
         badge.VerticalAlignment = VerticalAlignment.Center;
@@ -108,11 +108,14 @@ internal sealed partial class AdventureScreen
             PersistenceId = "ScenarioTrialTools"
         };
         _toolWindow = window;
-        window.Content = new ScrollViewer
+        var root = new ScrollViewer
         {
             Content = CreateTools(owner, true), RequestedTheme = DisplayTheme,
+            Background = UseContrastTheme ? null : PlainSurface,
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto
         };
+        window.Content = root;
+        WindowAppearance.Apply(window, root);
         window.Closed += (_, _) =>
         {
             if (_toolWindow != window) return;

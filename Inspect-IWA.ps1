@@ -400,7 +400,7 @@ try {
                         $match = $null
                         for ($attempt = 0; $attempt -lt 25 -and !$match; $attempt++) {
                             $match = @([System.Windows.Automation.AutomationElement]::RootElement.FindAll('Children',$condition) | Where-Object {
-                                $_.Current.Name.StartsWith($request.title,[StringComparison]::Ordinal)
+                                $_.Current.Name -and $_.Current.Name.StartsWith($request.title,[StringComparison]::Ordinal)
                             }) | Select-Object -First 1
                             if (!$match) { Start-Sleep -Milliseconds 100 }
                         }

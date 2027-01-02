@@ -105,6 +105,7 @@ internal sealed class DebugStepWindow : WindowEx
         outer.Children.Add(top);
         var scroll=new ScrollViewer { Content=root, VerticalScrollBarVisibility=ScrollBarVisibility.Auto };
         Grid.SetRow(scroll,1);outer.Children.Add(scroll);Content=outer;
+        WindowAppearance.Apply(this, outer);
         AutomationProperties.SetAutomationId(_status,"DebugStepStatus");
         AutomationProperties.SetAutomationId(_details,"DebugStepDetails");
         var f7 = DebugStepF7Shortcut.Register(WinRT.Interop.WindowNative.GetWindowHandle(this),

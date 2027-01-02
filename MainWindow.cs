@@ -4,7 +4,6 @@ using System.IO;
 using System.Linq;
 using System.Text.Json.Nodes;
 using System.Threading.Tasks;
-using Microsoft.UI.System;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
@@ -251,9 +250,7 @@ internal sealed partial class MainWindow : WindowEx
         MinHeight = 320;
         this.CenterOnScreen();
         var restoreFullScreen = ConfigureWindowPersistence();
-        ConfigureTitleBar();
-        var windowIcon = System.IO.Path.Combine(AppContext.BaseDirectory, "REIWA.ico");
-        if (System.IO.File.Exists(windowIcon)) AppWindow.SetIcon(windowIcon);
+        WindowAppearance.Apply(this, _layout);
         _fullScreen.Invoked += (_, args) => { ToggleFullScreen(); args.Handled = true; };
         _layout.RequestedTheme = DisplayTheme;
         _layout.RowDefinitions.Add(new RowDefinition());
@@ -1423,50 +1420,6 @@ internal sealed partial class MainWindow : WindowEx
         ShowParty();
         _discord.SetEnabled(_settings.ShareDiscordActivity);
         DispatcherQueue.TryEnqueue(ApplyStartupSettings);
-    }
-
-    private void ConfigureTitleBar()
-    {
-        if (!AppWindowTitleBar.IsCustomizationSupported()) return;
-
-        var titleBar = AppWindow.TitleBar;
-        var themeSettings = ThemeSettings.CreateForWindowId(AppWindow.Id);
-        void UpdateColors()
-        {
-            if (themeSettings.HighContrast)
-            {
-                titleBar.ResetToDefault();
-                return;
-            }
-
-            bool dark = DisplayTheme == ElementTheme.Dark;
-            titleBar.BackgroundColor = titleBar.ButtonBackgroundColor = PlainSurface.Color;
-            titleBar.ForegroundColor = titleBar.ButtonForegroundColor = Ink.Color;
-            titleBar.InactiveBackgroundColor = titleBar.ButtonInactiveBackgroundColor = ColorFromRgb(dark ? 0x403D39u : 0xD8D5CEu);
-            titleBar.InactiveForegroundColor = titleBar.ButtonInactiveForegroundColor = ColorFromRgb(dark ? 0xC9C4B9u : 0x625E56u);
-            titleBar.ButtonHoverBackgroundColor = Seal.Color;
-            titleBar.ButtonPressedBackgroundColor = Seal.Color;
-            titleBar.ButtonHoverForegroundColor = titleBar.ButtonPressedForegroundColor = Ivory.Color;
-        }
-
-        long colorCallback = PlainSurface.RegisterPropertyChangedCallback(
-            Microsoft.UI.Xaml.Media.SolidColorBrush.ColorProperty, (_, _) => UpdateColors());
-        long accentCallback = Seal.RegisterPropertyChangedCallback(
-            Microsoft.UI.Xaml.Media.SolidColorBrush.ColorProperty, (_, _) => UpdateColors());
-        bool closed = false;
-        void ContrastChanged(ThemeSettings sender, object args) => DispatcherQueue.TryEnqueue(() =>
-        {
-            if (!closed) UpdateColors();
-        });
-        themeSettings.Changed += ContrastChanged;
-        Closed += (_, _) =>
-        {
-            closed = true;
-            PlainSurface.UnregisterPropertyChangedCallback(Microsoft.UI.Xaml.Media.SolidColorBrush.ColorProperty, colorCallback);
-            Seal.UnregisterPropertyChangedCallback(Microsoft.UI.Xaml.Media.SolidColorBrush.ColorProperty, accentCallback);
-            themeSettings.Changed -= ContrastChanged;
-        };
-        UpdateColors();
     }
 
     private static string LastInnFile => Path.Combine(EngineClient.InnDirectory, "last-inn.txt");

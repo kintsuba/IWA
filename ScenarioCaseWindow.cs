@@ -111,7 +111,7 @@ internal sealed class ScenarioCaseWindow : WindowEx
         _coveragePanel.RowDefinitions.Add(new(){Height=GridLength.Auto});_coveragePanel.RowDefinitions.Add(new(){Height=GridLength.Auto});_coveragePanel.RowDefinitions.Add(new(){Height=new GridLength(1,GridUnitType.Star)});
         _coveragePanel.Children.Add(_coverageSummary);Grid.SetRow(filters,1);_coveragePanel.Children.Add(filters);Grid.SetRow(_coverageList,2);_coveragePanel.Children.Add(_coverageList);Grid.SetRow(_coveragePanel,2);_root.Children.Add(_coveragePanel);
         _list.SelectionChanged+=(_,_)=>{_lastOrigin=null;_lastFingerprint=null;Enable();ShowText();if(Selected is {} row)_details.Text=$"{row["name"]}\n{row["steps"]} 件の操作\n作品：{ScenarioName(row["path"]?.ToString())}\n作品の版：{Short(row["fingerprint"]?.ToString())}\n外部素材・環境は未検証";};
-        Content=_root;Closed+=async(_,_)=>{_closed=true;_originWindow?.Close();_originWindow=null;_life.Cancel();if(_manager is {} manager)await manager.DisposeAsync();_life.Dispose();};
+        Content=_root;WindowAppearance.Apply(this, _root);Closed+=async(_,_)=>{_closed=true;_originWindow?.Close();_originWindow=null;_life.Cancel();if(_manager is {} manager)await manager.DisposeAsync();_life.Dispose();};
         Enable();
     }
     private void Enable()

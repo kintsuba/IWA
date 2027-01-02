@@ -81,8 +81,9 @@ internal sealed class GamepadDiagnosticWindow : WindowEx
         var dark = Environment.GetEnvironmentVariable("IWA_GAMEPAD_DIAGNOSTIC_DARK");
         LedgerTheme.ApplyTheme(settings.ThemeColor, dark is null ? settings.DarkMode : dark == "1");
         root.RequestedTheme = LedgerTheme.DisplayTheme;
-        root.Background = LedgerTheme.PlainSurface;
+        if (!LedgerTheme.UseContrastTheme) root.Background = LedgerTheme.PlainSurface;
         Content = root;
+        WindowAppearance.Apply(this, root);
         void ScopeChanged(XamlRoot changed) { if (ReferenceEquals(root.XamlRoot, changed)) _source?.BlockHeld(); }
         PadModalScope.Changed += ScopeChanged;
         Closed += (_, _) => PadModalScope.Changed -= ScopeChanged;

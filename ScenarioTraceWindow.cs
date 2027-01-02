@@ -186,6 +186,7 @@ internal sealed class ScenarioTraceWindow : WindowEx
             Select(_visible.FindIndex(r => Number(r,"seq")==parent));
         };
         Content = _root;
+        WindowAppearance.Apply(this, _root);
         _status.Text = "履歴を取得しています…";
     }
 

@@ -4,7 +4,7 @@ from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT.parent/"CardWirthRE"/"tests"))
 from debug_checkpoints import fixture
-p=argparse.ArgumentParser();p.add_argument("app",type=Path);p.add_argument("--narrow",action="store_true");p.add_argument("--variables",action="store_true");p.add_argument("--camp-save",action="store_true");p.add_argument("--keys",action="store_true");p.add_argument("--tools",action="store_true");p.add_argument("--source-guard",action="store_true");p.add_argument("--baseline",action="store_true");args=p.parse_args()
+p=argparse.ArgumentParser();p.add_argument("app",type=Path);p.add_argument("--narrow",action="store_true");p.add_argument("--variables",action="store_true");p.add_argument("--camp-save",action="store_true");p.add_argument("--keys",action="store_true");p.add_argument("--tools",action="store_true");p.add_argument("--source-guard",action="store_true");p.add_argument("--baseline",action="store_true");p.add_argument("--appearance",action="store_true");args=p.parse_args()
 run=ROOT/"out"/("debug-replay-"+uuid.uuid4().hex[:8]);inns=run/"Inns";inns.mkdir(parents=True);scenarios=run/"Scenario";scenarios.mkdir()
 if args.variables or args.camp_save:
     path=scenarios/"Replay";(path/"Area").mkdir(parents=True)
@@ -22,13 +22,14 @@ def req(command,**kw):
 def act(name=None,id=None,kind="Button"):
     q=dict(id=id) if id else dict(name=name,type=kind);req("wait",**q);req("activate",**q);time.sleep(.25)
 def menu_item(menu_id,item_id):
-    act(id=menu_id)
-    try:req("wait",id=item_id)
-    except AssertionError:
-        # Desktop focus can close a WinUI flyout before UIA finds its child.
+    for attempt in range(3):
         act(id=menu_id)
-        req("wait",id=item_id)
-    act(id=item_id)
+        try:
+            req("wait",id=item_id);req("activate",id=item_id);time.sleep(.25)
+            return
+        except AssertionError as error:
+            detail=error.args[0][2].get("error","")
+            if attempt==2 or not ("Timed out waiting" in detail or "found 0" in detail):raise
 def shot(name):
     time.sleep(.25);req("screenshot",path=str(run/(name+".png")));v=req("state",text=True,bounds=True);(run/(name+".json")).write_text(json.dumps(v,ensure_ascii=False),encoding="utf8");return v
 def select_named(fragment):
@@ -53,10 +54,70 @@ try:
         req("wait",id="InnTrialOpen");shot("inn-tools")
     else:
         menu_item("InnOperationMenu","ToggleDebugMode")
+    if args.appearance:
+        from PIL import Image
+        from collections import Counter
+        palette = {(55,49,45),(64,61,57)} if args.narrow else {(238,231,220),(216,213,206)}
+        def chrome(name, reference=None):
+            shot(name)
+            im=Image.open(run/(name+".png")).convert("RGB")
+            colors=Counter(im.crop((im.width//2,4,im.width*7//10,24)).getdata())
+            color,count=colors.most_common(1)[0]
+            assert color in palette,(name,color,palette)
+            if reference is not None and args.app.with_name("REIWA.ico").exists():
+                ref,ref_color=reference
+                # Compare the opaque icon pixels, not the antialiased caption background.
+                pixels=[(x,y) for y in range(6,25) for x in range(10,34)
+                        if max(abs(a-b) for a,b in zip(ref.getpixel((x,y)),ref_color))>60]
+                assert len(pixels)>20,(name,len(pixels))
+                matched=sum(max(abs(a-b) for a,b in zip(im.getpixel((x,y)),ref.getpixel((x,y))))<=35
+                            for x,y in pixels)
+                assert matched/len(pixels)>.70,(name,matched,len(pixels))
+            return im,color
+        main_chrome=chrome("appearance-inn")
+        if args.narrow:menu_item("InnOperationMenu","InnDebugCases")
+        else:act(id="InnTrialCases")
+        req("select-window",title="シナリオテスト");req("wait",id="CaseList")
+        if args.narrow:req("resize",width=550,height=680)
+        chrome("appearance-cases",main_chrome);assert req("close-secondary-window")["closed"]
+        req("select-window",main=True)
     act("\u8cbc\u7d19\u3092\u898b\u308b")
     if args.narrow:act("\u8a73\u7d30")
+    if args.appearance:
+        req("wait",name="依頼を受ける",type="Button")
+        before=shot("board-before-start")
+        act("依頼を受ける");req("wait",name="検証する",type="Button")
+        v=shot("board-start-dialog")
+        assert not any("依頼を受けています" in c.get("name","") for c in v["controls"]),v
+        act("取消")
+        req("wait",name="依頼を受ける",type="Button")
+        after=shot("board-start-cancelled")
+        assert not any("依頼を受けています" in c.get("name","") for c in after["controls"]),after
+        before_button=next(c["bounds"] for c in before["controls"] if c["name"]=="依頼を受ける" and c["type"]=="Button")
+        after_button=next(c["bounds"] for c in after["controls"] if c["name"]=="依頼を受ける" and c["type"]=="Button")
+        dialog_button=next(c["bounds"] for c in v["controls"] if c["name"]=="依頼を受ける" and c["type"]=="Button")
+        assert before_button==dialog_button==after_button,(before_button,dialog_button,after_button)
     act("\u4f9d\u983c\u3092\u53d7\u3051\u308b");shot("start")
     act("\u691c\u8a3c\u3059\u308b")
+    if args.appearance:
+        req("wait",name="A",type="Button")
+        act(id="TrialTrace");req("select-window",title="イベント実行履歴");req("wait",id="TraceStatus")
+        if args.narrow:req("resize",width=550,height=650)
+        chrome("appearance-trace",main_chrome);assert req("close-secondary-window")["closed"]
+        req("select-window",main=True);act(id="TrialMove");req("select-window",title="検証中 ·")
+        if args.narrow:req("resize",width=480,height=270)
+        chrome("appearance-tools",main_chrome)
+        act(id="TrialDiagnosis");req("select-window",title="シナリオの診断");req("wait",id="DiagnosticStatus")
+        if args.narrow:req("resize",width=550,height=650)
+        chrome("appearance-diagnostic",main_chrome);assert req("close-secondary-window")["closed"]
+        req("select-window",title="検証中 ·");act(id="TrialStep");req("select-window",title="シナリオのステップ実行");req("wait",id="DebugStepStatus")
+        if args.narrow:req("resize",width=500,height=650)
+        chrome("appearance-step",main_chrome);assert req("close-secondary-window")["closed"]
+        req("select-window",title="検証中 ·");act(id="TrialMove")
+        req("select-window",main=True);req("wait",id="TrialSave")
+        assert inn.read_bytes()==original
+        print("PASS all five debugging windows share the caption palette/icon; start/cancel keeps the board stable",flush=True)
+        sys.exit(0)
     if args.keys:
         req("wait",name="A",type="Button")
         req("focus",name="A",type="Button");req("key",key="S",ctrl=True);req("wait",id="DebugCheckpointName")

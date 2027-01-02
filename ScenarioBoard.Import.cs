@@ -122,7 +122,6 @@ internal sealed partial class ScenarioBoard
         {
             if (!_lifetime.IsCancellationRequested)
             {
-                _status.Text = "";
                 NotificationHost.Report(this, L.Format("Error.ImportFailed", ErrorMessages.Import(error)), InfoBarSeverity.Error, error: error);
             }
         }
@@ -160,10 +159,25 @@ internal sealed partial class ScenarioBoard
             return;
         }
 
+        const string inspecting = "取り込めるシナリオを確認しています…";
+        const string importing = "シナリオを取り込んでいます…";
+        string? previousStatus = null;
+        void ShowProgress(string message)
+        {
+            previousStatus = _status.Text;
+            _status.Text = message;
+        }
+        void EndProgress()
+        {
+            if (previousStatus is not null && (_status.Text == inspecting || _status.Text == importing))
+                _status.Text = previousStatus;
+            previousStatus = null;
+        }
+
         var cancellation = _lifetime.Token;
         try
         {
-            _status.Text = "取り込めるシナリオを確認しています…";
+            ShowProgress(inspecting);
             var failures = new List<string>();
             var candidates = new List<(string Name, string Path, ScenarioImportInspection Inspection)>();
             var visited = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -192,9 +206,9 @@ internal sealed partial class ScenarioBoard
                     failures.Add(L.Format("Error.ImportItem", item.Name, ErrorMessages.Import(error)));
                 }
             }
+            EndProgress();
             if (candidates.Count == 0)
             {
-                _status.Text = "";
                 await ShowImportResultAsync(root, L.Get("Error.ImportEmpty"), failures);
                 return;
             }
@@ -236,12 +250,11 @@ internal sealed partial class ScenarioBoard
                 close: "キャンセル", primary: "取り込む");
             if (await confirmation.ShowAsync() != ContentDialogResult.Primary)
             {
-                _status.Text = "";
                 NotificationHost.Report(this, L.Get("Error.ImportCancelled"), InfoBarSeverity.Informational);
                 return;
             }
 
-            _status.Text = "シナリオを取り込んでいます…";
+            ShowProgress(importing);
             int imported = 0;
             bool resultUnknown = false;
             foreach (var entry in candidates)
@@ -260,6 +273,7 @@ internal sealed partial class ScenarioBoard
                 }
             }
 
+            EndProgress();
             if (imported > 0 || resultUnknown) await LoadAsync(preserveFolder: true);
             UpdateScanStatus();
             if (cancellation.IsCancellationRequested) return;
@@ -276,6 +290,7 @@ internal sealed partial class ScenarioBoard
             }
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
+        finally { EndProgress(); }
     }
 
     private void UpdateImportControls()

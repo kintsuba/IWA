@@ -103,7 +103,7 @@ internal sealed class ScenarioDiagnosticsWindow : WindowEx
         AutomationProperties.SetAutomationId(_list,"DiagnosticRows");Grid.SetRow(_list,1);_root.Children.Add(_list);
         _list.SelectionChanged+=(_,_)=>{int i=_list.SelectedIndex;var row=i>=0&&i<_shown.Count?_shown[i]:null;_detail.Text=row?.ToJsonString(new JsonSerializerOptions{WriteIndented=true})??"";_origin.IsEnabled=row?["source_trace"] is JsonObject;};
         var detailScroll=new ScrollViewer{Content=_detail,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};Grid.SetRow(detailScroll,2);_root.Children.Add(detailScroll);AutomationProperties.SetAutomationId(_detail,"DiagnosticDetails");
-        Content=_root;Closed+=(_,_)=>{_closed=true;_sourceWindow?.Close();_sourceWindow=null;};Apply();
+        Content=_root;WindowAppearance.Apply(this, _root);Closed+=(_,_)=>{_closed=true;_sourceWindow?.Close();_sourceWindow=null;};Apply();
     }
     private void OpenSource()
     {
