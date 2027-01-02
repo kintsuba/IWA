@@ -100,23 +100,32 @@ try:
     act("\u4f9d\u983c\u3092\u53d7\u3051\u308b");shot("start")
     act("\u691c\u8a3c\u3059\u308b")
     if args.appearance:
+        def adventure_menu(item_id):
+            v=req("state",text=True,bounds=True);w=v["window"]
+            b=next(c["bounds"] for c in v["controls"] if c["name"]=="冒険のメニュー" and c["type"]=="Button")
+            req("left-click",x=round(b["x"]-w["x"]+b["width"]/2),y=round(b["y"]-w["y"]+b["height"]/2));act(id=item_id)
         req("wait",name="A",type="Button")
         act(id="TrialTrace");req("select-window",title="イベント実行履歴");req("wait",id="TraceStatus")
         if args.narrow:req("resize",width=550,height=650)
         chrome("appearance-trace",main_chrome);assert req("close-secondary-window")["closed"]
-        req("select-window",main=True);act(id="TrialMove");req("select-window",title="検証中 ·")
-        if args.narrow:req("resize",width=480,height=270)
-        chrome("appearance-tools",main_chrome)
-        act(id="TrialDiagnosis");req("select-window",title="シナリオの診断");req("wait",id="DiagnosticStatus")
+        req("select-window",main=True);req("wait",id="TrialSave")
+        chrome("appearance-floating-toolbar",main_chrome)
+        if args.narrow:
+            adventure_menu("AdventureDiagnostics")
+        else:act(id="TrialDiagnosis")
+        req("select-window",title="シナリオの診断");req("wait",id="DiagnosticStatus")
         if args.narrow:req("resize",width=550,height=650)
         chrome("appearance-diagnostic",main_chrome);assert req("close-secondary-window")["closed"]
-        req("select-window",title="検証中 ·");act(id="TrialStep");req("select-window",title="シナリオのステップ実行");req("wait",id="DebugStepStatus")
+        req("select-window",main=True)
+        if args.narrow:
+            adventure_menu("AdventureDebugStep")
+        else:act(id="TrialStep")
+        req("select-window",title="シナリオのステップ実行");req("wait",id="DebugStepStatus")
         if args.narrow:req("resize",width=500,height=650)
         chrome("appearance-step",main_chrome);assert req("close-secondary-window")["closed"]
-        req("select-window",title="検証中 ·");act(id="TrialMove")
         req("select-window",main=True);req("wait",id="TrialSave")
         assert inn.read_bytes()==original
-        print("PASS all five debugging windows share the caption palette/icon; start/cancel keeps the board stable",flush=True)
+        print("PASS four debugging windows and floating toolbar share appearance; start/cancel keeps the board stable",flush=True)
         sys.exit(0)
     if args.keys:
         req("wait",name="A",type="Button")
@@ -127,11 +136,9 @@ try:
         req("wait",name="B",type="Button")
         req("focus",name="B",type="Button");req("key",key="L",ctrl=True);req("select-window",title="イベント実行履歴")
         req("wait",id="TraceStatus");assert req("close-secondary-window")["closed"]
-        req("select-window",main=True);act(id="TrialMove");req("select-window",title="検証中 ·")
-        assert req("close-secondary-window")["closed"]
         req("select-window",main=True);req("wait",id="TrialRestore")
         assert inn.read_bytes()==original
-        print("PASS Ctrl+S/R/L, closing tools redocks and inn unchanged",flush=True)
+        print("PASS Ctrl+S/R/L, floating toolbar remains and inn unchanged",flush=True)
         sys.exit(0)
     if args.source_guard:
         req("wait",name="A",type="Button")
@@ -150,26 +157,59 @@ try:
         print("PASS changed scenario blocks quick restore, game and original inn unchanged",flush=True)
         sys.exit(0)
     if args.tools:
-        req("wait",name="A",type="Button");shot("trial")
+        req("wait",name="A",type="Button");initial=shot("trial")
+        def bounds(v, id=None, name=None):
+            return next(c["bounds"] for c in v["controls"] if (c["id"]==id if id else c["name"]==name) and "bounds" in c)
+        def drag(v, end_x, end_y):
+            b=bounds(v,id="DebugEnvironmentBadge");w=v["window"]
+            point=dict(x=round(b["x"]-w["x"]+b["width"]/2),y=round(b["y"]-w["y"]+b["height"]/2))
+            req("hover",**point);time.sleep(.3)
+            req("drag",**point,endX=round(end_x),endY=round(end_y))
+            time.sleep(.4)
+        # All movement happens inside the real game window, using the grip.
+        w=initial["window"]
+        drag(initial, w["width"]-30, w["height"]-45)
+        moved=shot("toolbar-moved")
+        assert bounds(moved,id="DebugEnvironmentBadge")["y"]>bounds(initial,id="DebugEnvironmentBadge")["y"]+80
+        if not args.narrow:assert bounds(moved,id="DebugEnvironmentBadge")["x"]>bounds(initial,id="DebugEnvironmentBadge")["x"]+80
+        for id in ("AdventureSharedMoney","AdventurePartyMoney"):
+            assert bounds(initial,id=id)==bounds(moved,id=id),(id,initial,moved)
+        for name in ("A","B"):
+            assert bounds(initial,name=name)==bounds(moved,name=name),(name,initial,moved)
+        saved_position=json.loads((run/"settings.json").read_text(encoding="utf8"))
+        assert .8<=saved_position["TrialToolbarY"]<=1,saved_position
+        if not args.narrow:assert .8<=saved_position["TrialToolbarX"]<=1,saved_position
+        req("resize",width=550,height=540 if args.narrow else 650)
+        resized=shot("toolbar-resized")
+        w2=resized["window"];footer_y=bounds(resized,id="AdventurePartyMoney")["y"]
+        for id in ("DebugEnvironmentBadge","TrialSave","TrialRestore","TrialPoints","TrialTrace"):
+            b=bounds(resized,id=id)
+            assert w2["x"]<=b["x"] and b["x"]+b["width"]<=w2["x"]+w2["width"],(id,b,w2)
+            assert w2["y"]<=b["y"] and b["y"]+b["height"]<=footer_y,(id,b,footer_y)
+        req("resize",width=w["width"],height=w["height"])
+        resized_back=shot("toolbar-resized-back")
+        # Move the toolbar back to the top, clear of the conversation choices.
+        drag(resized_back,w["width"]//2,52)
+        top_bar=shot("toolbar-top")
+        assert bounds(top_bar,id="DebugEnvironmentBadge")["y"]<w["y"]+115
         act(id="TrialSave");req("wait",id="DebugCheckpointName")
         req("set",id="DebugCheckpointName",value="Before-A");shot("save");act("保存")
         act("A");req("wait",name="OK",type="Button");shot("branch-a")
         act(id="TrialRestore");req("wait",name="復元",type="Button");act("キャンセル")
         req("wait",id="DebugCheckpointList",until="absent");req("wait",name="OK",type="Button")
         act(id="TrialTrace");req("select-window",title="イベント実行履歴");req("wait",id="TraceStatus")
-        req("select-window",main=True);act(id="TrialMove");req("select-window",title="検証中 ·")
-        req("wait",id="TrialRestore");shot("tools")
-        req("resize",width=480,height=270);shot("tools-compact")
-        act(id="TrialRestore");req("select-window",main=True);req("wait",name="復元",type="Button");shot("confirm");act("復元")
+        req("select-window",main=True);req("wait",id="TrialRestore");shot("tools")
+        act(id="TrialRestore");req("wait",name="復元",type="Button");shot("confirm");act("復元")
         req("wait",name="B",type="Button");shot("restored")
         req("select-window",title="イベント実行履歴");req("wait",id="TraceStatus");shot("trace-preserved")
-        req("select-window",title="検証中 ·");act(id="TrialMove");req("select-window",main=True)
+        assert req("close-secondary-window")["closed"]
+        req("select-window",main=True)
         req("wait",id="TrialRestore");act("B");req("wait",name="OK",type="Button");shot("branch-b")
         act(id="TrialPoints");req("wait",id="DebugCheckpointList");select_named("Before-A")
         act(id="DebugCheckpointDelete");act("削除");req("wait",id="DebugCheckpointList");req("focus",id="DebugCheckpointName");req("key",key="Escape");req("wait",id="DebugCheckpointList",until="absent")
         assert not next(x for x in req("state",text=True)["controls"] if x["id"]=="TrialRestore")["enabled"]
         assert inn.read_bytes()==original
-        print("PASS dock, save, detach, restore, trace retained, redock, delete and inn unchanged",flush=True)
+        print("PASS floating toolbar drag, resize, scene stability, save, restore, trace retained, delete and inn unchanged",flush=True)
         sys.exit(0)
     if args.camp_save:
         req("wait",name="Check",type="Button")

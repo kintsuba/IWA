@@ -176,6 +176,16 @@ internal sealed partial class MainWindow : WindowEx
         }
     }
 
+    private void SaveTrialToolbarPosition(double x, double y)
+    {
+        _settings = _settings with { TrialToolbarX = x, TrialToolbarY = y };
+        try { _settings.Save(); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            System.Diagnostics.Trace.TraceWarning("Could not save the trial toolbar position: {0}", error.Message);
+        }
+    }
+
     private void ToggleFullScreen()
     {
         if (AppWindow.Presenter.Kind == AppWindowPresenterKind.FullScreen)
@@ -879,7 +889,7 @@ internal sealed partial class MainWindow : WindowEx
                 var adventure = new AdventureScreen(work, playInn, engine, arrival, _audio, ToggleFullScreen,
                     ShowSettingsAsync, () => _settings, SaveBattleRoundPreference,
                     isolated ? _ => { OpenInn(); return Task.CompletedTask; } : disconnected => ReloadAndOpenInnAsync(inn, disconnected), this,
-                    resumed: request["command"]?.GetValue<string>() == "resume");
+                    resumed: request["command"]?.GetValue<string>() == "resume", saveTrialToolbarPosition: SaveTrialToolbarPosition);
                 Title = "CardWirth REIWA · " + (isolated ? "検証中 · " : "") + work.Name;
                 ShowScreen(adventure, showStatusBar: false);
                 if (!isolated && request["command"]?.GetValue<string>() == "start")

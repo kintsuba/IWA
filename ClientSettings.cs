@@ -26,7 +26,7 @@ internal sealed record ClientSettings(int Music = 30, int Effects = 30, bool Pla
     string? ImportedPortraitFolder = null, bool HasFolderSettings = false, CardNameStyle NameStyle = CardFace.DefaultNameStyle,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? OriginalAudioFolder = null,
     string? MaterialFolder = null, bool DefaultClassicLayout = false, NumericDisplayMode NumericDisplay = NumericDisplayMode.Standard, int ThemePaletteVersion = 1,
-    bool RebootAutoSelection = false, GaugeStyle PartyGauge = GaugeStyle.Thin, string? ScenarioEditorPath = null, bool SpendNoEffectCard = true)
+    bool RebootAutoSelection = false, GaugeStyle PartyGauge = GaugeStyle.Thin, string? ScenarioEditorPath = null, bool SpendNoEffectCard = true, double TrialToolbarX = .5, double TrialToolbarY = 0)
 {
     internal static string DirectoryPath
     {
@@ -59,6 +59,8 @@ internal sealed record ClientSettings(int Music = 30, int Effects = 30, bool Pla
                     NameStyle = Enum.IsDefined(saved.NameStyle) ? saved.NameStyle : CardFace.DefaultNameStyle,
                     NumericDisplay = IWA.NumericDisplay.NormalizePreference(saved.NumericDisplay),
                     ScenarioEditorPath = Absolute(saved.ScenarioEditorPath),
+                    TrialToolbarX = double.IsFinite(saved.TrialToolbarX) ? Math.Clamp(saved.TrialToolbarX, 0, 1) : .5,
+                    TrialToolbarY = double.IsFinite(saved.TrialToolbarY) ? Math.Clamp(saved.TrialToolbarY, 0, 1) : 0,
                     Music = Math.Clamp(saved.Music, 0, 100),
                     Effects = Math.Clamp(saved.Effects, 0, 100),
                     DialogueFontMode = Enum.IsDefined(saved.DialogueFontMode) ? saved.DialogueFontMode : DialogueFontMode.Author,
@@ -595,7 +597,8 @@ internal static class SettingsDialog
             OriginalAudioFolder: null, MaterialFolder: folders.MaterialFolder,
             DefaultClassicLayout: adventureLayout.SelectedIndex == 1, NumericDisplay: (NumericDisplayMode)numericDisplay.SelectedIndex,
             RebootAutoSelection: rebootAutoSelection.IsChecked == true, PartyGauge: (GaugeStyle)gauge.SelectedIndex,
-            ScenarioEditorPath: folders.ScenarioEditorPath, SpendNoEffectCard: spendNoEffect.IsChecked == true);
+            ScenarioEditorPath: folders.ScenarioEditorPath, SpendNoEffectCard: spendNoEffect.IsChecked == true,
+            TrialToolbarX: original.TrialToolbarX, TrialToolbarY: original.TrialToolbarY);
 
         resetSoundFont.Click += (_, _) =>
         {

@@ -119,6 +119,8 @@ public static class IwaWindowCapture
 
     [DllImport("user32.dll", SetLastError = true)]
     private static extern bool SetCursorPos(int x, int y);
+    [DllImport("user32.dll")]
+    private static extern int GetSystemMetrics(int index);
 
     [DllImport("user32.dll", SetLastError = true)]
     private static extern uint SendInput(uint count, Input[] inputs, int size);
@@ -192,12 +194,18 @@ public static class IwaWindowCapture
                     throw new Win32Exception();
                 try
                 {
+                    System.Threading.Thread.Sleep(120);
                     for (int step = 1; step <= 16; step++)
                     {
                         var next = new Point(screen.X + (destination.X - screen.X) * step / 16,
                                              screen.Y + (destination.Y - screen.Y) * step / 16);
-                        if (GetAncestor(WindowFromPoint(next), Root) != window || !SetCursorPos(next.X, next.Y))
+                        if (GetAncestor(WindowFromPoint(next), Root) != window)
                             throw new InvalidOperationException("The drag crossed outside IWA.");
+                        var move = new Input { Data = new InputData { Mouse = new MouseInput {
+                            X = (int)Math.Round((next.X - GetSystemMetrics(76)) * 65535.0 / (GetSystemMetrics(78) - 1)),
+                            Y = (int)Math.Round((next.Y - GetSystemMetrics(77)) * 65535.0 / (GetSystemMetrics(79) - 1)),
+                            Flags = 0xC001 } } };
+                        if (SendInput(1, new[] { move }, Marshal.SizeOf(typeof(Input))) != 1) throw new Win32Exception();
                         System.Threading.Thread.Sleep(35);
                     }
                 }

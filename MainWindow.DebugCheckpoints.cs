@@ -51,7 +51,7 @@ internal sealed partial class MainWindow
                 if(_screenHost.Child!=preceding)return;
                 NumericDisplay.ExitUtility();_audio.StopEffects();
                 var adventure=new AdventureScreen(work,inn,engine,result,_audio,ToggleFullScreen,ShowSettingsAsync,()=>_settings,SaveBattleRoundPreference,
-                    _=>{returnToInn();return Task.CompletedTask;},this,resumed:choice.Action=="restore");
+                    _=>{returnToInn();return Task.CompletedTask;},this,resumed:choice.Action=="restore",saveTrialToolbarPosition:SaveTrialToolbarPosition);
                 Title="CardWirth REIWA · 検証中 · "+work.Name;
                 ShowScreen(adventure,showStatusBar:false);
                 engine=null;return;

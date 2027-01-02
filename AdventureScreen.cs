@@ -170,7 +170,7 @@ internal sealed partial class AdventureScreen : Grid
     internal AdventureScreen(ScenarioView work, InnView inn, EngineConnection engine, JsonNode arrival,
         GameAudio audio, Action toggleFullScreen, Func<Task> showSettings, Func<ClientSettings> getSettings,
         Action<bool> saveBattleRoundPreference, Func<bool, Task> returnToInn, Window window, bool resumed,
-        Func<JsonObject, Task>? returnFromSkinCommand = null)
+        Func<JsonObject, Task>? returnFromSkinCommand = null, Action<double,double>? saveTrialToolbarPosition = null)
     {
         _engine = engine;
         _inn = inn;
@@ -578,11 +578,12 @@ internal sealed partial class AdventureScreen : Grid
         reading.Flyout = documents;
         var right = StatusBar.AdventureActions(_leave, reading, _modeSettingsButton);
         var balances = StatusBar.Balances(inn.SharedMoney, "AdventureSharedMoney", _money, out _sharedBalance);
-        _footer = WithDebugTools(StatusBar.Create(_areaModes, balances, right), window);
+        _footer = StatusBar.Create(_areaModes, balances, right);
         Grid.SetRow(_footer, 1);
         Children.Add(_footer);
         SetRowSpan(_numericEffectLayer, 2);
         Children.Add(_numericEffectLayer);
+        AddTrialTools(saveTrialToolbarPosition);
         Children.Add(_panel);
         SizeChanged += (_, args) =>
         {
