@@ -1,4 +1,5 @@
 """Run the publication path without GitHub writes, git pushes or network access."""
+import hashlib
 import json
 from pathlib import Path
 import sys
@@ -90,6 +91,42 @@ class ReleaseTests(unittest.TestCase):
 
     def invoke(self, action="draft", push=False):
         r.publish(self.receipt, self.folder, action, push)
+
+    def test_default_icon_requires_redistribution_notice(self):
+        icon = self.folder / "CardWirth-REIWA.ico"
+        icon.write_bytes(b"local icon")
+        (self.folder / "CardWirth-REIWA-provenance.txt").write_text("local only", encoding="utf-8")
+        self.assertEqual(r.approved_launcher_icon(self.folder), (None, None))
+        rights = self.folder / "CardWirth-REIWA-rights.txt"
+        rights.write_text("test notice", encoding="utf-8")
+        self.assertEqual(r.approved_launcher_icon(self.folder), (icon, rights))
+        explicit_icon = self.folder / "different.ico"
+        self.assertEqual(r.approved_launcher_icon(self.folder, explicit_icon, None), (explicit_icon, None))
+
+    def test_icon_requires_paired_exact_notice(self):
+        icon = self.folder / "art.ico"
+        rights = self.folder / "rights.txt"
+        icon.write_bytes(b"icon fixture")
+        rights.write_text("SHA-256: " + hashlib.sha256(icon.read_bytes()).hexdigest(), encoding="utf-8")
+        self.assertEqual(r.launcher_icon_args(None, None), [])
+        self.assertEqual(r.launcher_icon_args(icon, rights), ["-LauncherIcon", icon, "-LauncherIconRights", rights])
+        with self.assertRaisesRegex(ValueError, "Specify both"):
+            r.launcher_icon_args(icon, None)
+        with self.assertRaisesRegex(ValueError, "Specify both"):
+            r.launcher_icon_args(None, rights)
+        icon.write_bytes(b"changed")
+        with self.assertRaisesRegex(ValueError, "exact ICO"):
+            r.launcher_icon_args(icon, rights)
+
+    def test_release_passes_icon_to_prepare(self):
+        icon = self.folder / "art.ico"
+        rights = self.folder / "rights.txt"
+        with patch.object(sys, "argv", ["release.py", "release", "--version", self.version,
+                                         "--launcher-icon", str(icon), "--launcher-icon-rights", str(rights)]), \
+                patch.object(r, "prepare", return_value=self.receipt) as build:
+            r.main()
+            self.assertEqual(build.call_args.args[-2:], (icon, rights))
+        self.assertEqual(self.writes, ["draft"])
 
     def test_version(self):
         self.assertEqual(r.next_version([]), "0.1.0-alpha.1")

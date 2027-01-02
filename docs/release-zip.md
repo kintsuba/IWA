@@ -22,6 +22,14 @@ python -X utf8 tools/release.py release
 4. RE の main に対象コミットまで通常の push を行い、同じコミットの Tests が成功するまで最大20分待ちます。既にリモートと一致する場合は push を省きます。失敗や時間切れの場合は下書きを作りません。
 5. IWA の対象コミットに対して `v<版>` のプレリリース下書きを作り、両 ZIP と本文を照合します。GitHub には ZIP 2点だけを添付します。下書き URL と候補フォルダーを記録し、下の「公開前の確認」を進めます。
 
+画像フォルダーに配布許諾を確認済みの `CardWirth-REIWA.ico` と `CardWirth-REIWA-rights.txt`（対象ICOのSHA-256を含む）がそろっていれば、リリース時に自動で適用します。それ以外の場所にある許諾済みアイコンは、同じリリースコマンドに両方の引数を指定します。開発用の出典メモだけでは配布しません。
+
+```powershell
+python -X utf8 tools/release.py release --launcher-icon <ICOのパス> --launcher-icon-rights <許諾文書のパス>
+```
+
+起動用EXEとApp内のIWA.exeの両方に同じ多解像度ICOを埋め込み、ウィンドウにも適用します。許諾文書は本体ZIPと利用条件ZIPの両方に含めます。
+
 ### 2. 公開を別途指示されたとき
 
 公開前の確認結果と対象の下書きを照合し、先ほど出力されたパスを指定します。

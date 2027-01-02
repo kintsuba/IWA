@@ -149,6 +149,18 @@ class DistributionAuditTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Excluded package file in publish output"):
             self.collect()
 
+    def test_launcher_icon_rejects_missing_or_wrong_notice(self):
+        probe = self.root / "icon.zip"
+        root = "CardWirth REIWA/App/"
+        with zipfile.ZipFile(probe, "w") as archive:
+            archive.writestr(root + "REIWA.ico", b"fixture")
+        with zipfile.ZipFile(probe) as archive, self.assertRaisesRegex(AssertionError, "Incomplete icon"):
+            verify_launcher_icon(archive)
+        with zipfile.ZipFile(probe, "a") as archive:
+            archive.writestr(root + "REIWA-ICON-RIGHTS.txt", "Wrong digest")
+        with zipfile.ZipFile(probe) as archive, self.assertRaisesRegex(AssertionError, "Wrong icon rights digest"):
+            verify_launcher_icon(archive)
+
     def test_final_zip_rejects_unregistered_file(self):
         probe = self.root / "unregistered.zip"
         with zipfile.ZipFile(probe, "w") as archive:
@@ -156,6 +168,25 @@ class DistributionAuditTests(unittest.TestCase):
             archive.writestr("CardWirth REIWA/App/private-note.txt", "synthetic test")
         with self.assertRaisesRegex(AssertionError, "entry set"):
             verify_zip(probe)
+
+
+def verify_launcher_icon(archive):
+    root = "CardWirth REIWA/"
+    ico_name = root + "App/REIWA.ico"
+    rights_name = root + "App/REIWA-ICON-RIGHTS.txt"
+    names = set(archive.namelist())
+    assert (ico_name in names) == (rights_name in names), "Incomplete icon and rights notice pair"
+    if ico_name not in names:
+        return
+    digest = hashlib.sha256(archive.read(ico_name)).hexdigest()
+    assert digest in archive.read(rights_name).decode("utf-8-sig").lower(), "Wrong icon rights digest"
+    assert digest in archive.read(root + "著作権・利用条件.txt").decode("utf-8-sig").lower(), "Missing icon notice"
+    # Recheck the actual files in the ZIP, not just the build directory.
+    with tempfile.TemporaryDirectory() as folder:
+        paths = [Path(archive.extract(name, folder)) for name in
+                 (ico_name, root + "CardWirth REIWA.exe", root + "App/IWA.exe")]
+        import subprocess
+        subprocess.run([sys.executable, "-X", "utf8", ROOT / "tools/verify-application-icon.py", *paths], check=True)
 
 
 def verify_zip(path):
@@ -172,6 +203,7 @@ def verify_zip(path):
         assert set(names) == expected | {release_manifest}, "ZIP entry set does not match its inventory"
         for entry in full_inventory:
             assert hashlib.sha256(archive.read("CardWirth REIWA/" + entry["file"])).hexdigest() == entry["sha256"], entry["file"]
+        verify_launcher_icon(archive)
         inventory = json.loads(archive.read(license_root + "inventory.json"))
         assert not any(AUDIT.is_excluded_package(p) for p in inventory["packages"])
         assert not any(AUDIT.is_excluded_package(p) for p in

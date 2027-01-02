@@ -67,8 +67,34 @@ def paths(folder, version):
     return [folder / (stem + suffix) for suffix in (".zip", "-terms.zip", ".md")]
 
 
-def prepare(engine, version, assets):
+def launcher_icon_args(icon, rights):
+    require(bool(icon) == bool(rights), "Specify both --launcher-icon and --launcher-icon-rights")
+    if icon is None:
+        return []
+    icon, rights = icon.resolve(), rights.resolve()
+    require(icon.is_file() and icon.suffix.lower() == ".ico", "Launcher icon must be an ICO file")
+    require(rights.is_file(), "Missing launcher icon rights notice")
+    require(hashlib.sha256(icon.read_bytes()).hexdigest().lower() in rights.read_text(encoding="utf-8-sig").lower(),
+            "Launcher icon rights notice must identify the exact ICO by SHA-256")
+    return ["-LauncherIcon", icon, "-LauncherIconRights", rights]
+
+
+def approved_launcher_icon(assets, icon=None, rights=None):
+    if icon is not None or rights is not None:
+        return icon, rights
+    # Do not treat development provenance as redistribution permission.
+    default_rights = assets / "CardWirth-REIWA-rights.txt"
+    if default_rights.is_file():
+        return assets / "CardWirth-REIWA.ico", default_rights
+    return None, None
+
+
+def prepare(engine, version, assets, launcher_icon=None, launcher_icon_rights=None):
     require(re.fullmatch(VERSION, version), "Expected X.Y.Z-alpha.N")
+    launcher_icon, launcher_icon_rights = approved_launcher_icon(assets, launcher_icon, launcher_icon_rights)
+    icon_args = launcher_icon_args(launcher_icon, launcher_icon_rights)
+    if not icon_args:
+        print("No approved launcher icon notice; this candidate will have no custom executable icon.")
     revision(ROOT)
     revision(engine)
     parent = ROOT / "out/releases"
@@ -77,7 +103,8 @@ def prepare(engine, version, assets):
     files = paths(folder, version)
     run("pwsh", "-NoProfile", "-File", ROOT / "New-REIWAReleaseZip.ps1",
         "-EngineRoot", engine, "-OutputZip", files[0], "-ReleaseVersion", version,
-        "-ApprovedClassicAssets", assets, "-IncludeClassicMedia")
+        "-ApprovedClassicAssets", assets, "-IncludeClassicMedia",
+        *icon_args)
     run(sys.executable, "-E", "-X", "utf8", ROOT / "tools/prepare-alpha-release.py", files[0])
     with tempfile.TemporaryDirectory(dir=folder) as scratch, zipfile.ZipFile(files[0]) as archive:
         executable = archive.extract("CardWirth REIWA/App/cardwirth-engine.exe", scratch)
@@ -194,6 +221,8 @@ def main():
                                     "Build, push RE main if needed, wait for CI and stop at a draft")
         build.add_argument("--version")
         build.add_argument("--assets", type=Path, default=Path.home() / "Downloads/REIWA-release-inputs")
+        build.add_argument("--launcher-icon", type=Path, help="Approved redistributable ICO for both executables")
+        build.add_argument("--launcher-icon-rights", type=Path, help="Rights notice identifying the exact ICO by SHA-256")
     for action in ("check", "draft", "publish"):
         command = commands.add_parser(action)
         command.add_argument("candidate", type=Path)
@@ -212,7 +241,7 @@ def main():
             if args.action == "release" and not args.version:
                 require(not any(item["draft"] and re.fullmatch("v" + VERSION, tag)
                                 for tag, item in releases.items()), "Existing alpha draft: inspect before creating another")
-            receipt = prepare(engine, version, args.assets.resolve())
+            receipt = prepare(engine, version, args.assets.resolve(), args.launcher_icon, args.launcher_icon_rights)
             if args.action == "release":
                 publish(receipt, engine, "draft", push_engine=True)
     else:

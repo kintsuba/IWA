@@ -65,6 +65,11 @@ if ($DistributionBuild) { $publishArgs += '-p:ReiwaDistributionBuild=true' }
 else { $publishArgs += '-p:ReiwaDistributionBuild=false' }
 dotnet @publishArgs | Out-Host
 if ($LASTEXITCODE) { throw 'IWA のビルドに失敗しました。' }
+# The window's ICO and the icon Explorer extracts from the apphost must match.
+if ($LauncherIcon) {
+    python -X utf8 (Join-Path $PSScriptRoot 'tools/verify-application-icon.py') $LauncherIcon (Join-Path $output 'IWA.exe') | Out-Host
+    if ($LASTEXITCODE) { throw 'IWA.exe の埋め込みアイコンが指定したICOと一致しません。' }
+}
 # The release packager adds the separately audited copy and its rights notice.
 if ($LauncherIcon -and !$DistributionBuild) {
     Copy-Item -LiteralPath $LauncherIcon -Destination (Join-Path $output 'REIWA.ico')

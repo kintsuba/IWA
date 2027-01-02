@@ -88,7 +88,8 @@ def prepare(path):
         if not originals or any(Path(name).suffix.lower() not in {".txt", ".rtf"} for name in originals):
             raise ValueError("Review the Microsoft license list")
         files = ["著作権・利用条件.txt", conditions] + ["App/" + name for name in originals]
-        for name in ("CardWirth-1.28-ReadMe_1st_Full.txt", "CardWirthPy-Classic-Skin-ReadMe.txt"):
+        for name in ("CardWirth-1.28-ReadMe_1st_Full.txt", "CardWirthPy-Classic-Skin-ReadMe.txt",
+                     "REIWA-ICON-RIGHTS.txt"):
             if folder + "App/" + name in source.namelist():
                 files.append("App/" + name)
         data = {name: source.read(folder + name) for name in files}
