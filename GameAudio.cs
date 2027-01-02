@@ -213,6 +213,16 @@ internal sealed class GameAudio : IDisposable
     internal void PlaySystemEffect(string effect)
     {
         if (_volumes.Effects <= 0) return;
+        // The recovery cue belongs to the return animation, not to scenario material.
+        bool finishAfterScenario = effect == "Harvest";
+        void PlayCue(string path)
+        {
+            // Reboot starts each member recovery on the same sound channel.
+            if (finishAfterScenario)
+                foreach (var previous in _playing.Values.Where(p => p.FinishAfterScenario).ToArray())
+                    Remove(previous.Player);
+            PlayFile(path, finishAfterScenario: finishAfterScenario);
+        }
         string? original = effect switch
         {
             "Click" => "システム・クリック.wav",
@@ -227,12 +237,12 @@ internal sealed class GameAudio : IDisposable
             // An explicit empty value is deliberate silence.
             if (string.IsNullOrWhiteSpace(requested)) return;
             if (OriginalAudioFiles.ResolveSkin(requested, music: false, DataFolders.Current.Skins, skin.Id) is { } custom)
-            { PlayFile(custom); return; }
+            { PlayCue(custom); return; }
         }
         string bundled = Path.Combine(BundledAudioDirectory, effect + ".ogg");
         string? path = File.Exists(bundled) ? bundled : OriginalAudioFiles.ResolveShared(
             original ?? effect + ".ogg", music: false, OriginalAudioFolder, BundledAudioDirectory);
-        if (path is not null) PlayFile(path);
+        if (path is not null) PlayCue(path);
     }
 
     internal void PlayEffectBoosterWave(string? wavBase64)
@@ -285,7 +295,7 @@ internal sealed class GameAudio : IDisposable
     }
 
     private void PlayFile(string? path, Playback?[]? channels = null, int channel = 0,
-        double level = 1, int loops = 1, int fade = 0, Action<string>? status = null, bool allowExternal = true)
+        double level = 1, int loops = 1, int fade = 0, Action<string>? status = null, bool allowExternal = true, bool finishAfterScenario = false)
     {
         bool music = channels == _music;
         loops = Math.Max(0, loops);
@@ -319,6 +329,7 @@ internal sealed class GameAudio : IDisposable
         }
 
         var playback = Start(() => OpenFile(path, loops), music, level, fade, loops, status);
+        if (playback is not null) playback.FinishAfterScenario = finishAfterScenario;
         if (channels is not null) channels[channel] = playback;
     }
 
@@ -521,7 +532,9 @@ internal sealed class GameAudio : IDisposable
     internal async Task ReleaseScenarioAsync()
     {
         StopExternal();
-        foreach (var player in _playing.Keys.ToArray()) Remove(player);
+        // Only the final local system recovery cue may finish in the inn.
+        // All scenario media handles still close before the engine cache is deleted.
+        foreach (var playback in _playing.Values.Where(p => !p.FinishAfterScenario).ToArray()) Remove(playback.Player);
         _materialPaths.Clear();
         _materialScenario = null;
         try { await _externalTask.WaitAsync(TimeSpan.FromSeconds(1)); }
@@ -576,6 +589,7 @@ internal sealed class GameAudio : IDisposable
         internal MediaSource Source { get; } = source;
         internal string? Path { get; } = path;
         internal bool Music { get; set; }
+        internal bool FinishAfterScenario { get; set; }
         internal int LoopCount { get; set; }
         internal int RemainingPlays { get; set; }
         internal double Level { get; set; }

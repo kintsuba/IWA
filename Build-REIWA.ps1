@@ -112,6 +112,7 @@ $audioFiles = @{
     'DefOver.mid'   = 'Bgm/DefOver.mid'
     'Click.ogg'     = 'Sound/システム・クリック.ogg'
     'Screenshot.ogg' = 'Sound/システム・スクリーンショット.ogg'
+    'Harvest.ogg'   = 'Sound/システム・収穫.ogg'
 }
 $audioOutput = Join-Path $output 'ClassicAudio'
 foreach ($file in $audioFiles.GetEnumerator()) {

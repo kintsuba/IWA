@@ -21,6 +21,8 @@ parser.add_argument("--narrow", action="store_true")
 parser.add_argument("--stopped", action="store_true")
 parser.add_argument("--instant", action="store_true")
 parser.add_argument("--pad", action="store_true")
+parser.add_argument("--effects", action="store_true", help="exercise the real recovery sound with music disabled")
+parser.add_argument("--no-growth", action="store_true", help="ordinary full recovery without a level-up message")
 args = parser.parse_args()
 if args.baseline and (args.stopped or args.instant):
     parser.error("baseline is the ordinary historical return path")
@@ -41,10 +43,15 @@ members=[
     dict(name="同伴者",level=1,coupons={},aptitudes=dict(physical=[6]*6,mental=[0]*5),
          source_profile=dict(portraits=[list(buf.getvalue())]))
 ]
+if args.no_growth:
+    for member in members: member["coupons"] = {}
+if args.effects:
+    audio = args.app.resolve().parent / "ClassicAudio"
+    assert any(p.is_file() for p in (audio / "Harvest.ogg", audio / "システム・収穫.ogg")), "return SE missing from build"
 save=inns/"test.json"
 save.write_text(json.dumps(dict(format="reiwa-cardwirth-inn",version=11,name="成長検証の宿",
     party=dict(money=123,backpack=[],members=members),shared_money=456),ensure_ascii=False),encoding="utf8")
-(run/"settings.json").write_text(json.dumps(dict(PlayMusic=False,PlayEffects=False,InnAutoSave=True,
+(run/"settings.json").write_text(json.dumps(dict(PlayMusic=False,PlayEffects=args.effects,InnAutoSave=True,
     OpenLastInn=False,ShareDiscordActivity=False,DarkMode=args.narrow,HasFolderSettings=True)),encoding="utf8")
 fonts=run/"fonts.json";fonts.write_text(json.dumps({role:{"scale":1.5} for role in
     ("dialog","choice","body","button","heading","cardCaption","status","input","listItem","listDetail")} if args.narrow else {}),encoding="utf8")
@@ -52,7 +59,7 @@ fonts=run/"fonts.json";fonts.write_text(json.dumps({role:{"scale":1.5} for role 
 message="" if args.instant else '<Talk type="Message"><Text>依頼を終えました。宿へ帰ります。</Text></Talk>'
 (scenario/"Area"/"01.xml").write_text('<Area><Property><Id>1</Id><Name>帰宿前</Name></Property><Events><Event>'
     '<Ignitions><Number>1</Number></Ignitions><Contents><ContentsLine>'
-    '<Get type="Coupon" targets="Party" coupon="依頼の達成" value="2"/>'
+    + ('' if args.no_growth else '<Get type="Coupon" targets="Party" coupon="依頼の達成" value="2"/>')
     +message+'<End complete="True"/></ContentsLine></Contents></Event></Events></Area>',encoding="utf8")
 
 print("artifacts:",run,flush=True)
@@ -108,7 +115,7 @@ with subprocess.Popen(["powershell.exe","-NoProfile","-File",str(root/"Inspect-I
             # Save evidence close to the beginning of the animation as well as
             # after it; the capture itself can consume some of the animation.
             shot("return-transition")
-        if not args.baseline:
+        if not args.baseline and not args.no_growth:
             for name,level in [("検証者",3),("同伴者",2)]:
                 wait(id="ReturnLevelupOK")
                 state=req("state",text=True)
@@ -118,10 +125,11 @@ with subprocess.Popen(["powershell.exe","-NoProfile","-File",str(root/"Inspect-I
                 else:act(id="ReturnLevelupOK")
                 time.sleep(.3)
         wait("貼紙を見る");shot("inn-returned")
+        if args.effects: time.sleep(1.2)  # allow the last return cue to end in the inn
         data=json.loads(save.read_text(encoding="utf8"))
-        expected=[1,1] if args.baseline or args.stopped else [3,2]
+        expected=[1,1] if args.baseline or args.stopped or args.no_growth else [3,2]
         assert [m.get("level",1) for m in data["party"]["members"]]==expected,data
-        if not args.baseline:
+        if not args.baseline and not args.no_growth:
             assert [m["coupons"]["＠ＥＰ"] for m in data["party"]["members"]]==[20,10],data
             assert [m["coupons"]["＠レベル原点"] for m in data["party"]["members"]]==[3,2],data
             assert bool(data["party"].get("levelup_suspended",False))==args.stopped
