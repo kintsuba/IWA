@@ -8,7 +8,7 @@ p=argparse.ArgumentParser();p.add_argument("app",type=Path);p.add_argument("--na
 run=ROOT/"out"/("debug-replay-"+uuid.uuid4().hex[:8]);inns=run/"Inns";inns.mkdir(parents=True);scenarios=run/"Scenario";scenarios.mkdir()
 if args.variables or args.camp_save:
     path=scenarios/"Replay";(path/"Area").mkdir(parents=True)
-    (path/"Summary.xml").write_text('<Summary dataVersion="4"><Property><Name>Replay</Name><Author>Verifier</Author><StartAreaId>1</StartAreaId></Property><Flags><Flag default="False"><Name>Safe</Name><True>Y</True><False>N</False></Flag></Flags></Summary>',encoding="utf8")
+    (path/"Summary.xml").write_text('<Summary dataVersion="4"><Property><Name>Replay</Name><Author>Verifier</Author><StartAreaId>1</StartAreaId></Property><Flags><Flag default="False"><Name>Safe</Name><True>Y</True><False>N</False></Flag></Flags>' + ('<Steps><Step default="0"><Name>Stage</Name><Value>zero</Value><Value>one</Value><Value>two</Value></Step></Steps><Variants><Variant defaulttype="Boolean" defaultvalue="False"><Name>Switch</Name></Variant><Variant defaulttype="Number" defaultvalue="9007199254740993.125"><Name>Decimal</Name></Variant><Variant defaulttype="String" defaultvalue="true"><Name>Words</Name></Variant></Variants>' if args.variables else '') + '</Summary>',encoding="utf8")
     (path/"Area"/"1.xml").write_text('<Area><Property><Id>1</Id><Name>Room</Name></Property><MenuCards><MenuCard><Property><Name>Check</Name></Property><Events><Event><Ignitions><Number>1</Number></Ignitions><Contents><Branch type="Flag" flag="Safe"><Contents><Talk type="Message" name="&#9675;"><Text>yes</Text></Talk><Talk type="Message" name="&#215;"><Text>no</Text></Talk></Contents></Branch></Contents></Event></Events></MenuCard></MenuCards></Area>',encoding="utf8")
 else:fixture(scenarios/"Replay","WSN")
 inn=inns/"inn.json";inn.write_text(json.dumps(dict(format="reiwa-cardwirth-inn",version=8,name="Normal",party=dict(money=100,members=[dict(name="Alice",level=3,coupons={}),dict(name="Bob",level=3,coupons={})],backpack=[]),shared_money=0,storage=[])),encoding="utf8")
@@ -235,11 +235,47 @@ try:
         sys.exit(0)
     if args.variables:
         req("wait",name="Check",type="Button");shot("area")
-        menu();req("wait",id="DebugCheckpointVariables");act(id="DebugCheckpointVariables");req("wait",id="DebugVariables");select_named("Safe");req("set",id="DebugVariableValue",value="true");shot("variable");act("\u5909\u66f4")
+        def open_variables():
+            if args.narrow:req("resize",width=1600,height=900)
+            act(id="TrialVariables");req("wait",id="DebugVariables")
+            if args.narrow:req("resize",width=650,height=680)
+        def choose(fragment):
+            for percent in (None,0,50,100):
+                if percent is not None:
+                    try:req("scroll",id="DebugVariables",percent=percent);time.sleep(.2)
+                    except AssertionError:continue
+                v=req("state",text=True,bounds=True)
+                rows=[r for r in v["controls"] if r["type"]=="ListItem" and fragment in r["name"]]
+                if rows:
+                    act(rows[0]["name"],kind="ListItem");return rows[0]["name"]
+            raise AssertionError(f"missing variable {fragment}")
+        def change():
+            act("変更");req("wait",id="DebugVariables",until="absent");req("wait",name="Check",type="Button")
+        def enabled():
+            return next(c["enabled"] for c in req("state",text=True)["controls"] if c["name"]=="変更" and c["type"]=="Button")
+        def boolean(fragment):
+            open_variables();choose(fragment)
+            req("wait",id="DebugVariableValue",type="ComboBox")
+            act(id="DebugVariableValue");act("True",kind="ListItem");shot("variable-"+fragment);change()
+            open_variables();assert "true" in choose(fragment).lower();act("キャンセル");req("wait",id="DebugVariables",until="absent")
+        boolean("Safe")
+        boolean("Switch")
+        open_variables();choose("Stage");shot("variable-step")
+        for invalid in ("-1", "3", "1.5", "oops"):
+            req("set",id="InputBox",value=invalid);assert not enabled(),invalid
+        req("set-range",id="DebugVariableValue",value=2);change()
+        open_variables();assert choose("Stage").endswith("2");act("キャンセル");req("wait",id="DebugVariables",until="absent")
+        open_variables();assert "9007199254740993.125" in choose("Decimal")
+        req("set",id="DebugVariableValue",value="false");assert not enabled()
+        req("set",id="DebugVariableValue",value="9007199254740995.375");assert enabled();shot("variable-decimal");change()
+        open_variables();assert "9007199254740995.375" in choose("Decimal");act("キャンセル");req("wait",id="DebugVariables",until="absent")
+        open_variables();choose("Words");req("wait",id="DebugVariableValue",type="Edit")
+        req("set",id="DebugVariableValue",value='not "JSON"');shot("variable-text");change()
+        open_variables();assert 'not "JSON"' in choose("Words");act("キャンセル");req("wait",id="DebugVariables",until="absent")
         req("wait",name="Check",type="Button");act("Check");req("wait",name="OK",type="Button");v=shot("edited")
         assert any("yes" in c["name"] for c in v["controls"]),v
         assert inn.read_bytes()==original
-        print("PASS variable edit through actual UI",flush=True)
+        print("PASS typed variable edit through actual UI; exact decimal and original inn preserved",flush=True)
         sys.exit(0)
     req("wait",name="A",type="Button");shot("trial")
     menu();req("wait",id="DebugCheckpointName");req("set",id="DebugCheckpointName",value="Before-A");shot("save")

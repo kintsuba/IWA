@@ -1,7 +1,12 @@
+using CommunityToolkit.WinUI;
+using System.Globalization;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
 using static IWA.LedgerTheme;
 
 namespace IWA;
@@ -123,18 +128,160 @@ internal static class DebugCheckpointDialogs
     }
     internal static async Task<JsonObject?> VariableAsync(XamlRoot root, JsonArray rows)
     {
-        var list=List("DebugVariables",rows,row=>$"{row["kind"]} · {row["name"]}　{row["value"]}",root);
-        var value=new CenteredEntry{IsEnabled=false,MaxLength=2048};
-        StyleEntry(value,16);AutomationProperties.SetAutomationId(value,"DebugVariableValue");AutomationProperties.SetName(value,"新しい値");
-        var content=new StackPanel{Spacing=8,Children={Label("編集前の地点を保存します。変更は検証用の宿だけに反映されます。コモン変数はJSON形式で指定します。"),list,Label("新しい値"),value}};
-        var dialog=new CenteredActionDialog{XamlRoot=root,Title="シナリオ変数",Content=content,PrimaryButtonText="変更",CloseButtonText="キャンセル",IsPrimaryButtonEnabled=false,DefaultButton=ContentDialogButton.Close};
-        list.SelectionChanged+=(_,_)=>{
-            if(list.SelectedItem is not ListViewItem{Tag:JsonNode row})return;
-            value.IsEnabled=true;value.Text=row["value"]?.ToJsonString()??"";
-            dialog.IsPrimaryButtonEnabled=true;
+        static string KindLabel(JsonNode row) => row["kind"]?.GetValue<string>() switch
+        {
+            "flags" => "フラグ", "steps" => "ステップ", _ => "コモン変数"
         };
-        if(await dialog.ShowAsync()!=ContentDialogResult.Primary||list.SelectedItem is not ListViewItem{Tag:JsonNode selected})return null;
-        var parsed=JsonNode.Parse(value.Text)??throw new LocalizedException("値を指定してください。");
-        return new JsonObject{["command"]="debug_checkpoint",["debug_action"]="intervene",["variable_kind"]=selected["kind"]!.DeepClone(),["name"]=selected["name"]!.DeepClone(),["value"]=parsed};
+        static JsonNode? DisplayValue(JsonNode row) => row["value"] is JsonObject { Count: 1 } tagged
+            ? tagged.First().Value : row["value"];
+        var list = List("DebugVariables", rows, row => $"{KindLabel(row)} · {row["name"]}　{DisplayValue(row)}", root);
+        var label = Label("新しい値");
+        var hint = Label("編集する変数を選択してください。");
+        var editor = new ContentControl { HorizontalContentAlignment = HorizontalAlignment.Stretch };
+        var content = new StackPanel { Spacing = 8, Children = {
+            Label("編集前の地点を保存します。変更は検証用の宿だけに反映されます。"), list, label, editor, hint } };
+        var dialog = new CenteredActionDialog { XamlRoot = root, Title = "シナリオ変数", Content = content,
+            PrimaryButtonText = "変更", CloseButtonText = "キャンセル", IsPrimaryButtonEnabled = false,
+            DefaultButton = ContentDialogButton.Close };
+        Func<JsonNode?>? read = null;
+        JsonNode? confirmed = null;
+        void Refresh() => dialog.IsPrimaryButtonEnabled = read?.Invoke() is not null;
+        JsonNode? Wrap(string? tag, JsonNode? value) => value is null || tag is null
+            ? value : new JsonObject { [tag] = value };
+        void SetEditor(Control control)
+        {
+            AutomationProperties.SetAutomationId(control, "DebugVariableValue");
+            AutomationProperties.SetName(control, "新しい値");
+            control.HorizontalAlignment = HorizontalAlignment.Stretch;
+            editor.Content = control;
+        }
+        void BooleanEditor(bool current, string? tag)
+        {
+            var combo = PaperSelector("新しい値", ["True", "False"]);
+            combo.SelectedIndex = current ? 0 : 1;
+            SetEditor(combo);
+            read = () => combo.SelectedIndex is 0 or 1 ? Wrap(tag, JsonValue.Create(combo.SelectedIndex == 0)) : null;
+            combo.SelectionChanged += (_, _) => Refresh();
+            hint.Text = "真偽値（True / False）";
+        }
+        void TextEditor(string current, string? tag, bool numeric, ulong? maximum = null)
+        {
+            // WSN uses an arbitrary-precision decimal. A double-based NumberBox would
+            // silently round some valid values; retain the exact numeric JSON token.
+            var entry = new CenteredEntry { MaxLength = Math.Max(2048, current.Length), Text = current };
+            if (numeric)
+                entry.InputScope = new InputScope { Names = { new InputScopeName(InputScopeNameValue.Number) } };
+            else
+            {
+                entry.AcceptsReturn = true;
+                entry.TextWrapping = TextWrapping.Wrap;
+                entry.MaxHeight = 96;
+            }
+            StyleEntry(entry, 16);
+            SetEditor(entry);
+            read = () =>
+            {
+                if (!numeric) return Wrap(tag, JsonValue.Create(entry.Text));
+                if (maximum is ulong max)
+                    return ulong.TryParse(entry.Text.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var step) && step <= max
+                        ? JsonValue.Create(step) : null;
+                try
+                {
+                    var value = JsonNode.Parse(entry.Text);
+                    return value?.GetValueKind() == JsonValueKind.Number ? Wrap(tag, value) : null;
+                }
+                catch (JsonException) { return null; }
+            };
+            entry.TextChanged += (_, _) => Refresh();
+            hint.Text = maximum is ulong m ? $"整数（0～{m}）" : numeric
+                ? "数値（小数・指数表記も入力できます）" : "文字列";
+        }
+        void StepEditor(ulong current, ulong maximum)
+        {
+            // All normal CardWirth step ranges are small integers. For a future
+            // engine with wider ranges, use the exact integer editor instead.
+            if (maximum > 9_007_199_254_740_991UL)
+            { TextEditor(current.ToString(CultureInfo.InvariantCulture), null, true, maximum); return; }
+            var box = new NumberBox { Minimum = 0, Maximum = maximum, Value = current, SmallChange = 1,
+                LargeChange = 1, SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Inline,
+                ValidationMode = NumberBoxValidationMode.Disabled, MinHeight = Math.Max(44, Math.Ceiling(UiFonts.Size(FontRole.Input, 16) * 1.7 + 12)),
+                FontFamily = UiFonts.For(FontRole.Input), FontSize = UiFonts.Size(FontRole.Input, 16) };
+            if (!UseContrastTheme)
+            {
+                box.Foreground = Ink; box.Background = CaptionPaper; box.BorderBrush = Edge;
+                box.Resources["TextControlBackground"] = CaptionPaper;
+                box.Resources["TextControlBackgroundPointerOver"] = CaptionPaper;
+                box.Resources["TextControlBackgroundFocused"] = CaptionPaper;
+                box.Resources["TextControlForeground"] = Ink;
+                box.Resources["TextControlForegroundPointerOver"] = Ink;
+                box.Resources["TextControlForegroundFocused"] = Ink;
+                box.Resources["TextControlBorderBrushFocused"] = Seal;
+            }
+            TextBox? input = null;
+            // NumberBox embeds a native TextBox. Center it once the template is loaded,
+            // following CenteredEntry without replacing the native numeric control.
+            box.Loaded += (_, _) => box.DispatcherQueue.TryEnqueue(() =>
+            {
+                if (box.FindDescendant("InputBox") is not TextBox entry || !ReferenceEquals(editor.Content, box)) return;
+                if (!ReferenceEquals(input, entry))
+                {
+                    if (input is not null) input.TextChanged -= InputChanged;
+                    input = entry;
+                    input.TextChanged += InputChanged;
+                    input.InputScope = new InputScope { Names = { new InputScopeName(InputScopeNameValue.Number) } };
+                }
+                if (entry.FindDescendant("ContentElement") is FrameworkElement part)
+                {
+                    part.VerticalAlignment = VerticalAlignment.Center;
+                    if (box.FontFamily.Source == "Yu Mincho")
+                        part.RenderTransform = new TranslateTransform { Y = Math.Round(box.FontSize * .10, 1) };
+                }
+                Refresh();
+            });
+            void InputChanged(object sender, TextChangedEventArgs args) => Refresh();
+            SetEditor(box);
+            read = () => ulong.TryParse((input?.Text ?? box.Text).Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var step) && step <= maximum
+                ? JsonValue.Create(step) : null;
+            box.RegisterPropertyChangedCallback(NumberBox.TextProperty, (_, _) => Refresh());
+            box.ValueChanged += (_, _) => Refresh();
+            hint.Text = $"整数（0～{maximum}）";
+        }
+        list.SelectionChanged += (_, _) =>
+        {
+            read = null;
+            editor.Content = null;
+            if (list.SelectedItem is ListViewItem { Tag: JsonNode row })
+            {
+                var kind = row["kind"]?.GetValue<string>();
+                var value = row["value"];
+                if (kind == "flags" && value is JsonValue flag && flag.TryGetValue<bool>(out var truth))
+                    BooleanEditor(truth, null);
+                else if (kind == "steps" && value is JsonValue step && step.TryGetValue<ulong>(out var current) &&
+                    row["maximum"] is JsonValue max && max.TryGetValue<ulong>(out var maximum))
+                    StepEditor(current, maximum);
+                else if (kind == "variants" && value is JsonObject { Count: 1 } variant)
+                {
+                    var (tag, inner) = variant.First();
+                    if (tag == "Boolean" && inner is JsonValue boolean && boolean.TryGetValue<bool>(out var b))
+                        BooleanEditor(b, tag);
+                    else if (tag == "Number" && inner?.GetValueKind() == JsonValueKind.Number)
+                        TextEditor(inner.ToJsonString(), tag, true);
+                    else if (tag == "Text" && inner is JsonValue text && text.TryGetValue<string>(out var t))
+                        TextEditor(t, tag, false);
+                }
+                if (read is null) hint.Text = "この型の変数は編集できません。";
+            }
+            else hint.Text = "編集する変数を選択してください。";
+            Refresh();
+        };
+        dialog.PrimaryButtonClick += (_, args) =>
+        {
+            confirmed = read?.Invoke();
+            if (confirmed is null) { args.Cancel = true; Refresh(); }
+        };
+        if (await dialog.ShowAsync() != ContentDialogResult.Primary || confirmed is null ||
+            list.SelectedItem is not ListViewItem { Tag: JsonNode selected }) return null;
+        return new JsonObject { ["command"] = "debug_checkpoint", ["debug_action"] = "intervene",
+            ["variable_kind"] = selected["kind"]!.DeepClone(), ["name"] = selected["name"]!.DeepClone(), ["value"] = confirmed };
     }
 }
