@@ -17,6 +17,7 @@ internal sealed class ScenarioCaseWindow : WindowEx
     private readonly Grid _root=new(){Padding=new Thickness(16),RowSpacing=8};
     private readonly ListView _list=new(){SelectionMode=ListViewSelectionMode.Single};
     private readonly TextBlock _status=new(){TextWrapping=TextWrapping.Wrap};
+    private readonly TextBlock _capacity=new(){TextWrapping=TextWrapping.Wrap};
     private readonly TextBlock _details=new(){TextWrapping=TextWrapping.Wrap,IsTextSelectionEnabled=true};
     private readonly ComboBox _mode=new(),_samples=new();
     private readonly ComboBox _coverageState=new(),_coverageKind=new();
@@ -25,7 +26,8 @@ internal sealed class ScenarioCaseWindow : WindowEx
     private readonly TextBlock _coverageSummary=new(){TextWrapping=TextWrapping.Wrap};
     private ScrollViewer? _detailScroll;
     private JsonArray _coverageRows=new();
-    private readonly Button _run,_cancel,_coverage,_history,_read,_duplicate,_delete,_expect,_refresh,_originButton;
+    private readonly Button _run,_cancel,_coverage,_history,_read,_duplicate,_delete,_expect,_refresh,_originButton,_manageResults;
+    private int? _remainingResults;
     private JsonNode? _lastOrigin;
     private string? _lastFingerprint;
     private ScenarioTraceWindow? _originWindow;
@@ -46,14 +48,15 @@ internal sealed class ScenarioCaseWindow : WindowEx
     {
         Title="シナリオテスト";Width=840;Height=750;MinWidth=480;MinHeight=550;this.CenterOnScreen();
         _root.RequestedTheme=DisplayTheme;
-        if(!UseContrastTheme){_root.Background=PlainSurface;_status.Foreground=_details.Foreground=Ink;StyleList(_list);}
-        foreach(var label in new[]{_status,_details}){label.FontFamily=UiFonts.For(FontRole.Body);label.FontSize=UiFonts.Size(FontRole.Body,14);}
-        AutomationProperties.SetAutomationId(_status,"CaseStatus");AutomationProperties.SetAutomationId(_list,"CaseList");AutomationProperties.SetAutomationId(_details,"CaseDetails");
+        if(!UseContrastTheme){_root.Background=PlainSurface;_status.Foreground=_capacity.Foreground=_details.Foreground=Ink;StyleList(_list);}
+        foreach(var label in new[]{_status,_capacity,_details}){label.FontFamily=UiFonts.For(FontRole.Body);label.FontSize=UiFonts.Size(FontRole.Body,14);}
+        AutomationProperties.SetAutomationId(_status,"CaseStatus");AutomationProperties.SetAutomationId(_capacity,"CaseResultCapacity");AutomationProperties.SetAutomationId(_list,"CaseList");AutomationProperties.SetAutomationId(_details,"CaseDetails");
         Button Make(string label,string id,Func<Task> work){
             var b=Button(label,id=="CaseRun"?ButtonRole.Primary:ButtonRole.Standard);AutomationProperties.SetAutomationId(b,id);
             b.Click+=async(_,_)=>{if(!_working){await ExecuteAsync(work);}};return b;
         }
         _refresh=Make("更新","CaseRefresh",RefreshAsync);
+        _manageResults=Make("結果管理","CaseManageResults",ManageResultsAsync);
         _run=Make("実行","CaseRun",RunAsync);
         _cancel=Button("取消",ButtonRole.Standard);AutomationProperties.SetAutomationId(_cancel,"CaseCancel");_cancel.Click+=(_,_)=>{_cancelRequested=true;_status.Text="取消を待っています…";};
         _coverage=Make("通過状況","CaseCoverage",CoverageAsync);_history=Make("実行結果","CaseHistory",HistoryAsync);
@@ -65,8 +68,8 @@ internal sealed class ScenarioCaseWindow : WindowEx
         }
         _mode.SelectionChanged+=(_,_)=>Enable();
         var modes=new Grid{ColumnSpacing=8};modes.ColumnDefinitions.Add(new(){Width=new GridLength(2,GridUnitType.Star)});modes.ColumnDefinitions.Add(new(){Width=new GridLength(1,GridUnitType.Star)});modes.Children.Add(_mode);Grid.SetColumn(_samples,1);modes.Children.Add(_samples);
-        var top=new StackPanel{Spacing=8,Children={_status,modes,
-            new StackPanel{Orientation=Orientation.Horizontal,Spacing=8,Children={_run,_cancel,_refresh}},
+        var top=new StackPanel{Spacing=8,Children={_status,_capacity,modes,
+            new StackPanel{Orientation=Orientation.Horizontal,Spacing=8,Children={_run,_cancel,_refresh,_manageResults}},
             new StackPanel{Orientation=Orientation.Horizontal,Spacing=8,Children={_coverage,_history,_read,_originButton}},
             new StackPanel{Orientation=Orientation.Horizontal,Spacing=8,Children={_duplicate,_delete,_expect}}}};
         _root.RowDefinitions.Add(new(){Height=GridLength.Auto});_root.RowDefinitions.Add(new(){Height=new GridLength(130)});_root.RowDefinitions.Add(new(){Height=new GridLength(1,GridUnitType.Star)});
@@ -101,6 +104,7 @@ internal sealed class ScenarioCaseWindow : WindowEx
         bool selected=Selected is not null&&!_working&&_manager is not null;
         _run.IsEnabled=_coverage.IsEnabled=_history.IsEnabled=_read.IsEnabled=_duplicate.IsEnabled=_delete.IsEnabled=_expect.IsEnabled=selected;
         _originButton.IsEnabled=selected&&_lastOrigin?["trace"] is JsonObject;_refresh.IsEnabled=!_working&&_manager is not null;_mode.IsEnabled=!_working;_samples.IsEnabled=!_working&&_mode.SelectedIndex==2;
+        _manageResults.IsEnabled=!_working&&_manager is not null&&_remainingResults.HasValue;
         _cancel.IsEnabled=_working&&_running;_list.IsEnabled=!_working;
     }
     private bool _running;
@@ -131,6 +135,7 @@ internal sealed class ScenarioCaseWindow : WindowEx
     {
         string? id=Selected?["id"]?.ToString();
         var reply=await Ask("debug_case","list");if(_closed)return;
+        UpdateCapacity(reply);
         _cases=reply["cases"]?.AsArray()??new();_list.Items.Clear();
         foreach(var row in _cases.OfType<JsonObject>()){
             string text=$"{row["name"]}　（{row["steps"]} 操作）";
@@ -143,6 +148,16 @@ internal sealed class ScenarioCaseWindow : WindowEx
         LastSaveMessage=null;
         if(_cases.Count==0)_details.Text="検証用の宿でシナリオを開始し、冒険メニューからテストケースを保存してください。";
     }
+    private void UpdateCapacity(JsonNode reply)
+    {
+        var cap=reply["result_capacity"];
+        _remainingResults=cap?["remaining"]?.GetValue<int>();
+        _capacity.Text=_remainingResults is int remaining?$"実行結果の保存枠：残り {remaining} / {cap?["limit"]} 件":"";
+    }
+    private async Task RefreshCapacityAsync()
+    {
+        if(!_closed)UpdateCapacity(await Ask("debug_case","list"));
+    }
     private async Task RunAsync()
     {
         if(Selected is not {} selected)return;
@@ -150,6 +165,13 @@ internal sealed class ScenarioCaseWindow : WindowEx
         string mode=_mode.SelectedIndex switch{1=>"compare",2=>"statistics",3=>"condition",4=>"sample_replay",_=>"replay"};
         int total=mode=="statistics"?(_samples.SelectedIndex switch{1=>5,2=>10,_=>1}):1;
         if(_root.XamlRoot is not {} root)return;
+        if((mode is "replay" or "compare") && selected["requires_rerecord"]?.GetValue<bool>()==true){
+            _status.Text="旧形式では冒険者の状態を正確に記録できていません。テストケースを記録し直してください。";return;
+        }
+        await RefreshCapacityAsync();
+        if(_remainingResults is int remaining&&remaining<total){
+            _status.Text=$"保存枠が不足しています。結果管理から不要な結果を削除してください（必要 {total} 件）。";return;
+        }
         string? alternate=null;
         if(mode is "condition" or "sample_replay"){
             var options=mode=="condition"?_cases.OfType<JsonObject>().Where(x=>x["id"]?.ToString()!=id).ToArray():(await Ask("debug_run","list",CaseKey()))["runs"]!.AsArray().OfType<JsonObject>().Where(x=>x["mode"]?.ToString() is "statistics" or "condition").ToArray();
@@ -193,10 +215,9 @@ internal sealed class ScenarioCaseWindow : WindowEx
         var counts=results.OfType<JsonObject>().GroupBy(v=>v["status"]?.ToString()??"unknown").Select(g=>$"{Status(g.Key)} {g.Count()} 件");
         _status.Text=$"{(_cancelRequested?"取消":"終了")}：{results.Count}/{total} 回　"+string.Join(" / ",counts);
         if(mode=="statistics"){
-            long wins=0,losses=0,escape=0;
-            foreach(var r in results.OfType<JsonObject>()){var o=r["outcome"]?["battle_outcomes"];wins+=o?["victory"]?.GetValue<long>()??0;losses+=o?["defeat"]?.GetValue<long>()??0;escape+=o?["escape"]?.GetValue<long>()??0;}
-            if(wins+losses+escape>0)_status.Text+=$"\n戦闘：勝利 {wins}/{wins+losses+escape}・敗北 {losses}・逃走 {escape}";
+            _details.Text=ScenarioCaseStatistics.Format(results)+"\n\n"+ResultText(results);
         }
+        await RefreshCapacityAsync();
     }
     private static string Short(string? text)=>text is {Length:>12}?text[..12]:text??"";
     private static string ScenarioName(string? path)=>path is null?"不明":Path.GetFileName(path).StartsWith("Summary.",StringComparison.OrdinalIgnoreCase)?Path.GetFileName(Path.GetDirectoryName(path))??"不明":Path.GetFileName(path);
@@ -249,10 +270,41 @@ internal sealed class ScenarioCaseWindow : WindowEx
     private static string Pretty(JsonNode? node)=>node?.ToJsonString(new JsonSerializerOptions{WriteIndented=true})??"";
     private async Task ReadAsync(){ShowText();_details.Text=Pretty(await Ask("debug_case","read",CaseKey()));}
     private async Task HistoryAsync(){
-        var result=await Ask("debug_run","list",CaseKey());var rows=result["runs"]?.AsArray()??new JsonArray();
+        var result=await Ask("debug_run","list",CaseKey());UpdateCapacity(result);var rows=result["runs"]?.AsArray()??new JsonArray();
         var last=rows.OfType<JsonObject>().LastOrDefault(r=>r["first_difference"]?["origin"]?["trace"] is JsonObject);
         if(last is not null){_lastOrigin=last["first_difference"]?["origin"]?.DeepClone();_lastFingerprint=last["fingerprint"]?.ToString();}
         ShowText();_details.Text=ResultText(rows);
+    }
+    private async Task ManageResultsAsync()
+    {
+        if(_root.XamlRoot is not {} root)return;
+        // Include orphaned historical results; global capacity is shared across cases.
+        var reply=await Ask("debug_run","list",new(){["all"]=true});UpdateCapacity(reply);
+        if(_remainingResults is null)return;
+        var rows=reply["runs"]?.AsArray().OfType<JsonObject>().Reverse().ToArray()??Array.Empty<JsonObject>();
+        var picker=new ComboBox{HorizontalAlignment=HorizontalAlignment.Stretch};StylePaperComboBox(picker,standardSize:true,flat:true);
+        AutomationProperties.SetAutomationId(picker,"CaseResultSelection");AutomationProperties.SetName(picker,"削除する実行結果");
+        var targets=new List<(string Label,JsonObject Request)>();
+        foreach(var row in rows){
+            string? caseId=row["case_id"]?.ToString(),runId=row["run_id"]?.ToString();
+            if(caseId is null||runId is null)continue;
+            string name=_cases.OfType<JsonObject>().FirstOrDefault(x=>x["id"]?.ToString()==caseId)?["name"]?.ToString()??"削除済みケース";
+            string date=row["created"]?.GetValue<long>() is long ms&&ms>0?DateTimeOffset.FromUnixTimeMilliseconds(ms).ToLocalTime().ToString("MM/dd HH:mm:ss"):"日時不明";
+            targets.Add(($"{name}・{Status(row["status"]?.ToString()??"")}・{date}・{Short(runId)}",new(){["case_id"]=caseId,["run_id"]=runId}));
+        }
+        if(Selected?["id"]?.ToString() is string id)
+            targets.Add(("選択中のケースの全結果",new(){["case_id"]=id}));
+        targets.Add(("すべてのケースの全結果",new(){["all"]=true}));
+        foreach(var item in targets)picker.Items.Add(item.Label);
+        picker.SelectedIndex=0;
+        var d=new CenteredActionDialog{XamlRoot=root,Title="実行結果の管理",Content=new StackPanel{Spacing=8,Children={Text(_capacity.Text,14),Text("削除する結果を選んでください。",14),picker}},PrimaryButtonText="確認",CloseButtonText="取消"};
+        if(await d.ShowAsync()!=ContentDialogResult.Primary||picker.SelectedIndex<0)return;
+        var target=targets[picker.SelectedIndex];
+        var confirm=new CenteredActionDialog{XamlRoot=root,Title="実行結果を削除",Content=Text($"{target.Label}\n削除した結果は通過実績・統計の再現に使えなくなります。テストケース自体は残ります。",14),PrimaryButtonText="削除",PrimaryActionRole=ButtonRole.Danger,CloseButtonText="取消",DefaultButton=ContentDialogButton.Close};
+        if(await confirm.ShowAsync()!=ContentDialogResult.Primary)return;
+        var answer=await Ask("debug_run",target.Request.ContainsKey("run_id")?"delete":"delete_all",target.Request);
+        UpdateCapacity(answer);_lastOrigin=null;_lastFingerprint=null;ShowText();_details.Text="";
+        _status.Text=$"実行結果を {answer["deleted_results"]} 件削除しました。";
     }
     private async Task CoverageAsync()
     {
@@ -267,7 +319,8 @@ internal sealed class ScenarioCaseWindow : WindowEx
             if(result["has_more"]?.GetValue<bool>()!=true)break;
         }
         _coverageRows=collected;
-        _coverageSummary.Text=$"通過 {first?["visited"]}/{first?["known"]}　不明 {first?["unknown"]}　完走 {first?["complete_trials"]} 回・途中 {first?["partial_trials"]} 回\n未通過は不具合・到達不能を意味しません。";
+        string unknownTrials=(first?["unknown_trials"]?.GetValue<int>()??0)>0?$"・完走不明 {first?["unknown_trials"]} 回":"";
+        _coverageSummary.Text=$"通過 {first?["visited"]}/{first?["known"]}　不明 {first?["unknown"]}　完走 {first?["complete_trials"]} 回・途中 {first?["partial_trials"]} 回{unknownTrials}\n未通過は不具合・到達不能を意味しません。";
         if(_detailScroll is not null)_detailScroll.Visibility=Visibility.Collapsed;
         _coveragePanel.Visibility=Visibility.Visible;FilterCoverage();
     }
@@ -305,7 +358,7 @@ internal sealed class ScenarioCaseWindow : WindowEx
     private async Task DeleteAsync()
     {
         if(_root.XamlRoot is not {} root||Selected is not {} selected)return;
-        var d=new CenteredActionDialog{XamlRoot=root,Title="テストケースを削除",Content=Text($"{selected["name"]} を削除します。実行結果は残ります。",14),PrimaryButtonText="削除",CloseButtonText="取消",DefaultButton=ContentDialogButton.Close};
+        var d=new CenteredActionDialog{XamlRoot=root,Title="テストケースを削除",Content=Text($"{selected["name"]} を削除します。"+(_remainingResults.HasValue?"このケースの実行結果も削除されます。":"実行結果は残ります。"),14),PrimaryButtonText="削除",PrimaryActionRole=ButtonRole.Danger,CloseButtonText="取消",DefaultButton=ContentDialogButton.Close};
         if(await d.ShowAsync()!=ContentDialogResult.Primary)return;
         var q=CaseKey();q["name"]=selected["name"]?.DeepClone();await Ask("debug_case","delete",q);await RefreshAsync();
     }

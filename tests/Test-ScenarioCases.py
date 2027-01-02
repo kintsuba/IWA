@@ -57,6 +57,19 @@ try:
     if args.narrow:req("resize",width=550,height=650)
     shot("difference-source");assert req("close-secondary-window")["closed"]
     time.sleep(.5);req("select-window",title="シナリオテスト")
+    # Deletion is confirmed; capacity returns after individual and case-wide deletion.
+    act(id="CaseManageResults");req("wait",id="CaseResultSelection");shot("results-manage")
+    act("確認");req("wait",name="削除",type="Button");shot("results-delete-confirm");act("削除")
+    wait_name("実行結果を 1 件削除");shot("results-deleted")
+    act(id="CaseManageResults");act(id="CaseResultSelection");act("選択中のケースの全結果",kind="ListItem");act("確認");act("削除")
+    wait_name("実行結果を 1 件削除");wait_name("残り 256 / 256");shot("results-empty")
+    area.write_text(old,encoding="utf8")
+    act(id="CaseMode");act("統計用の試行",kind="ListItem");act(id="CaseRun");act("開始")
+    wait_name("有効 1 回 / 対象外 0 回");shot("statistics")
+    act(id="CaseManageResults");act(id="CaseResultSelection");act("すべてのケースの全結果",kind="ListItem");act("確認");act("削除")
+    wait_name("残り 256 / 256");shot("results-all-deleted")
+    act(id="CaseDelete");req("wait",name="削除",type="Button");shot("case-delete-confirm");act("削除")
+    wait_name("登録済み 0 件");shot("case-empty")
     assert req("close-secondary-window")["closed"]
     req("select-window",main=True);assert inn.read_bytes()==original
     print("PASS IWA case recording, normal suspend/resume, separate process replay, coverage and original inn unchanged",flush=True)
