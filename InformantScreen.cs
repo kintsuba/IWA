@@ -906,6 +906,7 @@ internal sealed partial class InformantScreen : Grid
         var face = new CardFace(card.Name, picture, portrait: card.Kind == "person", status: card.Caption);
         if (result)
         {
+            face.UseAccentSelection();
             _realized[card] = new(face);
             face.SetState(selected: ReferenceEquals(card, _cards.SelectedItem));
         }
@@ -1158,7 +1159,14 @@ internal sealed partial class InformantScreen : Grid
         row.ColumnDefinitions.Add(new() { Width = GridLength.Auto }); row.ColumnDefinitions.Add(new());
         Put(row, Face(card,108),0);
         string type=card.Kind switch {"skill"=>"技能カード","item"=>"アイテムカード","person"=>"キャラクターカード",_=>"召喚獣カード"};
-        var info=Stack(4,Heading(card.Name,25),Text(type+(card.Kind is "skill" or "person"?$"　Lv.{card.Level}":""),17,Muted));
+        var title=Heading(card.Name,25);
+        var markedTitle=new Grid { ColumnSpacing=8 };
+        markedTitle.ColumnDefinitions.Add(new() { Width=GridLength.Auto });markedTitle.ColumnDefinitions.Add(new());
+        var stripe=new Border { Width=4, Height=24, Background=ActiveSelection, CornerRadius=new CornerRadius(2),
+            VerticalAlignment=VerticalAlignment.Center, Visibility=UseContrastTheme?Visibility.Collapsed:Visibility.Visible };
+        AutomationProperties.SetAccessibilityView(stripe,AccessibilityView.Raw);
+        Put(markedTitle,stripe,0);Put(markedTitle,title,0,1);
+        var info=Stack(4,markedTitle,Text(type+(card.Kind is "skill" or "person"?$"　Lv.{card.Level}":""),17,Muted));
         if(card.Kind!="person" && card.DetailsKnown)
         {
             var comparison=ListComparison(card,_state.User);

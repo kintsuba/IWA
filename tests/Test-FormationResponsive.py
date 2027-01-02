@@ -4,9 +4,10 @@ from PIL import Image, ImageDraw
 from pathlib import Path
 root=Path(__file__).resolve().parents[1];app=Path(sys.argv[1]).resolve();out=Path(sys.argv[2]).resolve();out.mkdir(parents=True,exist_ok=True)
 large='--large-text' in sys.argv;dark='--dark' in sys.argv;baseline='--baseline' in sys.argv
-focused='--focused' in sys.argv
-fixtures=[(3,12),(6,60)] if focused else [(0,0),(1,1),(3,12),(6,60)]
-sizes=[(1600,900),(650,540)] if focused else [(1600,900),(1600,700),(650,540),(480,820),(480,320),(2560,1080),(3840,2160)]
+focused='--focused' in sys.argv; accent='--accent-check' in sys.argv
+detail_only='--accent-detail' in sys.argv
+fixtures=[(3,12)] if detail_only else [(3,12),(6,60)] if focused else [(0,0),(1,1),(3,12),(6,60)]
+sizes=[(1600,900),(650,750)] if detail_only else [(1600,900),(650,540)] if focused or accent else [(1600,900),(1600,700),(650,540),(480,820),(480,320),(2560,1080),(3840,2160)]
 inns=out/'Inns';scenario=out/'Scenario';inns.mkdir(exist_ok=True);scenario.mkdir(exist_ok=True)
 (out/'settings.json').write_text(json.dumps(dict(PlayMusic=False,PlayEffects=False,InnAutoSave=False,OpenLastInn=False,ShareDiscordActivity=False,DarkMode=dark,NumericDisplay=1 if "--numeric" in sys.argv else 0)),encoding='utf8')
 fonts=out/'fonts.json';fonts.write_text(json.dumps({r:{'scale':1.5} for r in ('heading','input','status','button','listDetail','listItem','tab','body','fieldLabel','profileName','profileDetail','rosterName')} if large else {}),encoding='utf8')
@@ -38,7 +39,42 @@ with subprocess.Popen(['powershell.exe','-NoProfile','-File',str(root/'Inspect-I
    for w,h in sizes:
     req('resize',width=w,height=h);shot(f'{tag}-{w}x{h}')
    req('resize',width=1600,height=900);time.sleep(.25)
-   if waiting and not baseline:
+   if accent:
+    # Verify actual rendered primary emphasis without entering the row's action.
+    from collections import Counter
+    def count_primary(label,id=None,name=None):
+     view=shot(label)
+     c=next(c for c in view["controls"] if (id is not None and c["id"]==id) or (id is None and c["name"]==name and c["type"]=="Button"))
+     b=c["bounds"];w=view["window"];x,y=round(b["x"]-w["x"]),round(b["y"]-w["y"])
+     with Image.open(out/(label+".png")) as im:
+      pix=Counter(im.convert("RGB").crop((x,y,x+round(b["width"]),y+round(b["height"]))).getdata())
+     return sum(n for rgb,n in pix.items() if all(abs(a-b)<=2 for a,b in zip(rgb,(121,45,58)))),c
+    count,new=count_primary(tag+"-new",name="新規登録")
+    assert (count>200)==(waiting==0 and new["enabled"]), (tag,count,new)
+    if waiting:
+     first,first_control=count_primary(tag+"-first",id="roster-enlist-1")
+     assert (first>200)==(members<6 and first_control["enabled"]),(tag,first,first_control)
+     if waiting>1:
+      act(id="roster-adventurer-2")
+      second,control=count_primary(tag+"-second",id="roster-enlist-2")
+      assert (second>200)==(members<6 and control["enabled"]),(tag,second,control)
+      previous,_=count_primary(tag+"-first-cleared",id="roster-enlist-1")
+      assert previous<30,(tag,previous)
+     req("set",name="冒険者名で検索",type="Edit",value="存在しない名前")
+     req("wait",name="一致する冒険者がいません。検索条件を見直してください。",type="Text")
+     shot(tag+"-no-matches")
+     req("set",name="冒険者名で検索",type="Edit",value="")
+     req("wait",id="roster-enlist-1",until="enabled" if members<6 else "disabled")
+   if detail_only:
+    req("resize",width=650,height=750);time.sleep(.5)
+    req("focus",id="roster-adventurer-1");pad("Inspect")
+    req("wait",id="FormationDetailBack")
+    value,_=count_primary(tag+"-detail-primary",id="FormationDetailEnlist")
+    assert value>200,value
+    act(id="FormationDetailBack");req("wait",id="roster-adventurer-1")
+    shot(tag+"-detail-closed")
+    req("resize",width=1600,height=900)
+   if waiting and not baseline and not accent and not detail_only:
     req('resize',width=650,height=540);time.sleep(.25)
     # At short height + large text the outer waiting pane must scroll before the row is visible.
     for _ in range(5):

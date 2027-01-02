@@ -796,7 +796,7 @@ internal sealed partial class BattlePanel : Grid
         // fills the two-line header at narrow widths and enlarged text sizes.
         if (targeting && order?.Target is string instruction)
         {
-            _handLabel.Inlines.Add(new Run { Text = instruction });
+            _handLabel.Inlines.Add(new Run { Text = instruction, FontWeight = Microsoft.UI.Text.FontWeights.Bold });
             _handLabel.Inlines.Add(new Run { Text = "  │  ", Foreground = SelectionOutline });
         }
         _handLabel.Inlines.Add(new Run { Text = title });
@@ -905,9 +905,10 @@ internal sealed partial class BattlePanel : Grid
     {
         var order = DescribeOrder(slot, member, pending);
         view.Action.Text = order.Action;
-        view.Container.Background = slot == _member ? IntentSelected : BattleIntent;
-        view.Container.BorderBrush = slot == _member ? ModeSelectionOutline : Edge;
-        view.Action.Foreground = slot == _member ? Brush(0x292721) : Ink;
+        bool active=slot==_member;
+        view.Container.Background = active ? (UseContrastTheme ? IntentSelected : ActiveSelectionBand) : BattleIntent;
+        view.Container.BorderBrush = active ? (UseContrastTheme ? ModeSelectionOutline : ActiveSelection) : Edge;
+        view.Action.Foreground = active ? (UseContrastTheme ? Brush(0x292721) : ActiveSelectionBandInk) : Ink;
         view.Action.FontWeight = slot == _member ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal;
         // The board shows the route; retain its public destination in the accessible action name.
         AutomationProperties.SetName(view.Action, $"{BattleMemberName(slot)}　{order.Description}");

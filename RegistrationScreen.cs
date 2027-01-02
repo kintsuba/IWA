@@ -289,7 +289,7 @@ internal sealed class RegistrationScreen : Grid
         jump.HorizontalAlignment = HorizontalAlignment.Left;
         _compactPortraitJump = IdentityRow("顔画像", jump);
         _compactPortraitJump.Visibility = _wideLayout ? Visibility.Collapsed : Visibility.Visible;
-        var fields = Stack(2, IdentityRow("名前", nameRow), _compactPortraitJump, IdentityRow("性別", sex), IdentityRow("年代", age));
+        var fields = Stack(2, IdentityRow("名前（必須）", nameRow), _compactPortraitJump, IdentityRow("性別", sex), IdentityRow("年代", age));
         if (Races.Length > 0)
         {
             var races = Races.Append("未指定").ToArray();

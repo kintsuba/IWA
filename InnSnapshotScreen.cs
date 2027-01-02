@@ -35,7 +35,8 @@ internal sealed class InnSnapshotScreen : Grid
         MarkIndexTab(_save, true);
         MarkIndexTab(_load, false);
         AutomationProperties.SetItemStatus(_save, "表示中");
-        StyleList(_list);
+        StyleList(_list, emphasizedSelection:true);
+        _selection.FontWeight=Microsoft.UI.Text.FontWeights.SemiBold;
         _list.ItemContainerStyle.Setters.Add(new Setter(Control.HorizontalContentAlignmentProperty, HorizontalAlignment.Stretch));
         _list.ItemContainerStyle.Setters.Add(new Setter(FrameworkElement.MinHeightProperty, 41d));
         AutomationProperties.SetAutomationId(_list, "InnSnapshotSlotList");
@@ -173,6 +174,11 @@ internal sealed class InnSnapshotScreen : Grid
         var description = Text(detail, 15, _loading ? Ink : Muted, role: FontRole.ListItem);
         content.Children.Add(description);
         Grid.SetColumn(description, 1);
+        var mark = new Border { Width=4, Height=22, VerticalAlignment=VerticalAlignment.Center,
+            HorizontalAlignment=HorizontalAlignment.Left, Margin=new Thickness(-5,0,0,0),
+            Background=ActiveSelection, CornerRadius=new CornerRadius(2), IsHitTestVisible=false,
+            Visibility=_automaticSelected && !UseContrastTheme && !_busy && _loading && CanUse(_automatic) ? Visibility.Visible : Visibility.Collapsed };
+        Grid.SetColumnSpan(mark,2);content.Children.Add(mark);
         _autosave.Content = content;
         _autosave.IsEnabled = !_busy && _loading && CanUse(_automatic);
         ApplySelectionPalette(_autosave, _automaticSelected, paper: false);
@@ -205,6 +211,7 @@ internal sealed class InnSnapshotScreen : Grid
         content.Children.Add(description);
         Grid.SetColumn(description, 1);
         var row = new ListViewItem { Tag = slot, Content = content, IsEnabled = CanUse(slot) };
+        AccentRow(content,row);
         AutomationProperties.SetName(row, $"{number} {date} {member}".Trim());
         AutomationProperties.SetAutomationId(row, $"InnSnapshotSlot{slot.Slot}");
         return row;

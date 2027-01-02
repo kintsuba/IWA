@@ -53,7 +53,7 @@ internal sealed partial class PartyFormationScreen : Grid
         Func<bool, Task>? setLevelupSuspended = null, CouponEditorAccess? couponEditor = null,
         Func<string, long?, int, int, Task>? saveLevel = null)
     {
-        StyleList(_roster);
+        StyleList(_roster, emphasizedSelection:true);
         _roster.IsTabStop = true;
         _roster.IsItemClickEnabled = true;
         AutomationProperties.SetAutomationId(_detailBack, "FormationDetailBack");
@@ -133,6 +133,7 @@ internal sealed partial class PartyFormationScreen : Grid
         var settingsButton = Button("パーティ設定", ButtonRole.Standard);
         AutomationProperties.SetAutomationId(settingsButton, "PartySettings");
         var dissolveButton = Button("解散", ButtonRole.Danger, accessibleName: "パーティを解散");
+        OutlineDanger(dissolveButton);
         AutomationProperties.SetAutomationId(dissolveButton, "DissolveParty");
         var headerActions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, HorizontalAlignment = HorizontalAlignment.Right };
         if (!inn.HasCheckpoint && hasParty && inn.SupportsLevelupSuspend && setLevelupSuspended is not null)
@@ -275,6 +276,14 @@ internal sealed partial class PartyFormationScreen : Grid
                     InspectMember(anchor, reopen);
                 }
             });
+        void UpdateActionEmphasis()
+        {
+            EmphasizeAction(_new,!hasEntries);
+            bool singleProfile = _compact && _reading && Selected is not null;
+            foreach (var action in enlistButtons)
+                EmphasizeAction(action,!singleProfile && Selected?.Id == (long?)action.Tag);
+            EmphasizeAction(_detailEnlist,singleProfile);
+        }
         void UpdateControls()
         {
             up.IsEnabled = !_busy && canEdit && slot > 0;
@@ -294,6 +303,7 @@ internal sealed partial class PartyFormationScreen : Grid
                 enlistButton.IsEnabled = !_busy && canEnlist;
             _detailEnlist.IsEnabled = !_busy && canEnlist && Selected is not null;
             AutomationProperties.SetName(_detailEnlist, Selected is { } candidate ? $"{candidate.Name}を編入" : "編入");
+            UpdateActionEmphasis();
         }
         if (setLevelupSuspended is not null)
         {
@@ -491,6 +501,7 @@ internal sealed partial class PartyFormationScreen : Grid
             detailPage.Visibility = !_compact || singleProfile ? Visibility.Visible : Visibility.Collapsed;
             detailHeader.Visibility=detailActions.Visibility=singleProfile ? Visibility.Visible : Visibility.Collapsed;
             partyPage.Visibility = singleProfile ? Visibility.Collapsed : Visibility.Visible;
+            UpdateActionEmphasis();
             if (!hasEntries) return;
             double availableWidth = ResponsiveLayout.Width(this, spread.ActualWidth);
             double minimumLeft = RosterPaneMinimumWidth();
@@ -577,7 +588,8 @@ internal sealed partial class PartyFormationScreen : Grid
             AutomationProperties.SetName(_roster, "待機中の冒険者");
             var result = new Grid();
             result.Children.Add(_roster);
-            var noMatches = Text("一致する冒険者がいません。", BodySize, Muted, role: FontRole.Status);
+            var noMatches = Text("一致する冒険者がいません。検索条件を見直してください。", BodySize, ActiveSelection, role: FontRole.Status);
+            noMatches.FontWeight=Microsoft.UI.Text.FontWeights.SemiBold;
             AutomationProperties.SetLiveSetting(noMatches, AutomationLiveSetting.Polite);
             result.Children.Add(noMatches);
             index.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
@@ -655,6 +667,7 @@ internal sealed partial class PartyFormationScreen : Grid
                 enlistButton.VerticalAlignment = VerticalAlignment.Center;
                 AutomationProperties.SetAutomationId(enlistButton, $"roster-enlist-{adventurer.Id}");
                 PadNavigation.Bind(enlistButton, async () => await Enlist(adventurer));
+                enlistButton.Tag=adventurer.Id;
                 enlistButtons.Add(enlistButton);
                 row.ColumnDefinitions.Add(new ColumnDefinition { Width=GridLength.Auto });
                 var chevron=Icon(Symbol.Forward);chevron.Width=24;chevron.IsHitTestVisible=false;chevron.Visibility=Visibility.Collapsed;
@@ -670,6 +683,7 @@ internal sealed partial class PartyFormationScreen : Grid
                     MinHeight = 68,
                     HorizontalContentAlignment = HorizontalAlignment.Stretch,
                 };
+                AccentRow(row,item);
                 string accessibleName=duplicate?$"{adventurer.Name}　レベル {adventurer.Level}　登録順 {ordinal}":adventurer.Name;
                 AutomationProperties.SetName(item,accessibleName);
                 AutomationProperties.SetHelpText(item,$"レベル {adventurer.Level}");

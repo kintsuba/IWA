@@ -32,6 +32,7 @@ internal sealed partial class CardFace : Grid
     private static readonly SolidColorBrush HoverEdge = Brush(0xCB963E);
     private static readonly SolidColorBrush FocusEdge = Brush(0x7C9BDE);
     private static readonly SolidColorBrush SelectedEdge = Brush(0x87683E);
+    private static readonly SolidColorBrush DefaultSelectedOutline = Brush(DefaultSelectionLight);
     private static readonly SolidColorBrush DisabledCardEdge = Brush(0x88847D);
     private static readonly SolidColorBrush TargetEdge = Brush(0xFFD566);
     private static readonly SolidColorBrush Transparent = new(Microsoft.UI.Colors.Transparent);
@@ -63,7 +64,8 @@ internal sealed partial class CardFace : Grid
     private bool _hovered;
     private bool _focused;
     private CardNamePreview? _preview;
-    private Border? _battleOutline;
+    private Border? _battleOutline, _handSelectionMark, _accentSelectionMark;
+    private bool _accentSelection, _battleSelection, _battleHighlights;
     private Grid? _actorMarker, _assignedMarker;
     private Border? _inspectionMark;
     private Button? _inspectButton;
@@ -118,7 +120,7 @@ internal sealed partial class CardFace : Grid
             Children.Add(_levelLayers);
         }
         Children.Add(_targetMark);
-        _selectedOutline = new Border { BorderBrush = Brush(DefaultSelectionLight), BorderThickness = new Thickness(2),
+        _selectedOutline = new Border { BorderBrush = DefaultSelectedOutline, BorderThickness = new Thickness(2),
             IsHitTestVisible = false, Visibility = Visibility.Collapsed };
         SetRowSpan(_selectedOutline, 3);
         Children.Add(_selectedOutline);
@@ -451,6 +453,12 @@ internal sealed partial class CardFace : Grid
         frame.Background = Transparent;
         Resize(frame, width, _portrait);
         _frame = frame;
+        if (_accentSelection && !UseContrastTheme)
+        {
+            _accentSelectionMark = SelectionCorner();
+            frame.Children.Add(_accentSelectionMark);
+            UpdateAppearance();
+        }
         AutomationProperties.SetName(element, _name);
         if (button is not null) AutomationProperties.SetAccessibilityView(_caption, AccessibilityView.Raw);
         frame.PointerEntered += (_, args) => TrackHover(args);
@@ -584,6 +592,12 @@ internal sealed partial class CardFace : Grid
         _batchMark.Child.Visibility = selected.Value ? Visibility.Visible : Visibility.Collapsed;
     }
 
+    internal void UseAccentSelection()
+    {
+        _accentSelection=true;
+        UpdateAppearance();
+    }
+
     internal void SetState(bool unavailable = false, bool selected = false, bool target = false)
     {
         _unavailable = unavailable;
@@ -597,17 +611,23 @@ internal sealed partial class CardFace : Grid
     internal void SetBattleHighlights(bool actor, bool hand, bool assignedTarget)
     {
         if (_frame is not { } frame) return;
+        _battleHighlights = true;
         if (_battleOutline is null)
         {
-            _battleOutline = new Border { BorderBrush = Brush(0xF4F1D8), BorderThickness = new Thickness(1),
+            _battleOutline = new Border { BorderBrush = UseContrastTheme ? Brush(0xF4F1D8) : CardSelectionEdge, BorderThickness = new Thickness(2),
                 Margin = new Thickness(3), IsHitTestVisible = false, Visibility = Visibility.Collapsed };
             frame.Children.Add(_battleOutline);
             _actorMarker = Marker(arrow: false);
             _assignedMarker = Marker(arrow: true);
             frame.Children.Add(_actorMarker);
             frame.Children.Add(_assignedMarker);
+            _handSelectionMark = SelectionCorner();
+            frame.Children.Add(_handSelectionMark);
         }
+        _battleSelection = actor || hand;
+        UpdateAppearance();
         _battleOutline.Visibility = actor || hand ? Visibility.Visible : Visibility.Collapsed;
+        _handSelectionMark!.Visibility = hand && !UseContrastTheme ? Visibility.Visible : Visibility.Collapsed;
         _actorMarker!.Visibility = actor ? Visibility.Visible : Visibility.Collapsed;
         _assignedMarker!.Visibility = assignedTarget ? Visibility.Visible : Visibility.Collapsed;
         _actorMarker.HorizontalAlignment = actor && assignedTarget ? HorizontalAlignment.Left : HorizontalAlignment.Center;
@@ -618,6 +638,18 @@ internal sealed partial class CardFace : Grid
             frame.RenderTransform = _handLift;
             _handLift.Y = hand ? -5 : 0;
         }
+    }
+
+    private static Border SelectionCorner()
+    {
+        // Small tab sits on the outer frame, not on the name, art or health.
+        var mark = new Border { Width=15, Height=6, Background=ActiveSelection,
+            BorderBrush=Ivory, BorderThickness=new Thickness(1),
+            Margin=new Thickness(0,-3,3,0), HorizontalAlignment=HorizontalAlignment.Right,
+            VerticalAlignment=VerticalAlignment.Top, CornerRadius=new CornerRadius(1),
+            IsHitTestVisible=false, Visibility=Visibility.Collapsed };
+        AutomationProperties.SetAccessibilityView(mark,AccessibilityView.Raw);
+        return mark;
     }
 
     private static Grid Marker(bool arrow)
@@ -631,7 +663,7 @@ internal sealed partial class CardFace : Grid
             : new PointCollection { new(2, 1), new(18, 1), new(10, 9) };
         marker.Children.Add(new Microsoft.UI.Xaml.Shapes.Polygon
         {
-            Points = points, Fill = Brush(arrow ? 0xFFFFFFu : DefaultSelectionLight), Stroke = Brush(0x181818),
+            Points = points, Fill = arrow || UseContrastTheme ? Brush(arrow ? 0xFFFFFFu : DefaultSelectionLight) : ActiveSelection, Stroke = Brush(0x181818),
             StrokeThickness = 1.3, Stretch = Stretch.None
         });
         AutomationProperties.SetAccessibilityView(marker, AccessibilityView.Raw);
@@ -693,9 +725,12 @@ internal sealed partial class CardFace : Grid
     private void UpdateAppearance()
     {
         BorderBrush = _fieldConcealed ? NormalEdge : _focused ? FocusEdge : _target ? TargetEdge :
-            _selected ? SelectedEdge : _unavailable ? DisabledCardEdge : _hovered ? HoverEdge : NormalEdge;
+            _selected ? ((_accentSelection || _battleSelection) && !UseContrastTheme ? CardSelectionEdge : SelectedEdge) : _unavailable ? DisabledCardEdge : _hovered ? HoverEdge : NormalEdge;
+        _selectedOutline.BorderBrush = (_accentSelection || _battleSelection) && !UseContrastTheme ? CardSelectionEdge : DefaultSelectedOutline;
         _selectedOutline.Visibility = !_fieldConcealed && _selected ? Visibility.Visible : Visibility.Collapsed;
-        _targetMark.Visibility = !_fieldConcealed && _selected && _target ? Visibility.Visible : Visibility.Collapsed;
+        _targetMark.Visibility = !_fieldConcealed && _target && (_selected || _battleHighlights && _focused) ? Visibility.Visible : Visibility.Collapsed;
+        if(_accentSelectionMark is not null)
+            _accentSelectionMark.Visibility = !_fieldConcealed && _selected ? Visibility.Visible : Visibility.Collapsed;
         // A menu command is visibly unavailable without adding a misleading lock.
         // Depleted cards and combat-target feedback retain their existing treatment.
         _art.Opacity = _unavailable ? (_menuCommand ? 0.30 : 0.52) : 1;

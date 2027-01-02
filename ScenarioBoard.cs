@@ -94,7 +94,7 @@ internal sealed partial class ScenarioBoard : Grid
         _search.BorderThickness = new Thickness(1);
         _search.Resources["TextControlBackgroundPointerOver"] = CaptionPaper;
         _search.Resources["TextControlBackgroundFocused"] = CaptionPaper;
-        StyleList(_entries);
+        StyleList(_entries, emphasizedSelection:true);
         _entries.ItemContainerStyle.Setters.Add(new Setter(Control.HorizontalContentAlignmentProperty, HorizontalAlignment.Stretch));
         _entries.ItemTemplate = (DataTemplate)XamlReader.Load("""
             <DataTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation">
@@ -105,7 +105,9 @@ internal sealed partial class ScenarioBoard : Grid
         {
             if (args.InRecycleQueue) return;
             var entry = (BoardEntry)args.Item;
-            ((ContentPresenter)args.ItemContainer.ContentTemplateRoot).Content = BuildRow(entry);
+            var row = BuildRow(entry);
+            if (args.ItemContainer is ListViewItem item) AccentRow(row,item);
+            ((ContentPresenter)args.ItemContainer.ContentTemplateRoot).Content = row;
             AutomationProperties.SetName(args.ItemContainer, entry.Name);
         };
         AutomationProperties.SetName(_search, "シナリオを検索");

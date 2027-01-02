@@ -482,7 +482,7 @@ internal static class SettingsDialog
             new(UiFonts.MsMincho, "MS 明朝"), new(UiFonts.MsGothic, "MS ゴシック"),
             new("UD Digi Kyokasho N", "UD デジタル 教科書体 N"));
         var categories = new SelectorBar();
-        StyleIndexTabs(categories);
+        StyleIndexTabs(categories, emphasized:true);
         AutomationProperties.SetName(categories, "設定の分類");
         var pages = new Grid();
         var layout = new Grid

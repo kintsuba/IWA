@@ -37,6 +37,12 @@ internal static class LedgerTheme
     internal static readonly SolidColorBrush AccentText = Brush(0x792D3A);
     // Selection and keyboard focus are different roles, even when both are present.
     internal static readonly SolidColorBrush SelectionOutline = Brush(0x87683E);
+    // Selection emphasis is scoped to the revised lists and battle/informant cards.
+    // Keep the paper backgrounds, old mode selectors and focus colours independent.
+    internal static readonly SolidColorBrush ActiveSelection = Brush(0x52614D);
+    internal static readonly SolidColorBrush CardSelectionEdge = Brush(0x41523D);
+    internal static readonly SolidColorBrush ActiveSelectionBand = Brush(0x52614D);
+    internal static readonly SolidColorBrush ActiveSelectionBandInk = Brush(0xFFF5DF);
     internal static readonly SolidColorBrush FocusOutline = Brush(0x365D91);
     internal static readonly SolidColorBrush DisabledOutline = Brush(0xA49A8D);
     internal static readonly SolidColorBrush ModeSelectionOutline = Brush(0x87683E);
@@ -120,6 +126,10 @@ internal static class LedgerTheme
         SelectionOutline.Color = ColorFromRgb(color == DefaultThemeColor
             ? (dark ? 0xC2A675u : 0x87683Eu) : (dark ? Mix(0xFFFFFF, color, .37) : palette.Accent));
         ModeSelectionOutline.Color = ColorFromRgb(color == DefaultThemeColor ? 0x87683Eu : palette.Accent);
+        ActiveSelection.Color = ColorFromRgb(dark ? (color == DefaultThemeColor ? 0xA9C29Bu : Mix(palette.Accent, 0xFFFFFF, .55)) : palette.Accent);
+        CardSelectionEdge.Color = ColorFromRgb(Mix(palette.Accent, 0x202024, .17));
+        ActiveSelectionBand.Color = ActiveSelection.Color;
+        Set(ActiveSelectionBandInk, 0xFFF5DF, 0x292721);
         AccentText.Color = ColorFromRgb(dark ? Mix(0xFFFFFF, color, .37) : palette.Accent);
         Binding.Color = ColorFromRgb(palette.Cover);
         StatusBackground.Color = ColorFromRgb(0x242527);
@@ -245,9 +255,19 @@ internal static class LedgerTheme
 
     // SelectorBar keeps its native selection, keyboard and automation behavior.
     // This resource is the WinUI 2.7 SelectorBarItemPill fill, not a focus color.
-    internal static void StyleIndexTabs(SelectorBar tabs)
+    internal static void StyleIndexTabs(SelectorBar tabs, bool emphasized = false)
     {
-        if (!UseContrastTheme) tabs.Resources["SelectorBarItemPillFill"] = SelectionOutline;
+        if (!UseContrastTheme) tabs.Resources["SelectorBarItemPillFill"] = emphasized ? ActiveSelection : SelectionOutline;
+        if (emphasized)
+        {
+            void Update()
+            {
+                foreach (var item in tabs.Items)
+                    item.FontWeight = item == tabs.SelectedItem ? FontWeights.SemiBold : FontWeights.Normal;
+            }
+            tabs.SelectionChanged += (_, _) => Update();
+            tabs.Loaded += (_, _) => Update();
+        }
     }
 
     internal static Border IndexHeader(UIElement child) => new()
@@ -369,17 +389,60 @@ internal static class LedgerTheme
         AutomationProperties.SetItemStatus(button, status);
     }
 
-    internal static void StyleList(ListView list)
+    // The native indicator is not visible on all of our custom list item layouts.
+    // A stripe in the existing left padding is independent of the focus border.
+    private sealed class RowSelectionState { internal Border? Mark; }
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<ListViewItem, RowSelectionState> RowSelectionStates = new();
+
+    internal static void AccentRow(Grid row, ListViewItem item)
     {
-        list.Resources["ListViewItemBackgroundPointerOver"] = PaperHover;
-        list.Resources["ListViewItemBackgroundPressed"] = PaperPressed;
-        list.Resources["ListViewItemBackgroundSelected"] = Selection;
-        list.Resources["ListViewItemBackgroundSelectedPointerOver"] = SelectionHover;
-        list.Resources["ListViewItemBackgroundSelectedPressed"] = SelectionPressed;
-        list.Resources["ListViewItemSelectionIndicatorBrush"] = SelectionOutline;
-        list.Resources["ListViewItemForegroundDisabled"] = DisabledInk;
-        list.Resources["ListViewItemBackgroundDisabled"] = ButtonDisabled;
-        list.Foreground = Ink;
+        if (UseContrastTheme) return;
+        var mark = new Border
+        {
+            Width = 4, Height = 24, CornerRadius = new CornerRadius(2),
+            Background = ActiveSelection, HorizontalAlignment = HorizontalAlignment.Left,
+            VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(-8,0,0,0),
+            IsHitTestVisible = false,
+        };
+        if (row.ColumnDefinitions.Count > 1) Grid.SetColumnSpan(mark,row.ColumnDefinitions.Count);
+        if (row.RowDefinitions.Count > 1) Grid.SetRowSpan(mark,row.RowDefinitions.Count);
+        AutomationProperties.SetAccessibilityView(mark,Microsoft.UI.Xaml.Automation.Peers.AccessibilityView.Raw);
+        row.Children.Add(mark);
+        var state = RowSelectionStates.GetValue(item, container =>
+        {
+            var created = new RowSelectionState();
+            void Update(DependencyObject sender, DependencyProperty _)
+            {
+                if (created.Mark is { } stripe)
+                    stripe.Visibility = container.IsSelected && container.IsEnabled ? Visibility.Visible : Visibility.Collapsed;
+            }
+            container.RegisterPropertyChangedCallback(ListViewItem.IsSelectedProperty,Update);
+            container.RegisterPropertyChangedCallback(Control.IsEnabledProperty,Update);
+            return created;
+        });
+        state.Mark = mark;
+        mark.Visibility = item.IsSelected && item.IsEnabled ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    internal static void StyleList(ListView list, bool emphasizedSelection = false)
+    {
+        if (!UseContrastTheme || !emphasizedSelection)
+        {
+            list.Resources["ListViewItemBackgroundPointerOver"] = PaperHover;
+            list.Resources["ListViewItemBackgroundPressed"] = PaperPressed;
+            list.Resources["ListViewItemBackgroundSelected"] = Selection;
+            list.Resources["ListViewItemBackgroundSelectedPointerOver"] = SelectionHover;
+            list.Resources["ListViewItemBackgroundSelectedPressed"] = SelectionPressed;
+            if (!UseContrastTheme)
+            {
+                list.Resources["ListViewItemSelectionIndicatorBrush"] = emphasizedSelection ? ActiveSelection : SelectionOutline;
+                if (emphasizedSelection)
+                    list.Resources["ListViewItemSelectionIndicatorVisualEnabled"] = false; // AccentRow supplies it.
+            }
+            list.Resources["ListViewItemForegroundDisabled"] = DisabledInk;
+            list.Resources["ListViewItemBackgroundDisabled"] = ButtonDisabled;
+            list.Foreground = Ink;
+        }
         list.FontFamily = UiFonts.For(FontRole.ListItem);
         list.FontSize = UiFonts.Size(FontRole.ListItem, 19);
         list.ItemContainerStyle = new Style(typeof(ListViewItem))
@@ -391,12 +454,15 @@ internal static class LedgerTheme
                 new Setter(Control.FontSizeProperty, list.FontSize),
                 new Setter(Control.VerticalContentAlignmentProperty, VerticalAlignment.Center),
                 new Setter(Control.PaddingProperty, new Thickness(12, 6, 12, 6)),
-                new Setter(Control.BorderBrushProperty, Edge),
-                new Setter(FrameworkElement.FocusVisualPrimaryBrushProperty, FocusOutline),
-                new Setter(FrameworkElement.FocusVisualSecondaryBrushProperty, PopupPaper),
                 new Setter(Control.BorderThicknessProperty, new Thickness(0, 0, 0, 1))
             }
         };
+        if (!UseContrastTheme || !emphasizedSelection)
+        {
+            list.ItemContainerStyle.Setters.Add(new Setter(Control.BorderBrushProperty, Edge));
+            list.ItemContainerStyle.Setters.Add(new Setter(FrameworkElement.FocusVisualPrimaryBrushProperty, FocusOutline));
+            list.ItemContainerStyle.Setters.Add(new Setter(FrameworkElement.FocusVisualSecondaryBrushProperty, PopupPaper));
+        }
     }
 
     internal static void StyleEntry(TextBox entry, double size, double minHeight = 44)
@@ -1008,6 +1074,47 @@ internal static class LedgerTheme
             button.Resources["ButtonBackgroundDisabled"] = ButtonDisabled;
         }
         ApplyFocusPalette(button);
+    }
+
+    // Change emphasis without changing type, padding, text size, focus or geometry.
+    private sealed class ActionEmphasisState { internal bool? Primary; internal bool Contrast; }
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Button, ActionEmphasisState> ActionEmphasisStates = new();
+    internal static void EmphasizeAction(Button button, bool primary)
+    {
+        primary &= button.IsEnabled;
+        var state=ActionEmphasisStates.GetValue(button,_=>new ActionEmphasisState());
+        if(state.Primary==primary && state.Contrast==UseContrastTheme) return;
+        state.Primary=primary;state.Contrast=UseContrastTheme;
+        if (UseContrastTheme)
+        {
+            button.FontWeight = primary ? FontWeights.SemiBold : FontWeights.Normal;
+            return;
+        }
+        button.Background = primary ? PrimaryFill : Clear;
+        button.Foreground = primary ? Ivory : Ink;
+        button.BorderBrush = primary ? PrimaryEdge : Edge;
+        button.Resources["ButtonBackgroundPointerOver"] = primary ? PrimaryFillHover : PaperHover;
+        button.Resources["ButtonBackgroundPressed"] = primary ? PrimaryFillPressed : PaperPressed;
+        button.Resources["ButtonBorderBrushPointerOver"] = primary ? PrimaryEdge : ActiveSelection;
+        button.Resources["ButtonBorderBrushPressed"] = primary ? PrimaryEdge : ActiveSelection;
+        button.Resources["ButtonForegroundPointerOver"] = primary ? Ivory : Ink;
+        button.Resources["ButtonForegroundPressed"] = primary ? Ivory : Ink;
+        button.Resources["ButtonBackgroundDisabled"] = Clear;
+    }
+
+    internal static void OutlineDanger(Button button)
+    {
+        if (UseContrastTheme) return;
+        button.Background = Clear;
+        button.Foreground = ErrorText;
+        button.BorderBrush = ErrorText;
+        button.Resources["ButtonBackgroundPointerOver"] = PaperHover;
+        button.Resources["ButtonBackgroundPressed"] = PaperPressed;
+        button.Resources["ButtonForegroundPointerOver"] = ErrorText;
+        button.Resources["ButtonForegroundPressed"] = ErrorText;
+        button.Resources["ButtonBorderBrushPointerOver"] = ErrorText;
+        button.Resources["ButtonBorderBrushPressed"] = ErrorText;
+        button.Resources["ButtonBackgroundDisabled"] = Clear;
     }
 
     // Existing screens retain the raised paper style until they opt into a role.

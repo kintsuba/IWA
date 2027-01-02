@@ -322,18 +322,20 @@ internal sealed partial class MainWindow : WindowEx
         PadNavigation.Bind(_up, async () => await MoveAndKeepFocusAsync(_up, _down, -1));
         PadNavigation.Bind(_down, async () => await MoveAndKeepFocusAsync(_down, _up, 1));
 
-        StyleList(_innList);
+        StyleList(_innList, emphasizedSelection:true);
         _innList.ItemContainerStyle.Setters.Add(new Setter(Control.HorizontalContentAlignmentProperty, HorizontalAlignment.Stretch));
         _innList.ItemTemplate = (DataTemplate)XamlReader.Load("""
             <DataTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation">
-                <TextBlock TextWrapping="Wrap"/>
+                <Grid><TextBlock TextWrapping="Wrap"/></Grid>
             </DataTemplate>
             """);
         _innList.ContainerContentChanging += (_, args) =>
         {
             if (args.InRecycleQueue) return;
             var entry = (InnEntry)args.Item;
-            var label = (TextBlock)args.ItemContainer.ContentTemplateRoot;
+            var row = (Grid)args.ItemContainer.ContentTemplateRoot;
+            var label = (TextBlock)row.Children[0];
+            if (row.Children.Count == 1 && args.ItemContainer is ListViewItem item) AccentRow(row,item);
             label.Text = entry.View.Name;
             label.FontFamily = _innList.FontFamily;
             label.FontSize = _innList.FontSize;
