@@ -353,16 +353,18 @@ internal sealed class ScenarioCaseWindow : WindowEx
     }
     private async Task CoverageAsync()
     {
-        var collected=new JsonArray();JsonNode? first=null;string? fingerprint=null;
+        var key=CaseKey();
+        string? fingerprint=null;
         if(_lastFingerprint is {} fp&&Selected?["fingerprint"]?.ToString()!=fp&&_root.XamlRoot is {} root){
             var d=new CenteredActionDialog{XamlRoot=root,Title="通過状況を表示する版",Content=Text("記録時の版と最後に実行した版が異なります。",14),PrimaryButtonText="最後の実行版",SecondaryButtonText="記録時の版",CloseButtonText="取消"};
             var choice=await d.ShowAsync();if(choice==ContentDialogResult.None)return;if(choice==ContentDialogResult.Primary)fingerprint=fp;
         }
-        for(int offset=0;offset<8192;offset+=200){
-            var q=CaseKey();q["offset"]=offset;q["limit"]=200;if(fingerprint is not null)q["fingerprint"]=fingerprint;var result=await Ask("debug_coverage","",q);first??=result;
-            if(result["rows"] is JsonArray rows)foreach(var r in rows.OfType<JsonObject>())collected.Add(r.DeepClone());
-            if(result["has_more"]?.GetValue<bool>()!=true)break;
-        }
+        var (first,collected)=await ScenarioCoverage.ReadAsync(offset=>{
+            var q=key.DeepClone().AsObject();
+            q["offset"]=offset;q["limit"]=200;
+            if(fingerprint is not null)q["fingerprint"]=fingerprint;
+            return Ask("debug_coverage","",q);
+        });
         _coverageRows=collected;
         string unknownTrials=(first?["unknown_trials"]?.GetValue<int>()??0)>0?$"・完走不明 {first?["unknown_trials"]} 回":"";
         _coverageSummary.Text=$"通過 {first?["visited"]}/{first?["known"]}　不明 {first?["unknown"]}　完走 {first?["complete_trials"]} 回・途中 {first?["partial_trials"]} 回{unknownTrials}\n未通過は不具合・到達不能を意味しません。";

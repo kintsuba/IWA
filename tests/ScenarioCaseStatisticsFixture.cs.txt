@@ -38,3 +38,18 @@ Add("sample_completed",100,200,300,fingerprint:null);
 Add("sample_completed",1,0,0,fingerprint:first);
 if(!ScenarioCaseStatistics.Format(results,null).Contains("有効 0 回 / 対象外 2 回"))throw new Exception("Missing baseline must not be replaced");
 Console.WriteLine("PASS statistics: version pinning, source changes, full fingerprint equality and missing fingerprint");
+
+foreach (int total in new[] { 0, 200, 8201, 16384 })
+{
+    var (_, rows) = await ScenarioCoverage.ReadAsync(offset => {
+        var page = new JsonArray();
+        for (int i = offset; i < Math.Min(total, offset + 200); ++i)
+            page.Add(new JsonObject { ["index"] = i });
+        return Task.FromResult<JsonNode>(new JsonObject {
+            ["rows"] = page, ["total"] = total, ["has_more"] = offset + page.Count < total
+        });
+    });
+    if (rows.Count != total || rows.Where((r, i) => r!["index"]!.GetValue<int>() != i).Any())
+        throw new Exception("Missing or repeated coverage row");
+}
+Console.WriteLine("PASS coverage: empty, exact page, 8201 and 16384 rows");

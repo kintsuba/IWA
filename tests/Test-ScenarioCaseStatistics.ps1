@@ -2,6 +2,7 @@ $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot
 $run = New-Item -ItemType Directory -Path (Join-Path $root "out/case-statistics-$([guid]::NewGuid().ToString('N'))")
 Copy-Item -LiteralPath "$root/ScenarioCaseStatistics.cs" -Destination $run.FullName
+Copy-Item -LiteralPath "$root/ScenarioCoverage.cs" -Destination $run.FullName
 Copy-Item -LiteralPath "$PSScriptRoot/ScenarioCaseStatisticsFixture.cs.txt" -Destination "$run/Program.cs"
 @"
 <Project Sdk="Microsoft.NET.Sdk">
