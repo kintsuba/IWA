@@ -6,7 +6,8 @@ internal sealed record ScenarioView(string Path, string? Title, string? Author, 
     string? Format, uint? LevelMin, uint? LevelMax, bool HasImage, bool Unreadable, bool Missing = false, bool? RequiresCoupons = null, bool? RequirementsMet = null,
     string? ArchiveMember = null, string? ArchiveRevision = null,
     [property: System.Text.Json.Serialization.JsonIgnore] string? CacheVersion = null,
-    [property: System.Text.Json.Serialization.JsonIgnore] string? PosterVersion = null)
+    [property: System.Text.Json.Serialization.JsonIgnore] string? PosterVersion = null,
+    [property: System.Text.Json.Serialization.JsonIgnore] bool? ContentUnlocked = null)
 {
     // Real filesystem paths and member names are kept separate. NUL cannot occur
     // in either, and is only used as an in-memory dictionary identity delimiter.

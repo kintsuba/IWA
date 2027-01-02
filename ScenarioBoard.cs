@@ -375,11 +375,13 @@ internal sealed partial class ScenarioBoard : Grid
         Loaded += async (_, _) =>
         {
             NumericDisplay.OperationModeChanged += UpdateScenarioEditorMode;
+            NumericDisplay.OperationModeChanged += ContentModeChanged;
             await LoadAsync();
         };
         Unloaded += (_, _) =>
         {
             NumericDisplay.OperationModeChanged -= UpdateScenarioEditorMode;
+            NumericDisplay.OperationModeChanged -= ContentModeChanged;
             if (_editorMenu?.IsOpen == true) _editorMenu.Hide();
             _markFlyout?.Hide();
             StopCatalogWatcher();
@@ -546,6 +548,7 @@ internal sealed partial class ScenarioBoard : Grid
         _cacheScanActive = true;
         if (!_loading) UpdateScanStatus();
         var begin = ScenarioCachePages.Begin(directory, additional, _innPath, _editId, ["poster"], "poster", force, changedPaths);
+        if (connection.HasCapability(ScenarioCachePages.AccessCapability)) ScenarioCachePages.Scope(begin,false);
         bool listFirst = connection.HasCapability(ScenarioCachePages.ListCapability);
         if(listFirst)begin["list_first"]=true;
         bool listComplete=false;
@@ -882,7 +885,7 @@ internal sealed partial class ScenarioBoard : Grid
             if (_scope == Advanced)
             {
                 var words = query.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
-                if (searchContents) EnsureContentSearch(candidates, query, words, target);
+                if (searchContents) EnsureContentSearch(candidates.Where(c=>ScenarioCachePages.CanRead(c.Work, NumericDisplay.Debug)).ToArray(), query, words, target);
                 foreach (var item in candidates)
                     if (item.MatchesAll(words, target, _appliedLevel) ||
                         (searchContents && _contentMatches.Contains(item.Work.Identity))) rows.Add(item.Row);
@@ -893,9 +896,8 @@ internal sealed partial class ScenarioBoard : Grid
                 ? filtered ? "条件に一致するシナリオがありません。" : "表示するシナリオがありません。"
                 : "";
             if (searchContents && _contentStatus.Length > 0) _status.Text = _contentStatus;
-            else if (_scope == Advanced && (target is >= 5 and <= 7 || (target == 0 && _contentMatches.Count > 0)) &&
-                (rows.Count > 0 || !filtered))
-                _status.Text = "作品内のカードは入手できない場合があります。";
+            else if (searchContents)
+                _status.Text = NumericDisplay.Debug ? "デバッグ中：全作品の内容を検索します。" : "作品内の検索は冒険を終えた作品・済印のある作品に限ります。";
         }
         else
         {

@@ -11,6 +11,10 @@ internal static class ScenarioCachePages
 {
     internal const string Capability = "scenario_cache_pages";
     internal const string ListCapability = "scenario_list_rows";
+    internal const string AccessCapability = "scenario_content_access";
+    internal static bool CanRead(ScenarioView work, bool debug) => work.ContentUnlocked is bool unlocked && (unlocked || debug);
+    internal static JsonObject Scope(JsonObject request, bool debug)
+    { request["content_access"] = debug ? "debug" : "normal"; return request; }
 
     internal sealed record Record(ScenarioView Work, JsonNode? Definitions, JsonNode? Terms, JsonNode? ListRows,
         string[] Invalidated, string[] Errors);
@@ -97,7 +101,7 @@ internal static class ScenarioCachePages
                     throw new JsonException("シナリオの識別子または版が一致しません。");
                 if (poster["format"]?.GetValue<string>() is { } format && !engine.SupportsFormat(format)) return;
                 var work = EngineClient.ReadScenarioRows(new JsonArray(poster.DeepClone()))[0] with
-                    { CacheVersion = version, PosterVersion = posterVersion };
+                    { CacheVersion = version, PosterVersion = posterVersion, ContentUnlocked = engine.HasCapability(AccessCapability) ? row["content_unlocked"]?.GetValue<bool>() : null };
                 records.Add(new(work, row["definitions"], row["terms"], row["list_rows"],
                     row["invalidated"]?.Deserialize<string[]>() ?? [], row["errors"]?.Deserialize<string[]>() ?? []));
             }

@@ -48,6 +48,11 @@ else:
         with sqlite3.connect(seed.as_uri()+'?mode=ro',uri=True) as origin, sqlite3.connect(db) as destination:
             origin.backup(destination)
     (inns/'test.json').write_text(json.dumps(dict(format='reiwa-cardwirth-inn',version=7,name='一覧の検証宿',party=dict(money=0,backpack=[],members=[dict(name='検証者',coupons={},level=3)]),adventurers=[],gossips=[],completion_stamps=[],last_adventurer_id=1),ensure_ascii=False),encoding='utf8')
+# This timing test measures the full unlocked definition list.
+from xml.etree import ElementTree as ET
+inn_file=inns/'test.json'; inn_data=json.loads(inn_file.read_text(encoding='utf8'))
+inn_data['completion_stamps']=[ET.parse(p).findtext('Property/Name') for p in source.rglob('Summary.xml')]
+inn_file.write_text(json.dumps(inn_data,ensure_ascii=False),encoding='utf8')
 (run/'settings.json').write_text(json.dumps(dict(PlayMusic=False,PlayEffects=False,InnAutoSave=False,OpenLastInn=False,ShareDiscordActivity=False,DarkMode=args.dark,HasFolderSettings=True)),encoding='utf8')
 fonts=run/'fonts.json';fonts.write_text(json.dumps({r:{'scale':1.5} for r in ('heading','input','status','button','listDetail','listItem','tab','body')} if args.large_text else {}),encoding='utf8')
 print('artifacts:',run,flush=True)

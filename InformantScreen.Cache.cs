@@ -28,8 +28,9 @@ internal sealed partial class InformantScreen
         bool dirty = current.Count > 0, failed = false, persistent = true, hadResults = false, snapshotReceived = false;
         long lastPublish = 0;
         bool verifiedListComplete = false;
-        string priority = listFirst ? "list_rows" : _state.Target == 0 ? "terms" : "definitions";
-        var begin = ScenarioCachePages.Begin(root, [], _innPath, _editId, listFirst ? ["poster", "list_rows"] : ["poster", "definitions", "terms"], priority, force);
+        string priority = !_accessSupported ? "poster" : listFirst ? "list_rows" : _state.Target == 0 ? "terms" : "definitions";
+        var begin = ScenarioCachePages.Begin(root, [], _innPath, _editId, !_accessSupported ? ["poster"] : listFirst ? ["poster", "list_rows"] : ["poster", "definitions", "terms"], priority, force);
+        if (_accessSupported) ScenarioCachePages.Scope(begin,_accessDebug);
         try
         {
             await foreach (var page in ScenarioCachePages.ReadAsync(engine, begin, token))
@@ -50,14 +51,16 @@ internal sealed partial class InformantScreen
                             if (prior is not null) result[work.Identity] = null;
                             continue;
                         }
+                        bool unlocked = CanRead(work);
                         bool sameVersion = prior is not null && prior.Work == work;
                         Card[]? cards = sameVersion && !record.Invalidated.Contains(listFirst ? "list_rows" : "definitions") ? prior!.Cards : null;
                         WorkResult? terms = sameVersion && !record.Invalidated.Contains("terms") ? prior!.Terms : null;
                         bool definitionsPartial = cards is not null && prior!.DefinitionPartial;
                         bool termsPartial = terms is not null && prior!.TermsPartial;
-                        if ((listFirst ? record.ListRows : record.Definitions) is { } definitions && (cards is null || definitionsPartial))
+                        if (!unlocked) { cards = []; terms = null; definitionsPartial = termsPartial = false; }
+                        if (unlocked && (listFirst ? record.ListRows : record.Definitions) is { } definitions && (cards is null || definitionsPartial))
                             (cards, definitionsPartial) = ParseCards(work, definitions, listFirst);
-                        if (record.Terms is { } data && (terms is null || termsPartial))
+                        if (unlocked && record.Terms is { } data && (terms is null || termsPartial))
                         {
                             terms = new(work, data["fields"]?.Deserialize<Dictionary<string, string>>() ?? [],
                                 data["relations"]?.Deserialize<Dictionary<string, string>>() ?? [], library.Get(work));
@@ -90,7 +93,7 @@ internal sealed partial class InformantScreen
                 snapshotReceived |= page.SnapshotDone;
                 if (listFirst && snapshotEnded)
                 {
-                    var delivered=current.Values.Where(w=>seen.Contains(w.Work.Identity)).ToArray();
+                    var delivered=current.Values.Where(w=>seen.Contains(w.Work.Identity)&&CanRead(w.Work)).ToArray();
                     var rows=delivered.SelectMany(w=>w.Cards??[]).DistinctBy(c=>c.Identity).ToArray();
                     verifiedListComplete=page.ListDone && page.ListComplete && page.ListMissing==0 &&
                         delivered.Length==page.ListWorks && delivered.All(w=>w.Cards is not null&&!w.DefinitionPartial) &&
@@ -107,7 +110,7 @@ internal sealed partial class InformantScreen
                     // Preserve the private scope and versioned record map even
                     // if the user goes back before all work is indexed.
                     _state.CacheRecords = new(current, StringComparer.OrdinalIgnoreCase);
-                    var snapshot = current.Values.ToArray();
+                    var snapshot = current.Values.Where(w=>seen.Contains(w.Work.Identity)).ToArray();
                     var prepared = await Task.Run(() =>
                     {
                         const int limit = 250_000;
@@ -115,15 +118,15 @@ internal sealed partial class InformantScreen
                         int cardIncomplete = 0, workIncomplete = 0, sourceIncomplete = 0;
                         foreach (var entry in snapshot)
                         {
-                            if (entry.DefinitionPartial || entry.Cards is null || !listFirst && (entry.TermsPartial || entry.Terms is null)) sourceIncomplete++;
-                            if (entry.DefinitionPartial || entry.Cards is null) cardIncomplete++;
+                            if (CanRead(entry.Work) && (entry.DefinitionPartial || entry.Cards is null || !listFirst && (entry.TermsPartial || entry.Terms is null))) sourceIncomplete++;
+                            if (CanRead(entry.Work) && (entry.DefinitionPartial || entry.Cards is null)) cardIncomplete++;
                             if (entry.Cards is { } definitions)
                             {
                                 int room = limit - cards.Count;
                                 cards.AddRange(definitions.Take(room));
                                 if (definitions.Length > room && !entry.DefinitionPartial) cardIncomplete++;
                             }
-                            if (!listFirst && (entry.TermsPartial || entry.Terms is null)) workIncomplete++;
+                            if (CanRead(entry.Work) && !listFirst && (entry.TermsPartial || entry.Terms is null)) workIncomplete++;
                             works.Add(entry.Terms ?? entry.Metadata);
                         }
                         return (Cards: cards.ToArray(), Terms: works.ToArray(), Works: snapshot.Select(w => w.Work).ToArray(),

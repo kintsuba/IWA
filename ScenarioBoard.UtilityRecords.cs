@@ -104,6 +104,8 @@ internal sealed partial class ScenarioBoard
             finally { NumericDisplay.OperationModeChanged -= ModeChanged; }
             if (chosen != ContentDialogResult.Primary || !Current()) return;
             _utilityRecordInn = await _setUtilityStamp!(revision, title, !present);
+            StopContentSearch(); _termCache = new();
+            await LoadAsync();
             if (!_lifetime.IsCancellationRequested)
                 NotificationHost.Report(this, present ? "済印を削除しました。" : "済印を付与しました。", InfoBarSeverity.Success);
         }

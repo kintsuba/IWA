@@ -67,7 +67,7 @@ internal sealed class InnScreen : Grid
             }
             else commands.ReserveSlot();
             commands.Add("情報屋", "INFORMANT", openInformant,
-                "シナリオの中のカードや称号、台詞を調べます。");
+                "済印のある作品や、冒険を終えて宿に戻った作品のカード、称号、台詞を調べます。別の結末に触れる情報も含まれます。");
             if (inn.SupportsInnSnapshots && !inn.HasCheckpoint)
                 commands.Add("セーブ", "COMMAND11", save,
                     "今の宿の状態を保存枠に記録します。以前の記録を別の宿として復元することもできます。");

@@ -804,9 +804,11 @@ internal sealed partial class MainWindow : WindowEx
                 state.PosterReturn = null;
                 _informantState = state; _informantInn = inn.Path;
             }
+            if (state.Scope is { } previousScope && previousScope.Debug != NumericDisplay.Debug) state = new();
+            _informantState = state; _informantInn = inn.Path;
             ShowScreen(new InformantScreen(OpenInn, (work, saved) =>
                 OpenScenarioBoard(initialWork: work, back: () => OpenInformant(saved)), _statusHost,
-                inn.Path, EditIdFor(inn.Path), inn.View, state), inn.View);
+                inn.Path, EditIdFor(inn.Path), inn.View, state, () => { _informantState = new(); OpenInformant(_informantState); }), inn.View);
         }
 
         void OpenGuild()

@@ -71,6 +71,12 @@ if scale:
         (work/"Summary.xml").write_text(f'<Summary dataVersion="4"><Property><Name>Scale {i:05d}</Name><StartAreaId>1</StartAreaId></Property></Summary>',encoding="utf8")
         (work/"art.png").write_bytes(art)
         (work/"SkillCard/01.xml").write_text(f'<SkillCard><Property><Id>1</Id><Name>Scale {i:05d}</Name><Level>1</Level><Description>Recovery</Description><ImagePath>art.png</ImagePath></Property></SkillCard>',encoding="utf8")
+# This regression covers unlocked works; the spoiler regression uses a separate fresh inn.
+inn_data=json.loads(inn.read_text(encoding="utf8"))
+from xml.etree import ElementTree as ET
+inn_data["completion_stamps"]=[ET.parse(p).findtext("Property/Name") for p in scenarios.rglob("Summary.xml")]
+if "--real" in sys.argv: inn_data["completion_stamps"].append("交易都市リューン")
+inn.write_text(json.dumps(inn_data,ensure_ascii=False),encoding="utf8")
 print("artifacts:",run,flush=True)
 env=dict(os.environ,CARDWIRTHRE_CATALOG_CACHE=str(run/"catalog.sqlite3"))
 if "--pad" in sys.argv: env["IWA_PAD_TEST_INPUT"]=str(run/"pad.txt")

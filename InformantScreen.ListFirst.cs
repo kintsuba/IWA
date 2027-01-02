@@ -93,7 +93,7 @@ internal sealed partial class InformantScreen
     private async Task FetchQueryAsync(ScenarioView[] candidates, bool definitions, bool terms, int generation)
     {
         if (!definitions && !terms) { CancelQuery(); return; }
-        var requested = candidates.DistinctBy(WorkKey).Where(w =>
+        var requested = candidates.Where(CanRead).DistinctBy(WorkKey).Where(w =>
             definitions && !_state.Definitions.ContainsKey(WorkKey(w)) || terms && !_state.Terms.ContainsKey(WorkKey(w))).ToArray();
         if (requested.Length == 0) { CancelQuery(); return; }
         string signature = $"{definitions}/{terms}/" + string.Join("\n", requested.Select(WorkKey).OrderBy(k => k, StringComparer.Ordinal));
@@ -130,10 +130,12 @@ internal sealed partial class InformantScreen
                 var partialDefs = new HashSet<string>(StringComparer.Ordinal);
                 var partialTerms = new HashSet<string>(StringComparer.Ordinal);
                 await using var engine = await EngineConnection.StartAsync(token);
+                if (!engine.HasCapability(ScenarioCachePages.AccessCapability)) return (defs, texts, partialDefs, partialTerms);
                 foreach (var chunk in candidates.Chunk(256))
                 {
                     string[] kinds = definitions && terms ? ["definitions", "terms"] : definitions ? ["definitions"] : ["terms"];
                     var begin = ScenarioCachePages.Begin(null, chunk.Select(w=>w.Path).Distinct(StringComparer.OrdinalIgnoreCase).ToArray(), _innPath, _editId, kinds, kinds[0]);
+                    ScenarioCachePages.Scope(begin,_accessDebug);
                     begin["candidate_works"] = new JsonArray(chunk.Select(w =>
                     {
                         var candidate = new JsonObject { ["path"] = w.Path };
@@ -144,7 +146,7 @@ internal sealed partial class InformantScreen
                     {
                         foreach (var record in page.Records)
                         {
-                            if (!wanted.TryGetValue(record.Work.Identity, out var work) || work.CacheVersion != record.Work.CacheVersion || record.Work.RequirementsMet != true || record.Work.Unreadable) continue;
+                            if (!wanted.TryGetValue(record.Work.Identity, out var work) || work.CacheVersion != record.Work.CacheVersion || record.Work.RequirementsMet != true || !CanRead(record.Work) || record.Work.Unreadable) continue;
                             string key = WorkKey(work);
                             if (record.Invalidated.Contains("definitions")) { defs.Remove(key); partialDefs.Remove(key); }
                             if (record.Invalidated.Contains("terms")) { texts.Remove(key); partialTerms.Remove(key); }
@@ -191,10 +193,12 @@ internal sealed partial class InformantScreen
         try
         {
             var token = request.Token;
+            if (!CanRead(card.Work)) return;
             await using var engine = await EngineConnection.StartAsync(token);
-            var data = await engine.RequestAsync(EngineClient.WithEdit(EngineClient.WithScenario(new() {
+            if (!engine.HasCapability(ScenarioCachePages.AccessCapability)) return;
+            var data = await engine.RequestAsync(EngineClient.WithEdit(EngineClient.WithScenario(ScenarioCachePages.Scope(new() {
                 ["command"] = "scenario_card_definitions", ["definition_id"] = card.Id, ["inn_path"] = _innPath
-            },card.Work),_editId),token);
+            },_accessDebug),card.Work),_editId),token);
             var (rows,_) = await Task.Run(()=>ParseCards(card.Work,data),token);
             token.ThrowIfCancellationRequested();
             var full = rows.FirstOrDefault(r=>r.Id==card.Id);

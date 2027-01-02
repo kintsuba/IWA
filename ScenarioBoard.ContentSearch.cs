@@ -50,6 +50,14 @@ internal sealed partial class ScenarioBoard
     private readonly HashSet<string> _contentMatches = [];
     private string _contentStatus = "";
     private bool _restartContent;
+    private bool _accessDebug = NumericDisplay.Debug;
+    private void ContentModeChanged()
+    {
+        if (_accessDebug == NumericDisplay.Debug) return;
+        _accessDebug = NumericDisplay.Debug;
+        StopContentSearch(); _termCache = new();
+        RefreshRows(useAppliedQuery:true);
+    }
 
     private static string SourcePath(string identity)
     {
@@ -82,6 +90,7 @@ internal sealed partial class ScenarioBoard
 
     private void EnsureContentSearch(Candidate[] candidates, string query, string[] words, int target)
     {
+        if (candidates.Length == 0) { StopContentSearch(); return; }
         var key = new ContentQuery(candidates, query, target, _appliedLevel);
         if (_contentQuery == key && !_restartContent || _lifetime.IsCancellationRequested) return;
         bool sameCriteria = _contentQuery is { } previous && previous.Query == query && previous.Target == target && previous.Level == _appliedLevel;
@@ -107,6 +116,7 @@ internal sealed partial class ScenarioBoard
     private async Task SearchContentsAsync(ContentQuery key, string[] words, TermCache cache, CancellationTokenSource request)
     {
         var token = request.Token;
+        bool debug = _accessDebug;
         var queue = DispatcherQueue;
         void Publish(IEnumerable<string> matches, string status, bool replace = true)
         {
@@ -164,10 +174,11 @@ internal sealed partial class ScenarioBoard
                     {
                         if (processed > 0) Send("作品内を検索中…");
                         engine = await EngineConnection.StartAsync(token);
-                        if (engine.HasCapability(ScenarioCachePages.Capability))
+                        if (engine.HasCapability(ScenarioCachePages.Capability) && engine.HasCapability(ScenarioCachePages.AccessCapability))
                         {
                             var begin = ScenarioCachePages.Begin(null, pending.Values.Select(c => c.Work.Path).Distinct(StringComparer.OrdinalIgnoreCase).ToArray(),
                                 _innPath, _editId, ["poster", "terms"], "terms");
+                            ScenarioCachePages.Scope(begin,debug);
                             var provisional = new Dictionary<string, Terms>(StringComparer.OrdinalIgnoreCase);
                             bool failed = false, sentPage = false;
                             await foreach (var page in ScenarioCachePages.ReadAsync(engine, begin, token))
@@ -176,7 +187,7 @@ internal sealed partial class ScenarioBoard
                                 foreach (var record in page.Records)
                                 {
                                     if (!pending.TryGetValue(record.Work.Identity, out var item)) continue;
-                                    if (record.Work.RequirementsMet != true || record.Work.Unreadable ||
+                                    if (record.Work.RequirementsMet != true || !ScenarioCachePages.CanRead(record.Work,debug) || record.Work.Unreadable ||
                                         item.Work.PosterVersion is { } version && record.Work.PosterVersion != version)
                                     {
                                         provisional.Remove(item.Work.Identity); Match(item, null);
@@ -215,7 +226,7 @@ internal sealed partial class ScenarioBoard
                         }
                         else
                         {
-                            if (!engine.Supports("scenario_search_terms"))
+                            if (!engine.HasCapability(ScenarioCachePages.AccessCapability) || !engine.Supports("scenario_search_terms"))
                                 throw new LocalizedException("作品内の検索には対応するエンジンが必要です。");
                             foreach (var item in pending.Values)
                             {
@@ -223,7 +234,7 @@ internal sealed partial class ScenarioBoard
                                 Terms terms;
                                 try
                                 {
-                                    var result = await engine.RequestAsync(EngineClient.WithScenario(new() { ["command"] = "scenario_search_terms" }, item.Work), token);
+                                    var result = await engine.RequestAsync(EngineClient.WithEdit(EngineClient.WithScenario(ScenarioCachePages.Scope(new() { ["command"] = "scenario_search_terms", ["inn_path"]=_innPath },debug), item.Work),_editId), token);
                                     terms = new(result["fields"]!.Deserialize<Dictionary<string, string>>()!, result["partial"]!.GetValue<bool>());
                                     Remember(item.Work, terms);
                                 }

@@ -42,6 +42,11 @@ for i in range(32):
     work=dict(Path=str(summary),Title=name,Author=author,Description=desc,Format="WSN",LevelMin=level[0] if level else None,LevelMax=level[1] if level else None,HasImage=False,Unreadable=False,Missing=False,RequiresCoupons=False,RequirementsMet=True)
     entries.append(dict(Work=work,Favorite=i%5==0,LastPlayed=(datetime.now(timezone.utc)-timedelta(days=i)).isoformat() if i%4==0 else None,
                         Tags=["短編","戦闘"] if i%3==0 else ["長編","探索"],Position=31-i))
+# Exercise internal searches on works already completed by this isolated inn.
+inn_file=inns/"test.json"
+inn_data=json.loads(inn_file.read_text(encoding="utf8"))
+inn_data["completion_stamps"]=[entry["Work"]["Title"] for entry in entries]
+inn_file.write_text(json.dumps(inn_data,ensure_ascii=False),encoding="utf8")
 (run/"scenario-library.json").write_text(json.dumps(entries,ensure_ascii=False),encoding="utf8")
 print("artifacts:", run, flush=True)
 with subprocess.Popen(["powershell.exe","-NoProfile","-File",str(root/"Inspect-IWA.ps1"),"-Executable",str(app),
