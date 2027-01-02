@@ -24,26 +24,35 @@ def terms_digest(terms):
 
 def terms_instruction(terms):
     if terms_digest(terms) == PUBLISHED_TERMS:
-        return f"[利用条件とライセンス原文]({TERMS_URL})をご確認ください。"
-    return f"`{terms.name}` を開き、利用条件とライセンスの原文をご確認ください。"
+        return f"[利用条件とライセンス原文]({TERMS_URL})をご確認ください"
+    return f"`{terms.name}` を開き、利用条件とライセンスの原文をご確認ください"
 
 
 def release_notes(path, terms, version):
     changes = Path(__file__).resolve().parents[1] / "docs" / "releases" / f"{version}.md"
-    intro = changes.read_text(encoding="utf-8").strip() if changes.exists() else "Windows 64bit 版です。"
+    intro = changes.read_text(encoding="utf-8").strip() if changes.exists() else "開発中のため、今後のアップデートで仕様が変わることがあります。既存の宿を取り込む際は、念のため事前に宿データのバックアップを取ってください。"
     checksums = "\n".join(f"{hashlib.sha256(item.read_bytes()).hexdigest()}  {item.name}"
                           for item in (path, terms))
     return f"""{intro}
 
-### ダウンロードと起動方法
+## 動作環境・導入方法
+
+Windows（x64）対応です。シナリオは同梱していないため、別途ご用意ください。
 
 1. {terms_instruction(terms)}
-2. 利用条件に同意した方は、本体の `{path.name}` をダウンロードしてください。
-3. 本体の ZIP を展開して `CardWirth REIWA.exe` を起動してください。詳しい遊び方は同梱の「はじめに.txt」にあります。
+2. 利用条件に同意いただける場合は、本体の `{path.name}` をダウンロードしてください
+3. ZIPファイルを展開後、 `CardWirth REIWA.exe` を起動してください
 
 再配布する場合は、ライセンスの原文を添え、配布先の方にも利用条件への同意を求めてください。
 
-[不具合の報告先（GitHub Issues）](https://github.com/kintsuba/IWA/issues)
+## フィードバック
+
+不具合の報告やご要望は [GitHub Issues](https://github.com/kintsuba/IWA/issues) にお願いします。次のような場合も、ぜひお知らせください。
+
+- 宿を取り込んだところ、冒険者の情報や所持品が元の宿と違っていた
+- 戦闘中の行動選択やカードの消費が原作と違っていた
+
+シナリオのプレイ中に起きた不具合については、作品名と発生時の状況を添えていただけると助かります。
 
 <details>
 <summary>SHA-256</summary>
