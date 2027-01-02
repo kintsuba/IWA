@@ -181,6 +181,11 @@ $releaseInventory = Join-Path $scratch 'release-inventory.json'
 $soundFontFiles = @('Aspirin.sf2', 'SoundFont.txt', 'Fairytale-LICENSE.txt', 'Fairytale-Credits.md', 'Fairytale-Readme.md', 'Fairytale-Release.json')
 $temporaryZip = Join-Path $outputDir ".$id.tmp"
 try {
+    if ($ReleaseVersion) {
+        $releaseMarker = Join-Path $scratch 'release-version.txt'
+        [IO.File]::WriteAllText($releaseMarker, $ReleaseVersion)
+        Add-ReleaseFile $releaseMarker 'App/release-version.txt'
+    }
     $bankArgs = if ($SoundFontReceipt) { @('--receipt', (Resolve-Path -LiteralPath $SoundFontReceipt).Path) } else { @() }
     python -X utf8 (Join-Path $PSScriptRoot 'tools/fetch-fairytale-soundfont.py') --output $scratch @bankArgs | Out-Host
     if ($LASTEXITCODE) { throw 'Could not verify the Fairytale SoundFont; no ZIP was created.' }
@@ -265,6 +270,11 @@ $date
 6. 宿の「貼紙を見る」を開き、シナリオのフォルダーやZIPをドロップして追加します。
    展開済みの作品は App\Scenario に置くこともできます。Scenario がなければ作成してください。
 7. 遊びたい作品を選び、「依頼を受ける」を押します。
+
+■ 更新
+起動時に GitHub Releases で新版を確認します。宿や冒険の画面下の「…」に赤い点が付いたら、
+「最新版に更新…」からダウンロードできます。更新はゲーム終了後に適用されます。
+旧版は .update- で始まるフォルダーに残ります。新版で遊べることを確認してから整理してください。
 
 $(Get-Content -LiteralPath (Join-Path $PSScriptRoot 'docs/alpha-guide.txt') -Raw -Encoding UTF8)
 

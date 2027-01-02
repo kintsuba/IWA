@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Windows.Forms;
@@ -8,11 +9,32 @@ using System.Windows.Forms;
 internal static class ReiWaLauncher
 {
     [STAThread]
-    private static int Main()
+    private static int Main(string[] args)
     {
+        if (args.Length == 3 && args[0] == "--apply-update")
+        {
+            try
+            {
+                int pid = int.Parse(args[1]);
+                Process game = null;
+                try { game = Process.GetProcessById(pid); }
+                catch (ArgumentException) { } // Already closed while the launcher was starting.
+                if (game != null) using (game) game.WaitForExit();
+                ApplyUpdate(AppDomain.CurrentDomain.BaseDirectory, args[2]);
+                return 0;
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show("更新できませんでした。\n\n" + ex.Message,
+                    "CardWirth REIWA", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                return 1;
+            }
+        }
         try
         {
             string app = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "App");
+            if (File.Exists(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, ".update.lock")))
+                throw new IOException("更新が終わるまでお待ちください。");
             // Development builds are not launched through this release-only wrapper.
             // A missing terms file is a packaging error, not implicit agreement.
             if (!DistributionTerms.IsAccepted(app, DistributionTerms.DefaultReceiptDirectory))
@@ -43,6 +65,80 @@ internal static class ReiWaLauncher
             MessageBox.Show("起動できませんでした。ZIPをすべて展開し、App フォルダーと起動ファイルを同じ場所に置いてください。\n\n" +
                 ex.Message, "CardWirth REIWA", MessageBoxButtons.OK, MessageBoxIcon.Error);
             return 1;
+        }
+    }
+
+    // Run from the verified new ZIP, outside both App directories. The launcher
+    // itself must be copied because Windows keeps the running image locked.
+    internal static void ApplyUpdate(string source, string expectedVersion)
+    {
+        var stage = new DirectoryInfo(source).Parent;
+        Guid id;
+        if (stage == null || !stage.Name.StartsWith(".update-", StringComparison.Ordinal) ||
+            !Guid.TryParseExact(stage.Name.Substring(8), "N", out id))
+            throw new InvalidDataException("更新用フォルダーが正しくありません。");
+        string root = stage.Parent.FullName;
+        string backup = Path.Combine(stage.FullName, "previous");
+        string launcher = "CardWirth REIWA.exe";
+        string app = Path.Combine(root, "App");
+        using (new FileStream(Path.Combine(root, ".update.lock"), FileMode.CreateNew, FileAccess.Write,
+                              FileShare.None, 4096, FileOptions.DeleteOnClose))
+        {
+            if (File.ReadAllText(Path.Combine(app, "release-version.txt")).Trim() != expectedVersion)
+                throw new IOException("別の更新が適用されています。");
+            // An additional game process must not see its files change underneath it.
+            using (File.Open(Path.Combine(app, "IWA.exe"), FileMode.Open, FileAccess.ReadWrite, FileShare.None)) { }
+            if (Directory.Exists(backup)) throw new IOException("旧版が既に保存されています。");
+            Directory.CreateDirectory(backup);
+            var undo = new Stack<Action>();
+            try
+            {
+                foreach (string name in new[] { launcher, "はじめに.txt", "著作権・利用条件.txt" })
+                {
+                    string live = Path.Combine(root, name);
+                    string saved = Path.Combine(backup, name);
+                    if (File.Exists(live))
+                    {
+                        File.Move(live, saved);
+                        undo.Push(delegate { File.Move(saved, live); });
+                    }
+                    File.Copy(Path.Combine(source, name), live);
+                    undo.Push(delegate { File.Delete(live); });
+                }
+                string savedApp = Path.Combine(backup, "App");
+                Directory.Move(app, savedApp);
+                undo.Push(delegate { Directory.Move(savedApp, app); });
+                string nextApp = Path.Combine(source, "App");
+                // The guide explicitly supports installing scenarios under App.
+                foreach (string name in new[] { "Scenario", "Inn", "Inns", "Yado", "Save", "Saves",
+                                                "settings.json", "fonts.json" })
+                {
+                    string previous = Path.Combine(savedApp, name);
+                    string next = Path.Combine(nextApp, name);
+                    if (Directory.Exists(previous))
+                    {
+                        Directory.Move(previous, next);
+                        undo.Push(delegate { Directory.Move(next, previous); });
+                    }
+                    else if (File.Exists(previous))
+                    {
+                        File.Move(previous, next);
+                        undo.Push(delegate { File.Move(next, previous); });
+                    }
+                }
+                Directory.Move(nextApp, app);
+            }
+            catch
+            {
+                var errors = new List<Exception>();
+                while (undo.Count > 0)
+                {
+                    try { undo.Pop()(); }
+                    catch (Exception error) { errors.Add(error); }
+                }
+                if (errors.Count > 0) throw new AggregateException("旧版の退避先は " + backup + " です。", errors);
+                throw;
+            }
         }
     }
 }

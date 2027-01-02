@@ -48,7 +48,11 @@ public sealed partial class App : Application
         window = new MainWindow();
         window.Closed += (_, _) => UnregisterNotifications();
         window.Activate();
+        _ = UpdateMenu.CheckAsync();
     }
+
+    internal static void UpdateNotice(string message, Exception? error = null) =>
+        ((Current as App)?.window as MainWindow)?.UpdateNotice(message, error);
 
     [System.Runtime.InteropServices.DllImport("user32.dll", EntryPoint = "MessageBoxW", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
     private static extern int MessageBox(nint window, string text, string caption, uint type);

@@ -78,6 +78,8 @@ def prepare(path):
         version = re.search(r"（Windows x64） (\d+\.\d+\.\d+-alpha\.\d+)$", guide.splitlines()[0])
         if not version or not path.stem.endswith("-" + version[1]):
             raise ValueError("Missing or inconsistent alpha version")
+        if source.read(folder + "App/release-version.txt").decode("utf-8-sig").strip() != version[1]:
+            raise ValueError("Update version does not match the release")
         versions = json.loads(source.read(folder + "App/versions.json").decode("utf-8-sig"))
         for project in ("IWA", "CardWirthRE"):
             if f"{project}: {versions[project]}" not in guide:

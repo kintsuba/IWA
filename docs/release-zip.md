@@ -50,6 +50,14 @@ python -X utf8 tools/release.py publish $candidate
 - リリース指示後に CI 待ちなどで止まったら、同じ候補で `python -X utf8 tools/release.py draft $candidate --push-engine` を実行します。完全に一致する既存の下書きは再利用します。添付漏れや差異がある下書きは自動削除・上書きせず、GitHub 上の状態を確認します。
 - 公開処理の通信が途切れたら、再試行前に GitHub 側の公開状態とタグを確認します。
 
+## アプリ内更新
+
+版を指定した ZIP には `App/release-version.txt` が入ります。配布版は起動時に公開リリース一覧から新しい α 版を探します。タグと本体 ZIP 名が一致し、GitHub が SHA-256 とサイズを返すことが条件です。署名は付けていません。配布元リポジトリと GitHub の信頼性に依存します。
+
+選択後に ZIP を照合して同じドライブ上に展開し、新版のランチャーを `--apply-update` で起動します。この起動方法は旧版にも必要なので維持してください。ゲームの終了後に本体を差し替え、次の起動時には通常の利用条件確認を通ります。旧版は更新ごとに配布フォルダーの `.update-<ID>/previous` に残ります。手動で追加したファイルがないか確認し、新版での動作確認後に不要な退避フォルダーを整理できます。
+
+`python tests/Test-ReleaseUpdate.py` で更新判定、ZIP の照合、終了待ち、シナリオの引き継ぎと失敗時の復元を確認します。開発版は GitHub に問い合わせません。環境変数 `IWA_UPDATE_PREVIEW=1` を指定して起動すると表示だけを確認できます。
+
 ## ビルド環境と ZIP 単体の作成
 
 Windows x64で、Rust/Cargo、.NET 10 SDK、Windows SDK（10.0.19041.0のライセンス・第三者通知を含む）、Python 3.10以降、Gitを用意します。

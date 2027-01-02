@@ -1,0 +1,62 @@
+using System.Diagnostics;
+using System.IO.Compression;
+using System.Security.Cryptography;
+using System.Text.Json;
+using IWA;
+
+const string version = "0.1.0-alpha.10";
+const string current = "0.1.0-alpha.9";
+const string stage = ".update-11111111111111111111111111111111";
+const string source = stage + "/CardWirth REIWA";
+Directory.CreateDirectory("App/Scenario");
+File.WriteAllText("App/Scenario/story", "keep");
+File.WriteAllText("App/settings.json", "keep");
+File.WriteAllText("App/release-version.txt", current);
+File.WriteAllText("App/IWA.exe", "previous");
+File.WriteAllText(ReleaseUpdate.Launcher, "previous");
+Directory.CreateDirectory("zip/CardWirth REIWA/App");
+File.Copy("Launcher.exe", "zip/CardWirth REIWA/" + ReleaseUpdate.Launcher);
+foreach (var name in new[] { "はじめに.txt", "著作権・利用条件.txt", "App/IWA.exe",
+                             "App/cardwirth-engine.exe", "App/release-version.txt" })
+    File.WriteAllText("zip/CardWirth REIWA/" + name, version);
+using var zip = new MemoryStream();
+ZipFile.CreateFromDirectory("zip", zip);
+var hash = Convert.ToHexString(SHA256.HashData(zip.ToArray()));
+object Release(string v, bool draft = false, string suffix = "", string? digest = null) =>
+    new { draft, tag_name = "v" + v, assets = new[] { new { name = $"REIWA-win-x64-{v}{suffix}.zip",
+        digest = digest ?? "sha256:" + hash, size = zip.Length } } };
+var releases = JsonSerializer.SerializeToElement(new[] {
+    Release("0.1.0-alpha.11", true), Release("0.1.0-alpha.12", suffix: "-terms"),
+    Release("0.1.0-alpha.13", digest: ""), Release(version), Release(current) });
+var update = ReleaseUpdate.Select(current, releases) ?? throw new Exception();
+if (update.Version != version || ReleaseUpdate.Select(version, releases) != null) throw new Exception();
+Directory.CreateDirectory(stage);
+zip.Position = 0;
+try
+{
+    await (update with { Digest = new string('0', 64) }).UnpackAsync(zip, stage, default);
+    throw new Exception("Invalid digest accepted");
+}
+catch (InvalidDataException) { if (Directory.Exists(source)) throw new Exception(); }
+zip.Position = 0;
+await update.UnpackAsync(zip, stage, default);
+using var game = Process.Start(new ProcessStartInfo("cmd.exe", "/d /q") {
+    RedirectStandardInput = true, UseShellExecute = false, CreateNoWindow = true })!;
+using var helper = Process.Start(new ProcessStartInfo(Path.GetFullPath(source + "/" + ReleaseUpdate.Launcher)) {
+    WorkingDirectory = Path.GetFullPath(source), UseShellExecute = false,
+    ArgumentList = { "--apply-update", game.Id.ToString(), current } })!;
+try
+{
+    if (helper.WaitForExit(500) || File.ReadAllText("App/IWA.exe") != "previous") throw new Exception();
+    game.StandardInput.Close();
+    if (!helper.WaitForExit(10000) || helper.ExitCode != 0 ||
+        File.ReadAllText("App/IWA.exe") != version || File.ReadAllText("App/Scenario/story") != "keep" ||
+        File.ReadAllText("App/settings.json") != "keep" ||
+        File.ReadAllText(stage + "/previous/App/IWA.exe") != "previous") throw new Exception();
+}
+finally
+{
+    if (!game.HasExited) game.Kill();
+    if (!helper.HasExited) helper.Kill();
+}
+Console.WriteLine("PASS selection, verification, exit and installation");

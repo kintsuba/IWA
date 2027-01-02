@@ -113,6 +113,7 @@ internal static class StatusBar
         };
         menu.Items.Add(lastDiagnostic);
         menu.Opening+=(_,_)=>lastDiagnostic.Visibility=NumericDisplay.Debug&&DiagnosticCapture.Last is not null?Visibility.Visible:Visibility.Collapsed;
+        UpdateMenu.Attach(more, menu, pad);
         registerPadMenu?.Invoke(pad);
         PadNavigation.Register(more, pad.Show);
         var right = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, Children = { more, settings } };

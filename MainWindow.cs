@@ -1770,6 +1770,10 @@ internal sealed partial class MainWindow : WindowEx
 
     private void ShowNotice(string message, InfoBarSeverity severity) => _notifications.Show(message, severity);
 
+    internal void UpdateNotice(string message, Exception? error) =>
+        _notifications.Show(message, error == null ? InfoBarSeverity.Success : InfoBarSeverity.Error,
+            "REIWA の更新", error);
+
     private void ShowNotice(string title, string message, InfoBarSeverity severity, Exception? error = null) =>
         _notifications.Show(message, severity, title, error);
 

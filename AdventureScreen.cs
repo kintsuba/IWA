@@ -576,6 +576,7 @@ internal sealed partial class AdventureScreen : Grid
         documents.Items.Insert(0, _abortAdventure);
         var reading = StatusBar.BarIconButton(Symbol.More, "冒険のメニュー");
         reading.Flyout = documents;
+        UpdateMenu.Attach(reading, documents);
         var right = StatusBar.AdventureActions(_leave, reading, _modeSettingsButton);
         var balances = StatusBar.Balances(inn.SharedMoney, "AdventureSharedMoney", _money, out _sharedBalance);
         _footer = StatusBar.Create(_areaModes, balances, right);
