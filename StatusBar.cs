@@ -116,7 +116,38 @@ internal static class StatusBar
         registerPadMenu?.Invoke(pad);
         PadNavigation.Register(more, pad.Show);
         var right = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, Children = { more, settings } };
-        return Create(modes, balances, right);
+        var bar = Create(modes, balances, right);
+        if (openDebugCheckpoints is null) return bar;
+
+        Button TrialAction(string text, string id)
+        {
+            var button = Button(text, ButtonRole.Subtle);
+            button.Foreground = Ivory;
+            button.Resources["ButtonBackgroundPointerOver"] = Brush(0x443A33);
+            button.Resources["ButtonBackgroundPressed"] = Brush(0x514A3F);
+            button.Resources["ButtonForegroundPointerOver"] = Ivory;
+            button.FocusVisualPrimaryBrush = Ivory;
+            button.FocusVisualSecondaryBrush = StatusBackground;
+            AutomationProperties.SetAutomationId(button, id);
+            right.Children.Insert(0, button);
+            return button;
+        }
+        var tests = TrialAction("シナリオテスト", "InnTrialCases");
+        var trials = TrialAction("検証用の宿", "InnTrialOpen");
+        PadNavigation.Bind(tests, async () => await ScenarioCaseWindow.OpenAsync());
+        PadNavigation.Bind(trials, openDebugCheckpoints);
+        void RefreshTrialActions()
+        {
+            // Leave narrow layouts to the existing menu so the two money fields stay readable.
+            bool show = NumericDisplay.Debug && bar.ActualWidth >= UiFonts.Size(FontRole.Button,16) * 62;
+            trials.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+            tests.Visibility = show && EngineConnection.DebugCaseCapabilityAvailable ? Visibility.Visible : Visibility.Collapsed;
+        }
+        RefreshTrialActions();
+        bar.SizeChanged += (_, _) => RefreshTrialActions();
+        bar.Loaded += (_, _) => { NumericDisplay.OperationModeChanged += RefreshTrialActions; RefreshTrialActions(); };
+        bar.Unloaded += (_, _) => NumericDisplay.OperationModeChanged -= RefreshTrialActions;
+        return bar;
     }
 
     internal static Button SettingsButton(Func<Task> showSettings)

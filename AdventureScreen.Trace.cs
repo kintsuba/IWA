@@ -43,6 +43,7 @@ internal sealed partial class AdventureScreen
     }
     private void TraceModeChanged()
     {
+        _updateTools?.Invoke();
         if (!NumericDisplay.Debug) CloseTraceWindow();
         // Immediately queue a toggle behind any already executing request.
         _ = RefreshTraceAsync(modeChange:true);
@@ -115,11 +116,12 @@ internal sealed partial class AdventureScreen
             }
             if (NumericDisplay.Debug && enabled && _traceWindow is { } window && _closing is null)
             {
+                long epoch = _traceEpoch;
                 var request = new JsonObject { ["command"]="debug_trace_read", ["after"]=window.Cursor, ["limit"]=200 };
                 if (window.Generation != 0) request["generation"]=window.Generation;
                 if (DecisionsSupported) request["details"]=true;
                 var result = await _engine.RequestAsync(request,_lifetime.Token);
-                if (ReferenceEquals(window,_traceWindow) && NumericDisplay.Debug && _closing is null) window.Apply(result);
+                if (epoch == _traceEpoch && ReferenceEquals(window,_traceWindow) && NumericDisplay.Debug && _closing is null) window.Apply(result);
             }
         }
         catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }

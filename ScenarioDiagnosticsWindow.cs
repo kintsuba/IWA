@@ -83,9 +83,14 @@ internal sealed class ScenarioDiagnosticsWindow : WindowEx
         _gotoRound=Make("ラウンドへ","DiagnosticRoundRestore",async()=>{if(_restoreRound is not null&&long.TryParse(_battle.SelectedItem?.ToString(),out long b)&&int.TryParse(_round.SelectedItem?.ToString(),out int r)){if(await _restoreRound(b,r))await RefreshAsync();}});
         _origin.IsEnabled=_gotoRound.IsEnabled=false;
         _refresh.IsEnabled=load is not null;_intervene.IsEnabled=loadOrders is not null;
-        var actions=new StackPanel{Orientation=Orientation.Horizontal,Spacing=8,Children={_refresh,_report,_intervene}};
-        var navigation=new StackPanel{Orientation=Orientation.Horizontal,Spacing=8,Children={_origin,_gotoRound}};
-        var top=new StackPanel{Spacing=8,Children={_status,actions,navigation}};
+        var actions = new CommunityToolkit.WinUI.Controls.WrapPanel
+        {
+            HorizontalSpacing = 8, VerticalSpacing = 6,
+            Children = { _refresh, _intervene, _gotoRound, _origin, _report }
+        };
+        _intervene.Visibility = loadOrders is null ? Visibility.Collapsed : Visibility.Visible;
+        _gotoRound.Visibility = _restoreRound is null ? Visibility.Collapsed : Visibility.Visible;
+        var top=new StackPanel{Spacing=8,Children={_status,actions}};
         var filter=new Grid{ColumnSpacing=8};
         for(int i=0;i<3;i++)filter.ColumnDefinitions.Add(new(){Width=new GridLength(1,GridUnitType.Star)});
         void Style(ComboBox box,string name,string id){box.HorizontalAlignment=HorizontalAlignment.Stretch;StylePaperComboBox(box,standardSize:true,flat:true);AutomationProperties.SetName(box,name);AutomationProperties.SetAutomationId(box,id);box.SelectionChanged+=(_,_)=>{if(!_rendering)RenderRows();};}

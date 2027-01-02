@@ -4,7 +4,7 @@ from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT.parent/"CardWirthRE"/"tests"))
 from debug_checkpoints import fixture
-p=argparse.ArgumentParser();p.add_argument("app",type=Path);p.add_argument("--narrow",action="store_true");p.add_argument("--variables",action="store_true");p.add_argument("--camp-save",action="store_true");p.add_argument("--baseline",action="store_true");args=p.parse_args()
+p=argparse.ArgumentParser();p.add_argument("app",type=Path);p.add_argument("--narrow",action="store_true");p.add_argument("--variables",action="store_true");p.add_argument("--camp-save",action="store_true");p.add_argument("--keys",action="store_true");p.add_argument("--tools",action="store_true");p.add_argument("--source-guard",action="store_true");p.add_argument("--baseline",action="store_true");args=p.parse_args()
 run=ROOT/"out"/("debug-replay-"+uuid.uuid4().hex[:8]);inns=run/"Inns";inns.mkdir(parents=True);scenarios=run/"Scenario";scenarios.mkdir()
 if args.variables or args.camp_save:
     path=scenarios/"Replay";(path/"Area").mkdir(parents=True)
@@ -21,6 +21,14 @@ def req(command,**kw):
     proc.stdin.write(json.dumps(dict(command=command,**kw))+"\n");proc.stdin.flush();r=json.loads(proc.stdout.readline());assert r.get("ok"),(command,kw,r);return r["result"]
 def act(name=None,id=None,kind="Button"):
     q=dict(id=id) if id else dict(name=name,type=kind);req("wait",**q);req("activate",**q);time.sleep(.25)
+def menu_item(menu_id,item_id):
+    act(id=menu_id)
+    try:req("wait",id=item_id)
+    except AssertionError:
+        # Desktop focus can close a WinUI flyout before UIA finds its child.
+        act(id=menu_id)
+        req("wait",id=item_id)
+    act(id=item_id)
 def shot(name):
     time.sleep(.25);req("screenshot",path=str(run/(name+".png")));v=req("state",text=True,bounds=True);(run/(name+".json")).write_text(json.dumps(v,ensure_ascii=False),encoding="utf8");return v
 def select_named(fragment):
@@ -40,11 +48,68 @@ try:
     act("\u30b9\u30bf\u30fc\u30c8");act("Normal",kind="ListItem");act("\u5165\u308b")
     last=inns/"last-inn.txt";before_last=last.read_bytes() if last.exists() else None
     history=run/"scenario-library.json";before_history=history.read_bytes() if history.exists() else None
-    act(id="InnOperationMenu");act(id="ToggleDebugMode")
+    if args.keys:
+        menu_item("InnOperationMenu","ToggleDebugMode")
+        req("wait",id="InnTrialOpen");shot("inn-tools")
+    else:
+        menu_item("InnOperationMenu","ToggleDebugMode")
     act("\u8cbc\u7d19\u3092\u898b\u308b")
     if args.narrow:act("\u8a73\u7d30")
     act("\u4f9d\u983c\u3092\u53d7\u3051\u308b");shot("start")
     act("\u691c\u8a3c\u3059\u308b")
+    if args.keys:
+        req("wait",name="A",type="Button")
+        req("focus",name="A",type="Button");req("key",key="S",ctrl=True);req("wait",id="DebugCheckpointName")
+        req("set",id="DebugCheckpointName",value="Keys");act("保存")
+        act("A");req("wait",name="OK",type="Button")
+        req("focus",name="OK",type="Button");req("key",key="R",ctrl=True);act("復元")
+        req("wait",name="B",type="Button")
+        req("focus",name="B",type="Button");req("key",key="L",ctrl=True);req("select-window",title="イベント実行履歴")
+        req("wait",id="TraceStatus");assert req("close-secondary-window")["closed"]
+        req("select-window",main=True);act(id="TrialMove");req("select-window",title="検証中 ·")
+        assert req("close-secondary-window")["closed"]
+        req("select-window",main=True);req("wait",id="TrialRestore")
+        assert inn.read_bytes()==original
+        print("PASS Ctrl+S/R/L, closing tools redocks and inn unchanged",flush=True)
+        sys.exit(0)
+    if args.source_guard:
+        req("wait",name="A",type="Button")
+        act(id="TrialSave");req("set",id="DebugCheckpointName",value="Version check");act("保存")
+        act("A");req("wait",name="OK",type="Button")
+        req("wait",id="TrialRestore",until="enabled")
+        area=scenarios/"Replay"/"Area"/"1.xml"
+        original_area=area.read_bytes()
+        try:
+            area.write_bytes(original_area+b"\n<!-- changed -->")
+            act(id="TrialRestore");req("wait",id="TrialRestore",until="disabled")
+            req("wait",name="OK",type="Button");shot("restore-version-changed")
+        finally:
+            area.write_bytes(original_area)
+        assert inn.read_bytes()==original
+        print("PASS changed scenario blocks quick restore, game and original inn unchanged",flush=True)
+        sys.exit(0)
+    if args.tools:
+        req("wait",name="A",type="Button");shot("trial")
+        act(id="TrialSave");req("wait",id="DebugCheckpointName")
+        req("set",id="DebugCheckpointName",value="Before-A");shot("save");act("保存")
+        act("A");req("wait",name="OK",type="Button");shot("branch-a")
+        act(id="TrialRestore");req("wait",name="復元",type="Button");act("キャンセル")
+        req("wait",id="DebugCheckpointList",until="absent");req("wait",name="OK",type="Button")
+        act(id="TrialTrace");req("select-window",title="イベント実行履歴");req("wait",id="TraceStatus")
+        req("select-window",main=True);act(id="TrialMove");req("select-window",title="検証中 ·")
+        req("wait",id="TrialRestore");shot("tools")
+        req("resize",width=480,height=270);shot("tools-compact")
+        act(id="TrialRestore");req("select-window",main=True);req("wait",name="復元",type="Button");shot("confirm");act("復元")
+        req("wait",name="B",type="Button");shot("restored")
+        req("select-window",title="イベント実行履歴");req("wait",id="TraceStatus");shot("trace-preserved")
+        req("select-window",title="検証中 ·");act(id="TrialMove");req("select-window",main=True)
+        req("wait",id="TrialRestore");act("B");req("wait",name="OK",type="Button");shot("branch-b")
+        act(id="TrialPoints");req("wait",id="DebugCheckpointList");select_named("Before-A")
+        act(id="DebugCheckpointDelete");act("削除");req("wait",id="DebugCheckpointList");req("focus",id="DebugCheckpointName");req("key",key="Escape");req("wait",id="DebugCheckpointList",until="absent")
+        assert not next(x for x in req("state",text=True)["controls"] if x["id"]=="TrialRestore")["enabled"]
+        assert inn.read_bytes()==original
+        print("PASS dock, save, detach, restore, trace retained, redock, delete and inn unchanged",flush=True)
+        sys.exit(0)
     if args.camp_save:
         req("wait",name="Check",type="Button")
         act(id="AdventureCamp");shot("camp")

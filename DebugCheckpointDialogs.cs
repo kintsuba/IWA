@@ -40,6 +40,23 @@ internal static class DebugCheckpointDialogs
         return result!=ContentDialogResult.None && list.SelectedItem is ListViewItem {Tag:JsonNode row} ?new(row,result==ContentDialogResult.Secondary):null;
     }
 
+    internal static async Task<Choice?> SavePointAsync(XamlRoot root)
+    {
+        var entry = new CenteredEntry { MaxLength = 80, PlaceholderText = "例：宝箱を開ける前" };
+        StyleEntry(entry,16);
+        AutomationProperties.SetAutomationId(entry,"DebugCheckpointName");
+        AutomationProperties.SetName(entry,"保存名");
+        var dialog = new CenteredActionDialog
+        {
+            XamlRoot = root, Title = "地点を保存", Content = entry, PrimaryButtonText = "保存",
+            CloseButtonText = "キャンセル", IsPrimaryButtonEnabled = false,
+            DefaultButton = ContentDialogButton.Primary
+        };
+        entry.TextChanged += (_, _) => dialog.IsPrimaryButtonEnabled = !string.IsNullOrWhiteSpace(entry.Text);
+        dialog.Opened += (_, _) => entry.Focus(FocusState.Programmatic);
+        return await dialog.ShowAsync() == ContentDialogResult.Primary ? new("save",Name:entry.Text.Trim()) : null;
+    }
+
     internal static async Task<Choice?> CheckpointAsync(XamlRoot root, JsonNode state, bool active)
     {
         var rows=new JsonArray();
@@ -94,7 +111,7 @@ internal static class DebugCheckpointDialogs
     internal static async Task<bool> ConfirmAsync(XamlRoot root,Choice choice)
     {
         string title=choice.Action switch {"restore"=>"保存地点へ戻りますか？","delete"=>"保存地点を削除しますか？",_=>"最初から再テストしますか？"};
-        string message=choice.Action switch {"restore"=>$"「{choice.Name}」を復元します。現在の未保存の進行は失われます。","delete"=>$"「{choice.Name}」は復元できなくなります。",_=>"準備済みの宿から新しい試行を開始します。既存の保存地点は残ります。"};
+        string message=choice.Action switch {"restore"=>$"「{choice.Name}」を復元します。現在の未保存の進行は失われます。復元後はこの試行をテストケースに保存できません。","delete"=>$"「{choice.Name}」は復元できなくなります。",_=>"準備済みの宿から新しい試行を開始します。既存の保存地点は残ります。"};
         return await new CenteredActionDialog{XamlRoot=root,Title=title,Content=Label(message),PrimaryButtonText=choice.Action=="delete"?"削除":choice.Action=="restore"?"復元":"開始",CloseButtonText="キャンセル",DefaultButton=ContentDialogButton.Close}.ShowAsync()==ContentDialogResult.Primary;
     }
     internal static JsonObject Request(Choice choice)

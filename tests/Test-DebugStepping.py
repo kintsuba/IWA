@@ -2,7 +2,7 @@
 import argparse,json,os,subprocess,time,uuid
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
-p=argparse.ArgumentParser();p.add_argument("app",type=Path);p.add_argument("--narrow",action="store_true");p.add_argument("--reject-condition-once",action="store_true");p.add_argument("--terminal",action="store_true");args=p.parse_args()
+p=argparse.ArgumentParser();p.add_argument("app",type=Path);p.add_argument("--narrow",action="store_true");p.add_argument("--reject-condition-once",action="store_true");p.add_argument("--keys",action="store_true");p.add_argument("--terminal",action="store_true");args=p.parse_args()
 run=ROOT/"out"/("step-ui-"+uuid.uuid4().hex[:8]);inns=run/"Inns";inns.mkdir(parents=True);scenarios=run/"Scenario";scenarios.mkdir()
 scenario=scenarios/"Step";(scenario/"Area").mkdir(parents=True)
 (scenario/"Summary.xml").write_text('<Summary dataVersion="4"><Property><Name>Step</Name><Author>Verifier</Author><StartAreaId>1</StartAreaId></Property><Flags><Flag default="False"><Name>Probe</Name><True>Y</True><False>N</False></Flag></Flags></Summary>',encoding="utf8")
@@ -24,6 +24,14 @@ def req(command,**kw):
     proc.stdin.write(json.dumps(dict(command=command,**kw))+"\n");proc.stdin.flush();r=json.loads(proc.stdout.readline());assert r.get("ok"),(command,kw,r);return r["result"]
 def act(name=None,id=None,kind="Button"):
     q=dict(id=id) if id else dict(name=name,type=kind);req("wait",**q);req("activate",**q);time.sleep(.25)
+def menu_item(menu_id,item_id):
+    act(id=menu_id)
+    try:req("wait",id=item_id)
+    except AssertionError:
+        # Desktop focus can close a WinUI flyout before UIA finds its child.
+        act(id=menu_id)
+        req("wait",id=item_id)
+    act(id=item_id)
 def shot(name):
     time.sleep(.25);req("screenshot",path=str(run/(name+".png")));v=req("state",text=True,bounds=True);(run/(name+".json")).write_text(json.dumps(v,ensure_ascii=False),encoding="utf8");return v
 def main():req("select-window",main=True)
@@ -40,7 +48,7 @@ try:
     assert json.loads(proc.stdout.readline())["ready"]
     req("resize",width=650 if args.narrow else 1600,height=680 if args.narrow else 900)
     act("スタート");act("Step test",kind="ListItem");act("入る")
-    act(id="InnOperationMenu");act(id="ToggleDebugMode")
+    menu_item("InnOperationMenu","ToggleDebugMode")
     act("貼紙を見る")
     if args.narrow:act("詳細")
     act("依頼を受ける");shot("start")
@@ -53,17 +61,23 @@ try:
     req("set",id="DebugStepConditionName",value="Probe")
     act(id="DebugStepConditionAdd");shot("valid-name")
     assert req("wait",id="DebugStepInto",until="enabled")
-    act(id="DebugStepInto")
+    if args.keys:req("focus",id="DebugStepInto");req("key",key="F11")
+    else:act(id="DebugStepInto")
     if args.reject_condition_once:
         stopped("再試行");shot("engine-rejected")
         # Retry on the original paused operation rather than restarting RE.
         act(id="DebugStepInto")
-    stopped("Message");shot("message-stop")
+    stopped("Message");v=shot("message-stop")
+    assert not any("カーソル ブラウズ" in c["name"] for c in v["controls"]),v
     act(id="DebugStepInto");main();req("wait",name="OK",type="Button");shot("first-message")
     act("OK");debugger();stopped("ChangeFlag");shot("flag-stop")
-    act(id="DebugStepInto");stopped("ChangeFlag");shot("second-flag")
+    if args.keys:req("focus",id="DebugStepOver");req("key",key="F8")
+    else:act(id="DebugStepInto")
+    stopped("ChangeFlag");shot("second-flag")
     if args.terminal:
-        act(id="DebugStepResume");stopped("Message")
+        if args.keys:req("focus",id="DebugStepResume");req("key",key="F6")
+        else:act(id="DebugStepResume")
+        stopped("Message")
         act(id="DebugStepResume")
     else:
         assert req("close-secondary-window")["closed"]

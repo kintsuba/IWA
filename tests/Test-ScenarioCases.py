@@ -20,6 +20,15 @@ def req(command,**kw):
     proc.stdin.write(json.dumps(dict(command=command,**kw))+"\n");proc.stdin.flush();r=json.loads(proc.stdout.readline());assert r.get("ok"),(command,kw,r);return r["result"]
 def act(name=None,id=None,kind="Button"):
     q=dict(id=id) if id else dict(name=name,type=kind);req("wait",**q);req("activate",**q);time.sleep(.2)
+def menu_item(menu_id,item_id,menu_name=None):
+    def open_menu():act(id=menu_id) if menu_id else act(menu_name)
+    open_menu()
+    try:req("wait",id=item_id)
+    except AssertionError:
+        # Desktop focus can close a WinUI flyout before UIA finds its child.
+        open_menu()
+        req("wait",id=item_id)
+    act(id=item_id)
 def shot(name):
     time.sleep(.25);req("screenshot",path=str(run/(name+".png")));v=req("state",text=True,bounds=True);(run/(name+".json")).write_text(json.dumps(v,ensure_ascii=False),encoding="utf8");return v
 def wait_name(fragment,seconds=60):
@@ -33,18 +42,20 @@ try:
     assert json.loads(proc.stdout.readline())["ready"]
     req("resize",width=650 if args.narrow else 1600,height=680 if args.narrow else 900)
     act("スタート");act("Case test",kind="ListItem");act("入る")
-    act(id="InnOperationMenu");act(id="ToggleDebugMode")
+    menu_item("InnOperationMenu","ToggleDebugMode")
     act("貼紙を見る")
     if args.narrow:act("詳細")
     act("依頼を受ける");act("検証する")
     act("Chest");act("Open");act("OK")
-    act("冒険のメニュー");act(id="AdventureDebugCase")
+    menu_item(None,"AdventureDebugCase","冒険のメニュー")
     req("wait",id="DebugCaseName");req("set",id="DebugCaseName",value="Treasure test");shot("record")
     act("帰還時に保存")
-    act("冒険のメニュー");act(id="AdventureDebugCaseCycle");req("wait",name="中断・再開",type="Button");shot("cycle-confirm");act("中断・再開")
+    menu_item(None,"AdventureDebugCaseCycle","冒険のメニュー");req("wait",name="中断・再開",type="Button");shot("cycle-confirm");act("中断・再開")
     req("wait",name="Chest",type="Button");act("Chest");act("OK");act("Finish")
     req("wait",name="貼紙を見る",type="Button")
-    act(id="InnOperationMenu");act(id="InnDebugCases")
+    if args.narrow:
+        menu_item("InnOperationMenu","InnDebugCases")
+    else:act(id="InnTrialCases")
     req("select-window",title="シナリオテスト");req("wait",id="CaseList")
     if args.narrow:req("resize",width=550,height=680)
     wait_name("Treasure test");shot("case-list")
@@ -62,10 +73,10 @@ try:
     shot("difference-source");assert req("close-secondary-window")["closed"]
     time.sleep(.5);req("select-window",title="シナリオテスト")
     # Deletion is confirmed; capacity returns after individual and case-wide deletion.
-    act(id="CaseManageResults");req("wait",id="CaseResultSelection");shot("results-manage")
+    menu_item("CaseManagement","CaseManageResults");req("wait",id="CaseResultSelection");shot("results-manage")
     act("確認");req("wait",name="削除",type="Button");shot("results-delete-confirm");act("削除")
     wait_name("実行結果を 1 件削除");shot("results-deleted")
-    act(id="CaseManageResults");act(id="CaseResultSelection");act("選択中のケースの全結果",kind="ListItem");act("確認");act("削除")
+    menu_item("CaseManagement","CaseManageResults");act(id="CaseResultSelection");act("選択中のケースの全結果",kind="ListItem");act("確認");act("削除")
     wait_name("実行結果を 1 件削除");wait_name("残り 256 / 256");shot("results-empty")
     area.write_text(old,encoding="utf8")
     if pack is not None:
@@ -75,17 +86,17 @@ try:
         wait_name("差あり 1 件");wait_name("話者");wait_name("選択中のキャラクター");wait_name("期待 冒険者2人目 / 実測 冒険者1人目")
         shot("speaker-difference")
         pack.write_text(original_package,encoding="utf8")
-        act(id="CaseManageResults");act(id="CaseResultSelection");act("すべてのケースの全結果",kind="ListItem");act("確認");act("削除")
+        menu_item("CaseManagement","CaseManageResults");act(id="CaseResultSelection");act("すべてのケースの全結果",kind="ListItem");act("確認");act("削除")
         wait_name("残り 256 / 256")
     act(id="CaseMode");act("統計用の試行",kind="ListItem");act(id="CaseRun");act("開始")
     wait_name("有効 1 回 / 対象外 0 回");shot("statistics")
-    act(id="CaseManageResults");act(id="CaseResultSelection");act("すべてのケースの全結果",kind="ListItem");act("確認");act("削除")
+    menu_item("CaseManagement","CaseManageResults");act(id="CaseResultSelection");act("すべてのケースの全結果",kind="ListItem");act("確認");act("削除")
     wait_name("残り 256 / 256");shot("results-all-deleted")
     # A stable five-run batch includes every result, even if the saved case is older.
     area.write_text(old.replace("Got treasure","Got treasure!"),encoding="utf8")
     act(id="CaseSamples");act("5回",kind="ListItem");act(id="CaseRun");act("開始")
     wait_name("有効 5 回 / 対象外 0 回");shot("statistics-five")
-    act(id="CaseManageResults");act(id="CaseResultSelection");act("すべてのケースの全結果",kind="ListItem");act("確認");act("削除")
+    menu_item("CaseManagement","CaseManageResults");act(id="CaseResultSelection");act("すべてのケースの全結果",kind="ListItem");act("確認");act("削除")
     wait_name("残り 256 / 256")
     # Change the authored work only after the first completed result is persisted.
     # The second trial must not contribute to the first version's statistics.
@@ -125,7 +136,7 @@ try:
     wait_name("作品変更のため中止")
     wait_name("有効 1 回 / 対象外 1 回")
     wait_name("残り 254 / 256")
-    act(id="CaseDelete");req("wait",name="削除",type="Button");shot("case-delete-confirm");act("削除")
+    act(id="CaseManagement");act(id="CaseDelete");req("wait",name="削除",type="Button");shot("case-delete-confirm");act("削除")
     wait_name("登録済み 0 件");shot("case-empty")
     assert req("close-secondary-window")["closed"]
     req("select-window",main=True);assert inn.read_bytes()==original

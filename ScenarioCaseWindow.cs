@@ -26,7 +26,8 @@ internal sealed class ScenarioCaseWindow : WindowEx
     private readonly TextBlock _coverageSummary=new(){TextWrapping=TextWrapping.Wrap};
     private ScrollViewer? _detailScroll;
     private JsonArray _coverageRows=new();
-    private readonly Button _run,_cancel,_coverage,_history,_read,_duplicate,_delete,_expect,_refresh,_originButton,_manageResults;
+    private readonly Button _run,_cancel,_coverage,_history,_read,_refresh,_originButton;
+    private readonly MenuFlyoutItem _duplicate,_delete,_expect,_manageResults;
     private int? _remainingResults;
     private JsonNode? _lastOrigin;
     private string? _lastFingerprint;
@@ -55,12 +56,21 @@ internal sealed class ScenarioCaseWindow : WindowEx
             var b=Button(label,id=="CaseRun"?ButtonRole.Primary:ButtonRole.Standard);AutomationProperties.SetAutomationId(b,id);
             b.Click+=async(_,_)=>{if(!_working){await ExecuteAsync(work);}};return b;
         }
+        var management = new MenuFlyout();
+        MenuFlyoutItem Manage(string label, string id, Func<Task> work)
+        {
+            var item = new MenuFlyoutItem { Text = label, FontFamily = UiFonts.For(FontRole.MenuItem) };
+            AutomationProperties.SetAutomationId(item, id);
+            item.Click += async (_, _) => { if (!_working) await ExecuteAsync(work); };
+            management.Items.Add(item);
+            return item;
+        }
         _refresh=Make("更新","CaseRefresh",RefreshAsync);
-        _manageResults=Make("結果管理","CaseManageResults",ManageResultsAsync);
+        _manageResults=Manage("結果管理","CaseManageResults",ManageResultsAsync);
         _run=Make("実行","CaseRun",RunAsync);
         _cancel=Button("取消",ButtonRole.Standard);AutomationProperties.SetAutomationId(_cancel,"CaseCancel");_cancel.Click+=(_,_)=>{_cancelRequested=true;_status.Text="取消を待っています…";};
         _coverage=Make("通過状況","CaseCoverage",CoverageAsync);_history=Make("実行結果","CaseHistory",HistoryAsync);
-        _read=Make("操作と期待値","CaseRead",ReadAsync);_originButton=Make("出典へ","CaseOrigin",OpenOriginAsync);_duplicate=Make("複製","CaseDuplicate",DuplicateAsync);_delete=Make("削除…","CaseDelete",DeleteAsync);_expect=Make("期待値を変更…","CaseExpect",ExpectAsync);
+        _read=Make("操作と期待値","CaseRead",ReadAsync);_originButton=Make("出典へ","CaseOrigin",OpenOriginAsync);_duplicate=Manage("複製","CaseDuplicate",DuplicateAsync);_delete=Manage("削除…","CaseDelete",DeleteAsync);_expect=Manage("期待値を変更…","CaseExpect",ExpectAsync);
         _mode.Items.Add("再現試験");_mode.Items.Add("修正版との比較");_mode.Items.Add("統計用の試行");_mode.Items.Add("初期条件の比較");_mode.Items.Add("統計結果を再現");_mode.SelectedIndex=0;
         _samples.Items.Add("1回");_samples.Items.Add("5回");_samples.Items.Add("10回");_samples.SelectedIndex=0;
         foreach(var (box,id,label) in new[]{(_mode,"CaseMode","試験の種類"),(_samples,"CaseSamples","試行数")}){
@@ -68,10 +78,15 @@ internal sealed class ScenarioCaseWindow : WindowEx
         }
         _mode.SelectionChanged+=(_,_)=>Enable();
         var modes=new Grid{ColumnSpacing=8};modes.ColumnDefinitions.Add(new(){Width=new GridLength(2,GridUnitType.Star)});modes.ColumnDefinitions.Add(new(){Width=new GridLength(1,GridUnitType.Star)});modes.Children.Add(_mode);Grid.SetColumn(_samples,1);modes.Children.Add(_samples);
-        var top=new StackPanel{Spacing=8,Children={_status,_capacity,modes,
-            new StackPanel{Orientation=Orientation.Horizontal,Spacing=8,Children={_run,_cancel,_refresh,_manageResults}},
-            new StackPanel{Orientation=Orientation.Horizontal,Spacing=8,Children={_coverage,_history,_read,_originButton}},
-            new StackPanel{Orientation=Orientation.Horizontal,Spacing=8,Children={_duplicate,_delete,_expect}}}};
+        var manage = Button("管理 ▾", ButtonRole.Standard);
+        AutomationProperties.SetAutomationId(manage, "CaseManagement");
+        manage.Flyout = management;
+        var commands = new CommunityToolkit.WinUI.Controls.WrapPanel
+        {
+            HorizontalSpacing = 8, VerticalSpacing = 6,
+            Children = { _run, _cancel, _coverage, _history, _originButton, _read, _refresh, manage }
+        };
+        var top = new StackPanel { Spacing = 8, Children = { _status, _capacity, modes, commands } };
         _root.RowDefinitions.Add(new(){Height=GridLength.Auto});_root.RowDefinitions.Add(new(){Height=new GridLength(130)});_root.RowDefinitions.Add(new(){Height=new GridLength(1,GridUnitType.Star)});
         _root.SizeChanged+=(_,e)=>_root.RowDefinitions[1].Height=new GridLength(e.NewSize.Width<640?Math.Clamp(e.NewSize.Height*0.13,70,105):Math.Clamp(e.NewSize.Height*0.20,100,170));
         _root.Children.Add(top);Grid.SetRow(_list,1);_root.Children.Add(_list);
@@ -105,6 +120,9 @@ internal sealed class ScenarioCaseWindow : WindowEx
         _run.IsEnabled=_coverage.IsEnabled=_history.IsEnabled=_read.IsEnabled=_duplicate.IsEnabled=_delete.IsEnabled=_expect.IsEnabled=selected;
         _originButton.IsEnabled=selected&&_lastOrigin?["trace"] is JsonObject;_refresh.IsEnabled=!_working&&_manager is not null;_mode.IsEnabled=!_working;_samples.IsEnabled=!_working&&_mode.SelectedIndex==2;
         _manageResults.IsEnabled=!_working&&_manager is not null&&_remainingResults.HasValue;
+        _cancel.Visibility = _running ? Visibility.Visible : Visibility.Collapsed;
+        _run.Visibility = _running ? Visibility.Collapsed : Visibility.Visible;
+        _originButton.Visibility = _lastOrigin?["trace"] is JsonObject ? Visibility.Visible : Visibility.Collapsed;
         _cancel.IsEnabled=_working&&_running;_list.IsEnabled=!_working;
     }
     private bool _running;

@@ -578,13 +578,12 @@ internal sealed partial class AdventureScreen : Grid
         reading.Flyout = documents;
         var right = StatusBar.AdventureActions(_leave, reading, _modeSettingsButton);
         var balances = StatusBar.Balances(inn.SharedMoney, "AdventureSharedMoney", _money, out _sharedBalance);
-        _footer = StatusBar.Create(_areaModes, balances, right);
+        _footer = WithDebugTools(StatusBar.Create(_areaModes, balances, right), window);
         Grid.SetRow(_footer, 1);
         Children.Add(_footer);
         SetRowSpan(_numericEffectLayer, 2);
         Children.Add(_numericEffectLayer);
         Children.Add(_panel);
-        AddDebugCheckpointBadge();
         SizeChanged += (_, args) =>
         {
             double width = args.NewSize.Width, height = args.NewSize.Height;
@@ -669,7 +668,7 @@ internal sealed partial class AdventureScreen : Grid
     }
 
     internal bool IsSkinSystem => _skinSystem;
-    internal Task CloseAsync() { StopTraceMonitor(); return _closing ??= ReleaseAsync(); }
+    internal Task CloseAsync() { CloseTools(); StopTraceMonitor(); return _closing ??= ReleaseAsync(); }
 
     private async Task SaveScreenshotAsync()
     {
@@ -1073,6 +1072,7 @@ internal sealed partial class AdventureScreen : Grid
 
     private void RefreshCamp()
     {
+        _updateTools?.Invoke();
         _effectBoosterContinue.IsEnabled = !_busy && !_disconnected && _effectBoosterFrameId is not null;
         _camp.IsChecked = _camping;
         _table.IsChecked = !_camping;
@@ -1634,6 +1634,17 @@ internal sealed partial class AdventureScreen : Grid
                 _holdCtrl.Interval = TimeSpan.FromMilliseconds(250);
                 _holdCtrl.Start();
             }
+            return;
+        }
+        if (_engine.DebugEnvironmentId is not null && CtrlDown() &&
+            args.Key is VirtualKey.S or VirtualKey.R or VirtualKey.L)
+        {
+            CancelControlAdvanceForShortcut();
+            args.Handled = true;
+            if (repeat || _busy || _waitingForScenario || _fieldTarget is not null) return;
+            if (args.Key == VirtualKey.L) OpenTrace();
+            else if (args.Key == VirtualKey.S && _canSave) _ = OpenDebugCheckpointsAsync("save");
+            else if (args.Key == VirtualKey.R && _returnPoint is not null) _ = OpenDebugCheckpointsAsync("restore");
             return;
         }
         if (CtrlDown() || _busy) return;

@@ -36,7 +36,7 @@ internal sealed partial class AdventureScreen
             var confirm=new CenteredActionDialog{XamlRoot=root,Title="通常の中断・再開を検証",Content=Text("検証用の宿に通常の中断データを保存し、そこから再開します。通常の宿には影響しません。",14),PrimaryButtonText="中断・再開",CloseButtonText="取消"};
             if(await confirm.ShowAsync()!=ContentDialogResult.Primary)return;
             var result=await _engine.RequestAsync(new(){["command"]="debug_case",["debug_action"]="cycle"},token,TimeSpan.FromMinutes(2));
-            CloseTraceWindow();_audio.StopEffects();_audio.StopEffectBoosterSound();_holdCtrl.Stop();_scenarioWaitTimer.Stop();ResetEffectBoosterInput();ClearEffectBoosterBackdrop();ClearEffectBoosterOverlay();
+            ResetTrialTrace();_audio.StopEffects();_audio.StopEffectBoosterSound();_holdCtrl.Stop();_scenarioWaitTimer.Stop();ResetEffectBoosterInput();ClearEffectBoosterBackdrop();ClearEffectBoosterOverlay();
             await _audio.ReleaseScenarioAsync();
             await _audio.ApplyScenarioResponseAsync(result,AssetPath,ReportAudio,_scenarioMaterialIdentity,_packedScenario,(request,t)=>_engine.RequestAsync(request,t),token);
             var message=new AdventureMessage(result);await message.DecodeGlyphsAsync(token);_log.Clear();_log.AddMessage(message);
@@ -93,7 +93,7 @@ internal sealed partial class AdventureScreen
             var confirmation=new CenteredActionDialog{XamlRoot=root,Title="検証地点へ戻る",Content=point["exact"]?.GetValue<bool>()==true?"指定したラウンドの検証地点に戻ります。":"直前の検証地点に戻ります。残りのラウンドは通常どおり進めてください。",PrimaryButtonText="戻る",CloseButtonText="取消",DefaultButton=ContentDialogButton.Close};
             if(await confirmation.ShowAsync()!=ContentDialogResult.Primary)return;
             var result=await _engine.RequestAsync(new(){["command"]="debug_checkpoint",["debug_action"]="restore",["checkpoint_id"]=checkpoint["id"]?.DeepClone()},token,TimeSpan.FromMinutes(2));
-            CloseTraceWindow();_audio.StopEffects();_audio.StopEffectBoosterSound();_holdCtrl.Stop();_scenarioWaitTimer.Stop();ResetEffectBoosterInput();ClearEffectBoosterBackdrop();ClearEffectBoosterOverlay();
+            ResetTrialTrace();_audio.StopEffects();_audio.StopEffectBoosterSound();_holdCtrl.Stop();_scenarioWaitTimer.Stop();ResetEffectBoosterInput();ClearEffectBoosterBackdrop();ClearEffectBoosterOverlay();
             await _audio.ReleaseScenarioAsync();
             await _audio.ApplyScenarioResponseAsync(result,AssetPath,ReportAudio,_scenarioMaterialIdentity,_packedScenario,(request,t)=>_engine.RequestAsync(request,t),token);
             var message=new AdventureMessage(result);await message.DecodeGlyphsAsync(token);_log.Clear();_log.AddMessage(message);
@@ -120,15 +120,6 @@ internal sealed partial class AdventureScreen
         }catch(Exception){if(_lastDiagnostic is not null)_lastDiagnostic.Data["partial"]=true;}
         if(_lastDiagnostic is not null)DiagnosticCapture.Last=_lastDiagnostic;
     }
-    private void AddDebugCheckpointBadge()
-    {
-        if(_engine.DebugEnvironmentId is null)return;
-        var badge=new Border{HorizontalAlignment=HorizontalAlignment.Left,VerticalAlignment=VerticalAlignment.Top,
-            Margin=new Thickness(8),Padding=new Thickness(8,4,8,4),Background=StatusBackground,CornerRadius=new CornerRadius(4),
-            IsHitTestVisible=false,MaxWidth=300,Child=Text($"検証中 · {_inn.Name}",15,Ivory,role:FontRole.Status)};
-        AutomationProperties.SetAutomationId(badge,"DebugEnvironmentBadge");
-        Children.Add(badge);
-    }
     private void AddDebugCheckpointMenu(MenuFlyout menu)
     {
         if(_engine.DebugEnvironmentId is null)return;
@@ -152,7 +143,7 @@ internal sealed partial class AdventureScreen
         {
             var stepping=new MenuFlyoutItem{Text="ステップ実行",FontFamily=UiFonts.For(FontRole.MenuItem)};
             AutomationProperties.SetAutomationId(stepping,"AdventureDebugStep");
-            stepping.Click+=async(_,_)=>await RunCampActionAsync(cancellation=>_engine.OpenDebugStepperAsync(cancellation));
+            stepping.Click+=async(_,_)=>await OpenTrialStepAsync();
             menu.Items.Add(stepping);
         }
     }
@@ -176,34 +167,77 @@ internal sealed partial class AdventureScreen
         return false;
     }
 
-    private async Task OpenDebugCheckpointsAsync()
+    private async Task OpenDebugCheckpointsAsync(string? shortcut = null)
     {
-        if(XamlRoot is not { } root || _engine.DebugEnvironmentId is null || _waitingForScenario || _traceRequest)return;
+        if(XamlRoot is not { } root || _engine.DebugEnvironmentId is null || _waitingForScenario)return;
         await RunCampActionAsync(async cancellation=>
         {
             while(!cancellation.IsCancellationRequested)
             {
                 var state=await _engine.RequestAsync(new(){["command"]="debug_checkpoint",["debug_action"]="list"},cancellation);
                 ApplyDebugSaveAvailability(state);
-                var choice=await DebugCheckpointDialogs.CheckpointAsync(root,state,true);
+                // Check the selected point against the current list, not only the cached name.
+                // A changed scenario or a deleted point must not bypass the list's restore guard.
+                if (_returnPoint is { } remembered &&
+                    !(state["checkpoints"] is JsonArray points && points.OfType<JsonObject>().Any(row =>
+                        row["id"]?.GetValue<string>() == remembered.Id &&
+                        row["restorable"]?.GetValue<bool>() != false)))
+                {
+                    _returnPoint = null;
+                    if (shortcut == "restore")
+                    {
+                        Report("復元先を利用できません。地点一覧を確認してください。", InfoBarSeverity.Warning);
+                        return;
+                    }
+                }
+                if (shortcut == "save" && !_canSave)
+                {
+                    Report(state["source_tainted"]?.GetValue<bool>() == true
+                        ? "シナリオが変更されたため、この試行は保存できません。"
+                        : "現在の状態では保存できません。", InfoBarSeverity.Warning);
+                    return;
+                }
+                if (shortcut == "variables" && state["can_edit_variables"]?.GetValue<bool>() != true)
+                {
+                    Report("現在の状態では変数を変更できません。", InfoBarSeverity.Warning);
+                    return;
+                }
+                bool direct = shortcut is not null;
+                var choice = shortcut switch
+                {
+                    "save" when _canSave => await DebugCheckpointDialogs.SavePointAsync(root),
+                    "restore" when _returnPoint is not null => _returnPoint,
+                    "variables" when state["can_edit_variables"]?.GetValue<bool>() == true => new DebugCheckpointDialogs.Choice("variables"),
+                    null => await DebugCheckpointDialogs.CheckpointAsync(root,state,true),
+                    _ => null
+                };
+                shortcut = null;
                 if(choice is null)return;
                 JsonObject request;
                 if(choice.Action=="variables")
                 {
                     var variables=await _engine.RequestAsync(new(){["command"]="debug_checkpoint",["debug_action"]="variables"},cancellation);
                     var edit=await DebugCheckpointDialogs.VariableAsync(root,variables["variables"]!.AsArray());
-                    if(edit is null)continue;
+                    if(edit is null){if(direct)return;continue;}
                     request=edit;
                 }
                 else
                 {
-                    if(choice.Action!="save" && !await DebugCheckpointDialogs.ConfirmAsync(root,choice))continue;
+                    if(choice.Action!="save" && !await DebugCheckpointDialogs.ConfirmAsync(root,choice)){if(direct)return;continue;}
                     request=DebugCheckpointDialogs.Request(choice);
                 }
                 var result=await _engine.RequestAsync(request,cancellation,TimeSpan.FromMinutes(2));
-                if(choice.Action=="delete")continue;
-                if(choice.Action=="save"){Report("チェックポイントを保存しました。",InfoBarSeverity.Success);return;}
-                CloseTraceWindow();
+                if(choice.Action=="delete")
+                {
+                    if (_returnPoint?.Id == choice.Id) _returnPoint = null;
+                    continue;
+                }
+                if(choice.Action=="save"){
+                    if (result["checkpoint"]?["id"]?.GetValue<string>() is string id)
+                        _returnPoint = new("restore",id,choice.Name);
+                    Report("チェックポイントを保存しました。",InfoBarSeverity.Success);return;}
+                if (choice.Action == "restore") _returnPoint = choice;
+                ResetTrialTrace();
                 _audio.StopEffects();_audio.StopEffectBoosterSound();
                 _holdCtrl.Stop();_scenarioWaitTimer.Stop();ResetEffectBoosterInput();ClearEffectBoosterBackdrop();ClearEffectBoosterOverlay();
                 await _audio.ReleaseScenarioAsync();

@@ -62,6 +62,28 @@ internal sealed class DebugStepWindow : WindowEx
         _over=Make("オーバー","DebugStepOver",()=>Choose("over"));
         _return=Make("リターン","DebugStepReturn",()=>Choose("return"));
         _disable=Make("解除","DebugStepDisable",()=>{Interlocked.Exchange(ref _disableRequested,1);Choose("disable");Close();});
+        // WinUI reserves F7 for caret browsing even when a routed event is handled.
+        // Use F11 for Step Into, scoped to this debugger window (not the adventure).
+        outer.PreviewKeyDown += (_, args) =>
+        {
+            bool Down(Windows.System.VirtualKey key) =>
+                (Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(key) &
+                 Windows.UI.Core.CoreVirtualKeyStates.Down) != 0;
+            if (Down(Windows.System.VirtualKey.Control) || Down(Windows.System.VirtualKey.Menu) ||
+                Down(Windows.System.VirtualKey.LeftWindows) || Down(Windows.System.VirtualKey.RightWindows)) return;
+            bool shift = Down(Windows.System.VirtualKey.Shift);
+            var command = args.Key switch
+            {
+                Windows.System.VirtualKey.F6 when !shift => (_resume, "resume"),
+                Windows.System.VirtualKey.F11 when !shift => (_into, "in"),
+                Windows.System.VirtualKey.F8 when !shift => (_over, "over"),
+                Windows.System.VirtualKey.F8 when shift => (_return, "return"),
+                _ => ((Button?)null, "")
+            };
+            if (command.Item1 is null) return;
+            args.Handled = true;
+            if (!args.KeyStatus.WasKeyDown && command.Item1.IsEnabled) Choose(command.Item2);
+        };
         _add=Make("追加","DebugStepConditionAdd",AddCondition);
         _toggle=Make("有効・無効","DebugStepConditionToggle",()=>EditCondition(false));
         _delete=Make("削除","DebugStepConditionDelete",()=>EditCondition(true));
