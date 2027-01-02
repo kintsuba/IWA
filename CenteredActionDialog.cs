@@ -44,9 +44,15 @@ internal sealed class CenteredActionDialog : ContentDialog
         Resources["AccentButtonBackground"] = PrimaryFill;
         Resources["AccentButtonBackgroundPointerOver"] = PrimaryFillHover;
         Resources["AccentButtonBackgroundPressed"] = PrimaryFillPressed;
-        Resources["AccentButtonForeground"] = PrimaryInk;
-        Resources["AccentButtonForegroundPointerOver"] = PrimaryInk;
-        Resources["AccentButtonForegroundPressed"] = PrimaryInk;
+        if (DisplayTheme == ElementTheme.Dark)
+        {
+            Resources["AccentButtonBorderBrush"] = PrimaryEdge;
+            Resources["AccentButtonBorderBrushPointerOver"] = PrimaryEdge;
+            Resources["AccentButtonBorderBrushPressed"] = PrimaryEdge;
+        }
+        Resources["AccentButtonForeground"] = Ivory;
+        Resources["AccentButtonForegroundPointerOver"] = Ivory;
+        Resources["AccentButtonForegroundPressed"] = Ivory;
     }
 
     // Preserve the native dialog, including its mouse, keyboard, focus and

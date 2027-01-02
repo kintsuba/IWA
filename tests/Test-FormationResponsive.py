@@ -48,7 +48,7 @@ with subprocess.Popen(['powershell.exe','-NoProfile','-File',str(root/'Inspect-I
      b=c["bounds"];w=view["window"];x,y=round(b["x"]-w["x"]),round(b["y"]-w["y"])
      with Image.open(out/(label+".png")) as im:
       pix=Counter(im.convert("RGB").crop((x,y,x+round(b["width"]),y+round(b["height"]))).getdata())
-     return sum(n for rgb,n in pix.items() if all(abs(a-b)<=2 for a,b in zip(rgb,(236,164,175) if dark else (121,45,58)))),c
+     return sum(n for rgb,n in pix.items() if all(abs(a-b)<=2 for a,b in zip(rgb,(121,45,58)))),c
     count,new=count_primary(tag+"-new",name="新規登録")
     assert (count>200)==(waiting==0 and new["enabled"]), (tag,count,new)
     if waiting:

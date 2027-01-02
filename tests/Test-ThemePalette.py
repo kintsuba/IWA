@@ -60,6 +60,9 @@ for mode, selected, surface, control, footer in (
             req('resize',width=1120,height=790);act('スタート');req('wait',name='入る',type='Button')
             im,v=snap('picker');assert count_in(im,v,selected,name='配色検証の宿',type='ListItem')>500
             if '--baseline-stock' not in sys.argv: assert marker_pixels(im,v,name='配色検証の宿',type='ListItem')>40
+            if mode == 'dark' and '--baseline-stock' not in sys.argv:
+                assert count_in(im,v,(121,45,58),name='入る',type='Button') > 500
+                assert count_in(im,v,(191,149,144),name='入る',type='Button') > 40
             act('入る')
             if '--snapshot-only' in sys.argv:
                 act('セーブ');act(id='InnSnapshotSlot2')
@@ -129,10 +132,18 @@ for mode, selected, surface, control, footer in (
             req('wait',id='InventoryPocketMember0')
             act(id='InventoryPocketMember1');im,v=snap('inventory-narrow')
             assert count_in(im,v,selected,id='InventoryPocketMember1')>40
-            act('宿へ戻る');req('resize',width=1120,height=790);act('貼紙を見る');req('wait',name='配色検証',type='ListItem');act('配色検証','ListItem')
+            act('宿へ戻る');act('貼紙を見る');req('wait',name='配色検証',type='ListItem')
+            # Resize only after navigation has settled. The return from the narrow inventory
+            # can otherwise race the window placement update and leave the board narrow.
+            req('resize',width=1120,height=790)
+            for _ in range(5):
+                if req('state',bounds=True)['window']['width'] >= 1100: break
+                time.sleep(.3);req('resize',width=1120,height=790)
+            else: raise AssertionError('Board did not resize to the wide test layout')
+            act('配色検証','ListItem');req('wait',name='依頼を受ける',type='Button')
             im,v=snap('board');counts=Counter(im.getdata())
             assert marker_pixels(im,v,name='配色検証',type='ListItem')>40
-            primary = (53,85,120) if mode=='blue' else (236,164,175) if mode=='dark' else (121,45,58)
+            primary = (53,85,120) if mode=='blue' else (121,45,58)
             assert count_in(im,v,primary,name='依頼を受ける',type='Button')>500, mode
             assert all(count_color(counts,c)>1000 for c in (surface,control,footer,selected)),(mode,[(c,count_color(counts,c)) for c in (surface,control,footer,selected)])
             print(mode,'shared colors, unavailable menu, inn member shortcut, camp formation, save/load, inventory and board OK',scratch,flush=True)
