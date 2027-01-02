@@ -100,26 +100,20 @@ try:
     act("\u4f9d\u983c\u3092\u53d7\u3051\u308b");shot("start")
     act("\u691c\u8a3c\u3059\u308b")
     if args.appearance:
-        def adventure_menu(item_id):
-            v=req("state",text=True,bounds=True);w=v["window"]
-            b=next(c["bounds"] for c in v["controls"] if c["name"]=="冒険のメニュー" and c["type"]=="Button")
-            req("left-click",x=round(b["x"]-w["x"]+b["width"]/2),y=round(b["y"]-w["y"]+b["height"]/2));act(id=item_id)
         req("wait",name="A",type="Button")
         act(id="TrialTrace");req("select-window",title="イベント実行履歴");req("wait",id="TraceStatus")
         if args.narrow:req("resize",width=550,height=650)
         chrome("appearance-trace",main_chrome);assert req("close-secondary-window")["closed"]
         req("select-window",main=True);req("wait",id="TrialSave")
         chrome("appearance-floating-toolbar",main_chrome)
-        if args.narrow:
-            adventure_menu("AdventureDiagnostics")
-        else:act(id="TrialDiagnosis")
+        # Secondary window chrome is independent of the adventure width.
+        if args.narrow:req("resize",width=1600,height=900)
+        act(id="TrialDiagnosis")
         req("select-window",title="シナリオの診断");req("wait",id="DiagnosticStatus")
         if args.narrow:req("resize",width=550,height=650)
         chrome("appearance-diagnostic",main_chrome);assert req("close-secondary-window")["closed"]
         req("select-window",main=True)
-        if args.narrow:
-            adventure_menu("AdventureDebugStep")
-        else:act(id="TrialStep")
+        act(id="TrialStep")
         req("select-window",title="シナリオのステップ実行");req("wait",id="DebugStepStatus")
         if args.narrow:req("resize",width=500,height=650)
         chrome("appearance-step",main_chrome);assert req("close-secondary-window")["closed"]
