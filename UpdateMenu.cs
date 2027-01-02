@@ -1,8 +1,10 @@
 using System.Diagnostics;
+using CommunityToolkit.WinUI;
 using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
 using static IWA.LedgerTheme;
 
 namespace IWA;
@@ -39,6 +41,12 @@ internal static class UpdateMenu
             item.Resources["MenuFlyoutItemForegroundPressed"] = UpdateInk;
         }
         AutomationProperties.SetAutomationId(item, "ReleaseUpdate");
+        item.Loaded += (_, _) =>
+        {
+            // WinUI centers the line box, leaving the Mincho glyphs above the download icon.
+            if (item.FontFamily.Source == "Yu Mincho" && item.FindDescendant("TextBlock") is TextBlock label)
+                label.RenderTransform = new TranslateTransform { Y = 2 };
+        };
         void Refresh()
         {
             if (available != null && !menu.Items.Contains(item))
