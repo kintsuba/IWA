@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
@@ -25,7 +26,18 @@ internal static class UpdateMenu
     internal static void Attach(Button button, MenuFlyout menu, PadFlyoutMenu? pad = null)
     {
         var icon = (UIElement)button.Content;
-        var item = new MenuFlyoutItem { Text = "最新版に更新…", FontFamily = UiFonts.For(FontRole.MenuItem) };
+        var separator = new MenuFlyoutSeparator();
+        var item = new MenuFlyoutItem
+        {
+            Text = "最新版に更新…", FontFamily = UiFonts.For(FontRole.MenuItem),
+            FontWeight = FontWeights.SemiBold, Icon = new SymbolIcon(Symbol.Download)
+        };
+        if (!UseContrastTheme)
+        {
+            item.Foreground = UpdateInk;
+            item.Resources["MenuFlyoutItemForegroundPointerOver"] = UpdateInk;
+            item.Resources["MenuFlyoutItemForegroundPressed"] = UpdateInk;
+        }
         AutomationProperties.SetAutomationId(item, "ReleaseUpdate");
         void Refresh()
         {
@@ -37,10 +49,12 @@ internal static class UpdateMenu
                     Margin = new Thickness(0, -3, -4, 0), IsHitTestVisible = false };
                 button.Content = new Grid { Children = { icon, badge } };
                 AutomationProperties.SetHelpText(button, "最新版に更新できます");
+                menu.Items.Add(separator);
                 menu.Items.Add(item);
             }
             else if (available == null && menu.Items.Remove(item))
             {
+                menu.Items.Remove(separator);
                 ((Grid)button.Content).Children.Clear();
                 button.Content = icon;
                 AutomationProperties.SetHelpText(button, "");

@@ -35,6 +35,7 @@ internal static class LedgerTheme
     internal static readonly SolidColorBrush Edge = Brush(0x997D61);
     internal static readonly SolidColorBrush Seal = Brush(0x792D3A);
     internal static readonly SolidColorBrush AccentText = Brush(0x792D3A);
+    internal static readonly SolidColorBrush UpdateInk = Brush(0x952F27);
     // Selection and keyboard focus are different roles, even when both are present.
     internal static readonly SolidColorBrush SelectionOutline = Brush(0x87683E);
     // Selection emphasis is scoped to the revised lists and battle/informant cards.
@@ -157,6 +158,7 @@ internal static class LedgerTheme
         Set(Ink, 0x292721, 0xF1EEE7);
         Set(Muted, 0x514D46, 0xC9C4B9);
         Set(PopupPaper, WarmControlLight, WarmSurfaceDark);
+        Set(UpdateInk, 0x952F27, 0xFFB1A4);
         Set(InspectorPaper, WarmSurfaceLight, WarmSurfaceDark);
         Set(InjuryPaper, 0x48AEAA, 0x155856);
         Set(DangerPaper, 0xFC6960, 0x8D302E);
