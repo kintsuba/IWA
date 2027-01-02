@@ -477,8 +477,8 @@ try {
                     [IwaWindowCapture]::Resize($windowHandle, $request.width, $request.height)
                 }
                 'key' {
-                    $keys = @{ Tab = 9; Enter = 13; Escape = 27; Space = 32; F6 = 117; F8 = 119; F10 = 121; F11 = 122; D = 68; L = 76; R = 82; S = 83 }
-                    if ($request.key -isnot [string] -or !$keys.ContainsKey($request.key)) { throw 'Use Tab, Enter, Escape, Space, F6, F8, F10, F11 or Ctrl+D/L/R/S.' }
+                    $keys = @{ Tab = 9; Enter = 13; Escape = 27; Space = 32; F6 = 117; F7 = 118; F8 = 119; F10 = 121; F11 = 122; D = 68; L = 76; R = 82; S = 83 }
+                    if ($request.key -isnot [string] -or !$keys.ContainsKey($request.key)) { throw 'Use Tab, Enter, Escape, Space, F6-F8, F10, F11 or Ctrl+D/L/R/S.' }
                     if ($null -ne $request.shift -and $request.shift -isnot [bool]) { throw 'shift must be boolean.' }
                     if ($null -ne $request.ctrl -and $request.ctrl -isnot [bool]) { throw 'ctrl must be boolean.' }
                     if (($request.key -in @('D','L','R','S')) -ne [bool]$request.ctrl) { throw 'Use Ctrl only with D, L, R or S.' }

@@ -62,8 +62,8 @@ internal sealed class DebugStepWindow : WindowEx
         _over=Make("オーバー","DebugStepOver",()=>Choose("over"));
         _return=Make("リターン","DebugStepReturn",()=>Choose("return"));
         _disable=Make("解除","DebugStepDisable",()=>{Interlocked.Exchange(ref _disableRequested,1);Choose("disable");Close();});
-        // WinUI reserves F7 for caret browsing even when a routed event is handled.
-        // Use F11 for Step Into, scoped to this debugger window (not the adventure).
+        // F7 is intercepted before XAML by DebugStepF7Shortcut.
+        // The other debugger shortcuts can use ordinary routed events.
         outer.PreviewKeyDown += (_, args) =>
         {
             bool Down(Windows.System.VirtualKey key) =>
@@ -75,7 +75,6 @@ internal sealed class DebugStepWindow : WindowEx
             var command = args.Key switch
             {
                 Windows.System.VirtualKey.F6 when !shift => (_resume, "resume"),
-                Windows.System.VirtualKey.F11 when !shift => (_into, "in"),
                 Windows.System.VirtualKey.F8 when !shift => (_over, "over"),
                 Windows.System.VirtualKey.F8 when shift => (_return, "return"),
                 _ => ((Button?)null, "")
@@ -108,7 +107,14 @@ internal sealed class DebugStepWindow : WindowEx
         Grid.SetRow(scroll,1);outer.Children.Add(scroll);Content=outer;
         AutomationProperties.SetAutomationId(_status,"DebugStepStatus");
         AutomationProperties.SetAutomationId(_details,"DebugStepDetails");
-        Closed += (_,_)=>{_closed=true;Interlocked.Exchange(ref _disableRequested,1);_next?.TrySetResult("disable");};
+        var f7 = DebugStepF7Shortcut.Register(WinRT.Interop.WindowNative.GetWindowHandle(this),
+            () => _dispatcher.TryEnqueue(() =>
+            {
+                if (!_closed && _into.IsEnabled) Choose("in");
+            }));
+        if (f7.IsRegistered) AutomationProperties.SetAcceleratorKey(_into, "F7");
+        else AutomationProperties.SetHelpText(_into, "F7を登録できませんでした。ボタンから操作してください。");
+        Closed += (_,_)=>{_closed=true;f7.Dispose();Interlocked.Exchange(ref _disableRequested,1);_next?.TrySetResult("disable");};
         SetRunning();
     }
     private void UpdateControls()

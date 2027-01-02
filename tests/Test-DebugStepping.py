@@ -25,13 +25,17 @@ def req(command,**kw):
 def act(name=None,id=None,kind="Button"):
     q=dict(id=id) if id else dict(name=name,type=kind);req("wait",**q);req("activate",**q);time.sleep(.25)
 def menu_item(menu_id,item_id):
-    act(id=menu_id)
-    try:req("wait",id=item_id)
-    except AssertionError:
-        # Desktop focus can close a WinUI flyout before UIA finds its child.
+    for attempt in range(3):
         act(id=menu_id)
-        req("wait",id=item_id)
-    act(id=item_id)
+        try:
+            req("wait",id=item_id)
+            req("activate",id=item_id)
+            time.sleep(.25)
+            return
+        except AssertionError as error:
+            # Only retry if the flyout closed before the item could be activated.
+            detail=error.args[0][2].get("error","")
+            if attempt==2 or not ("Timed out waiting" in detail or "found 0" in detail):raise
 def shot(name):
     time.sleep(.25);req("screenshot",path=str(run/(name+".png")));v=req("state",text=True,bounds=True);(run/(name+".json")).write_text(json.dumps(v,ensure_ascii=False),encoding="utf8");return v
 def main():req("select-window",main=True)
@@ -61,7 +65,7 @@ try:
     req("set",id="DebugStepConditionName",value="Probe")
     act(id="DebugStepConditionAdd");shot("valid-name")
     assert req("wait",id="DebugStepInto",until="enabled")
-    if args.keys:req("focus",id="DebugStepInto");req("key",key="F11")
+    if args.keys:req("focus",id="DebugStepConditionName" if args.narrow else "DebugStepInto");req("key",key="F7")
     else:act(id="DebugStepInto")
     if args.reject_condition_once:
         stopped("再試行");shot("engine-rejected")
@@ -89,6 +93,12 @@ try:
         req("wait",id="DebugStepInto",until="disabled")
         req("wait",id="DebugStepOver",until="disabled")
         req("wait",id="DebugStepResume",until="enabled")
+        if args.keys:
+            req("focus",id="DebugStepResume")
+            req("key",key="F7")
+            stopped("OperationEnd")
+            v=shot("terminal-f7-disabled")
+            assert not any("カーソル ブラウズ" in c["name"] for c in v["controls"]),v
         shot("terminal-stop")
         assert req("close-secondary-window")["closed"]
         main();req("wait",name="貼紙を見る",type="Button");shot("terminal-resumed")
