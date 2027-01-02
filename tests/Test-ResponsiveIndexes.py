@@ -3,15 +3,19 @@ import json,os,sys,time,subprocess
 from pathlib import Path
 root=Path(__file__).resolve().parents[1]; app=Path(sys.argv[1]).resolve(); output=Path(sys.argv[2]).resolve();output.mkdir(parents=True,exist_ok=True)
 inns=output/'Inns'; scenarios=output/'Scenario';inns.mkdir(exist_ok=True);scenarios.mkdir(exist_ok=True)
+if (inns/'.test.json.iwa-edit-id').exists():
+ from tempfile import mkdtemp
+ inns=Path(mkdtemp(prefix='Inns-',dir=output))
 dark='--dark' in sys.argv; large='--large-text' in sys.argv
 only=set(sys.argv[sys.argv.index('--only')+1].split(',')) if '--only' in sys.argv else None
 check_form_widths='--form-widths' in sys.argv
 (output/'settings.json').write_text(json.dumps(dict(PlayMusic=False,PlayEffects=False,InnAutoSave=False,OpenLastInn=False,ShareDiscordActivity=False,DarkMode=dark)),encoding='utf8')
 fonts=output/'fonts.json';fonts.write_text(json.dumps({r:{'scale':1.5} for r in ('heading','input','status','button','listDetail','listItem','tab','body','fieldLabel')} if large else {}),encoding='utf8')
-(inns/'test.json').write_text(json.dumps(dict(format='reiwa-cardwirth-inn',version=8,name='配置検証の宿',party=dict(money=123,backpack=[],members=[dict(name='冒険者',level=3,coupons={})]),shared_money=4321,adventurers=[],gossips=[],completion_stamps=[],last_adventurer_id=1)),encoding='utf8')
-for i in range(32):
- d=scenarios/f'依頼{i:02d}';(d/'Area').mkdir(parents=True,exist_ok=True);(d/'SkillCard').mkdir(exist_ok=True);(d/'CastCard').mkdir(exist_ok=True)
- (d/'Summary.xml').write_text(f'<Summary dataVersion="4"><Property><Name>依頼{i:02d}</Name><Author>検証作者</Author><Description>検証作品。冒険者たちの物語。</Description><Level min="1" max="4"/><StartAreaId>1</StartAreaId></Property></Summary>',encoding='utf8')
+titles=[f'依頼{i:02d}' for i in range(32)]
+(inns/'test.json').write_text(json.dumps(dict(format='reiwa-cardwirth-inn',version=8,name='配置検証の宿',party=dict(money=123,backpack=[],members=[dict(name='冒険者',level=3,coupons={})]),shared_money=4321,adventurers=[],gossips=[],completion_stamps=titles,last_adventurer_id=1)),encoding='utf8')
+for i,title in enumerate(titles):
+ d=scenarios/title;(d/'Area').mkdir(parents=True,exist_ok=True);(d/'SkillCard').mkdir(exist_ok=True);(d/'CastCard').mkdir(exist_ok=True)
+ (d/'Summary.xml').write_text(f'<Summary dataVersion="4"><Property><Name>{title}</Name><Author>検証作者</Author><Description>検証作品。冒険者たちの物語。</Description><Level min="1" max="4"/><StartAreaId>1</StartAreaId></Property></Summary>',encoding='utf8')
  (d/'Area/01.xml').write_text('<Area><Property><Id>1</Id><Name>街道</Name></Property></Area>',encoding='utf8')
  (d/'SkillCard/01.xml').write_text(f'<SkillCard><Property><Id>1</Id><Name>技能{i:02d}</Name><Level>1</Level><Description>回復の術</Description><KeyCodes>回復</KeyCodes></Property></SkillCard>',encoding='utf8')
  (d/'CastCard/01.xml').write_text(f'<CastCard><Property><Id>1</Id><Name>人物{i:02d}</Name><Description>冒険者</Description><Level>3</Level></Property></CastCard>',encoding='utf8')

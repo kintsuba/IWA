@@ -38,8 +38,11 @@ if args.reuse and (run.parent != (root/'out').resolve() or not run.name.startswi
 inns=run/'Inns'; source=args.scenarios.resolve() if args.scenarios else run/'Scenario'; db=run/'Cache'/'scenario-catalog-v1.sqlite3'; fonts=run/'fonts.json'
 inns.mkdir(parents=True,exist_ok=True);source.mkdir(exist_ok=True)
 
+def work_title(i):
+    return f'探索 {i:04d}'
+
 def add_work(i):
-    name=f'探索 {i:04d}'; d=source/name
+    name=work_title(i); d=source/name
     for sub in ('Area','SkillCard','CastCard'):(d/sub).mkdir(parents=True,exist_ok=True)
     (d/'Summary.xml').write_text(f'<Summary dataVersion="4"><Property><Name>{name}</Name><Author>検証作者</Author><Description>作品{i:04d}</Description><Level min="1" max="5"/><StartAreaId>1</StartAreaId></Property></Summary>',encoding='utf8')
     (d/'Area/01.xml').write_text(f'<Area><Property><Id>1</Id><Name>入口</Name></Property><Events><Event><Contents><Talk type="Message"><Text>秘密{i:04d}</Text></Talk></Contents></Event></Events></Area>',encoding='utf8')
@@ -49,11 +52,20 @@ def add_work(i):
 if not args.reuse:
     if not args.scenarios:
         for i in range(args.count):add_work(i)
-    (inns/'test.json').write_text(json.dumps(dict(format='reiwa-cardwirth-inn',version=7,name='キャッシュ検証の宿',party=dict(money=0,backpack=[],members=[dict(name='検証者',coupons={},level=3)]),adventurers=[],gossips=[],completion_stamps=[],last_adventurer_id=1),ensure_ascii=False),encoding='utf8')
+    inn=dict(format='reiwa-cardwirth-inn',version=7,name='キャッシュ検証の宿',party=dict(money=0,backpack=[],members=[dict(name='検証者',coupons={},level=3)]),adventurers=[],gossips=[],last_adventurer_id=1)
+else:
+    inn=json.loads((inns/'test.json').read_text(encoding='utf8'))
+    # A force-quit can leave an edit session that takes precedence over test.json.
+    if (inns/'.test.json.iwa-edit-id').exists():
+        inns=run/('Inns-'+uuid.uuid4().hex[:8])
+        inns.mkdir()
 if args.add_three:
     assert not args.quick, 'The addition test must wait for differential validation.'
     for i in range(args.count,args.count+3):add_work(i)
 count=args.count+(3 if args.add_three else 0)
+# Include newly added works and upgrade fixtures created before spoiler filtering.
+inn['completion_stamps']=[work_title(i) for i in range(count)]
+(inns/'test.json').write_text(json.dumps(inn,ensure_ascii=False),encoding='utf8')
 (run/'settings.json').write_text(json.dumps(dict(PlayMusic=False,PlayEffects=False,InnAutoSave=False,OpenLastInn=False,ShareDiscordActivity=False,DarkMode=args.dark,HasFolderSettings=True)),encoding='utf8')
 fonts.write_text(json.dumps({r:{'scale':1.5} for r in ('heading','input','status','button','listDetail','listItem','tab','body')} if args.narrow else {}),encoding='utf8')
 print('artifacts:',run,flush=True)
