@@ -166,7 +166,7 @@ internal sealed class ScenarioCaseWindow : WindowEx
         int total=mode=="statistics"?(_samples.SelectedIndex switch{1=>5,2=>10,_=>1}):1;
         if(_root.XamlRoot is not {} root)return;
         if((mode is "replay" or "compare") && selected["requires_rerecord"]?.GetValue<bool>()==true){
-            _status.Text="旧形式では冒険者の状態を正確に記録できていません。テストケースを記録し直してください。";return;
+            _status.Text="旧形式では比較に必要な情報が不足しています。テストケースを記録し直してください。";return;
         }
         await RefreshCapacityAsync();
         if(_remainingResults is int remaining&&remaining<total){
@@ -251,7 +251,11 @@ internal sealed class ScenarioCaseWindow : WindowEx
         if(diff["fields"] is JsonArray fields){
             foreach(var row in fields.OfType<JsonObject>()){
                 string field=row["field"]?.ToString()??"";
-                lines.Add(field switch{"rewards"=>"所持品・報酬","variables"=>"変数","rng"=>"乱数位置","resume_check"=>"中断・再開の比較","choices"=>"選択肢","phase"=>"画面の状態","message"=>"会話","money"=>"所持金","members"=>"冒険者の状態",_=>field});
+                lines.Add(field switch{"rewards"=>"所持品・報酬","variables"=>"変数","rng"=>"乱数位置","resume_check"=>"中断・再開の比較","choices"=>"選択肢","phase"=>"画面の状態","message"=>"会話","money"=>"所持金","members"=>"冒険者の状態","speaker"=>"話者","selected"=>"選択中のキャラクター",_=>field});
+                if(field is "speaker" or "selected"){
+                    lines.Add($"期待 {IdentityText(row["expected"])} / 実測 {IdentityText(row["actual"])}");
+                    continue;
+                }
                 if(field=="rewards"&&row["expected"]?["gains"] is JsonObject expected&&row["actual"]?["gains"] is JsonObject actual){
                     foreach(string key in expected.Select(v=>v.Key).Concat(actual.Select(v=>v.Key)).Distinct()){
                         long a=expected[key]?.GetValue<long>()??0,b=actual[key]?.GetValue<long>()??0;if(a==b)continue;
@@ -266,6 +270,20 @@ internal sealed class ScenarioCaseWindow : WindowEx
             if(diff["expected"] is {} expected)lines.Add("期待値："+Pretty(expected));
         }
         return string.Join("\n",lines);
+    }
+    private static string IdentityText(JsonNode? node)
+    {
+        if(node is null)return "なし";
+        if(node is not JsonObject row)return Pretty(node);
+        var kind=row["kind"]?.ToString();
+        if(row["slot"] is JsonValue slot&&slot.TryGetValue<long>(out long number)&&number>=0&&number<long.MaxValue){
+            if(kind=="party")return $"冒険者{number+1}人目";
+            if(kind=="enemy")return $"敵（スロット {number}）";
+        }
+        if(kind=="companion"&&row["id"] is JsonValue id&&id.TryGetValue<long>(out long castId))
+            return $"同行キャスト ID {castId}";
+        if(kind=="card")return row["name"] is JsonValue name&&name.TryGetValue<string>(out var text)?$"カード「{text}」":"選択カード";
+        return Pretty(node);
     }
     private Task OpenOriginAsync()
     {

@@ -3,11 +3,15 @@ import argparse,json,subprocess,time,uuid,sys,threading
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT.parent/"CardWirthRE"/"tests"))
-from debug_cases import treasure
-p=argparse.ArgumentParser();p.add_argument("app",type=Path);p.add_argument("--narrow",action="store_true");args=p.parse_args()
+from debug_cases import treasure,speaker_treasure
+p=argparse.ArgumentParser();p.add_argument("app",type=Path);p.add_argument("--narrow",action="store_true");p.add_argument("--speaker",action="store_true");args=p.parse_args()
 run=ROOT/"out"/("case-ui-"+uuid.uuid4().hex[:8]);inns=run/"Inns";inns.mkdir(parents=True);scenarios=run/"Scenario";scenarios.mkdir()
-_,area=treasure(scenarios/"Treasure")
-inn=inns/"inn.json";inn.write_text(json.dumps(dict(format="reiwa-cardwirth-inn",version=8,name="Case test",party=dict(money=100,members=[dict(name="Alice",level=3,coupons={})],backpack=[]),shared_money=0,storage=[])),encoding="utf8");original=inn.read_bytes()
+if args.speaker:
+    _,area,pack=speaker_treasure(scenarios/"Treasure")
+else:
+    _,area=treasure(scenarios/"Treasure");pack=None
+members=[dict(name="Alice",level=3,coupons={"Thief":1}),dict(name="Bob",level=3,coupons={"Warrior":1})] if args.speaker else [dict(name="Alice",level=3,coupons={})]
+inn=inns/"inn.json";inn.write_text(json.dumps(dict(format="reiwa-cardwirth-inn",version=8,name="Case test",party=dict(money=100,members=members,backpack=[]),shared_money=0,storage=[])),encoding="utf8");original=inn.read_bytes()
 (run/"settings.json").write_text(json.dumps(dict(PlayMusic=False,PlayEffects=False,InnAutoSave=True,OpenLastInn=False,ShareDiscordActivity=False,DarkMode=args.narrow)),encoding="utf8")
 fonts=run/"fonts.json";fonts.write_text(json.dumps({r:dict(scale=1.5) for r in ("dialog","body","heading","button","choice","listItem","listDetail","tab","status","input")} if args.narrow else {}),encoding="utf8")
 print("artifacts",run,flush=True)
@@ -64,6 +68,15 @@ try:
     act(id="CaseManageResults");act(id="CaseResultSelection");act("選択中のケースの全結果",kind="ListItem");act("確認");act("削除")
     wait_name("実行結果を 1 件削除");wait_name("残り 256 / 256");shot("results-empty")
     area.write_text(old,encoding="utf8")
+    if pack is not None:
+        original_package=pack.read_text(encoding="utf8")
+        pack.write_text(original_package.replace("Warrior","Thief"),encoding="utf8")
+        act(id="CaseRun");act("開始")
+        wait_name("差あり 1 件");wait_name("話者");wait_name("選択中のキャラクター");wait_name("期待 冒険者2人目 / 実測 冒険者1人目")
+        shot("speaker-difference")
+        pack.write_text(original_package,encoding="utf8")
+        act(id="CaseManageResults");act(id="CaseResultSelection");act("すべてのケースの全結果",kind="ListItem");act("確認");act("削除")
+        wait_name("残り 256 / 256")
     act(id="CaseMode");act("統計用の試行",kind="ListItem");act(id="CaseRun");act("開始")
     wait_name("有効 1 回 / 対象外 0 回");shot("statistics")
     act(id="CaseManageResults");act(id="CaseResultSelection");act("すべてのケースの全結果",kind="ListItem");act("確認");act("削除")
